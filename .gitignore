@@ -7,3 +7,6 @@ apk_analysis/
 local.properties
 *.iml
 .DS_Store
+.kotlin/
+.claude/
+.superpowers/
