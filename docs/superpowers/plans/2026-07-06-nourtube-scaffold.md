@@ -753,6 +753,7 @@ git commit -m "Add core-model domain types (VipTier, Feature, Entitlement, Video
 ## Task 3: core-common result wrapper and dispatcher provider
 
 **Files:**
+- Create: `core-common/src/main/kotlin/com/nourtube/app/core/common/AppError.kt`
 - Create: `core-common/src/main/kotlin/com/nourtube/app/core/common/AppResult.kt`
 - Create: `core-common/src/main/kotlin/com/nourtube/app/core/common/DispatcherProvider.kt`
 - Test: `core-common/src/test/kotlin/com/nourtube/app/core/common/AppResultTest.kt`
@@ -819,6 +820,13 @@ Expected: FAIL — compilation error, `AppResult`/`AppError`/`DispatcherProvider
 
 - [ ] **Step 3: Write the implementation**
 
+`AppError.kt`:
+```kotlin
+package com.nourtube.app.core.common
+
+data class AppError(val message: String, val cause: Throwable? = null)
+```
+
 `AppResult.kt`:
 ```kotlin
 package com.nourtube.app.core.common
@@ -827,8 +835,6 @@ sealed class AppResult<out T> {
     data class Success<T>(val value: T) : AppResult<T>()
     data class Failure(val error: AppError) : AppResult<Nothing>()
 }
-
-data class AppError(val message: String, val cause: Throwable? = null)
 
 inline fun <T, R> AppResult<T>.fold(onSuccess: (T) -> R, onFailure: (AppError) -> R): R = when (this) {
     is AppResult.Success -> onSuccess(value)
