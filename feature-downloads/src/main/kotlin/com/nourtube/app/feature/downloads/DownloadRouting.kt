@@ -3,6 +3,14 @@ package com.nourtube.app.feature.downloads
 /** Characters that are invalid (or awkward) in a filename across common filesystems. */
 private val INVALID_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|\\r\\n\\t]")
 
+/**
+ * Cap on the sanitized-title portion of the generated filename — mirrors
+ * `ScreenshotSaver.MAX_SANITIZED_TITLE_LENGTH` / `ClipTrimming.MAX_SANITIZED_TITLE_LENGTH` in
+ * `:player` so a pathologically long video title can't produce a filename that exceeds filesystem
+ * limits and fail the MediaStore insert.
+ */
+private const val MAX_SANITIZED_TITLE_LENGTH = 200
+
 /** Which MediaStore collection / storage folder a download belongs to. */
 enum class DownloadMediaKind { VIDEO, AUDIO }
 
@@ -41,6 +49,7 @@ fun downloadFileName(videoTitle: String, isAudioOnly: Boolean): String {
         .trim()
         .replace(INVALID_FILENAME_CHARS, "_")
         .ifBlank { "download" }
+        .take(MAX_SANITIZED_TITLE_LENGTH)
     val extension = if (isAudioOnly) "m4a" else "mp4"
     return "$sanitizedTitle.$extension"
 }

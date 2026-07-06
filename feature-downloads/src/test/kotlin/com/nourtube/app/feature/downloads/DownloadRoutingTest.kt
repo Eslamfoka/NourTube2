@@ -34,6 +34,15 @@ class DownloadRoutingTest {
     }
 
     @Test
+    fun `downloadFileName truncates pathologically long titles to 200 characters`() {
+        val longTitle = "a".repeat(500)
+
+        val result = downloadFileName(longTitle, isAudioOnly = false)
+
+        assertEquals("a".repeat(200) + ".mp4", result)
+    }
+
+    @Test
     fun `downloadStatusKey distinguishes audio and video jobs for the same video id`() {
         val videoKey = downloadStatusKey("big-buck-bunny", audioOnly = false)
         val audioKey = downloadStatusKey("big-buck-bunny", audioOnly = true)
