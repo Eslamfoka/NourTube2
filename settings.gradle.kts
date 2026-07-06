@@ -1,0 +1,32 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "NourTube"
+
+include(
+    ":app",
+    ":core-model",
+    ":core-common",
+    ":core-ui",
+    ":extractor-api",
+    ":extractor-impl",
+    ":player",
+    ":feature-browse",
+    ":feature-downloads",
+    ":vip-api",
+    ":vip-impl",
+    ":vip-billing",
+    ":vip-ui",
+)
