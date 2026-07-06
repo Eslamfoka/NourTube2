@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,13 +40,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
+import com.nourtube.app.vip.ui.LockedFeatureGate
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(viewModel: PlayerViewModel = hiltViewModel()) {
+fun PlayerScreen(
+    viewModel: PlayerViewModel = hiltViewModel(),
+    onDownloadFullVideo: () -> Unit = {},
+    onUpgradeClick: () -> Unit = {},
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isExportingClip by viewModel.isExportingClip.collectAsStateWithLifecycle()
+    val isDownloadsUnlocked by viewModel.isDownloadsUnlocked.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val frameCapture = remember { FrameCapture() }
     val screenshotSaver = remember { ScreenshotSaver(context.applicationContext) }
@@ -113,67 +123,86 @@ fun PlayerScreen(viewModel: PlayerViewModel = hiltViewModel()) {
                         },
                     )
 
-                    IconButton(
-                        onClick = {
-                            val surfaceView = playerView?.videoSurfaceView as? SurfaceView
-                            if (surfaceView != null) {
-                                viewModel.captureScreenshot(
-                                    frameCapture = frameCapture,
-                                    screenshotSaver = screenshotSaver,
-                                    surfaceView = surfaceView,
-                                    width = surfaceView.width,
-                                    height = surfaceView.height,
-                                )
-                            } else {
-                                viewModel.onScreenshotSurfaceNotReady()
-                            }
-                        },
+                    Column(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(16.dp),
+                        horizontalAlignment = Alignment.End,
                     ) {
-                        Icon(Icons.Filled.CameraAlt, contentDescription = "Take screenshot")
+                        IconButton(
+                            onClick = {
+                                val surfaceView = playerView?.videoSurfaceView as? SurfaceView
+                                if (surfaceView != null) {
+                                    viewModel.captureScreenshot(
+                                        frameCapture = frameCapture,
+                                        screenshotSaver = screenshotSaver,
+                                        surfaceView = surfaceView,
+                                        width = surfaceView.width,
+                                        height = surfaceView.height,
+                                    )
+                                } else {
+                                    viewModel.onScreenshotSurfaceNotReady()
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Filled.CameraAlt, contentDescription = "Take screenshot")
+                        }
+
+                        LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
+                            IconButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar("Downloading full video…")
+                                    }
+                                    onDownloadFullVideo()
+                                },
+                            ) {
+                                Icon(Icons.Filled.Download, contentDescription = "Download full video")
+                            }
+                        }
                     }
 
                     if (durationMs > 0L) {
                         val startMs = clipRange.start.toLong()
                         val endMs = clipRange.endInclusive.toLong()
 
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.6f))
-                                .padding(16.dp),
-                        ) {
-                            Text(
-                                text = "${formatClipTimeLabel(startMs)} – ${formatClipTimeLabel(endMs)}",
-                                color = Color.White,
-                            )
-                            RangeSlider(
-                                value = clipRange,
-                                onValueChange = { clipRange = it },
-                                valueRange = 0f..durationMs.toFloat(),
-                            )
-                            Button(
-                                onClick = {
-                                    viewModel.downloadSegment(
-                                        clipExporter = clipExporter,
-                                        startMs = startMs,
-                                        endMs = endMs,
-                                    )
-                                },
-                                enabled = !isExportingClip && isValidClipRange(startMs, endMs, durationMs),
-                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                        LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(Color.Black.copy(alpha = 0.6f))
+                                    .padding(16.dp),
                             ) {
-                                if (isExportingClip) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        color = Color.White,
-                                        strokeWidth = 2.dp,
-                                    )
-                                } else {
-                                    Text("Download segment")
+                                Text(
+                                    text = "${formatClipTimeLabel(startMs)} – ${formatClipTimeLabel(endMs)}",
+                                    color = Color.White,
+                                )
+                                RangeSlider(
+                                    value = clipRange,
+                                    onValueChange = { clipRange = it },
+                                    valueRange = 0f..durationMs.toFloat(),
+                                )
+                                Button(
+                                    onClick = {
+                                        viewModel.downloadSegment(
+                                            clipExporter = clipExporter,
+                                            startMs = startMs,
+                                            endMs = endMs,
+                                        )
+                                    },
+                                    enabled = !isExportingClip && isValidClipRange(startMs, endMs, durationMs),
+                                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                                ) {
+                                    if (isExportingClip) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Text("Download segment")
+                                    }
                                 }
                             }
                         }

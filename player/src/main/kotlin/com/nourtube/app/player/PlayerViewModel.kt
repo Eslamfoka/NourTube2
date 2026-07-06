@@ -48,6 +48,16 @@ class PlayerViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, featureGate.isUnlocked(Feature.BACKGROUND_PLAYBACK))
 
     /**
+     * Whether the user has unlocked the "downloads" capability — gates both clip export
+     * ("Download segment") and the full-video download action in [PlayerScreen]. Both are the
+     * same conceptual capability ("get video content onto the device") as the Downloads tab,
+     * which gates on this same [Feature.DOWNLOADS].
+     */
+    val isDownloadsUnlocked: StateFlow<Boolean> = featureGate
+        .observeUnlocked(Feature.DOWNLOADS)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, featureGate.isUnlocked(Feature.DOWNLOADS))
+
+    /**
      * The resolved stream URL currently playing, cached from [streamResolver] so [downloadSegment]
      * can reuse it for clip export instead of re-resolving the stream.
      */

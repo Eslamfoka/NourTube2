@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -59,8 +60,13 @@ fun NourTubeApp() {
                 composable(
                     route = ROUTE_PLAYER,
                     arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
-                ) {
-                    PlayerScreen()
+                ) { backStackEntry ->
+                    val videoId = backStackEntry.arguments?.getString("videoId")
+                    val bridge: PlayerDownloadBridge = hiltViewModel()
+                    PlayerScreen(
+                        onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },
+                        onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) },
+                    )
                 }
             }
         }

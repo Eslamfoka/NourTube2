@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":core-ui"))
     implementation(project(":extractor-api"))
     implementation(project(":vip-api"))
+    implementation(project(":vip-ui"))
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
