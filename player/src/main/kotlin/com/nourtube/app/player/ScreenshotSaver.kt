@@ -14,6 +14,13 @@ import javax.inject.Inject
 
 private const val SCREENSHOTS_SUBDIRECTORY = "NourTube"
 
+/**
+ * Cap on the sanitized-title portion of the generated filename. Without this, a pathologically
+ * long title (e.g. hundreds/thousands of characters) could produce a filename that exceeds
+ * filesystem limits and cause the MediaStore insert to fail unnecessarily.
+ */
+private const val MAX_SANITIZED_TITLE_LENGTH = 200
+
 /** Characters that are invalid (or awkward) in a filename across common filesystems. */
 private val INVALID_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|\\r\\n\\t]")
 
@@ -29,6 +36,7 @@ fun screenshotFileName(videoTitle: String, timestampMillis: Long): String {
         .trim()
         .replace(INVALID_FILENAME_CHARS, "_")
         .ifBlank { "screenshot" }
+        .take(MAX_SANITIZED_TITLE_LENGTH)
     return "${sanitizedTitle}_$timestampMillis.jpg"
 }
 
@@ -52,25 +60,32 @@ class ScreenshotSaver @Inject constructor(
             return@withContext null
         }
 
-        val contentValues = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, screenshotFileName(videoTitle, System.currentTimeMillis()))
-            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$SCREENSHOTS_SUBDIRECTORY")
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-        }
-
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-            ?: return@withContext null
-
+        // The whole body (including the MediaStore `insert` call) is wrapped so that any
+        // ContentResolver/MediaStore exception (e.g. a rejected insert) results in the same
+        // "null = failure, show error Snackbar" contract as the pre-API-29 case above, instead
+        // of propagating up through PlayerViewModel.captureScreenshot's viewModelScope.launch
+        // and crashing the app.
         runCatching {
-            val stream = resolver.openOutputStream(uri) ?: error("Unable to open output stream for $uri")
-            stream.use { output -> bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output) }
-        }.fold(
-            onSuccess = { uri },
-            onFailure = {
-                resolver.delete(uri, null, null)
-                null
-            },
-        )
+            val contentValues = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, screenshotFileName(videoTitle, System.currentTimeMillis()))
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$SCREENSHOTS_SUBDIRECTORY")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            }
+
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+                ?: return@withContext null
+
+            runCatching {
+                val stream = resolver.openOutputStream(uri) ?: error("Unable to open output stream for $uri")
+                stream.use { output -> bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output) }
+            }.fold(
+                onSuccess = { uri },
+                onFailure = {
+                    resolver.delete(uri, null, null)
+                    null
+                },
+            )
+        }.getOrNull()
     }
 }

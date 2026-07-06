@@ -39,4 +39,29 @@ class ScreenshotSaverTest {
 
         assertEquals("screenshot_999.jpg", result)
     }
+
+    @Test
+    fun `truncates pathologically long titles to 200 characters`() {
+        val longTitle = "a".repeat(500)
+
+        val result = screenshotFileName(longTitle, 123L)
+
+        assertEquals("a".repeat(200) + "_123.jpg", result)
+    }
+
+    @Test
+    fun `does not truncate titles at or under the length cap`() {
+        val title = "a".repeat(200)
+
+        val result = screenshotFileName(title, 456L)
+
+        assertEquals("${title}_456.jpg", result)
+    }
+
+    @Test
+    fun `preserves unicode characters in the title`() {
+        val result = screenshotFileName("日本語タイトル 🎬", 7L)
+
+        assertEquals("日本語タイトル 🎬_7.jpg", result)
+    }
 }

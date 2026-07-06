@@ -18,7 +18,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,13 +27,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.PlayerView
-import kotlinx.coroutines.launch
 
 @Composable
 fun PlayerScreen(viewModel: PlayerViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val frameCapture = remember { FrameCapture() }
     val screenshotSaver = remember { ScreenshotSaver(context.applicationContext) }
@@ -85,9 +82,7 @@ fun PlayerScreen(viewModel: PlayerViewModel = hiltViewModel()) {
                                     height = surfaceView.height,
                                 )
                             } else {
-                                coroutineScope.launch {
-                                    snackbarHostState.showSnackbar("Screenshot not available yet")
-                                }
+                                viewModel.onScreenshotSurfaceNotReady()
                             }
                         },
                         modifier = Modifier
