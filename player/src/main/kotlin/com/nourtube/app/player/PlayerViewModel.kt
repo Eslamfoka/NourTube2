@@ -1,5 +1,6 @@
 package com.nourtube.app.player
 
+import android.view.SurfaceView
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,7 +9,9 @@ import com.nourtube.app.core.model.Feature
 import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.vip.api.FeatureGate
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +36,11 @@ class PlayerViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<PlayerUiState>(PlayerUiState.Loading)
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
+    private val _events = MutableSharedFlow<PlayerUiEvent>()
+
+    /** One-off UI events (e.g. screenshot result messages) — collect from the Composable to show Snackbars. */
+    val events: SharedFlow<PlayerUiEvent> = _events
+
     /** Whether the user has unlocked background playback — exposed for a future UI affordance. */
     val isBackgroundPlaybackUnlocked: StateFlow<Boolean> = featureGate
         .observeUnlocked(Feature.BACKGROUND_PLAYBACK)
@@ -50,6 +58,41 @@ class PlayerViewModel @Inject constructor(
                     _uiState.value = PlayerUiState.Error(result.error.message)
                 }
             }
+        }
+    }
+
+    /**
+     * Captures the frame currently rendered on [surfaceView] and saves it as a JPEG via
+     * [screenshotSaver], emitting a [PlayerUiEvent.Message] describing the outcome.
+     *
+     * [frameCapture] and [screenshotSaver] are passed in by the caller rather than
+     * constructor-injected: [ScreenshotSaver] needs a real Android [android.content.Context] to
+     * construct, which would force every [PlayerViewModel] unit test to provide one even though
+     * they never exercise this path. Passing them as parameters keeps this ViewModel's plain-JVM
+     * unit tests free of that dependency while still routing the async work and Snackbar event
+     * through the ViewModel, matching the pattern used in `vip-ui`'s `VipViewModel`.
+     */
+    fun captureScreenshot(
+        frameCapture: FrameCapture,
+        screenshotSaver: ScreenshotSaver,
+        surfaceView: SurfaceView,
+        width: Int,
+        height: Int,
+    ) {
+        viewModelScope.launch {
+            val bitmap = frameCapture.captureFrame(surfaceView, width, height)
+            if (bitmap == null) {
+                _events.emit(PlayerUiEvent.Message("Couldn't capture screenshot"))
+                return@launch
+            }
+            val uri = screenshotSaver.save(bitmap, videoId)
+            _events.emit(
+                if (uri != null) {
+                    PlayerUiEvent.Message("Screenshot saved to Pictures/NourTube")
+                } else {
+                    PlayerUiEvent.Message("Failed to save screenshot")
+                },
+            )
         }
     }
 }
