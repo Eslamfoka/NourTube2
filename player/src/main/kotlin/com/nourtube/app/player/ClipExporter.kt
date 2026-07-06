@@ -12,6 +12,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -56,6 +57,12 @@ class ClipExporter @Inject constructor(
      * failure). The whole operation — Transformer invocation, temp-file handling and the
      * MediaStore write — is wrapped in a single try/catch/finally so no failure path can leak the
      * temporary file or propagate an exception into the caller's `viewModelScope.launch`.
+     *
+     * [CancellationException] is deliberately re-thrown rather than caught: [runTransform] and the
+     * MediaStore write are real suspension points (the former can suspend for the whole export
+     * duration), and swallowing cancellation here would break structured concurrency — the caller
+     * (e.g. a cancelled `viewModelScope`) needs to see it propagate, not observe an ordinary `null`
+     * result.
      */
     suspend fun exportClip(streamUrl: String, videoTitle: String, startMs: Long, endMs: Long): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -82,6 +89,8 @@ class ClipExporter @Inject constructor(
                     saveTempFileToMediaStore(tempFile, videoTitle, startMs, endMs)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (error: Exception) {
             null
         } finally {

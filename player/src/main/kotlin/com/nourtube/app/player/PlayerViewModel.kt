@@ -173,6 +173,17 @@ class PlayerViewModel @Inject constructor(
         _isExportingClip.value = true
         viewModelScope.launch {
             try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    // Below API 29, ClipExporter.exportClip() always returns null (same accepted
+                    // scope decision as ScreenshotSaver — no legacy WRITE_EXTERNAL_STORAGE
+                    // fallback was built). Surface a distinct, honest message here rather than
+                    // letting it fall through to the generic "Failed to save clip" text, which
+                    // would be indistinguishable from a real export failure on this project's own
+                    // minSdk 26 floor.
+                    _events.emit(PlayerUiEvent.Message("Clips require Android 10 or newer"))
+                    return@launch
+                }
+
                 val uri = clipExporter.exportClip(streamUrl, videoId, startMs, endMs)
                 _events.emit(
                     if (uri != null) {
