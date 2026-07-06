@@ -52,7 +52,7 @@ class PlayerViewModelTest {
         val resultDeferred = CompletableDeferred<AppResult<Stream>>()
         var requestedVideoId: String? = null
 
-        override suspend fun resolveStream(videoId: String): AppResult<Stream> {
+        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
             requestedVideoId = videoId
             return resultDeferred.await()
         }
@@ -61,7 +61,7 @@ class PlayerViewModelTest {
     private class ImmediateStreamResolver(private val result: AppResult<Stream>) : StreamResolver {
         var requestedVideoId: String? = null
 
-        override suspend fun resolveStream(videoId: String): AppResult<Stream> {
+        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
             requestedVideoId = videoId
             return result
         }

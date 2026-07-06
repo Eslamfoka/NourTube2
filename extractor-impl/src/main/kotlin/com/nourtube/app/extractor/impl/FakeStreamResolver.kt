@@ -8,10 +8,20 @@ import javax.inject.Inject
 
 class FakeStreamResolver @Inject constructor() : StreamResolver {
 
-    override suspend fun resolveStream(videoId: String): AppResult<Stream> {
+    /**
+     * The sample bucket only hosts combined video+audio MP4s — there is no genuinely separate
+     * audio-only track to extract for these public-domain samples. When [audioOnly] is requested,
+     * this still returns the same sample MP4 URL (rather than fabricating a fake "audio
+     * extraction" capability), but sets [Stream.isAudioOnly] on the result so callers (download
+     * routing, in particular) exercise their real "audio vs video" branching today. A real
+     * extractor implementation would instead resolve a genuinely distinct audio-only stream URL.
+     */
+    override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
         val streamUrl = SAMPLE_STREAM_URLS[videoId]
             ?: return AppResult.Failure(AppError("No sample stream for videoId=$videoId"))
-        return AppResult.Success(Stream(videoId = videoId, streamUrl = streamUrl, mimeType = "video/mp4", isAudioOnly = false))
+        return AppResult.Success(
+            Stream(videoId = videoId, streamUrl = streamUrl, mimeType = "video/mp4", isAudioOnly = audioOnly),
+        )
     }
 
     companion object {
