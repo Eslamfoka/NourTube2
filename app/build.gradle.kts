@@ -42,6 +42,7 @@ dependencies {
     implementation(project(":vip-ui"))
 
     implementation(libs.androidx.core.ktx)
+    implementation(libs.android.material)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.hilt.android)
