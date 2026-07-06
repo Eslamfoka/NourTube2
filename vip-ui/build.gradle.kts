@@ -20,6 +20,7 @@ android {
 
 dependencies {
     implementation(project(":core-model"))
+    implementation(project(":core-common"))
     implementation(project(":core-ui"))
     implementation(project(":vip-api"))
     implementation(libs.kotlinx.coroutines.core)
