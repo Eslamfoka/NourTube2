@@ -1,7 +1,9 @@
 package com.nourtube.app.startup
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material3.AlertDialog
@@ -37,7 +39,22 @@ fun StartupMessageDialog(viewModel: StartupMessageViewModel = hiltViewModel()) {
                         },
                         onClick = {
                             val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$DEVELOPER_PHONE_NUMBER"))
-                            context.startActivity(intent)
+                            // No dialer app is a real device class here (some tablets, Android TV,
+                            // bare AOSP test images, some work-profile configurations) — and this
+                            // dialog is the very first thing every new user sees, so an uncaught
+                            // ActivityNotFoundException here would have maximal blast radius. This
+                            // dialog isn't hosted in any Scaffold/SnackbarHost-scoped screen, so a
+                            // Toast is the simplest consistent fallback rather than plumbing a
+                            // Snackbar channel just for this.
+                            try {
+                                context.startActivity(intent)
+                            } catch (e: ActivityNotFoundException) {
+                                Toast.makeText(
+                                    context,
+                                    "No dialer app found to place the call",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
                         },
                     )
                 }
