@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
+    isDownloadingFullVideo: Boolean = false,
     onDownloadFullVideo: () -> Unit = {},
     onUpgradeClick: () -> Unit = {},
 ) {
@@ -156,8 +157,19 @@ fun PlayerScreen(
                                     }
                                     onDownloadFullVideo()
                                 },
+                                // Guards against rapid repeat taps enqueueing more than one
+                                // WorkManager job, the same way the "Download segment" button
+                                // below is guarded by isExportingClip.
+                                enabled = !isDownloadingFullVideo,
                             ) {
-                                Icon(Icons.Filled.Download, contentDescription = "Download full video")
+                                if (isDownloadingFullVideo) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(Icons.Filled.Download, contentDescription = "Download full video")
+                                }
                             }
                         }
                     }

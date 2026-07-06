@@ -1,9 +1,23 @@
 package com.nourtube.app
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.nourtube.app.feature.downloads.DownloadManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/**
+ * How long [PlayerDownloadBridge.isDownloadingFullVideo] stays `true` after an enqueue, purely to
+ * absorb a burst of rapid repeat taps on the "Download full video" button. [DownloadManager
+ * .enqueueDownload] itself is synchronous, so there's no real in-flight duration to key off of —
+ * this is a debounce window, not a progress indicator for the download itself.
+ */
+private const val ENQUEUE_DEBOUNCE_MS = 1_000L
 
 /**
  * Bridges the Player screen's "download full video" action to `:feature-downloads`'
@@ -26,7 +40,27 @@ class PlayerDownloadBridge @Inject constructor(
     private val downloadManager: DownloadManager,
 ) : ViewModel() {
 
+    private val _isDownloadingFullVideo = MutableStateFlow(false)
+
+    /**
+     * Whether a "download full video" enqueue is in flight — drives the disabled/loading state of
+     * [com.nourtube.app.player.PlayerScreen]'s "Download full video" button, mirroring how
+     * `PlayerViewModel.isExportingClip` guards the sibling "Download segment" button, so repeated
+     * taps can't enqueue more than one WorkManager job per tap burst.
+     */
+    val isDownloadingFullVideo: StateFlow<Boolean> = _isDownloadingFullVideo.asStateFlow()
+
     fun downloadFullVideo(videoId: String, videoTitle: String) {
-        downloadManager.enqueueDownload(videoId, videoTitle, audioOnly = false)
+        if (_isDownloadingFullVideo.value) return
+
+        _isDownloadingFullVideo.value = true
+        try {
+            downloadManager.enqueueDownload(videoId, videoTitle, audioOnly = false)
+        } finally {
+            viewModelScope.launch {
+                delay(ENQUEUE_DEBOUNCE_MS)
+                _isDownloadingFullVideo.value = false
+            }
+        }
     }
 }

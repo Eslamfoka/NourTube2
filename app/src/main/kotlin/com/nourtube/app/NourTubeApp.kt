@@ -11,8 +11,10 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -63,7 +65,9 @@ fun NourTubeApp() {
                 ) { backStackEntry ->
                     val videoId = backStackEntry.arguments?.getString("videoId")
                     val bridge: PlayerDownloadBridge = hiltViewModel()
+                    val isDownloadingFullVideo by bridge.isDownloadingFullVideo.collectAsStateWithLifecycle()
                     PlayerScreen(
+                        isDownloadingFullVideo = isDownloadingFullVideo,
                         onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },
                         onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) },
                     )
