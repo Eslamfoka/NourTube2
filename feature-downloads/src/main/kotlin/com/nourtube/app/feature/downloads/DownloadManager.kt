@@ -1,0 +1,32 @@
+package com.nourtube.app.feature.downloads
+
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+/** Current state of an enqueued download, as observed from [DownloadManager.observeDownload]. */
+sealed class DownloadStatus {
+    data object Queued : DownloadStatus()
+
+    /** [fractionComplete] is `null` when the connection never reported a usable content length. */
+    data class Running(val fractionComplete: Float?) : DownloadStatus()
+
+    data object Succeeded : DownloadStatus()
+
+    data class Failed(val cancelled: Boolean = false) : DownloadStatus()
+}
+
+/**
+ * UI-facing abstraction over WorkManager download jobs.
+ *
+ * The ViewModel and Composable layer talk only to this interface — never to `WorkManager`/
+ * `WorkInfo` directly — mirroring the `PlayerConnection` abstraction in `:player`, so downloads
+ * keep running independent of this connection's lifecycle and tests can substitute a fake.
+ */
+interface DownloadManager {
+
+    /** Enqueues a download of [videoId] (using [videoTitle] for the saved filename) and returns the WorkManager job id. */
+    fun enqueueDownload(videoId: String, videoTitle: String, audioOnly: Boolean): UUID
+
+    /** Observes the status of the job previously returned by [enqueueDownload]. */
+    fun observeDownload(workId: UUID): Flow<DownloadStatus>
+}
