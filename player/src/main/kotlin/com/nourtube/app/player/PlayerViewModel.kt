@@ -47,11 +47,23 @@ class PlayerViewModel @Inject constructor(
         .observeUnlocked(Feature.BACKGROUND_PLAYBACK)
         .stateIn(viewModelScope, SharingStarted.Eagerly, featureGate.isUnlocked(Feature.BACKGROUND_PLAYBACK))
 
+    /**
+     * The resolved stream URL currently playing, cached from [streamResolver] so [downloadSegment]
+     * can reuse it for clip export instead of re-resolving the stream.
+     */
+    private var currentStreamUrl: String? = null
+
+    private val _isExportingClip = MutableStateFlow(false)
+
+    /** Whether a clip export is currently in progress — drives an indeterminate progress indicator. */
+    val isExportingClip: StateFlow<Boolean> = _isExportingClip.asStateFlow()
+
     init {
         viewModelScope.launch {
             playerConnection.connect()
             when (val result = streamResolver.resolveStream(videoId)) {
                 is AppResult.Success -> {
+                    currentStreamUrl = result.value.streamUrl
                     playerConnection.playStream(result.value.streamUrl, videoId)
                     _uiState.value = PlayerUiState.Ready
                 }
@@ -131,6 +143,46 @@ class PlayerViewModel @Inject constructor(
                 )
             } finally {
                 isCapturingScreenshot = false
+            }
+        }
+    }
+
+    /**
+     * Trims `[startMs, endMs)` out of the currently playing stream and saves it as its own video
+     * via [clipExporter], emitting a [PlayerUiEvent.Message] describing the outcome through the
+     * same [events] channel [captureScreenshot] uses.
+     *
+     * [clipExporter] is passed in by the caller rather than constructor-injected, for the same
+     * reason [captureScreenshot] takes [ScreenshotSaver] as a parameter: it needs a real Android
+     * [android.content.Context] to construct, which would force every [PlayerViewModel] unit test
+     * to provide one even though they never exercise this path.
+     *
+     * `startMs`/`endMs` are re-validated here (cheaply, without knowing the video's duration) as a
+     * defensive backstop — the "Download segment" button in [PlayerScreen] is only enabled when
+     * [isValidClipRange] holds against the actual duration, but a stale/double-tap could still race
+     * that gate.
+     */
+    fun downloadSegment(clipExporter: ClipExporter, startMs: Long, endMs: Long) {
+        val streamUrl = currentStreamUrl
+        if (streamUrl == null || startMs < 0 || endMs <= startMs) {
+            viewModelScope.launch { _events.emit(PlayerUiEvent.Message("Select a valid clip range first")) }
+            return
+        }
+        if (_isExportingClip.value) return
+
+        _isExportingClip.value = true
+        viewModelScope.launch {
+            try {
+                val uri = clipExporter.exportClip(streamUrl, videoId, startMs, endMs)
+                _events.emit(
+                    if (uri != null) {
+                        PlayerUiEvent.Message("Clip saved to Movies/NourTubeClips")
+                    } else {
+                        PlayerUiEvent.Message("Failed to save clip")
+                    },
+                )
+            } finally {
+                _isExportingClip.value = false
             }
         }
     }

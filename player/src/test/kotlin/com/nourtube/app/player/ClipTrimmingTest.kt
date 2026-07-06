@@ -1,0 +1,137 @@
+package com.nourtube.app.player
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ClipTrimmingTest {
+
+    // ---- formatClipTimeLabel ----
+
+    @Test
+    fun `formats sub-minute duration as mm-colon-ss`() {
+        assertEquals("00:07", formatClipTimeLabel(7_000L))
+    }
+
+    @Test
+    fun `formats multi-minute duration correctly`() {
+        assertEquals("02:15", formatClipTimeLabel(135_000L))
+    }
+
+    @Test
+    fun `truncates partial seconds rather than rounding`() {
+        assertEquals("00:01", formatClipTimeLabel(1_999L))
+    }
+
+    @Test
+    fun `clamps negative values to zero`() {
+        assertEquals("00:00", formatClipTimeLabel(-5_000L))
+    }
+
+    @Test
+    fun `formats durations over an hour using accumulated minutes`() {
+        assertEquals("75:00", formatClipTimeLabel(75 * 60 * 1000L))
+    }
+
+    // ---- clipFileName ----
+
+    @Test
+    fun `combines sanitized title, time range and timestamp with an mp4 extension`() {
+        val result = clipFileName("big-buck-bunny", 135_000L, 220_000L, 1_700_000_000_000L)
+
+        assertEquals("big-buck-bunny_02-15_03-40_1700000000000.mp4", result)
+    }
+
+    @Test
+    fun `strips characters invalid in filenames`() {
+        val result = clipFileName("""My*Video?"<Title>|Part\1/2""", 0L, 1_000L, 42L)
+
+        assertEquals("My_Video___Title__Part_1_2_00-00_00-01_42.mp4", result)
+    }
+
+    @Test
+    fun `trims surrounding whitespace before sanitizing`() {
+        val result = clipFileName("  Spaced Title  ", 0L, 1_000L, 5L)
+
+        assertEquals("Spaced Title_00-00_00-01_5.mp4", result)
+    }
+
+    @Test
+    fun `falls back to a default name when the title is blank`() {
+        val result = clipFileName("   ", 0L, 1_000L, 123L)
+
+        assertEquals("clip_00-00_00-01_123.mp4", result)
+    }
+
+    @Test
+    fun `falls back to a default name when the title is empty`() {
+        val result = clipFileName("", 0L, 1_000L, 999L)
+
+        assertEquals("clip_00-00_00-01_999.mp4", result)
+    }
+
+    @Test
+    fun `truncates pathologically long titles to 200 characters`() {
+        val longTitle = "a".repeat(500)
+
+        val result = clipFileName(longTitle, 0L, 1_000L, 123L)
+
+        assertEquals("a".repeat(200) + "_00-00_00-01_123.mp4", result)
+    }
+
+    @Test
+    fun `preserves unicode characters in the title`() {
+        val result = clipFileName("日本語タイトル 🎬", 0L, 1_000L, 7L)
+
+        assertEquals("日本語タイトル 🎬_00-00_00-01_7.mp4", result)
+    }
+
+    // ---- isValidClipRange ----
+
+    @Test
+    fun `accepts a range strictly within duration`() {
+        assertTrue(isValidClipRange(startMs = 1_000L, endMs = 5_000L, durationMs = 10_000L))
+    }
+
+    @Test
+    fun `accepts a range ending exactly at duration`() {
+        assertTrue(isValidClipRange(startMs = 1_000L, endMs = 10_000L, durationMs = 10_000L))
+    }
+
+    @Test
+    fun `rejects start equal to end`() {
+        assertFalse(isValidClipRange(startMs = 5_000L, endMs = 5_000L, durationMs = 10_000L))
+    }
+
+    @Test
+    fun `rejects start after end`() {
+        assertFalse(isValidClipRange(startMs = 6_000L, endMs = 5_000L, durationMs = 10_000L))
+    }
+
+    @Test
+    fun `rejects end beyond duration`() {
+        assertFalse(isValidClipRange(startMs = 1_000L, endMs = 10_001L, durationMs = 10_000L))
+    }
+
+    @Test
+    fun `rejects a negative start`() {
+        assertFalse(isValidClipRange(startMs = -1L, endMs = 5_000L, durationMs = 10_000L))
+    }
+
+    @Test
+    fun `rejects a negative end`() {
+        assertFalse(isValidClipRange(startMs = 0L, endMs = -1L, durationMs = 10_000L))
+    }
+
+    @Test
+    fun `rejects a zero or negative duration`() {
+        assertFalse(isValidClipRange(startMs = 0L, endMs = 1_000L, durationMs = 0L))
+        assertFalse(isValidClipRange(startMs = 0L, endMs = 1_000L, durationMs = -1L))
+    }
+
+    @Test
+    fun `accepts start at zero`() {
+        assertTrue(isValidClipRange(startMs = 0L, endMs = 1_000L, durationMs = 10_000L))
+    }
+}

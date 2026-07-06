@@ -1,19 +1,27 @@
 package com.nourtube.app.player
 
 import android.view.SurfaceView
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,20 +29,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(viewModel: PlayerViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isExportingClip by viewModel.isExportingClip.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val frameCapture = remember { FrameCapture() }
     val screenshotSaver = remember { ScreenshotSaver(context.applicationContext) }
+    val clipExporter = remember { ClipExporter(context.applicationContext) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
 
     LaunchedEffect(Unit) {
@@ -56,6 +70,35 @@ fun PlayerScreen(viewModel: PlayerViewModel = hiltViewModel()) {
                 is PlayerUiState.Error -> Text(state.message)
 
                 is PlayerUiState.Ready -> {
+                    val connectedPlayer = viewModel.playerConnection.player
+                    // Duration isn't available from any metadata field in this data path — it's
+                    // read directly off the connected Player once playback reaches STATE_READY,
+                    // per the player's own clock rather than a value plumbed through Stream/
+                    // ContentSource.
+                    var durationMs by remember { mutableStateOf(0L) }
+                    var clipRange by remember { mutableStateOf(0f..0f) }
+
+                    DisposableEffect(connectedPlayer) {
+                        fun refreshDurationIfReady() {
+                            val duration = connectedPlayer?.duration ?: C.TIME_UNSET
+                            if (duration != C.TIME_UNSET && duration > 0L && duration != durationMs) {
+                                durationMs = duration
+                                clipRange = 0f..duration.toFloat()
+                            }
+                        }
+                        val listener = object : Player.Listener {
+                            override fun onPlaybackStateChanged(playbackState: Int) {
+                                if (playbackState == Player.STATE_READY) refreshDurationIfReady()
+                            }
+                        }
+                        connectedPlayer?.addListener(listener)
+                        // Covers the case where playback was already STATE_READY by the time this
+                        // effect attaches the listener (no onPlaybackStateChanged fires for a state
+                        // reached before the listener existed).
+                        if (connectedPlayer?.playbackState == Player.STATE_READY) refreshDurationIfReady()
+                        onDispose { connectedPlayer?.removeListener(listener) }
+                    }
+
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { androidContext ->
@@ -90,6 +133,50 @@ fun PlayerScreen(viewModel: PlayerViewModel = hiltViewModel()) {
                             .padding(16.dp),
                     ) {
                         Icon(Icons.Filled.CameraAlt, contentDescription = "Take screenshot")
+                    }
+
+                    if (durationMs > 0L) {
+                        val startMs = clipRange.start.toLong()
+                        val endMs = clipRange.endInclusive.toLong()
+
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(Color.Black.copy(alpha = 0.6f))
+                                .padding(16.dp),
+                        ) {
+                            Text(
+                                text = "${formatClipTimeLabel(startMs)} – ${formatClipTimeLabel(endMs)}",
+                                color = Color.White,
+                            )
+                            RangeSlider(
+                                value = clipRange,
+                                onValueChange = { clipRange = it },
+                                valueRange = 0f..durationMs.toFloat(),
+                            )
+                            Button(
+                                onClick = {
+                                    viewModel.downloadSegment(
+                                        clipExporter = clipExporter,
+                                        startMs = startMs,
+                                        endMs = endMs,
+                                    )
+                                },
+                                enabled = !isExportingClip && isValidClipRange(startMs, endMs, durationMs),
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            ) {
+                                if (isExportingClip) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Text("Download segment")
+                                }
+                            }
+                        }
                     }
                 }
             }
