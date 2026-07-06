@@ -14,13 +14,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.nourtube.app.core.ui.theme.NourTubeTheme
 import com.nourtube.app.feature.browse.BrowseScreen
 import com.nourtube.app.feature.downloads.DownloadsScreen
+import com.nourtube.app.player.PlayerScreen
 import com.nourtube.app.startup.StartupMessageDialog
 import com.nourtube.app.vip.ui.VipPaywallScreen
 import com.nourtube.app.vip.ui.VipSettingsScreen
@@ -29,6 +32,9 @@ private const val ROUTE_BROWSE = "browse"
 private const val ROUTE_DOWNLOADS = "downloads"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_PAYWALL = "paywall"
+private const val ROUTE_PLAYER = "player/{videoId}"
+
+private fun playerRoute(videoId: String) = "player/$videoId"
 
 @Composable
 fun NourTubeApp() {
@@ -42,12 +48,20 @@ fun NourTubeApp() {
                 startDestination = ROUTE_BROWSE,
                 modifier = Modifier.padding(padding),
             ) {
-                composable(ROUTE_BROWSE) { BrowseScreen() }
+                composable(ROUTE_BROWSE) {
+                    BrowseScreen(onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) })
+                }
                 composable(ROUTE_DOWNLOADS) {
                     DownloadsScreen(onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) })
                 }
                 composable(ROUTE_SETTINGS) { VipSettingsScreen() }
                 composable(ROUTE_PAYWALL) { VipPaywallScreen(onDone = { navController.popBackStack() }) }
+                composable(
+                    route = ROUTE_PLAYER,
+                    arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
+                ) {
+                    PlayerScreen()
+                }
             }
         }
         StartupMessageDialog()
