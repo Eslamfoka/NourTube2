@@ -22,7 +22,7 @@ class VipViewModel @Inject constructor(
 ) : ViewModel() {
 
     val entitlement: StateFlow<Entitlement> = entitlementRepository.observe()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, Entitlement.free())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Entitlement.free())
 
     private val _events = MutableSharedFlow<VipUiEvent>()
     val events: SharedFlow<VipUiEvent> = _events

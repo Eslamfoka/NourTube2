@@ -55,11 +55,13 @@ class VipViewModelTest {
         val repository = FakeEntitlementRepository(Entitlement.free())
         val viewModel = VipViewModel(repository, FakePurchaseProvider(PurchaseResult.Cancelled))
 
-        assertEquals(VipTier.FREE, viewModel.entitlement.value.tier)
+        viewModel.entitlement.test {
+            assertEquals(VipTier.FREE, awaitItem().tier)
 
-        repository.state.value = Entitlement.free().copy(tier = VipTier.VIP, source = EntitlementSource.PROMO_CODE)
+            repository.state.value = Entitlement.free().copy(tier = VipTier.VIP, source = EntitlementSource.PROMO_CODE)
 
-        assertEquals(VipTier.VIP, viewModel.entitlement.value.tier)
+            assertEquals(VipTier.VIP, awaitItem().tier)
+        }
     }
 
     @Test
