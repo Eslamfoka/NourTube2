@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -20,6 +21,7 @@ import androidx.navigation.compose.rememberNavController
 import com.nourtube.app.core.ui.theme.NourTubeTheme
 import com.nourtube.app.feature.browse.BrowseScreen
 import com.nourtube.app.feature.downloads.DownloadsScreen
+import com.nourtube.app.startup.StartupMessageDialog
 import com.nourtube.app.vip.ui.VipPaywallScreen
 import com.nourtube.app.vip.ui.VipSettingsScreen
 
@@ -48,28 +50,38 @@ fun NourTubeApp() {
                 composable(ROUTE_PAYWALL) { VipPaywallScreen(onDone = { navController.popBackStack() }) }
             }
         }
+        StartupMessageDialog()
     }
 }
 
 @Composable
 private fun NourTubeBottomBar(navController: NavHostController) {
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
+
+    fun navigateToTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     NavigationBar {
         NavigationBarItem(
             selected = currentRoute == ROUTE_BROWSE,
-            onClick = { navController.navigate(ROUTE_BROWSE) },
+            onClick = { navigateToTab(ROUTE_BROWSE) },
             icon = { Icon(Icons.Filled.Home, contentDescription = "Browse") },
             label = { Text("Browse") },
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_DOWNLOADS,
-            onClick = { navController.navigate(ROUTE_DOWNLOADS) },
+            onClick = { navigateToTab(ROUTE_DOWNLOADS) },
             icon = { Icon(Icons.Filled.CloudDownload, contentDescription = "Downloads") },
             label = { Text("Downloads") },
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_SETTINGS,
-            onClick = { navController.navigate(ROUTE_SETTINGS) },
+            onClick = { navigateToTab(ROUTE_SETTINGS) },
             icon = { Icon(Icons.Filled.Star, contentDescription = "VIP") },
             label = { Text("VIP") },
         )
