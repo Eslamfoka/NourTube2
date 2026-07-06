@@ -86,6 +86,19 @@ class PlayerViewModelTest {
         override fun pause() = Unit
     }
 
+    /** Simulates the real [PlayerConnection.connect] throwing, e.g. a MediaController session-connect failure. */
+    private class ThrowingConnectPlayerConnection : PlayerConnection {
+        override val isPlaying = MutableStateFlow(false)
+        override val player: Player? = null
+
+        override suspend fun connect() {
+            throw SecurityException("session connect failed")
+        }
+
+        override fun playStream(streamUrl: String, title: String) = Unit
+        override fun pause() = Unit
+    }
+
     private class FakeFeatureGate(private val unlocked: Boolean) : FeatureGate {
         override fun isUnlocked(feature: Feature): Boolean = unlocked
         override fun observeUnlocked(feature: Feature): Flow<Boolean> = MutableStateFlow(unlocked)
@@ -138,6 +151,18 @@ class PlayerViewModelTest {
         }
 
         assertNull(playerConnection.playedUrl)
+    }
+
+    @Test
+    fun `uiState becomes Error instead of crashing when playerConnection connect throws`() = runTest {
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleStream))
+        val playerConnection = ThrowingConnectPlayerConnection()
+        val viewModel = newViewModel(streamResolver = streamResolver, playerConnection = playerConnection)
+
+        viewModel.uiState.test {
+            val state = awaitItem()
+            assertTrue(state is PlayerUiState.Error)
+        }
     }
 
     @Test

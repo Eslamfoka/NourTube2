@@ -10,6 +10,7 @@ import com.nourtube.app.core.model.Feature
 import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.vip.api.FeatureGate
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -42,7 +43,19 @@ class PlayerViewModel @Inject constructor(
     /** One-off UI events (e.g. screenshot result messages) — collect from the Composable to show Snackbars. */
     val events: SharedFlow<PlayerUiEvent> = _events
 
-    /** Whether the user has unlocked background playback — exposed for a future UI affordance. */
+    /**
+     * Whether the user has unlocked background playback.
+     *
+     * Not yet enforced anywhere: background playback already works for every user (VIP or not)
+     * once [PlaybackService] keeps the [androidx.media3.session.MediaSession] alive after the UI
+     * backgrounds — nothing currently reads this flag to pause or restrict playback for users who
+     * haven't unlocked [Feature.BACKGROUND_PLAYBACK]. This is exposed for a future UI affordance/
+     * enforcement pass; until that lands it is dead plumbing on purpose, the same as
+     * [Feature.NO_ADS], [Feature.POPUP_PLAYER] and [Feature.HD_DOWNLOADS] — all defined in
+     * [Feature] and granted to VIPs by `VipRules.featuresFor`, but none of them (other than
+     * [Feature.DOWNLOADS], which [isDownloadsUnlocked] does gate on) are actually consumed by any
+     * feature code yet.
+     */
     val isBackgroundPlaybackUnlocked: StateFlow<Boolean> = featureGate
         .observeUnlocked(Feature.BACKGROUND_PLAYBACK)
         .stateIn(viewModelScope, SharingStarted.Eagerly, featureGate.isUnlocked(Feature.BACKGROUND_PLAYBACK))
@@ -70,7 +83,21 @@ class PlayerViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            playerConnection.connect()
+            // playerConnection.connect() (MediaController.Builder(...).buildAsync().await() in the
+            // real implementation) can fail — session-connect failure, OEM restriction, security
+            // exception — and viewModelScope has no installed CoroutineExceptionHandler, so an
+            // uncaught throw here would crash the process. Caught the same way ClipExporter.
+            // exportClip guards its own suspending work: rethrow CancellationException so structured
+            // concurrency still sees cancellation, but turn any real failure into the same Error
+            // state the stream-resolution failure path below already uses.
+            try {
+                playerConnection.connect()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.value = PlayerUiState.Error("Couldn't connect to the player")
+                return@launch
+            }
             when (val result = streamResolver.resolveStream(videoId)) {
                 is AppResult.Success -> {
                     currentStreamUrl = result.value.streamUrl

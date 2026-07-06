@@ -34,7 +34,21 @@ class MediaControllerPlayerConnection @Inject constructor(
     override suspend fun connect() {
         if (controller != null) return
         val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val newController = MediaController.Builder(context, sessionToken).buildAsync().await()
+        val newController = MediaController.Builder(context, sessionToken)
+            .setListener(object : MediaController.Listener {
+                // Without this, a disconnected session (PlaybackService stopped/killed, or the
+                // session otherwise torn down) would leave `controller` pointing at a dead
+                // MediaController forever: connect()'s early-return above only rebuilds when
+                // `controller == null`, so a subsequent connect() call would be a permanent no-op.
+                // Clearing the cache here lets the next connect() actually establish a fresh
+                // connection instead.
+                override fun onDisconnected(controller: MediaController) {
+                    this@MediaControllerPlayerConnection.controller = null
+                    _isPlaying.value = false
+                }
+            })
+            .buildAsync()
+            .await()
         newController.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
