@@ -18,6 +18,7 @@ android {
 
 dependencies {
     implementation(project(":core-model"))
+    implementation(project(":core-common"))
     implementation(project(":extractor-api"))
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
