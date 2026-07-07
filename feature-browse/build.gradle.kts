@@ -32,6 +32,12 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    // Real thumbnail loading for the Browse list; coil-network-okhttp provides the actual
+    // http(s) fetch engine -- coil-compose alone only wires up the `AsyncImage` composable and
+    // in-memory/disk caching, not network fetching (Coil 3.x moved networking to a separate,
+    // swappable artifact).
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }
