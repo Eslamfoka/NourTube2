@@ -31,4 +31,6 @@ include(
     ":vip-impl",
     ":vip-billing",
     ":vip-ui",
+    ":library-api",
+    ":library-impl",
 )

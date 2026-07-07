@@ -1,0 +1,54 @@
+package com.nourtube.app.library.api
+
+import com.nourtube.app.core.model.Video
+import kotlinx.coroutines.flow.Flow
+
+interface ProfileRepository {
+    val profile: Flow<UserProfile?>            // null => onboarding not completed
+    suspend fun save(profile: UserProfile)
+}
+
+interface SubscriptionsRepository {
+    val subscriptions: Flow<List<SubscribedChannel>>   // newest-subscribed first
+    suspend fun subscribe(channel: SubscribedChannel)  // idempotent by channelId
+    suspend fun unsubscribe(channelId: String)
+    fun isSubscribed(channelId: String): Flow<Boolean>
+}
+
+interface WatchHistoryRepository {
+    val history: Flow<List<HistoryEntry>>      // newest first, capped at 500
+    suspend fun record(video: Video, watchedAtMillis: Long) // re-watch moves entry to front
+    suspend fun clear()
+}
+
+interface VideoListRepository {
+    val videos: Flow<List<Video>>              // newest-added first
+    suspend fun add(video: Video)              // idempotent by video.id
+    suspend fun remove(videoId: String)
+    fun contains(videoId: String): Flow<Boolean>
+}
+
+interface WatchLaterRepository : VideoListRepository
+
+interface LikedVideosRepository : VideoListRepository
+
+interface PlaylistsRepository {
+    val playlists: Flow<List<Playlist>>
+    suspend fun create(name: String): String   // returns new playlist id (UUID string)
+    suspend fun rename(id: String, name: String)
+    suspend fun delete(id: String)
+    suspend fun addVideo(playlistId: String, video: Video)      // idempotent
+    suspend fun removeVideo(playlistId: String, videoId: String)
+}
+
+interface HiddenContentRepository {
+    val hiddenVideoIds: Flow<Set<String>>
+    val hiddenChannelIds: Flow<Set<String>>
+    suspend fun hideVideo(videoId: String)
+    suspend fun hideChannel(channelId: String)
+}
+
+interface InboxStateRepository {
+    val lastOpenedMillis: Flow<Long>           // 0 default
+    suspend fun markOpened(nowMillis: Long)
+}

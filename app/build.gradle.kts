@@ -44,6 +44,8 @@ dependencies {
     implementation(project(":vip-impl"))
     implementation(project(":vip-billing"))
     implementation(project(":vip-ui"))
+    implementation(project(":library-api"))
+    implementation(project(":library-impl"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.android.material)
