@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nourtube.app.core.model.Video
+import java.util.Locale
 
 /**
  * Applies [VideoCard]'s tap (open video) and long-press (open options sheet) gestures.
@@ -144,6 +145,15 @@ private fun videoCardSubtitle(video: Video): String {
  *   e.g. `3_400_000` -> "3.4M", `12_000_000` -> "12M".
  * - `>= 1_000_000_000`: billions, same one-decimal-trimmed rule, e.g. `1_500_000_000` -> "1.5B".
  *
+ * Promotion rule: the millions branch rounds to one decimal place, so a value that *rounds up* to
+ * 1000 or more of the current unit is promoted to the next unit instead of being rendered
+ * out-of-range -- e.g. `999_999_999` rounds to "1000.0" million, so it's rendered as "1B" rather
+ * than "1000M". (The thousands branch above uses integer division/truncation, not rounding, so it
+ * can never overflow into "1000K" the same way; no equivalent promotion is needed there.)
+ *
+ * All formatting uses [Locale.ROOT] so the decimal separator is always "." regardless of the
+ * JVM's default locale (some locales render decimals with "," instead).
+ *
  * Negative values are clamped to zero (defensive; NewPipeExtractor should never report a negative
  * view count, but nothing upstream of this formatter guards against it).
  */
@@ -152,9 +162,24 @@ fun formatViewCount(count: Long): String {
     return when {
         clamped < 1_000L -> clamped.toString()
         clamped < 1_000_000L -> "${clamped / 1_000L}K"
-        clamped < 1_000_000_000L -> "${trimTrailingPointZero(clamped / 1_000_000.0)}M"
+        clamped < 1_000_000_000L -> formatMillionsOrPromoteToBillions(clamped)
         else -> "${trimTrailingPointZero(clamped / 1_000_000_000.0)}B"
     }
 }
 
-private fun trimTrailingPointZero(value: Double): String = "%.1f".format(value).removeSuffix(".0")
+/**
+ * Formats [clamped] (always `< 1_000_000_000`) as millions, unless rounding to one decimal place
+ * pushes it up to 1000 or more of that unit, in which case it's promoted to billions instead --
+ * see the promotion rule in [formatViewCount]'s KDoc.
+ */
+private fun formatMillionsOrPromoteToBillions(clamped: Long): String {
+    val roundedMillions = "%.1f".format(Locale.ROOT, clamped / 1_000_000.0)
+    return if (roundedMillions.toDouble() >= 1000.0) {
+        "${trimTrailingPointZero(clamped / 1_000_000_000.0)}B"
+    } else {
+        "${roundedMillions.removeSuffix(".0")}M"
+    }
+}
+
+private fun trimTrailingPointZero(value: Double): String =
+    "%.1f".format(Locale.ROOT, value).removeSuffix(".0")

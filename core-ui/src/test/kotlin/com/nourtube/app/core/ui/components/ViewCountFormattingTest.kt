@@ -1,5 +1,6 @@
 package com.nourtube.app.core.ui.components
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -63,5 +64,33 @@ class ViewCountFormattingTest {
     @Test
     fun `clamps negative values to zero`() {
         assertEquals("0", formatViewCount(-5))
+    }
+
+    @Test
+    fun `does not round a value just under one million up to 1000K at the K-M boundary`() {
+        assertEquals("999K", formatViewCount(999_999))
+    }
+
+    @Test
+    fun `promotes a value that rounds up to 1000M at the M-B boundary to 1B`() {
+        assertEquals("1B", formatViewCount(999_950_000))
+    }
+
+    @Test
+    fun `promotes a value just under one billion that rounds up to 1000M to 1B`() {
+        assertEquals("1B", formatViewCount(999_999_999))
+    }
+
+    @Test
+    fun `formats with a period decimal separator regardless of the default locale`() {
+        val previousDefault = Locale.getDefault()
+        Locale.setDefault(Locale.GERMANY)
+        try {
+            val result = formatViewCount(3_400_000)
+            assertEquals("3.4M", result)
+            assertEquals(-1, result.indexOf(','))
+        } finally {
+            Locale.setDefault(previousDefault)
+        }
     }
 }
