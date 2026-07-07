@@ -10,6 +10,7 @@ android {
     compileSdk = 34
     defaultConfig { minSdk = 26 }
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -22,6 +23,11 @@ dependencies {
     implementation(project(":extractor-api"))
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    implementation(libs.newpipe.extractor)
+    implementation(libs.squareup.okhttp)
+    // NewPipeExtractor requires core library desugaring on minSdk < 33; the "_nio" artifact adds
+    // java.nio API desugaring on top of the base set, which NewPipeExtractor also relies on.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

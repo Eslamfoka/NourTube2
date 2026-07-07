@@ -14,9 +14,9 @@ abstract class ExtractorImplModule {
 
     @Binds
     @Singleton
-    abstract fun bindContentSource(impl: FakeContentSource): ContentSource
+    abstract fun bindContentSource(impl: NewPipeContentSource): ContentSource
 
     @Binds
     @Singleton
-    abstract fun bindStreamResolver(impl: FakeStreamResolver): StreamResolver
+    abstract fun bindStreamResolver(impl: NewPipeStreamResolver): StreamResolver
 }

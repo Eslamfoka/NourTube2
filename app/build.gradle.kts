@@ -21,6 +21,10 @@ android {
         release { isMinifyEnabled = false }
     }
     compileOptions {
+        // :extractor-impl enables core library desugaring (required by NewPipeExtractor on
+        // minSdk < 33); AGP requires every module that consumes a desugaring-enabled library to
+        // also enable it, or :app:checkDebugAarMetadata fails the build outright.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -63,4 +67,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
+
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }
