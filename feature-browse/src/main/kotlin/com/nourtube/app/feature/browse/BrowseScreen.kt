@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.nourtube.app.core.ui.components.formatVideoDuration
 
 @Composable
 fun BrowseScreen(viewModel: BrowseViewModel = hiltViewModel(), onVideoClick: (String) -> Unit) {

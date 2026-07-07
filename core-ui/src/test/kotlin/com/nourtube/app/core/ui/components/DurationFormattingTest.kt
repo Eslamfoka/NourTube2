@@ -1,4 +1,4 @@
-package com.nourtube.app.feature.browse
+package com.nourtube.app.core.ui.components
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
