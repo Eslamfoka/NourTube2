@@ -108,6 +108,39 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `a second search cancels a slower in-flight first search so its result cannot overwrite the newer one`() = runTest {
+        val firstCallStarted = CompletableDeferred<Unit>()
+        var callCount = 0
+        val resultA = listOf(Video("a", "Result A", "Channel", "", 100))
+        val resultB = listOf(Video("b", "Result B", "Channel", "", 200))
+        val source = FakeContentSource(onSearch = {
+            callCount++
+            if (callCount == 1) {
+                // First call: hangs until the test releases it, simulating a slow request.
+                firstCallStarted.await()
+                AppResult.Success(resultA)
+            } else {
+                // Second call: resolves immediately, simulating a faster, more recent request.
+                AppResult.Success(resultB)
+            }
+        })
+        val viewModel = SearchViewModel(source)
+
+        viewModel.onQueryChange("slow query")
+        viewModel.search()
+
+        viewModel.onQueryChange("fast query")
+        viewModel.search()
+
+        assertEquals(SearchUiState.Success(resultB), viewModel.results.value)
+
+        // Letting the slow first request finish must NOT clobber the newer result.
+        firstCallStarted.complete(Unit)
+
+        assertEquals(SearchUiState.Success(resultB), viewModel.results.value)
+    }
+
+    @Test
     fun `search trims surrounding whitespace before calling the source`() = runTest {
         var receivedQuery: String? = null
         val viewModel = SearchViewModel(
