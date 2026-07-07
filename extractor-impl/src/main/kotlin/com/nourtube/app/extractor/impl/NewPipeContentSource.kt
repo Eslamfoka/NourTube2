@@ -2,6 +2,8 @@ package com.nourtube.app.extractor.impl
 
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.model.Channel
+import com.nourtube.app.core.model.ChannelContent
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
 import kotlinx.coroutines.Dispatchers
@@ -10,6 +12,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.StreamingService
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeTrendingGamingVideosLinkHandlerFactory
@@ -76,6 +81,18 @@ class NewPipeContentSource @Inject constructor(
         }
     }
 
+    /**
+     * Fetches YouTube's music trending kiosk on its own -- the same category [fetchHome] merges in
+     * alongside gaming/movies/podcasts, but surfaced here as a dedicated feed for a "Music" tab.
+     */
+    override suspend fun fetchMusic(): AppResult<List<Video>> = withContext(Dispatchers.IO) {
+        val service = ServiceList.YouTube
+        fetchKiosk(service, YoutubeTrendingMusicLinkHandlerFactory.KIOSK_ID).fold(
+            onSuccess = { AppResult.Success(it) },
+            onFailure = { AppResult.Failure(AppError("Failed to fetch music feed", it)) },
+        )
+    }
+
     override suspend fun search(query: String): AppResult<List<Video>> = withContext(Dispatchers.IO) {
         try {
             val service = ServiceList.YouTube
@@ -89,6 +106,48 @@ class NewPipeContentSource @Inject constructor(
             AppResult.Failure(AppError("Search failed for query=\"$query\"", e))
         } catch (e: ExtractionException) {
             AppResult.Failure(AppError("Search failed for query=\"$query\"", e))
+        }
+    }
+
+    /**
+     * Fetches a channel's own metadata (name, avatar) plus its "Videos" tab, per the channel-id
+     * convention: [channelId] is the canonical channel URL NewPipeExtractor returns elsewhere (e.g.
+     * `StreamInfoItem.uploaderUrl`), not a bare channel id.
+     *
+     * A channel that has no "Videos" tab at all (verified against [ChannelTabs.VIDEOS] in
+     * [ChannelInfo.getTabs]) degrades to an empty video list rather than a failure -- the channel
+     * itself still resolved fine, it just has nothing NewPipeExtractor's `Video` model can show.
+     */
+    override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> = withContext(Dispatchers.IO) {
+        try {
+            val service = ServiceList.YouTube
+            val info = ChannelInfo.getInfo(service, channelId)
+            // info.name is a Java-interop platform type -- see the class-level nullability note on
+            // toVideo()'s handling of item.name for why this can't be trusted non-null.
+            val name = info.name ?: return@withContext AppResult.Failure(
+                AppError("Channel has no name for channelId=\"$channelId\""),
+            )
+            val channel = Channel(
+                id = channelId,
+                name = name,
+                avatarUrl = bestThumbnailUrl(info.avatars ?: emptyList()),
+            )
+            val videosTab = (info.tabs ?: emptyList()).firstOrNull { tab ->
+                tab.contentFilters?.contains(ChannelTabs.VIDEOS) == true
+            }
+            val videos = if (videosTab == null) {
+                emptyList()
+            } else {
+                val tabInfo = ChannelTabInfo.getInfo(service, videosTab)
+                (tabInfo.relatedItems ?: emptyList())
+                    .filterIsInstance<StreamInfoItem>()
+                    .mapNotNull(::toVideo)
+            }
+            AppResult.Success(ChannelContent(channel, videos))
+        } catch (e: IOException) {
+            AppResult.Failure(AppError("Failed to fetch channel channelId=\"$channelId\"", e))
+        } catch (e: ExtractionException) {
+            AppResult.Failure(AppError("Failed to fetch channel channelId=\"$channelId\"", e))
         }
     }
 
@@ -128,6 +187,14 @@ class NewPipeContentSource @Inject constructor(
             // NewPipeExtractor reports -1 for unknown/livestream durations; floor to 0 so it never
             // renders as a negative time now that BrowseScreen shows a mm:ss duration label.
             durationSeconds = item.duration.toInt().coerceAtLeast(0),
+            // Every getter below is a Java-interop platform type -- nullable-safe per the class-level
+            // rationale on item.name above, even where NewPipeExtractor's own field is non-null by
+            // convention in practice.
+            channelId = item.uploaderUrl,
+            channelAvatarUrl = bestThumbnailUrl(item.uploaderAvatars ?: emptyList()),
+            viewCount = item.viewCount.takeIf { it >= 0 },
+            uploadedText = item.textualUploadDate,
+            uploadedAtMillis = uploadedAtMillis(item.uploadDate),
         )
     }
 }

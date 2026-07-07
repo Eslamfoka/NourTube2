@@ -12,6 +12,7 @@ internal object VipRules {
             Feature.POPUP_PLAYER,
             Feature.DOWNLOADS,
             Feature.HD_DOWNLOADS,
+            Feature.SCREEN_RECORD,
         )
     }
 }

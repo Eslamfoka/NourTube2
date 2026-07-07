@@ -2,6 +2,7 @@ package com.nourtube.app.feature.browse
 
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.model.ChannelContent
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,10 @@ class BrowseViewModelTest {
 
     private class FakeContentSource(private val result: AppResult<List<Video>>) : ContentSource {
         override suspend fun fetchHome(): AppResult<List<Video>> = result
+        override suspend fun fetchMusic(): AppResult<List<Video>> = AppResult.Success(emptyList())
         override suspend fun search(query: String): AppResult<List<Video>> = AppResult.Success(emptyList())
+        override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> =
+            AppResult.Failure(AppError("not supported in this fake"))
     }
 
     @Before

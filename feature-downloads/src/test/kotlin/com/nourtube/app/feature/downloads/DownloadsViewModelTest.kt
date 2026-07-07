@@ -3,6 +3,7 @@ package com.nourtube.app.feature.downloads
 import app.cash.turbine.test
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.model.ChannelContent
 import com.nourtube.app.core.model.Feature
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
@@ -44,7 +45,10 @@ class DownloadsViewModelTest {
 
     private class FakeContentSource(private val result: AppResult<List<Video>>) : ContentSource {
         override suspend fun fetchHome(): AppResult<List<Video>> = result
+        override suspend fun fetchMusic(): AppResult<List<Video>> = result
         override suspend fun search(query: String): AppResult<List<Video>> = result
+        override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> =
+            AppResult.Failure(AppError("not supported in this fake"))
     }
 
     private class FakeDownloadManager : DownloadManager {
