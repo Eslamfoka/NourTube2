@@ -1,17 +1,24 @@
 package com.nourtube.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,65 +30,140 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.nourtube.app.core.ui.components.NourTubeTopBar
 import com.nourtube.app.core.ui.theme.NourTubeTheme
 import com.nourtube.app.feature.browse.BrowseScreen
+import com.nourtube.app.feature.browse.SearchScreen
 import com.nourtube.app.feature.downloads.DownloadsScreen
+import com.nourtube.app.library.api.UserProfile
+import com.nourtube.app.onboarding.OnboardingScreen
 import com.nourtube.app.player.PlayerScreen
 import com.nourtube.app.startup.StartupMessageDialog
 import com.nourtube.app.vip.ui.VipPaywallScreen
 import com.nourtube.app.vip.ui.VipSettingsScreen
 
-private const val ROUTE_BROWSE = "browse"
+private const val ROUTE_HOME = "home"
+private const val ROUTE_MUSIC = "music"
+private const val ROUTE_SUBSCRIPTIONS = "subscriptions"
+private const val ROUTE_LIBRARY = "library"
+private const val ROUTE_SEARCH = "search"
+private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_DOWNLOADS = "downloads"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_PAYWALL = "paywall"
 private const val ROUTE_PLAYER = "player/{videoId}"
+
+/** The 4 bottom-nav tab routes; the app-level top bar is shown only while one of these is current. */
+private val TAB_ROUTES = setOf(ROUTE_HOME, ROUTE_MUSIC, ROUTE_SUBSCRIPTIONS, ROUTE_LIBRARY)
 
 private fun playerRoute(videoId: String) = "player/$videoId"
 
 @Composable
 fun NourTubeApp() {
     NourTubeTheme {
-        val navController = rememberNavController()
-        Scaffold(
-            bottomBar = { NourTubeBottomBar(navController) },
-        ) { padding ->
-            NavHost(
-                navController = navController,
-                startDestination = ROUTE_BROWSE,
-                modifier = Modifier.padding(padding),
-            ) {
-                composable(ROUTE_BROWSE) {
-                    BrowseScreen(onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) })
-                }
-                composable(ROUTE_DOWNLOADS) {
-                    DownloadsScreen(onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) })
-                }
-                composable(ROUTE_SETTINGS) { VipSettingsScreen() }
-                composable(ROUTE_PAYWALL) { VipPaywallScreen(onDone = { navController.popBackStack() }) }
-                composable(
-                    route = ROUTE_PLAYER,
-                    arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
-                ) { backStackEntry ->
-                    val videoId = backStackEntry.arguments?.getString("videoId")
-                    val bridge: PlayerDownloadBridge = hiltViewModel()
-                    val isDownloadingFullVideo by bridge.isDownloadingFullVideo.collectAsStateWithLifecycle()
-                    PlayerScreen(
-                        isDownloadingFullVideo = isDownloadingFullVideo,
-                        onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },
-                        onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) },
-                    )
-                }
-            }
+        val appShellViewModel: AppShellViewModel = hiltViewModel()
+        val profile by appShellViewModel.profile.collectAsStateWithLifecycle()
+        val loaded by appShellViewModel.loaded.collectAsStateWithLifecycle()
+
+        when {
+            // DataStore's first read hasn't landed yet -- render nothing rather than guessing,
+            // so onboarding never flashes for a returning, already-signed-in user.
+            !loaded -> Unit
+            profile == null -> OnboardingScreen()
+            else -> NourTubeScaffold(profile = profile)
         }
         StartupMessageDialog()
     }
 }
 
 @Composable
-private fun NourTubeBottomBar(navController: NavHostController) {
+private fun NourTubeScaffold(profile: UserProfile?) {
+    val navController = rememberNavController()
+    var showAccountSheet by remember { mutableStateOf(false) }
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
 
+    Scaffold(
+        topBar = {
+            if (currentRoute in TAB_ROUTES) {
+                NourTubeTopBar(
+                    profileInitial = profile?.displayName?.firstOrNull()?.uppercaseChar()?.toString() ?: "N",
+                    showUnseenDot = false,
+                    onNotificationsClick = { navController.navigate(ROUTE_NOTIFICATIONS) },
+                    onSearchClick = { navController.navigate(ROUTE_SEARCH) },
+                    onAccountClick = { showAccountSheet = true },
+                )
+            }
+        },
+        bottomBar = { NourTubeBottomBar(navController, currentRoute) },
+    ) { padding ->
+        NavHost(
+            navController = navController,
+            startDestination = ROUTE_HOME,
+            modifier = Modifier.padding(padding),
+        ) {
+            composable(ROUTE_HOME) {
+                BrowseScreen(onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) })
+            }
+            // Tasks 6-9 replace these with the real Music/Subscriptions/Library/Notifications
+            // screens; this task only needs the app to compile, navigate, and run.
+            composable(ROUTE_MUSIC) { ComingSoonScreen() }
+            composable(ROUTE_SUBSCRIPTIONS) { ComingSoonScreen() }
+            composable(ROUTE_LIBRARY) { ComingSoonScreen() }
+            composable(ROUTE_NOTIFICATIONS) { ComingSoonScreen() }
+            composable(ROUTE_SEARCH) {
+                SearchScreen(
+                    onBackClick = { navController.popBackStack() },
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                )
+            }
+            composable(ROUTE_DOWNLOADS) {
+                DownloadsScreen(onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) })
+            }
+            composable(ROUTE_SETTINGS) { VipSettingsScreen() }
+            composable(ROUTE_PAYWALL) { VipPaywallScreen(onDone = { navController.popBackStack() }) }
+            composable(
+                route = ROUTE_PLAYER,
+                arguments = listOf(navArgument("videoId") { type = NavType.StringType }),
+            ) { backStackEntry ->
+                val videoId = backStackEntry.arguments?.getString("videoId")
+                val bridge: PlayerDownloadBridge = hiltViewModel()
+                val isDownloadingFullVideo by bridge.isDownloadingFullVideo.collectAsStateWithLifecycle()
+                PlayerScreen(
+                    isDownloadingFullVideo = isDownloadingFullVideo,
+                    onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },
+                    onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) },
+                )
+            }
+        }
+    }
+
+    if (showAccountSheet) {
+        AccountSheet(
+            profile = profile,
+            onVipSettingsClick = {
+                showAccountSheet = false
+                navController.navigate(ROUTE_SETTINGS)
+            },
+            onDownloadsClick = {
+                showAccountSheet = false
+                navController.navigate(ROUTE_DOWNLOADS)
+            },
+            onDismiss = { showAccountSheet = false },
+        )
+    }
+}
+
+/** Placeholder for tab/notification routes not yet implemented (Tasks 6-9 replace this). */
+@Composable
+private fun ComingSoonScreen() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text("Loading soon…")
+    }
+}
+
+@Composable
+private fun NourTubeBottomBar(navController: NavHostController, currentRoute: String?) {
     fun navigateToTab(route: String) {
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -92,22 +174,28 @@ private fun NourTubeBottomBar(navController: NavHostController) {
 
     NavigationBar {
         NavigationBarItem(
-            selected = currentRoute == ROUTE_BROWSE,
-            onClick = { navigateToTab(ROUTE_BROWSE) },
-            icon = { Icon(Icons.Filled.Home, contentDescription = "Browse") },
-            label = { Text("Browse") },
+            selected = currentRoute == ROUTE_HOME,
+            onClick = { navigateToTab(ROUTE_HOME) },
+            icon = { Icon(Icons.Filled.Home, contentDescription = "Home") },
+            label = { Text("Home") },
         )
         NavigationBarItem(
-            selected = currentRoute == ROUTE_DOWNLOADS,
-            onClick = { navigateToTab(ROUTE_DOWNLOADS) },
-            icon = { Icon(Icons.Filled.CloudDownload, contentDescription = "Downloads") },
-            label = { Text("Downloads") },
+            selected = currentRoute == ROUTE_MUSIC,
+            onClick = { navigateToTab(ROUTE_MUSIC) },
+            icon = { Icon(Icons.Filled.MusicNote, contentDescription = "Music") },
+            label = { Text("Music") },
         )
         NavigationBarItem(
-            selected = currentRoute == ROUTE_SETTINGS,
-            onClick = { navigateToTab(ROUTE_SETTINGS) },
-            icon = { Icon(Icons.Filled.Star, contentDescription = "VIP") },
-            label = { Text("VIP") },
+            selected = currentRoute == ROUTE_SUBSCRIPTIONS,
+            onClick = { navigateToTab(ROUTE_SUBSCRIPTIONS) },
+            icon = { Icon(Icons.Filled.Subscriptions, contentDescription = "Subscriptions") },
+            label = { Text("Subscriptions") },
+        )
+        NavigationBarItem(
+            selected = currentRoute == ROUTE_LIBRARY,
+            onClick = { navigateToTab(ROUTE_LIBRARY) },
+            icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = "Library") },
+            label = { Text("Library") },
         )
     }
 }

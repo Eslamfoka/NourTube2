@@ -32,6 +32,9 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    // SearchScreen's back arrow; the base material3 artifact doesn't bundle an icon pack (see
+    // core-ui's/player's build.gradle.kts for the same dependency, added for the same reason).
+    implementation(libs.compose.material.icons.extended)
     // Real thumbnail loading for the Browse list; coil-network-okhttp provides the actual
     // http(s) fetch engine -- coil-compose alone only wires up the `AsyncImage` composable and
     // in-memory/disk caching, not network fetching (Coil 3.x moved networking to a separate,
