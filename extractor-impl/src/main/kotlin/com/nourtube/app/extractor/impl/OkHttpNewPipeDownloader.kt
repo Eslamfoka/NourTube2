@@ -7,6 +7,7 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Response as NewPipeResponse
 import okhttp3.Request as OkHttpRequest
 import org.schabi.newpipe.extractor.downloader.Request as NewPipeRequest
+import java.io.IOException
 
 /**
  * NewPipeExtractor's HTTP abstraction (`org.schabi.newpipe.extractor.downloader.Downloader`,
@@ -24,7 +25,17 @@ internal class OkHttpNewPipeDownloader(
     override fun execute(request: NewPipeRequest): NewPipeResponse {
         val contentType = request.headers()["Content-Type"]?.firstOrNull()?.toMediaTypeOrNull()
 
-        val okHttpRequestBuilder = OkHttpRequest.Builder().url(request.url())
+        // OkHttp's Builder.url() throws an unchecked IllegalArgumentException on a malformed URL.
+        // That's neither IOException nor ExtractionException, so it would escape the callers'
+        // (NewPipeContentSource / NewPipeStreamResolver) catch blocks and crash. Convert it to
+        // IOException -- which Downloader.execute() already declares and those callers already
+        // catch -- so a bad URL (e.g. from a response shape NewPipeExtractor hasn't caught up to)
+        // degrades to an AppResult.Failure instead.
+        val okHttpRequestBuilder = try {
+            OkHttpRequest.Builder().url(request.url())
+        } catch (e: IllegalArgumentException) {
+            throw IOException("Malformed request URL: ${request.url()}", e)
+        }
         when (request.httpMethod().uppercase()) {
             "GET" -> okHttpRequestBuilder.get()
             "HEAD" -> okHttpRequestBuilder.head()
