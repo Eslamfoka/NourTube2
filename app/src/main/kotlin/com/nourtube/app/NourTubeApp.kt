@@ -10,6 +10,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -103,6 +105,8 @@ private fun NourTubeScaffold(profile: UserProfile?) {
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
     val inboxViewModel: InboxViewModel = hiltViewModel()
     val showUnseenDot by inboxViewModel.showUnseenDot.collectAsStateWithLifecycle()
+    val videoActionsViewModel: VideoActionsViewModel = hiltViewModel()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     Scaffold(
         topBar = {
@@ -117,6 +121,7 @@ private fun NourTubeScaffold(profile: UserProfile?) {
             }
         },
         bottomBar = { NourTubeBottomBar(navController, currentRoute) },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         NavHost(
             navController = navController,
@@ -126,20 +131,20 @@ private fun NourTubeScaffold(profile: UserProfile?) {
             composable(ROUTE_HOME) {
                 BrowseScreen(
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
-                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onVideoOptions = videoActionsViewModel::open,
                 )
             }
             composable(ROUTE_MUSIC) {
                 MusicScreen(
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
-                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onVideoOptions = videoActionsViewModel::open,
                 )
             }
             composable(ROUTE_SUBSCRIPTIONS) {
                 SubscriptionsScreen(
                     onChannelClick = { channelId -> navController.navigate(channelRoute(channelId)) },
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
-                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onVideoOptions = videoActionsViewModel::open,
                 )
             }
             composable(
@@ -148,7 +153,7 @@ private fun NourTubeScaffold(profile: UserProfile?) {
             ) {
                 ChannelScreen(
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
-                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
                 )
             }
@@ -166,21 +171,21 @@ private fun NourTubeScaffold(profile: UserProfile?) {
             composable(ROUTE_HISTORY) {
                 HistoryScreen(
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
-                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
                 )
             }
             composable(ROUTE_WATCH_LATER) {
                 WatchLaterScreen(
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
-                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
                 )
             }
             composable(ROUTE_LIKED) {
                 LikedScreen(
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
-                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
                 )
             }
@@ -196,7 +201,7 @@ private fun NourTubeScaffold(profile: UserProfile?) {
             ) {
                 PlaylistDetailScreen(
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
-                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
                 )
             }
@@ -210,7 +215,7 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                 SearchScreen(
                     onBackClick = { navController.popBackStack() },
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
-                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onVideoOptions = videoActionsViewModel::open,
                 )
             }
             composable(ROUTE_DOWNLOADS) {
@@ -248,6 +253,17 @@ private fun NourTubeScaffold(profile: UserProfile?) {
             onDismiss = { showAccountSheet = false },
         )
     }
+
+    // Global per-video options sheet -- every screen's onVideoOptions above opens it via
+    // videoActionsViewModel::open; "Play" from the sheet is the one onVideoClick-adjacent path
+    // that records watch history (see VideoActionsViewModel's class doc for why direct VideoCard
+    // taps below don't also record it).
+    VideoOptionsHost(
+        snackbarHostState = snackbarHostState,
+        onNavigateToPlayer = { videoId -> navController.navigate(playerRoute(videoId)) },
+        onPaywall = { navController.navigate(ROUTE_PAYWALL) },
+        viewModel = videoActionsViewModel,
+    )
 }
 
 @Composable

@@ -1,0 +1,264 @@
+package com.nourtube.app
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.NotInterested
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.Unsubscribe
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.WatchLater
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nourtube.app.core.model.Feature
+import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.ui.components.VideoOption
+import com.nourtube.app.feature.downloads.DownloadManager
+import com.nourtube.app.library.api.HiddenContentRepository
+import com.nourtube.app.library.api.LikedVideosRepository
+import com.nourtube.app.library.api.Playlist
+import com.nourtube.app.library.api.PlaylistsRepository
+import com.nourtube.app.library.api.SubscribedChannel
+import com.nourtube.app.library.api.SubscriptionsRepository
+import com.nourtube.app.library.api.WatchHistoryRepository
+import com.nourtube.app.library.api.WatchLaterRepository
+import com.nourtube.app.vip.api.FeatureGate
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * One-shot events [VideoOptionsHost] reacts to, as opposed to the continuously-rendered
+ * [VideoActionsViewModel.activeVideo]/[VideoActionsViewModel.options] state.
+ */
+sealed class VideoActionEvent {
+    data class NavigateToPlayer(val videoId: String) : VideoActionEvent()
+    data class ShowSnackbar(val message: String) : VideoActionEvent()
+    data class ShowPlaylistPicker(val video: Video) : VideoActionEvent()
+    data object RequirePaywall : VideoActionEvent()
+}
+
+/**
+ * Backs the global per-video options bottom sheet ([VideoOptionsHost]), hosted once at the
+ * Scaffold level in [NourTubeApp] so every list screen's "3-dot"/long-press affordance
+ * ([com.nourtube.app.core.ui.components.VideoCard]'s `onOptionsClick`/`onLongPress`) shares one
+ * instance -- mirroring [InboxViewModel]/[AppShellViewModel]'s whole-app-shell scoping (both use
+ * [SharingStarted.Eagerly] for the same reason: a single long-lived consumer for the process
+ * lifetime, not a per-screen subscriber whose (dis)appearance should start/stop collection).
+ *
+ * Also owns watch-history recording for the one "open a video" path that has a full [Video] to
+ * record ([recordAndPlay], invoked by the `play` option below) -- see [NourTubeApp]'s wiring
+ * comment for why direct [VideoCard][com.nourtube.app.core.ui.components.VideoCard] taps
+ * elsewhere don't also record history: every screen's `onVideoClick` is `(String) -> Unit` (id
+ * only), so there's no [Video] available at that call site to record without changing
+ * feature-module screen signatures.
+ *
+ * [downloadManager]/[featureGate] mirror [PlayerDownloadBridge]'s dependency shape rather than
+ * injecting that ViewModel directly: [PlayerDownloadBridge] is scoped to the player's nav back
+ * stack entry (via `hiltViewModel()` in [NourTubeApp]'s player route), so it isn't a shared
+ * singleton this whole-app-shell ViewModel could reuse. Unlike the Player screen (which gates the
+ * "Download" button behind a `LockedFeatureGate` composable wrapper), this sheet has no such UI
+ * wrapper around each list row, so the gate check happens here instead, in [download].
+ */
+@HiltViewModel
+class VideoActionsViewModel @Inject constructor(
+    private val watchLaterRepository: WatchLaterRepository,
+    private val likedVideosRepository: LikedVideosRepository,
+    private val playlistsRepository: PlaylistsRepository,
+    private val hiddenContentRepository: HiddenContentRepository,
+    private val subscriptionsRepository: SubscriptionsRepository,
+    private val watchHistoryRepository: WatchHistoryRepository,
+    private val downloadManager: DownloadManager,
+    private val featureGate: FeatureGate,
+) : ViewModel() {
+
+    private val _activeVideo = MutableStateFlow<Video?>(null)
+    val activeVideo: StateFlow<Video?> = _activeVideo.asStateFlow()
+
+    private val _events = MutableSharedFlow<VideoActionEvent>()
+    val events: SharedFlow<VideoActionEvent> = _events
+
+    /** Backs [VideoOptionsHost]'s "add to playlist" picker dialog. */
+    val playlists: StateFlow<List<Playlist>> = playlistsRepository.playlists
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val isInWatchLater: StateFlow<Boolean> = _activeVideo
+        .flatMapLatest { video -> video?.let { watchLaterRepository.contains(it.id) } ?: flowOf(false) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val isLiked: StateFlow<Boolean> = _activeVideo
+        .flatMapLatest { video -> video?.let { likedVideosRepository.contains(it.id) } ?: flowOf(false) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val isSubscribed: StateFlow<Boolean> = _activeVideo
+        .flatMapLatest { video ->
+            val channelId = video?.channelId
+            if (channelId != null) subscriptionsRepository.isSubscribed(channelId) else flowOf(false)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** The options list for [activeVideo], reactively rebuilt from [buildOptions]; empty while no video is open. */
+    val options: StateFlow<List<VideoOption>> = combine(
+        _activeVideo,
+        isInWatchLater,
+        isLiked,
+        isSubscribed,
+    ) { video, inWatchLater, liked, subscribed ->
+        video?.let { buildOptions(it, inWatchLater, liked, subscribed) } ?: emptyList()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Opens the sheet for [video] -- called from every list screen's `onVideoOptions`. */
+    fun open(video: Video) {
+        _activeVideo.value = video
+    }
+
+    /** Closes the sheet without performing any action (swipe-to-dismiss / scrim tap). */
+    fun dismiss() {
+        _activeVideo.value = null
+    }
+
+    /** Dispatches a tapped [VideoOption.key] for [activeVideo], then closes the sheet. */
+    fun onOption(key: String) {
+        val video = _activeVideo.value ?: return
+        when (key) {
+            "play" -> recordAndPlay(video)
+            "download" -> download(video)
+            "add_playlist" -> emitEvent(VideoActionEvent.ShowPlaylistPicker(video))
+            "watch_later" -> toggleWatchLater(video)
+            "like" -> toggleLike(video)
+            "not_interested" -> notInterested(video)
+            "dont_recommend" -> dontRecommendChannel(video)
+            "subscribe" -> subscribeToChannel(video)
+            "unsubscribe" -> unsubscribeFromChannel(video)
+        }
+        dismiss()
+    }
+
+    /**
+     * Records [video] into watch history, then requests player navigation. This is the single
+     * history-recording path in the app -- see the class doc for why direct `VideoCard` taps
+     * elsewhere don't also record.
+     */
+    fun recordAndPlay(video: Video) {
+        viewModelScope.launch {
+            watchHistoryRepository.record(video, System.currentTimeMillis())
+            _events.emit(VideoActionEvent.NavigateToPlayer(video.id))
+        }
+    }
+
+    /** Adds [video] to an existing playlist -- called from [VideoOptionsHost]'s picker dialog. */
+    fun addToExistingPlaylist(playlistId: String, video: Video) {
+        viewModelScope.launch { playlistsRepository.addVideo(playlistId, video) }
+    }
+
+    /** Creates a new playlist named [name] and adds [video] to it -- the picker dialog's "New playlist" flow. */
+    fun createPlaylistAndAddVideo(name: String, video: Video) {
+        viewModelScope.launch {
+            val playlistId = playlistsRepository.create(name)
+            playlistsRepository.addVideo(playlistId, video)
+        }
+    }
+
+    private fun download(video: Video) {
+        if (featureGate.isUnlocked(Feature.DOWNLOADS)) {
+            downloadManager.enqueueDownload(video.id, video.title, audioOnly = false)
+        } else {
+            emitEvent(VideoActionEvent.RequirePaywall)
+        }
+    }
+
+    private fun toggleWatchLater(video: Video) {
+        // Read .value synchronously, before the queued coroutine runs and before dismiss() (in
+        // onOption) flips activeVideo back to null -- reading it lazily inside the launch block
+        // would race dismiss() resetting isInWatchLater back to its "no active video" default.
+        val shouldRemove = isInWatchLater.value
+        viewModelScope.launch {
+            if (shouldRemove) watchLaterRepository.remove(video.id) else watchLaterRepository.add(video)
+        }
+    }
+
+    private fun toggleLike(video: Video) {
+        val shouldRemove = isLiked.value
+        viewModelScope.launch {
+            if (shouldRemove) likedVideosRepository.remove(video.id) else likedVideosRepository.add(video)
+        }
+    }
+
+    private fun notInterested(video: Video) {
+        viewModelScope.launch { hiddenContentRepository.hideVideo(video.id) }
+        emitEvent(VideoActionEvent.ShowSnackbar("We won't recommend this video"))
+    }
+
+    private fun dontRecommendChannel(video: Video) {
+        val channelId = video.channelId ?: return
+        viewModelScope.launch { hiddenContentRepository.hideChannel(channelId) }
+        emitEvent(VideoActionEvent.ShowSnackbar("You won't see videos from this channel"))
+    }
+
+    private fun subscribeToChannel(video: Video) {
+        val channelId = video.channelId ?: return
+        viewModelScope.launch {
+            subscriptionsRepository.subscribe(
+                SubscribedChannel(
+                    channelId = channelId,
+                    name = video.channelName,
+                    avatarUrl = video.channelAvatarUrl ?: "",
+                    subscribedAtMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    private fun unsubscribeFromChannel(video: Video) {
+        val channelId = video.channelId ?: return
+        viewModelScope.launch { subscriptionsRepository.unsubscribe(channelId) }
+    }
+
+    private fun emitEvent(event: VideoActionEvent) {
+        viewModelScope.launch { _events.emit(event) }
+    }
+
+    private fun buildOptions(video: Video, inWatchLater: Boolean, liked: Boolean, subscribed: Boolean): List<VideoOption> {
+        val options = mutableListOf(
+            VideoOption("play", "Play", Icons.Filled.PlayArrow),
+            VideoOption("download", "Download", Icons.Filled.Download),
+            VideoOption("add_playlist", "Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd),
+            VideoOption(
+                key = "watch_later",
+                label = if (inWatchLater) "Remove from Watch Later" else "Add to Watch Later",
+                icon = Icons.Filled.WatchLater,
+            ),
+            VideoOption(
+                key = "like",
+                label = if (liked) "Unlike" else "Like",
+                icon = Icons.Filled.ThumbUp,
+            ),
+            VideoOption("not_interested", "Not interested", Icons.Filled.NotInterested),
+        )
+        if (video.channelId != null) {
+            options += VideoOption("dont_recommend", "Don't recommend channel", Icons.Filled.VisibilityOff)
+            options += if (subscribed) {
+                VideoOption("unsubscribe", "Unsubscribe", Icons.Filled.Unsubscribe)
+            } else {
+                VideoOption("subscribe", "Subscribe", Icons.Filled.Subscriptions)
+            }
+        }
+        return options
+    }
+}

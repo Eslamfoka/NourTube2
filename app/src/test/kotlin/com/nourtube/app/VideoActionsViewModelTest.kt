@@ -1,0 +1,523 @@
+package com.nourtube.app
+
+import app.cash.turbine.test
+import com.nourtube.app.core.model.Feature
+import com.nourtube.app.core.model.Video
+import com.nourtube.app.feature.downloads.DownloadManager
+import com.nourtube.app.feature.downloads.DownloadStatus
+import com.nourtube.app.library.api.HiddenContentRepository
+import com.nourtube.app.library.api.HistoryEntry
+import com.nourtube.app.library.api.LikedVideosRepository
+import com.nourtube.app.library.api.Playlist
+import com.nourtube.app.library.api.PlaylistsRepository
+import com.nourtube.app.library.api.SubscribedChannel
+import com.nourtube.app.library.api.SubscriptionsRepository
+import com.nourtube.app.library.api.WatchHistoryRepository
+import com.nourtube.app.library.api.WatchLaterRepository
+import com.nourtube.app.vip.api.FeatureGate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.UUID
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VideoActionsViewModelTest {
+
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    private fun video(
+        id: String = "v1",
+        channelId: String? = "https://www.youtube.com/channel/UC1",
+        channelName: String = "Channel One",
+        channelAvatarUrl: String? = "https://example.com/avatar.jpg",
+    ) = Video(
+        id = id,
+        title = "Video $id",
+        channelName = channelName,
+        thumbnailUrl = "",
+        durationSeconds = 100,
+        channelId = channelId,
+        channelAvatarUrl = channelAvatarUrl,
+    )
+
+    private class FakeVideoListRepository : WatchLaterRepository, LikedVideosRepository {
+        private val state = MutableStateFlow<List<Video>>(emptyList())
+        override val videos: Flow<List<Video>> = state.asStateFlow()
+        val addCalls = mutableListOf<Video>()
+        val removeCalls = mutableListOf<String>()
+
+        override suspend fun add(video: Video) {
+            addCalls += video
+            if (state.value.none { it.id == video.id }) state.value = listOf(video) + state.value
+        }
+
+        override suspend fun remove(videoId: String) {
+            removeCalls += videoId
+            state.value = state.value.filterNot { it.id == videoId }
+        }
+
+        override fun contains(videoId: String): Flow<Boolean> = state.map { list -> list.any { it.id == videoId } }
+    }
+
+    private class FakePlaylistsRepository : PlaylistsRepository {
+        private val state = MutableStateFlow<List<Playlist>>(emptyList())
+        override val playlists: Flow<List<Playlist>> = state.asStateFlow()
+        val createCalls = mutableListOf<String>()
+        val addVideoCalls = mutableListOf<Pair<String, Video>>()
+        private var nextId = 0
+
+        override suspend fun create(name: String): String {
+            createCalls += name
+            val id = "playlist-${nextId++}"
+            state.value = state.value + Playlist(id, name, emptyList())
+            return id
+        }
+
+        override suspend fun rename(id: String, name: String) = Unit
+        override suspend fun delete(id: String) = Unit
+
+        override suspend fun addVideo(playlistId: String, video: Video) {
+            addVideoCalls += playlistId to video
+            state.value = state.value.map { if (it.id == playlistId) it.copy(videos = it.videos + video) else it }
+        }
+
+        override suspend fun removeVideo(playlistId: String, videoId: String) = Unit
+    }
+
+    private class FakeHiddenContentRepository : HiddenContentRepository {
+        private val hiddenVideos = MutableStateFlow<Set<String>>(emptySet())
+        private val hiddenChannels = MutableStateFlow<Set<String>>(emptySet())
+        override val hiddenVideoIds: Flow<Set<String>> = hiddenVideos.asStateFlow()
+        override val hiddenChannelIds: Flow<Set<String>> = hiddenChannels.asStateFlow()
+        val hideVideoCalls = mutableListOf<String>()
+        val hideChannelCalls = mutableListOf<String>()
+
+        override suspend fun hideVideo(videoId: String) {
+            hideVideoCalls += videoId
+            hiddenVideos.value = hiddenVideos.value + videoId
+        }
+
+        override suspend fun hideChannel(channelId: String) {
+            hideChannelCalls += channelId
+            hiddenChannels.value = hiddenChannels.value + channelId
+        }
+    }
+
+    private class FakeSubscriptionsRepository(initiallySubscribed: Set<String> = emptySet()) : SubscriptionsRepository {
+        private val subscribedIds = MutableStateFlow(initiallySubscribed)
+        private val channels = MutableStateFlow<List<SubscribedChannel>>(emptyList())
+        override val subscriptions: Flow<List<SubscribedChannel>> = channels.asStateFlow()
+        val subscribeCalls = mutableListOf<SubscribedChannel>()
+        val unsubscribeCalls = mutableListOf<String>()
+
+        override suspend fun subscribe(channel: SubscribedChannel) {
+            subscribeCalls += channel
+            subscribedIds.value = subscribedIds.value + channel.channelId
+            channels.value = channels.value + channel
+        }
+
+        override suspend fun unsubscribe(channelId: String) {
+            unsubscribeCalls += channelId
+            subscribedIds.value = subscribedIds.value - channelId
+        }
+
+        override fun isSubscribed(channelId: String): Flow<Boolean> = subscribedIds.map { it.contains(channelId) }
+    }
+
+    private class FakeWatchHistoryRepository : WatchHistoryRepository {
+        private val state = MutableStateFlow<List<HistoryEntry>>(emptyList())
+        override val history: Flow<List<HistoryEntry>> = state.asStateFlow()
+        val recordCalls = mutableListOf<Pair<Video, Long>>()
+
+        override suspend fun record(video: Video, watchedAtMillis: Long) {
+            recordCalls += video to watchedAtMillis
+            state.value = listOf(HistoryEntry(video, watchedAtMillis)) + state.value
+        }
+
+        override suspend fun clear() {
+            state.value = emptyList()
+        }
+    }
+
+    private class FakeDownloadManager : DownloadManager {
+        val enqueuedRequests = mutableListOf<Triple<String, String, Boolean>>()
+        private var nextId = 0
+
+        override fun enqueueDownload(videoId: String, videoTitle: String, audioOnly: Boolean): UUID {
+            enqueuedRequests += Triple(videoId, videoTitle, audioOnly)
+            return UUID(0L, (nextId++).toLong())
+        }
+
+        override fun observeDownload(workId: UUID): Flow<DownloadStatus> = MutableSharedFlow()
+    }
+
+    private class FakeFeatureGate(unlocked: Boolean = true) : FeatureGate {
+        val unlockedState = MutableStateFlow(unlocked)
+        override fun isUnlocked(feature: Feature): Boolean = unlockedState.value
+        override fun observeUnlocked(feature: Feature): Flow<Boolean> = unlockedState
+    }
+
+    private lateinit var watchLaterRepository: FakeVideoListRepository
+    private lateinit var likedVideosRepository: FakeVideoListRepository
+    private lateinit var playlistsRepository: FakePlaylistsRepository
+    private lateinit var hiddenContentRepository: FakeHiddenContentRepository
+    private lateinit var subscriptionsRepository: FakeSubscriptionsRepository
+    private lateinit var watchHistoryRepository: FakeWatchHistoryRepository
+    private lateinit var downloadManager: FakeDownloadManager
+    private lateinit var featureGate: FakeFeatureGate
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        watchLaterRepository = FakeVideoListRepository()
+        likedVideosRepository = FakeVideoListRepository()
+        playlistsRepository = FakePlaylistsRepository()
+        hiddenContentRepository = FakeHiddenContentRepository()
+        subscriptionsRepository = FakeSubscriptionsRepository()
+        watchHistoryRepository = FakeWatchHistoryRepository()
+        downloadManager = FakeDownloadManager()
+        featureGate = FakeFeatureGate(unlocked = true)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun newViewModel() = VideoActionsViewModel(
+        watchLaterRepository = watchLaterRepository,
+        likedVideosRepository = likedVideosRepository,
+        playlistsRepository = playlistsRepository,
+        hiddenContentRepository = hiddenContentRepository,
+        subscriptionsRepository = subscriptionsRepository,
+        watchHistoryRepository = watchHistoryRepository,
+        downloadManager = downloadManager,
+        featureGate = featureGate,
+    )
+
+    // ---- activeVideo / options list construction ----
+
+    @Test
+    fun `no active video means an empty options list`() = runTest {
+        val viewModel = newViewModel()
+
+        assertNull(viewModel.activeVideo.value)
+        assertTrue(viewModel.options.value.isEmpty())
+    }
+
+    @Test
+    fun `open sets activeVideo and builds the base options list`() = runTest {
+        val viewModel = newViewModel()
+
+        viewModel.open(video(channelId = null))
+
+        val keys = viewModel.options.value.map { it.key }
+        assertEquals(
+            listOf("play", "download", "add_playlist", "watch_later", "like", "not_interested"),
+            keys,
+        )
+    }
+
+    @Test
+    fun `dismiss clears activeVideo and empties the options list`() = runTest {
+        val viewModel = newViewModel()
+        viewModel.open(video())
+
+        viewModel.dismiss()
+
+        assertNull(viewModel.activeVideo.value)
+        assertTrue(viewModel.options.value.isEmpty())
+    }
+
+    @Test
+    fun `subscribe and dont_recommend options are omitted when channelId is null`() = runTest {
+        val viewModel = newViewModel()
+
+        viewModel.open(video(channelId = null))
+
+        val keys = viewModel.options.value.map { it.key }
+        assertFalse(keys.contains("subscribe"))
+        assertFalse(keys.contains("unsubscribe"))
+        assertFalse(keys.contains("dont_recommend"))
+    }
+
+    @Test
+    fun `channel options include dont_recommend and subscribe when not yet subscribed`() = runTest {
+        val viewModel = newViewModel()
+
+        viewModel.open(video(channelId = "https://www.youtube.com/channel/UC1"))
+
+        val keys = viewModel.options.value.map { it.key }
+        assertTrue(keys.contains("dont_recommend"))
+        assertTrue(keys.contains("subscribe"))
+        assertFalse(keys.contains("unsubscribe"))
+    }
+
+    @Test
+    fun `channel options show unsubscribe once already subscribed`() = runTest {
+        val channelId = "https://www.youtube.com/channel/UC1"
+        subscriptionsRepository = FakeSubscriptionsRepository(initiallySubscribed = setOf(channelId))
+        val viewModel = newViewModel()
+
+        viewModel.open(video(channelId = channelId))
+
+        val keys = viewModel.options.value.map { it.key }
+        assertTrue(keys.contains("unsubscribe"))
+        assertFalse(keys.contains("subscribe"))
+    }
+
+    @Test
+    fun `watch_later label flips based on contains`() = runTest {
+        val target = video(id = "v1")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+        assertEquals("Add to Watch Later", viewModel.options.value.first { it.key == "watch_later" }.label)
+
+        watchLaterRepository.add(target)
+
+        assertEquals("Remove from Watch Later", viewModel.options.value.first { it.key == "watch_later" }.label)
+    }
+
+    @Test
+    fun `like label flips based on contains`() = runTest {
+        val target = video(id = "v1")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+        assertEquals("Like", viewModel.options.value.first { it.key == "like" }.label)
+
+        likedVideosRepository.add(target)
+
+        assertEquals("Unlike", viewModel.options.value.first { it.key == "like" }.label)
+    }
+
+    // ---- play ----
+
+    @Test
+    fun `play records watch history and navigates, then closes the sheet`() = runTest {
+        val target = video(id = "v42")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("play")
+            val event = awaitItem()
+            assertTrue(event is VideoActionEvent.NavigateToPlayer)
+            assertEquals("v42", (event as VideoActionEvent.NavigateToPlayer).videoId)
+        }
+        assertEquals(listOf(target), watchHistoryRepository.recordCalls.map { it.first })
+        assertNull(viewModel.activeVideo.value)
+    }
+
+    @Test
+    fun `recordAndPlay records watch history then emits NavigateToPlayer independent of the sheet`() = runTest {
+        val target = video(id = "v7")
+        val viewModel = newViewModel()
+
+        viewModel.events.test {
+            viewModel.recordAndPlay(target)
+            val event = awaitItem()
+            assertEquals(VideoActionEvent.NavigateToPlayer("v7"), event)
+        }
+        assertEquals(listOf("v7"), watchHistoryRepository.recordCalls.map { it.first.id })
+    }
+
+    // ---- download ----
+
+    @Test
+    fun `download enqueues the full video when the gate is unlocked`() = runTest {
+        featureGate.unlockedState.value = true
+        val target = video(id = "v9")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.onOption("download")
+
+        assertEquals(listOf(Triple("v9", target.title, false)), downloadManager.enqueuedRequests)
+        assertNull(viewModel.activeVideo.value)
+    }
+
+    @Test
+    fun `download emits RequirePaywall and does not enqueue when the gate is locked`() = runTest {
+        featureGate.unlockedState.value = false
+        val viewModel = newViewModel()
+        viewModel.open(video())
+
+        viewModel.events.test {
+            viewModel.onOption("download")
+            assertEquals(VideoActionEvent.RequirePaywall, awaitItem())
+        }
+        assertTrue(downloadManager.enqueuedRequests.isEmpty())
+    }
+
+    // ---- add_playlist ----
+
+    @Test
+    fun `add_playlist emits ShowPlaylistPicker for the active video and closes the sheet`() = runTest {
+        val target = video(id = "v3")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("add_playlist")
+            assertEquals(VideoActionEvent.ShowPlaylistPicker(target), awaitItem())
+        }
+        assertNull(viewModel.activeVideo.value)
+    }
+
+    @Test
+    fun `addToExistingPlaylist delegates to the repository`() = runTest {
+        val target = video(id = "v3")
+        val viewModel = newViewModel()
+
+        viewModel.addToExistingPlaylist("playlist-0", target)
+
+        assertEquals(listOf("playlist-0" to target), playlistsRepository.addVideoCalls)
+    }
+
+    @Test
+    fun `createPlaylistAndAddVideo creates then adds`() = runTest {
+        val target = video(id = "v3")
+        val viewModel = newViewModel()
+
+        viewModel.createPlaylistAndAddVideo("My mix", target)
+
+        assertEquals(listOf("My mix"), playlistsRepository.createCalls)
+        assertEquals(listOf("playlist-0" to target), playlistsRepository.addVideoCalls)
+    }
+
+    // ---- watch_later / like toggles ----
+
+    @Test
+    fun `watch_later adds when not already saved`() = runTest {
+        val target = video(id = "v5")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.onOption("watch_later")
+
+        assertEquals(listOf(target), watchLaterRepository.addCalls)
+        assertTrue(watchLaterRepository.removeCalls.isEmpty())
+    }
+
+    @Test
+    fun `watch_later removes when already saved`() = runTest {
+        val target = video(id = "v5")
+        watchLaterRepository.add(target)
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.onOption("watch_later")
+
+        assertEquals(listOf("v5"), watchLaterRepository.removeCalls)
+    }
+
+    @Test
+    fun `like adds when not already liked`() = runTest {
+        val target = video(id = "v6")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.onOption("like")
+
+        assertEquals(listOf(target), likedVideosRepository.addCalls)
+    }
+
+    @Test
+    fun `like removes when already liked`() = runTest {
+        val target = video(id = "v6")
+        likedVideosRepository.add(target)
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.onOption("like")
+
+        assertEquals(listOf("v6"), likedVideosRepository.removeCalls)
+    }
+
+    // ---- not_interested / dont_recommend ----
+
+    @Test
+    fun `not_interested hides the video and shows a snackbar`() = runTest {
+        val target = video(id = "v8")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("not_interested")
+            assertEquals(VideoActionEvent.ShowSnackbar("We won't recommend this video"), awaitItem())
+        }
+        assertEquals(listOf("v8"), hiddenContentRepository.hideVideoCalls)
+    }
+
+    @Test
+    fun `dont_recommend hides the channel and shows a snackbar`() = runTest {
+        val channelId = "https://www.youtube.com/channel/UC9"
+        val target = video(id = "v10", channelId = channelId)
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("dont_recommend")
+            val event = awaitItem()
+            assertTrue(event is VideoActionEvent.ShowSnackbar)
+        }
+        assertEquals(listOf(channelId), hiddenContentRepository.hideChannelCalls)
+    }
+
+    // ---- subscribe / unsubscribe ----
+
+    @Test
+    fun `subscribe stores a SubscribedChannel built from the video's channel metadata`() = runTest {
+        val channelId = "https://www.youtube.com/channel/UC11"
+        val target = video(id = "v11", channelId = channelId, channelName = "Cool Channel", channelAvatarUrl = "https://example.com/a.jpg")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.onOption("subscribe")
+
+        val stored = subscriptionsRepository.subscribeCalls.single()
+        assertEquals(channelId, stored.channelId)
+        assertEquals("Cool Channel", stored.name)
+        assertEquals("https://example.com/a.jpg", stored.avatarUrl)
+    }
+
+    @Test
+    fun `subscribe falls back to an empty avatar url when the video has none`() = runTest {
+        val channelId = "https://www.youtube.com/channel/UC12"
+        val target = video(id = "v12", channelId = channelId, channelAvatarUrl = null)
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.onOption("subscribe")
+
+        assertEquals("", subscriptionsRepository.subscribeCalls.single().avatarUrl)
+    }
+
+    @Test
+    fun `unsubscribe delegates to the repository with the video's channelId`() = runTest {
+        val channelId = "https://www.youtube.com/channel/UC13"
+        subscriptionsRepository = FakeSubscriptionsRepository(initiallySubscribed = setOf(channelId))
+        val target = video(id = "v13", channelId = channelId)
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.onOption("unsubscribe")
+
+        assertEquals(listOf(channelId), subscriptionsRepository.unsubscribeCalls)
+    }
+}
