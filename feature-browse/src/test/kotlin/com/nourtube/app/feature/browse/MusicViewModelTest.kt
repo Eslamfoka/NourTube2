@@ -35,6 +35,8 @@ class MusicViewModelTest {
         override suspend fun search(query: String): AppResult<List<Video>> = AppResult.Success(emptyList())
         override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> =
             throw UnsupportedOperationException("not used by MusicViewModel; kept unimplemented so an accidental future call fails loudly")
+        override suspend fun searchSuggestions(query: String): AppResult<List<String>> =
+            throw UnsupportedOperationException("not used by MusicViewModel; kept unimplemented so an accidental future call fails loudly")
     }
 
     private class FakeHiddenContentRepository(

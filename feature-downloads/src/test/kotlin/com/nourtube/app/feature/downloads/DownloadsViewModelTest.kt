@@ -49,6 +49,8 @@ class DownloadsViewModelTest {
         override suspend fun search(query: String): AppResult<List<Video>> = result
         override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> =
             AppResult.Failure(AppError("not supported in this fake"))
+        override suspend fun searchSuggestions(query: String): AppResult<List<String>> =
+            AppResult.Success(emptyList())
     }
 
     private class FakeDownloadManager : DownloadManager {

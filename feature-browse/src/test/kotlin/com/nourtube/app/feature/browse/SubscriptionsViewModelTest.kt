@@ -41,6 +41,8 @@ class SubscriptionsViewModelTest {
             fetchedChannelIds += channelId
             return channelResults[channelId] ?: AppResult.Failure(AppError("no fake result for $channelId"))
         }
+        override suspend fun searchSuggestions(query: String): AppResult<List<String>> =
+            AppResult.Success(emptyList())
     }
 
     private class FakeSubscriptionsRepository(

@@ -1,5 +1,6 @@
 package com.nourtube.app.feature.browse
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +45,7 @@ fun SearchScreen(
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val uiState by viewModel.results.collectAsStateWithLifecycle()
+    val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -71,6 +74,28 @@ fun SearchScreen(
                     },
                 ),
             )
+        }
+        // Suggestion rows render only while there's a live suggestion list -- once a search has
+        // been submitted (or the field is cleared), suggestions are cleared and this disappears,
+        // leaving room for the results below.
+        if (suggestions.isNotEmpty()) {
+            Column {
+                suggestions.forEach { suggestion ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                focusManager.clearFocus()
+                                viewModel.onSuggestionClick(suggestion)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Search, contentDescription = null)
+                        Text(text = suggestion, modifier = Modifier.padding(start = 16.dp))
+                    }
+                }
+            }
         }
         when (val state = uiState) {
             is SearchUiState.Idle -> Unit

@@ -37,6 +37,8 @@ class NotificationsViewModelTest {
         override suspend fun search(query: String): AppResult<List<Video>> = AppResult.Success(emptyList())
         override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> =
             channelResults[channelId] ?: AppResult.Failure(AppError("no fake result for $channelId"))
+        override suspend fun searchSuggestions(query: String): AppResult<List<String>> =
+            AppResult.Success(emptyList())
     }
 
     private class FakeSubscriptionsRepository(initial: List<SubscribedChannel>) : SubscriptionsRepository {

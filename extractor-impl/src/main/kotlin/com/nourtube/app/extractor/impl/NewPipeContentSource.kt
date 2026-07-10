@@ -110,6 +110,33 @@ class NewPipeContentSource @Inject constructor(
     }
 
     /**
+     * Fetches live query suggestions for [query] via NewPipeExtractor's
+     * `SuggestionExtractor.suggestionList()`. A [query] shorter than two characters (after
+     * trimming) returns an empty list without making a network call -- there's nothing useful to
+     * suggest from a single character, and this avoids firing a request on every keystroke.
+     *
+     * `suggestionList()` returns a Java-interop `List<String>` -- nullable-safe per the class-level
+     * rationale on [toVideo]'s handling of `item.name`: individual elements are treated as
+     * possibly-null platform types and filtered out rather than trusted, even though
+     * NewPipeExtractor's own implementation only ever populates non-null/non-blank strings today.
+     */
+    override suspend fun searchSuggestions(query: String): AppResult<List<String>> = withContext(Dispatchers.IO) {
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.length < 2) {
+            return@withContext AppResult.Success(emptyList())
+        }
+        try {
+            val service = ServiceList.YouTube
+            val suggestions = service.suggestionExtractor.suggestionList(trimmedQuery)
+            AppResult.Success(suggestions.filterNotNull().filter { it.isNotBlank() })
+        } catch (e: IOException) {
+            AppResult.Failure(AppError("Failed to fetch search suggestions for query=\"$trimmedQuery\"", e))
+        } catch (e: ExtractionException) {
+            AppResult.Failure(AppError("Failed to fetch search suggestions for query=\"$trimmedQuery\"", e))
+        }
+    }
+
+    /**
      * Fetches a channel's own metadata (name, avatar) plus its "Videos" tab, per the channel-id
      * convention: [channelId] is the canonical channel URL NewPipeExtractor returns elsewhere (e.g.
      * `StreamInfoItem.uploaderUrl`), not a bare channel id.
