@@ -24,13 +24,14 @@ class LocalEntitlementRepositoryTest {
     )
 
     @Test
-    fun `observe returns a free entitlement before any grant`() = runTest {
+    fun `observe returns a fully unlocked VIP entitlement before any grant (personal-use default)`() = runTest {
         val repository = newRepository()
 
         val entitlement = repository.observe().first()
 
-        assertEquals(VipTier.FREE, entitlement.tier)
-        assertEquals(emptySet<Feature>(), entitlement.features)
+        assertEquals(VipTier.VIP, entitlement.tier)
+        assertEquals(VipRules.featuresFor(VipTier.VIP), entitlement.features)
+        assertEquals(Feature.entries.toSet(), entitlement.features)
     }
 
     @Test
