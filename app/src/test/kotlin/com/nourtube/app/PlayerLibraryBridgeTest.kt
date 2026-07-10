@@ -131,7 +131,71 @@ class PlayerLibraryBridgeTest {
         assertEquals("Real Title", entries.single().video.title)
     }
 
+    @Test
+    fun `onVideoOpened after a rich entry exists preserves its title and thumbnail and moves it to front`() = runTest {
+        val bridge = newBridge()
+        val richVideo = Video(
+            id = "v1",
+            title = "Rich Title",
+            channelName = "Rich Channel",
+            thumbnailUrl = "https://example.com/thumb.jpg",
+            durationSeconds = 120,
+        )
+        watchHistoryRepository.record(richVideo, watchedAtMillis = 1L)
+        watchHistoryRepository.record(Video(id = "v2", title = "v2", channelName = "", thumbnailUrl = "", durationSeconds = 0), watchedAtMillis = 2L)
+
+        bridge.onVideoOpened("v1")
+
+        val recorded = watchHistoryRepository.recordCalls.last().first
+        assertEquals("v1", recorded.id)
+        assertEquals("Rich Title", recorded.title)
+        assertEquals("https://example.com/thumb.jpg", recorded.thumbnailUrl)
+        assertEquals("Rich Channel", recorded.channelName)
+        // Moved to front, not duplicated.
+        val entries = watchHistoryRepository.history.first()
+        assertEquals("v1", entries.first().video.id)
+        assertEquals(2, entries.size)
+    }
+
+    @Test
+    fun `onVideoOpened with no prior entry records the stub`() = runTest {
+        val bridge = newBridge()
+
+        bridge.onVideoOpened("v1")
+
+        val recorded = watchHistoryRepository.recordCalls.single().first
+        assertEquals("v1", recorded.id)
+        assertEquals("v1", recorded.title)
+        assertEquals("", recorded.thumbnailUrl)
+    }
+
     // ---- isLiked / toggleLike ----
+
+    @Test
+    fun `toggleLike after a rich history entry uses the rich video`() = runTest {
+        val bridge = newBridge()
+        bridge.onVideoOpened("v1")
+
+        // A rich entry lands in history after the bridge's own (stub) record call -- e.g. the
+        // options-sheet "Play" path, or simply this being a re-open of a video watched earlier
+        // this session. bestKnownVideo must be re-consulted at like-time, not rely on the stub
+        // captured when onVideoOpened first ran.
+        val richVideo = Video(
+            id = "v1",
+            title = "Rich Title",
+            channelName = "Rich Channel",
+            thumbnailUrl = "https://example.com/thumb.jpg",
+            durationSeconds = 120,
+        )
+        watchHistoryRepository.record(richVideo, watchedAtMillis = 5L)
+
+        bridge.toggleLike()
+
+        val liked = likedVideosRepository.addCalls.single()
+        assertEquals("v1", liked.id)
+        assertEquals("Rich Title", liked.title)
+        assertEquals("https://example.com/thumb.jpg", liked.thumbnailUrl)
+    }
 
     @Test
     fun `isLiked is false before any video is opened`() = runTest {

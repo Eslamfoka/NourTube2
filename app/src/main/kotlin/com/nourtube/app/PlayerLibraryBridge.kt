@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -33,6 +34,12 @@ import javax.inject.Inject
  * already holds a full [Video]). Direct `VideoCard` taps navigate straight to the player with only
  * a `videoId`, and never recorded a history entry at all -- [onVideoOpened], called once per player
  * screen open regardless of how the user got there, closes that gap.
+ *
+ * [onVideoOpened] used to always record an id-only stub (`title = videoId`, blank thumbnail),
+ * which -- since [WatchHistoryRepository.record] replaces rather than merges -- silently clobbered
+ * any real [Video] `VideoActionsViewModel.recordAndPlay` had just recorded for the same id moments
+ * earlier. It now consults [bestKnownVideo] first, so a pre-existing rich history entry survives
+ * the player open instead of being overwritten by the stub.
  */
 @HiltViewModel
 class PlayerLibraryBridge @Inject constructor(
@@ -66,29 +73,62 @@ class PlayerLibraryBridge @Inject constructor(
      * ([com.nourtube.app.player.PlayerViewModel]/`StreamResolver`/`Stream`) never resolves a video
      * title -- `PlayerConnection.playStream` is itself called with `videoId` standing in for the
      * title, the same honest placeholder [com.nourtube.app.player.ScreenshotSaver]'s filename and
-     * `PlayerDownloadBridge`'s enqueue call already use. When [title] is `null` the history entry
-     * is recorded with `title = videoId`, exactly like those other call sites.
+     * `PlayerDownloadBridge`'s enqueue call already use. When [title] is `null`, [bestKnownVideo]
+     * is consulted: if history already holds a real (non-stub) entry for [videoId] -- e.g. one
+     * `VideoActionsViewModel.recordAndPlay` just recorded via the options sheet -- that entry's
+     * title/thumbnail/channel are preserved and simply moved to the front; otherwise the history
+     * entry is recorded with `title = videoId`, same as before.
      *
-     * The parameter still exists, rather than being dropped, so this stays correct for a future
-     * data path that *does* resolve a real title after the initial open: calling this again with
-     * the same [videoId] and the resolved [title] safely *upgrades* the entry in place --
+     * The [title] parameter still exists, rather than being dropped, so this stays correct for a
+     * future data path that *does* resolve a real title after the initial open: calling this again
+     * with the same [videoId] and the resolved [title] safely *upgrades* the entry in place --
      * [WatchHistoryRepository.record] moves the matching entry to the front and replaces it rather
      * than duplicating it -- instead of leaving `title = videoId` stuck in history forever.
-     *
-     * Other [Video] fields use defaults ("" / `null`): the player state has nothing else to offer
-     * either, for the same reason.
      */
     fun onVideoOpened(videoId: String, title: String? = null) {
-        val video = Video(
+        val fallback = Video(
             id = videoId,
             title = title ?: videoId,
             channelName = "",
             thumbnailUrl = "",
             durationSeconds = 0,
         )
-        _currentVideo.value = video
+        // Set synchronously so isLiked/isInWatchLater (keyed only on id) update immediately,
+        // regardless of how long the bestKnownVideo() lookup below takes to complete.
+        _currentVideo.value = fallback
         viewModelScope.launch {
+            // A caller-supplied title is already real data (today, no call site provides one --
+            // see the class doc -- but the parameter is kept for a future data path that does);
+            // only fall back to history when nothing better was passed in.
+            val video = if (title != null) fallback else bestKnownVideo(videoId)
+            _currentVideo.value = video
             watchHistoryRepository.record(video, System.currentTimeMillis())
+        }
+    }
+
+    /**
+     * Looks up [videoId] in watch history for an entry that already carries real metadata (i.e.
+     * wasn't itself recorded as an id-only stub -- see [onVideoOpened]'s doc), returning it in
+     * preference to a fresh stub. This is what lets a re-open of a video the options-sheet "Play"
+     * action (or an earlier watch this session) already recorded with a full [Video] keep its
+     * title/thumbnail/channel instead of being clobbered by [onVideoOpened]'s id-only fallback,
+     * and lets [toggleLike]/[toggleWatchLater] save the richest [Video] available rather than
+     * whatever stub happened to be cached in [_currentVideo] at open time.
+     */
+    private suspend fun bestKnownVideo(videoId: String): Video {
+        val known = watchHistoryRepository.history.first()
+            .firstOrNull { it.video.id == videoId }
+            ?.video
+        return if (known != null && known.title != videoId) {
+            known
+        } else {
+            Video(
+                id = videoId,
+                title = videoId,
+                channelName = "",
+                thumbnailUrl = "",
+                durationSeconds = 0,
+            )
         }
     }
 
@@ -97,7 +137,7 @@ class PlayerLibraryBridge @Inject constructor(
         val video = _currentVideo.value ?: return
         val shouldRemove = isLiked.value
         viewModelScope.launch {
-            if (shouldRemove) likedVideosRepository.remove(video.id) else likedVideosRepository.add(video)
+            if (shouldRemove) likedVideosRepository.remove(video.id) else likedVideosRepository.add(bestKnownVideo(video.id))
         }
     }
 
@@ -106,7 +146,7 @@ class PlayerLibraryBridge @Inject constructor(
         val video = _currentVideo.value ?: return
         val shouldRemove = isInWatchLater.value
         viewModelScope.launch {
-            if (shouldRemove) watchLaterRepository.remove(video.id) else watchLaterRepository.add(video)
+            if (shouldRemove) watchLaterRepository.remove(video.id) else watchLaterRepository.add(bestKnownVideo(video.id))
         }
     }
 }
