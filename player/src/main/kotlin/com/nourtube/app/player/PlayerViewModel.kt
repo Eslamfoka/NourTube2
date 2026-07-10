@@ -52,9 +52,9 @@ class PlayerViewModel @Inject constructor(
      * haven't unlocked [Feature.BACKGROUND_PLAYBACK]. This is exposed for a future UI affordance/
      * enforcement pass; until that lands it is dead plumbing on purpose, the same as
      * [Feature.NO_ADS], [Feature.POPUP_PLAYER] and [Feature.HD_DOWNLOADS] — all defined in
-     * [Feature] and granted to VIPs by `VipRules.featuresFor`, but none of them (other than
-     * [Feature.DOWNLOADS], which [isDownloadsUnlocked] does gate on) are actually consumed by any
-     * feature code yet.
+     * [Feature] and granted to VIPs by `VipRules.featuresFor`, but none of them are actually
+     * consumed by any feature code yet (unlike [Feature.DOWNLOADS], which [isDownloadsUnlocked]
+     * gates on, and [Feature.SCREEN_RECORD], which [isScreenRecordUnlocked] gates on below).
      */
     val isBackgroundPlaybackUnlocked: StateFlow<Boolean> = featureGate
         .observeUnlocked(Feature.BACKGROUND_PLAYBACK)
@@ -69,6 +69,15 @@ class PlayerViewModel @Inject constructor(
     val isDownloadsUnlocked: StateFlow<Boolean> = featureGate
         .observeUnlocked(Feature.DOWNLOADS)
         .stateIn(viewModelScope, SharingStarted.Eagerly, featureGate.isUnlocked(Feature.DOWNLOADS))
+
+    /**
+     * Whether the user has unlocked screen recording — gates [PlayerScreen]'s "Record screen"
+     * action the exact same way [isDownloadsUnlocked] gates "Download full video"/"Download
+     * segment": wrapped in a `LockedFeatureGate(unlocked = ..., onLockedClick = onUpgradeClick)`.
+     */
+    val isScreenRecordUnlocked: StateFlow<Boolean> = featureGate
+        .observeUnlocked(Feature.SCREEN_RECORD)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, featureGate.isUnlocked(Feature.SCREEN_RECORD))
 
     /**
      * The resolved stream URL currently playing, cached from [streamResolver] so [downloadSegment]

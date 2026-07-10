@@ -60,11 +60,13 @@ sealed class VideoActionEvent {
  * lifetime, not a per-screen subscriber whose (dis)appearance should start/stop collection).
  *
  * Also owns watch-history recording for the one "open a video" path that has a full [Video] to
- * record ([recordAndPlay], invoked by the `play` option below) -- see [NourTubeApp]'s wiring
- * comment for why direct [VideoCard][com.nourtube.app.core.ui.components.VideoCard] taps
- * elsewhere don't also record history: every screen's `onVideoClick` is `(String) -> Unit` (id
- * only), so there's no [Video] available at that call site to record without changing
- * feature-module screen signatures.
+ * record up front ([recordAndPlay], invoked by the `play` option below): every screen's
+ * `onVideoClick` is `(String) -> Unit` (id only), so there's no [Video] available at those direct
+ * [VideoCard][com.nourtube.app.core.ui.components.VideoCard]-tap call sites to record without
+ * changing feature-module screen signatures. [recordAndPlay] recording here is therefore
+ * redundant-but-harmless with [PlayerLibraryBridge.onVideoOpened] (`WatchHistoryRepository.record`
+ * de-dupes by `videoId`, moving the entry to front either way) -- [PlayerLibraryBridge] is what
+ * actually closes the gap for every other, `videoId`-only path, including direct `VideoCard` taps.
  *
  * [downloadManager]/[featureGate] mirror [PlayerDownloadBridge]'s dependency shape rather than
  * injecting that ViewModel directly: [PlayerDownloadBridge] is scoped to the player's nav back

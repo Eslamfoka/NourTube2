@@ -190,4 +190,17 @@ class PlayerViewModelTest {
             assertTrue(awaitItem())
         }
     }
+
+    @Test
+    fun `isScreenRecordUnlocked reflects the feature gate`() = runTest {
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleStream))
+        val viewModel = newViewModel(
+            streamResolver = streamResolver,
+            featureGate = FakeFeatureGate(unlocked = true),
+        )
+
+        viewModel.isScreenRecordUnlocked.test {
+            assertTrue(awaitItem())
+        }
+    }
 }

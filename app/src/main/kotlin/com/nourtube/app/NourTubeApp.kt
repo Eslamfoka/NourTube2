@@ -1,5 +1,10 @@
 package com.nourtube.app
 
+import android.app.Activity
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -14,11 +19,15 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -47,10 +56,16 @@ import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.library.api.UserProfile
 import com.nourtube.app.onboarding.OnboardingScreen
 import com.nourtube.app.player.PlayerScreen
+import com.nourtube.app.record.ACTION_START_SCREEN_RECORD
+import com.nourtube.app.record.ACTION_STOP_SCREEN_RECORD
+import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
+import com.nourtube.app.record.EXTRA_SCREEN_RECORD_RESULT_CODE
+import com.nourtube.app.record.ScreenRecordService
 import com.nourtube.app.startup.StartupMessageDialog
 import com.nourtube.app.vip.ui.VipPaywallScreen
 import com.nourtube.app.vip.ui.VipSettingsScreen
 import java.net.URLEncoder
+import kotlinx.coroutines.launch
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_MUSIC = "music"
@@ -230,10 +245,66 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                 val videoId = backStackEntry.arguments?.getString("videoId")
                 val bridge: PlayerDownloadBridge = hiltViewModel()
                 val isDownloadingFullVideo by bridge.isDownloadingFullVideo.collectAsStateWithLifecycle()
+
+                val libraryBridge: PlayerLibraryBridge = hiltViewModel()
+                val isLiked by libraryBridge.isLiked.collectAsStateWithLifecycle()
+                val isInWatchLater by libraryBridge.isInWatchLater.collectAsStateWithLifecycle()
+                val isRecording by libraryBridge.isRecording.collectAsStateWithLifecycle()
+                val context = LocalContext.current
+                val playerCoroutineScope = rememberCoroutineScope()
+
+                // Records watch history for every player open, regardless of how the user got
+                // here (direct VideoCard tap or the options sheet's "Play" action) -- see
+                // PlayerLibraryBridge's class doc for why this closes a gap VideoActionsViewModel
+                // .recordAndPlay alone leaves.
+                LaunchedEffect(videoId) {
+                    videoId?.let { libraryBridge.onVideoOpened(it) }
+                }
+
+                // Registered here ("app-side") rather than inside PlayerScreen because starting a
+                // screen-capture consent flow needs an Activity context and the ActivityResult API,
+                // neither of which :player depends on -- consistent with :player staying ignorant
+                // of how its "Record screen" button's effects are actually carried out.
+                val screenCaptureLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult(),
+                ) { result ->
+                    val consentData = result.data
+                    if (result.resultCode == Activity.RESULT_OK && consentData != null) {
+                        val startIntent = Intent(context, ScreenRecordService::class.java).apply {
+                            action = ACTION_START_SCREEN_RECORD
+                            putExtra(EXTRA_SCREEN_RECORD_RESULT_CODE, result.resultCode)
+                            putExtra(EXTRA_SCREEN_RECORD_DATA, consentData)
+                        }
+                        ContextCompat.startForegroundService(context, startIntent)
+                    } else {
+                        playerCoroutineScope.launch {
+                            snackbarHostState.showSnackbar("Screen recording permission denied")
+                        }
+                    }
+                }
+
                 PlayerScreen(
                     isDownloadingFullVideo = isDownloadingFullVideo,
                     onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },
                     onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) },
+                    isLiked = isLiked,
+                    onToggleLike = libraryBridge::toggleLike,
+                    isInWatchLater = isInWatchLater,
+                    onToggleWatchLater = libraryBridge::toggleWatchLater,
+                    isRecording = isRecording,
+                    onToggleScreenRecord = {
+                        if (isRecording) {
+                            context.startService(
+                                Intent(context, ScreenRecordService::class.java).apply {
+                                    action = ACTION_STOP_SCREEN_RECORD
+                                },
+                            )
+                        } else {
+                            val projectionManager =
+                                context.getSystemService(MediaProjectionManager::class.java)
+                            screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                        }
+                    },
                 )
             }
         }
@@ -255,9 +326,12 @@ private fun NourTubeScaffold(profile: UserProfile?) {
     }
 
     // Global per-video options sheet -- every screen's onVideoOptions above opens it via
-    // videoActionsViewModel::open; "Play" from the sheet is the one onVideoClick-adjacent path
-    // that records watch history (see VideoActionsViewModel's class doc for why direct VideoCard
-    // taps below don't also record it).
+    // videoActionsViewModel::open. "Play" from the sheet also records watch history via
+    // VideoActionsViewModel.recordAndPlay (redundantly with PlayerLibraryBridge.onVideoOpened
+    // below, since both paths land on the same videoId) -- see VideoActionsViewModel's and
+    // PlayerLibraryBridge's class docs for the split: the options sheet records with a full Video
+    // it already has in hand, while the player route's LaunchedEffect above is what actually
+    // closes the gap for every other, videoId-only path (direct VideoCard taps included).
     VideoOptionsHost(
         snackbarHostState = snackbarHostState,
         onNavigateToPlayer = { videoId -> navController.navigate(playerRoute(videoId)) },

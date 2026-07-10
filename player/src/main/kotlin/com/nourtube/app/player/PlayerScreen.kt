@@ -11,11 +11,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.WatchLater
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -50,10 +56,17 @@ fun PlayerScreen(
     isDownloadingFullVideo: Boolean = false,
     onDownloadFullVideo: () -> Unit = {},
     onUpgradeClick: () -> Unit = {},
+    isLiked: Boolean = false,
+    onToggleLike: () -> Unit = {},
+    isInWatchLater: Boolean = false,
+    onToggleWatchLater: () -> Unit = {},
+    isRecording: Boolean = false,
+    onToggleScreenRecord: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isExportingClip by viewModel.isExportingClip.collectAsStateWithLifecycle()
     val isDownloadsUnlocked by viewModel.isDownloadsUnlocked.collectAsStateWithLifecycle()
+    val isScreenRecordUnlocked by viewModel.isScreenRecordUnlocked.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -170,6 +183,30 @@ fun PlayerScreen(
                                 } else {
                                     Icon(Icons.Filled.Download, contentDescription = "Download full video")
                                 }
+                            }
+                        }
+
+                        IconButton(onClick = onToggleLike) {
+                            Icon(
+                                if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                                contentDescription = if (isLiked) "Unlike" else "Like",
+                            )
+                        }
+
+                        IconButton(onClick = onToggleWatchLater) {
+                            Icon(
+                                if (isInWatchLater) Icons.Filled.WatchLater else Icons.Outlined.WatchLater,
+                                contentDescription = if (isInWatchLater) "Remove from Watch Later" else "Add to Watch Later",
+                            )
+                        }
+
+                        LockedFeatureGate(unlocked = isScreenRecordUnlocked, onLockedClick = onUpgradeClick) {
+                            IconButton(onClick = onToggleScreenRecord) {
+                                Icon(
+                                    Icons.Filled.FiberManualRecord,
+                                    contentDescription = if (isRecording) "Stop screen recording" else "Record screen",
+                                    tint = if (isRecording) Color.Red else LocalContentColor.current,
+                                )
                             }
                         }
                     }
