@@ -1,15 +1,19 @@
 package com.nourtube.app.feature.library
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.library.api.Playlist
 import com.nourtube.app.library.api.PlaylistsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -39,6 +43,10 @@ class PlaylistDetailViewModelTest {
         }
 
         override suspend fun delete(id: String) {
+            // A real DataStore write isn't instantaneous; a delay here gives the "cancel the
+            // scope right after calling delete()" test below an actual in-flight suspension point
+            // to cancel, matching the mid-write race the NonCancellable fix guards against.
+            delay(100)
             deleteCalls += id
             state.value = state.value.filterNot { it.id == id }
         }
@@ -114,9 +122,25 @@ class PlaylistDetailViewModelTest {
         val (viewModel, repository) = buildViewModel(playlistId = "p1", playlists = listOf(Playlist("p1", "Doomed", emptyList())))
 
         viewModel.delete()
+        advanceUntilIdle()
 
         assertEquals(listOf("p1"), repository.deleteCalls)
         assertNull(viewModel.playlist.value)
+    }
+
+    @Test
+    fun `delete finishes even when the view model scope is cancelled immediately after`() = runTest {
+        // Mirrors PlaylistDetailScreen's delete-confirm dialog: it calls viewModel.delete() and
+        // then immediately onBack(), which cancels viewModelScope as part of nav teardown. The
+        // delete's DataStore write must still complete (via NonCancellable) rather than being cut
+        // off mid-flight, or the playlist would silently survive the "deletion".
+        val (viewModel, repository) = buildViewModel(playlistId = "p1", playlists = listOf(Playlist("p1", "Doomed", emptyList())))
+
+        viewModel.delete()
+        viewModel.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        assertEquals(listOf("p1"), repository.deleteCalls)
     }
 
     @Test

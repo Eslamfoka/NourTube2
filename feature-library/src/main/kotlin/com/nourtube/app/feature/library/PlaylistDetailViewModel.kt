@@ -6,10 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.nourtube.app.library.api.Playlist
 import com.nourtube.app.library.api.PlaylistsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 private const val NAV_ARG_PLAYLIST_ID = "playlistId"
@@ -51,7 +53,12 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     fun delete() {
-        viewModelScope.launch { playlistsRepository.delete(playlistId) }
+        // PlaylistDetailScreen's delete-confirm dialog calls this and then immediately calls
+        // onBack(), which pops the nav back stack entry and cancels this viewModelScope. Without
+        // NonCancellable, that cancellation can land mid-write and leave the DataStore delete
+        // half-applied (the playlist would survive). NonCancellable lets the write finish even
+        // though the scope that started it is already being torn down.
+        viewModelScope.launch { withContext(NonCancellable) { playlistsRepository.delete(playlistId) } }
     }
 
     fun removeVideo(videoId: String) {
