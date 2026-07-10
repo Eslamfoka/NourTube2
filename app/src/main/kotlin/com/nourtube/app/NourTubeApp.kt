@@ -33,6 +33,7 @@ import androidx.navigation.navArgument
 import com.nourtube.app.core.ui.components.NourTubeTopBar
 import com.nourtube.app.core.ui.theme.NourTubeTheme
 import com.nourtube.app.feature.browse.BrowseScreen
+import com.nourtube.app.feature.browse.MusicScreen
 import com.nourtube.app.feature.browse.SearchScreen
 import com.nourtube.app.feature.downloads.DownloadsScreen
 import com.nourtube.app.library.api.UserProfile
@@ -107,9 +108,14 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     onVideoOptions = {}, // Task 10 wires the global video options sheet.
                 )
             }
-            // Tasks 6-9 replace these with the real Music/Subscriptions/Library/Notifications
-            // screens; this task only needs the app to compile, navigate, and run.
-            composable(ROUTE_MUSIC) { ComingSoonScreen() }
+            composable(ROUTE_MUSIC) {
+                MusicScreen(
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                )
+            }
+            // Tasks 8-9 replace these with the real Subscriptions/Library screens; this task
+            // only needs the app to compile, navigate, and run.
             composable(ROUTE_SUBSCRIPTIONS) { ComingSoonScreen() }
             composable(ROUTE_LIBRARY) { ComingSoonScreen() }
             composable(ROUTE_NOTIFICATIONS) { ComingSoonScreen() }
