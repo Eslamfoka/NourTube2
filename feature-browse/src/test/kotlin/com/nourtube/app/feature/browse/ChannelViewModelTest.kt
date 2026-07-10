@@ -25,7 +25,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.net.URLEncoder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChannelViewModelTest {
@@ -97,11 +96,12 @@ class ChannelViewModelTest {
         channelResults: Map<String, AppResult<ChannelContent>> = emptyMap(),
         initiallySubscribed: Set<String> = emptySet(),
     ): Triple<ChannelViewModel, FakeContentSource, FakeSubscriptionsRepository> {
-        val encodedChannelId = URLEncoder.encode(rawChannelId, "UTF-8")
+        // Navigation Component decodes route args before they land in SavedStateHandle, so tests
+        // put the already-decoded canonical channel URL in directly -- no encode/decode round trip.
         val contentSource = FakeContentSource(channelResults)
         val repository = FakeSubscriptionsRepository(initiallySubscribed)
         val viewModel = ChannelViewModel(
-            savedStateHandle = SavedStateHandle(mapOf("channelId" to encodedChannelId)),
+            savedStateHandle = SavedStateHandle(mapOf("channelId" to rawChannelId)),
             contentSource = contentSource,
             subscriptionsRepository = repository,
         )
@@ -109,10 +109,11 @@ class ChannelViewModelTest {
     }
 
     @Test
-    fun `channelId is URL-decoded before being used to fetch or subscribe`() = runTest {
-        // A raw channel URL that would be mangled by encoding/decoding if either step were skipped
-        // or done wrong (contains characters URLEncoder must escape).
-        val rawChannelId = "https://www.youtube.com/channel/UC 123?x=y"
+    fun `channelId is used as-is from SavedStateHandle, without being decoded again`() = runTest {
+        // A channel URL containing characters that would be corrupted (literal '+' turned into a
+        // space) or crash (an invalid '%' escape) if the value were decoded a second time, on top
+        // of the decoding Navigation Component already performs before populating SavedStateHandle.
+        val rawChannelId = "https://www.youtube.com/channel/UC+123?x=100%"
         val channel = Channel(rawChannelId, "Some Channel", "avatar-url")
         val (viewModel, contentSource, _) = buildViewModel(
             rawChannelId = rawChannelId,

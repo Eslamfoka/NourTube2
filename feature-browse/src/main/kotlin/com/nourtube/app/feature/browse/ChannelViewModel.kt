@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.net.URLDecoder
 import javax.inject.Inject
 
 private const val NAV_ARG_CHANNEL_ID = "channelId"
@@ -26,10 +25,12 @@ private const val NAV_ARG_CHANNEL_ID = "channelId"
  * [ContentSource.fetchChannel]), and subscribe/unsubscribe state backed by
  * [SubscriptionsRepository].
  *
- * `channelId` arrives URL-encoded as the `channel/{channelId}` nav argument (per the plan's
- * channel-id convention -- `channelId` is the canonical channel URL, which can contain characters
- * a nav route segment can't); it's decoded once here, exactly the mirror image of how the caller
- * ([SubscriptionsScreen]'s `onChannelClick`) encoded it when navigating.
+ * `channelId` arrives as the `channel/{channelId}` nav argument (per the plan's channel-id
+ * convention -- `channelId` is the canonical channel URL, which can contain characters a nav
+ * route segment can't, so the caller ([SubscriptionsScreen]'s `onChannelClick`) URL-encodes it
+ * when building the route). Navigation Component already Uri-decodes route arguments before they
+ * reach [SavedStateHandle], so it's read here as-is -- decoding it again would corrupt a
+ * channelId containing a literal '+' and can throw on a literal '%'.
  */
 @HiltViewModel
 class ChannelViewModel @Inject constructor(
@@ -38,12 +39,9 @@ class ChannelViewModel @Inject constructor(
     private val subscriptionsRepository: SubscriptionsRepository,
 ) : ViewModel() {
 
-    private val channelId: String = URLDecoder.decode(
-        checkNotNull(savedStateHandle.get<String>(NAV_ARG_CHANNEL_ID)) {
-            "ChannelViewModel requires a '$NAV_ARG_CHANNEL_ID' navigation argument"
-        },
-        "UTF-8",
-    )
+    private val channelId: String = checkNotNull(savedStateHandle.get<String>(NAV_ARG_CHANNEL_ID)) {
+        "ChannelViewModel requires a '$NAV_ARG_CHANNEL_ID' navigation argument"
+    }
 
     private val _channel = MutableStateFlow<Channel?>(null)
     val channel: StateFlow<Channel?> = _channel.asStateFlow()
