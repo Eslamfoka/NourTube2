@@ -1,26 +1,35 @@
 package com.nourtube.app.feature.browse
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
-import com.nourtube.app.core.ui.components.formatVideoDuration
+import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.ui.components.VideoCard
 
+/**
+ * Home tab: a single [LazyColumn] with two sections -- "From your subscriptions" (hidden entirely
+ * when empty, e.g. no subscriptions yet or every candidate video got filtered out) followed by
+ * "Trending". Every row is a [VideoCard]; tapping it opens the video ([onVideoClick]), and either
+ * long-pressing it or tapping its 3-dot button opens the shared video-options sheet
+ * ([onVideoOptions] -- a no-op from the caller until Task 10 wires the global sheet, same as
+ * [SearchScreen]'s).
+ */
 @Composable
-fun BrowseScreen(viewModel: BrowseViewModel = hiltViewModel(), onVideoClick: (String) -> Unit) {
-    val videos by viewModel.videos.collectAsStateWithLifecycle()
+fun BrowseScreen(
+    viewModel: BrowseViewModel = hiltViewModel(),
+    onVideoClick: (String) -> Unit,
+    onVideoOptions: (Video) -> Unit,
+) {
+    val subscriptionsVideos by viewModel.subscriptionsVideos.collectAsStateWithLifecycle()
+    val trendingVideos by viewModel.trendingVideos.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
 
     LazyColumn {
@@ -34,25 +43,34 @@ fun BrowseScreen(viewModel: BrowseViewModel = hiltViewModel(), onVideoClick: (St
                 )
             }
         }
-        items(videos) { video ->
-            ListItem(
-                headlineContent = { Text(video.title) },
-                supportingContent = { Text(video.channelName) },
-                leadingContent = {
-                    // A fixed 16:9 thumbnail size typical of a video-list row. `AsyncImage`
-                    // already renders nothing for a blank/invalid `thumbnailUrl` (the defensive
-                    // fallback value for a video with no usable thumbnail), so no custom
-                    // placeholder image is needed here.
-                    AsyncImage(
-                        model = video.thumbnailUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(width = 120.dp, height = 68.dp),
-                    )
-                },
-                trailingContent = { Text(formatVideoDuration(video.durationSeconds)) },
-                modifier = Modifier.clickable { onVideoClick(video.id) },
+        if (subscriptionsVideos.isNotEmpty()) {
+            item { SectionHeader("From your subscriptions") }
+            items(subscriptionsVideos) { video ->
+                VideoCard(
+                    video = video,
+                    onClick = { onVideoClick(video.id) },
+                    onLongPress = { onVideoOptions(video) },
+                    onOptionsClick = { onVideoOptions(video) },
+                )
+            }
+        }
+        item { SectionHeader("Trending") }
+        items(trendingVideos) { video ->
+            VideoCard(
+                video = video,
+                onClick = { onVideoClick(video.id) },
+                onLongPress = { onVideoOptions(video) },
+                onOptionsClick = { onVideoOptions(video) },
             )
         }
     }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(16.dp),
+    )
 }

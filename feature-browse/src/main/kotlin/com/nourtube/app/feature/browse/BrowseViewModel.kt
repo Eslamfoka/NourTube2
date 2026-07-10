@@ -3,45 +3,141 @@ package com.nourtube.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.model.ChannelContent
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
+import com.nourtube.app.library.api.HiddenContentRepository
+import com.nourtube.app.library.api.SubscribedChannel
+import com.nourtube.app.library.api.SubscriptionsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Max number of most-recently-subscribed channels whose uploads feed the "From your subscriptions" section. */
+private const val MAX_SUBSCRIBED_CHANNELS = 5
+
+/** Max videos taken from a single channel's uploads for the "From your subscriptions" section. */
+private const val MAX_VIDEOS_PER_CHANNEL = 3
+
+/**
+ * Overall cap on the "From your subscriptions" section. With the caps above this can never
+ * exceed [MAX_SUBSCRIBED_CHANNELS] * [MAX_VIDEOS_PER_CHANNEL] (= 15) anyway; it's kept as an
+ * explicit, independent limit per the task brief rather than relied upon implicitly.
+ */
+private const val MAX_SUBSCRIPTIONS_SECTION_VIDEOS = 15
+
+/**
+ * Home tab's view model: a personalized, two-section feed.
+ *
+ * "From your subscriptions" is built from the [MAX_SUBSCRIBED_CHANNELS] most-recently-subscribed
+ * channels ([SubscriptionsRepository.subscriptions] is already newest-subscribed first), whose
+ * uploads are fetched concurrently via [ContentSource.fetchChannel] -- the same
+ * async/[awaitAll] concurrent-fetch, per-item-failure-tolerant shape as
+ * `NewPipeContentSource.fetchHome`'s kiosk fetch, just applied to channels instead of kiosks. A
+ * channel that fails to resolve is silently dropped from the section rather than failing the
+ * whole feed -- one dead/rate-limited channel shouldn't blank out every other subscription's
+ * videos. "Trending" is the existing [ContentSource.fetchHome] feed, which *can* fail outright
+ * (all of its categories failing) -- that's still surfaced via [errorMessage], preserving this
+ * screen's original loading/error convention (a plain nullable message, no dedicated loading
+ * state -- see the original single-section version this replaces).
+ *
+ * Both sections drop any video whose id is in [HiddenContentRepository.hiddenVideoIds] or whose
+ * [Video.channelId] is in [HiddenContentRepository.hiddenChannelIds] -- applied as a final filter
+ * over each section's already-assembled/capped list, not baked into the assembly itself, so a
+ * hidden video never "frees up a slot" for another one to replace it within, e.g., a channel's
+ * per-channel cap.
+ */
 @HiltViewModel
 class BrowseViewModel @Inject constructor(
     private val contentSource: ContentSource,
+    private val subscriptionsRepository: SubscriptionsRepository,
+    private val hiddenContentRepository: HiddenContentRepository,
 ) : ViewModel() {
 
-    private val _videos = MutableStateFlow<List<Video>>(emptyList())
-    val videos: StateFlow<List<Video>> = _videos.asStateFlow()
+    private val _subscriptionsVideos = MutableStateFlow<List<Video>>(emptyList())
+    val subscriptionsVideos: StateFlow<List<Video>> = _subscriptionsVideos.asStateFlow()
+
+    private val _trendingVideos = MutableStateFlow<List<Video>>(emptyList())
+    val trendingVideos: StateFlow<List<Video>> = _trendingVideos.asStateFlow()
 
     /**
-     * Set to a user-facing message when [ContentSource.fetchHome] fails (no internet, YouTube
-     * extraction breaking, rate-limiting, etc. -- all real, expected failure modes now that this
-     * is backed by a real extractor instead of fake data that never failed), `null` otherwise.
-     * This screen has no Snackbar/event channel like `:player`'s, so a plain nullable message
-     * field the Composable renders directly is the simplest option consistent with its size.
+     * Set to a user-facing message when [ContentSource.fetchHome] fails outright (no internet,
+     * YouTube extraction breaking, rate-limiting, etc.), `null` otherwise. A per-channel failure
+     * in the subscriptions section never sets this -- see the class-level doc.
      */
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
     init {
+        // A single-shot flow wrapping the one-time fetchHome() call, so it can be combined
+        // alongside the genuinely reactive flows below.
+        val homeResultFlow = flow { emit(contentSource.fetchHome()) }
+        // Re-fetched every time the subscription list changes (subscribe/unsubscribe), not just
+        // once on init.
+        val subscriptionsFeedFlow = subscriptionsRepository.subscriptions.map { subscriptions ->
+            fetchSubscriptionsFeed(subscriptions)
+        }
+
         viewModelScope.launch {
-            when (val result = contentSource.fetchHome()) {
-                is AppResult.Success -> {
-                    _videos.value = result.value
-                    _errorMessage.value = null
+            combine(
+                homeResultFlow,
+                subscriptionsFeedFlow,
+                hiddenContentRepository.hiddenVideoIds,
+                hiddenContentRepository.hiddenChannelIds,
+            ) { homeResult, subscriptionsFeed, hiddenVideoIds, hiddenChannelIds ->
+                fun isVisible(video: Video) =
+                    video.id !in hiddenVideoIds && (video.channelId == null || video.channelId !in hiddenChannelIds)
+
+                _subscriptionsVideos.value = subscriptionsFeed.filter(::isVisible)
+                when (homeResult) {
+                    is AppResult.Success -> {
+                        _trendingVideos.value = homeResult.value.filter(::isVisible)
+                        _errorMessage.value = null
+                    }
+                    is AppResult.Failure -> {
+                        _trendingVideos.value = emptyList()
+                        _errorMessage.value = homeResult.error.message
+                    }
                 }
-                is AppResult.Failure -> {
-                    _videos.value = emptyList()
-                    _errorMessage.value = result.error.message
-                }
-            }
+            }.collect {}
         }
     }
+
+    /**
+     * Builds the "From your subscriptions" section (before hidden-content filtering, applied by
+     * the caller): the [MAX_SUBSCRIBED_CHANNELS] newest [subscriptions] have their uploads fetched
+     * concurrently, each contributing up to its [MAX_VIDEOS_PER_CHANNEL] newest uploads (by
+     * [Video.uploadedAtMillis] descending, nulls last); the combined result is then globally
+     * re-sorted the same way (so the section reads as one interleaved-by-recency feed, not
+     * grouped channel-by-channel) and capped at [MAX_SUBSCRIPTIONS_SECTION_VIDEOS].
+     */
+    private suspend fun fetchSubscriptionsFeed(subscriptions: List<SubscribedChannel>): List<Video> = coroutineScope {
+        val channelResults = subscriptions.take(MAX_SUBSCRIBED_CHANNELS).map { subscription ->
+            async { contentSource.fetchChannel(subscription.channelId) }
+        }.awaitAll()
+
+        channelResults
+            .filterIsInstance<AppResult.Success<ChannelContent>>()
+            .flatMap { success -> success.value.videos.sortedByUploadDateDescNullsLast().take(MAX_VIDEOS_PER_CHANNEL) }
+            .sortedByUploadDateDescNullsLast()
+            .take(MAX_SUBSCRIPTIONS_SECTION_VIDEOS)
+    }
 }
+
+/**
+ * Sorts by [Video.uploadedAtMillis] descending, with `null` (unknown upload date) always last
+ * regardless of direction -- substituting [Long.MIN_VALUE] for `null` achieves that in a
+ * descending sort without a custom nulls-aware [Comparator], and can never collide with a real
+ * epoch-millis timestamp.
+ */
+private fun List<Video>.sortedByUploadDateDescNullsLast(): List<Video> =
+    sortedByDescending { it.uploadedAtMillis ?: Long.MIN_VALUE }

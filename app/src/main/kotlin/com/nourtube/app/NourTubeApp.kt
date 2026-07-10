@@ -102,7 +102,10 @@ private fun NourTubeScaffold(profile: UserProfile?) {
             modifier = Modifier.padding(padding),
         ) {
             composable(ROUTE_HOME) {
-                BrowseScreen(onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) })
+                BrowseScreen(
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                )
             }
             // Tasks 6-9 replace these with the real Music/Subscriptions/Library/Notifications
             // screens; this task only needs the app to compile, navigate, and run.

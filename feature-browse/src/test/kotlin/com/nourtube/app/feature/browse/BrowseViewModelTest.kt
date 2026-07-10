@@ -2,11 +2,18 @@ package com.nourtube.app.feature.browse
 
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.model.Channel
 import com.nourtube.app.core.model.ChannelContent
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
+import com.nourtube.app.library.api.HiddenContentRepository
+import com.nourtube.app.library.api.SubscribedChannel
+import com.nourtube.app.library.api.SubscriptionsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -14,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -22,12 +30,56 @@ class BrowseViewModelTest {
 
     private val dispatcher = UnconfinedTestDispatcher()
 
-    private class FakeContentSource(private val result: AppResult<List<Video>>) : ContentSource {
-        override suspend fun fetchHome(): AppResult<List<Video>> = result
+    /**
+     * [homeResult] backs [fetchHome] (the "Trending" section); [channelResults] backs
+     * [fetchChannel] per canonical channel-URL key -- a channelId with no entry fails, matching
+     * how a real, unresolvable channel would behave, and letting per-channel-failure-tolerance
+     * tests omit an entry instead of wiring an explicit failure.
+     */
+    private class FakeContentSource(
+        private val homeResult: AppResult<List<Video>> = AppResult.Success(emptyList()),
+        private val channelResults: Map<String, AppResult<ChannelContent>> = emptyMap(),
+    ) : ContentSource {
+        val fetchedChannelIds = mutableListOf<String>()
+
+        override suspend fun fetchHome(): AppResult<List<Video>> = homeResult
         override suspend fun fetchMusic(): AppResult<List<Video>> = AppResult.Success(emptyList())
         override suspend fun search(query: String): AppResult<List<Video>> = AppResult.Success(emptyList())
-        override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> =
-            AppResult.Failure(AppError("not supported in this fake"))
+        override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> {
+            fetchedChannelIds += channelId
+            return channelResults[channelId] ?: AppResult.Failure(AppError("no fake result for $channelId"))
+        }
+    }
+
+    private class FakeSubscriptionsRepository(
+        initial: List<SubscribedChannel> = emptyList(),
+    ) : SubscriptionsRepository {
+        private val state = MutableStateFlow(initial)
+        override val subscriptions: Flow<List<SubscribedChannel>> = state.asStateFlow()
+        override suspend fun subscribe(channel: SubscribedChannel) {
+            state.value = listOf(channel) + state.value.filterNot { it.channelId == channel.channelId }
+        }
+        override suspend fun unsubscribe(channelId: String) {
+            state.value = state.value.filterNot { it.channelId == channelId }
+        }
+        override fun isSubscribed(channelId: String): Flow<Boolean> =
+            throw UnsupportedOperationException("not used by BrowseViewModel; kept unimplemented so an accidental future call fails loudly")
+    }
+
+    private class FakeHiddenContentRepository(
+        hiddenVideoIds: Set<String> = emptySet(),
+        hiddenChannelIds: Set<String> = emptySet(),
+    ) : HiddenContentRepository {
+        private val videoIdsState = MutableStateFlow(hiddenVideoIds)
+        private val channelIdsState = MutableStateFlow(hiddenChannelIds)
+        override val hiddenVideoIds: Flow<Set<String>> = videoIdsState.asStateFlow()
+        override val hiddenChannelIds: Flow<Set<String>> = channelIdsState.asStateFlow()
+        override suspend fun hideVideo(videoId: String) {
+            videoIdsState.value = videoIdsState.value + videoId
+        }
+        override suspend fun hideChannel(channelId: String) {
+            channelIdsState.value = channelIdsState.value + channelId
+        }
     }
 
     @Before
@@ -40,20 +92,176 @@ class BrowseViewModelTest {
         Dispatchers.resetMain()
     }
 
-    @Test
-    fun `videos are populated from fetchHome on init`() = runTest {
-        val sample = listOf(Video("1", "Sample", "Channel", "", 100))
-        val viewModel = BrowseViewModel(FakeContentSource(AppResult.Success(sample)))
+    private fun video(
+        id: String,
+        channelId: String? = null,
+        uploadedAtMillis: Long? = null,
+    ) = Video(
+        id = id,
+        title = "Video $id",
+        channelName = "Channel",
+        thumbnailUrl = "",
+        durationSeconds = 100,
+        channelId = channelId,
+        uploadedAtMillis = uploadedAtMillis,
+    )
 
-        assertEquals(sample, viewModel.videos.value)
+    private fun subscribedChannel(channelId: String, subscribedAtMillis: Long) =
+        SubscribedChannel(channelId = channelId, name = "Name $channelId", avatarUrl = "", subscribedAtMillis = subscribedAtMillis)
+
+    private fun buildViewModel(
+        homeResult: AppResult<List<Video>> = AppResult.Success(emptyList()),
+        channelResults: Map<String, AppResult<ChannelContent>> = emptyMap(),
+        subscriptions: List<SubscribedChannel> = emptyList(),
+        hiddenVideoIds: Set<String> = emptySet(),
+        hiddenChannelIds: Set<String> = emptySet(),
+    ): Pair<BrowseViewModel, FakeContentSource> {
+        val contentSource = FakeContentSource(homeResult, channelResults)
+        val viewModel = BrowseViewModel(
+            contentSource = contentSource,
+            subscriptionsRepository = FakeSubscriptionsRepository(subscriptions),
+            hiddenContentRepository = FakeHiddenContentRepository(hiddenVideoIds, hiddenChannelIds),
+        )
+        return viewModel to contentSource
+    }
+
+    @Test
+    fun `trending videos are populated from fetchHome on init`() = runTest {
+        val sample = listOf(video("1"))
+        val (viewModel, _) = buildViewModel(homeResult = AppResult.Success(sample))
+
+        assertEquals(sample, viewModel.trendingVideos.value)
         assertNull(viewModel.errorMessage.value)
     }
 
     @Test
-    fun `a fetchHome failure clears videos and surfaces the error message`() = runTest {
-        val viewModel = BrowseViewModel(FakeContentSource(AppResult.Failure(AppError("network is down"))))
+    fun `a fetchHome failure clears trending videos and surfaces the error message`() = runTest {
+        val (viewModel, _) = buildViewModel(homeResult = AppResult.Failure(AppError("network is down")))
 
-        assertEquals(emptyList<Video>(), viewModel.videos.value)
+        assertEquals(emptyList<Video>(), viewModel.trendingVideos.value)
         assertEquals("network is down", viewModel.errorMessage.value)
+    }
+
+    @Test
+    fun `hidden video ids are filtered out of both trending and subscriptions sections`() = runTest {
+        val trending = listOf(video("keep"), video("hide-me"))
+        val subsVideo1 = video("sub-keep", channelId = "ch1", uploadedAtMillis = 200)
+        val subsVideo2 = video("sub-hide", channelId = "ch1", uploadedAtMillis = 100)
+        val (viewModel, _) = buildViewModel(
+            homeResult = AppResult.Success(trending),
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(subsVideo1, subsVideo2))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            hiddenVideoIds = setOf("hide-me", "sub-hide"),
+        )
+
+        assertEquals(listOf(video("keep")), viewModel.trendingVideos.value)
+        assertEquals(listOf(subsVideo1), viewModel.subscriptionsVideos.value)
+    }
+
+    @Test
+    fun `hidden channel ids are filtered out of both trending and subscriptions sections`() = runTest {
+        val trending = listOf(video("keep", channelId = "safe"), video("blocked", channelId = "blocked-channel"))
+        val subsVideo = video("sub1", channelId = "ch1", uploadedAtMillis = 100)
+        val (viewModel, _) = buildViewModel(
+            homeResult = AppResult.Success(trending),
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(subsVideo))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            hiddenChannelIds = setOf("blocked-channel", "ch1"),
+        )
+
+        assertEquals(listOf(video("keep", channelId = "safe")), viewModel.trendingVideos.value)
+        assertTrue(viewModel.subscriptionsVideos.value.isEmpty())
+    }
+
+    @Test
+    fun `subscriptions section is empty when there are no subscriptions`() = runTest {
+        val (viewModel, contentSource) = buildViewModel(subscriptions = emptyList())
+
+        assertTrue(viewModel.subscriptionsVideos.value.isEmpty())
+        assertTrue(contentSource.fetchedChannelIds.isEmpty())
+    }
+
+    @Test
+    fun `subscriptions section takes only the 5 newest subscriptions`() = runTest {
+        // 6 subscribed channels, newest-subscribed first per the repository's documented ordering.
+        // Only the first 5 (by that ordering) should ever be fetched.
+        val subscriptions = (1..6).map { subscribedChannel("ch$it", subscribedAtMillis = (100 - it).toLong()) }
+        val channelResults = subscriptions.associate { sub ->
+            sub.channelId to AppResult.Success(
+                ChannelContent(Channel(sub.channelId, sub.name, ""), listOf(video("v-${sub.channelId}", channelId = sub.channelId, uploadedAtMillis = 1))),
+            )
+        }
+        val (viewModel, contentSource) = buildViewModel(channelResults = channelResults, subscriptions = subscriptions)
+
+        assertEquals(5, contentSource.fetchedChannelIds.size)
+        assertTrue(contentSource.fetchedChannelIds.containsAll(listOf("ch1", "ch2", "ch3", "ch4", "ch5")))
+        assertTrue("ch6" !in contentSource.fetchedChannelIds)
+        assertEquals(5, viewModel.subscriptionsVideos.value.size)
+    }
+
+    @Test
+    fun `subscriptions section takes at most 3 newest videos per channel, sorted desc with nulls last, capped at 15 overall`() = runTest {
+        // A single subscribed channel with 5 uploads: 3 dated (out of order), 2 with a null
+        // upload date. Expect only the 3 newest-dated videos, in newest-first order -- the
+        // null-dated ones are excluded by the per-channel cap before they'd ever need the
+        // nulls-last tiebreak.
+        val newest = video("newest", channelId = "ch1", uploadedAtMillis = 300)
+        val middle = video("middle", channelId = "ch1", uploadedAtMillis = 200)
+        val oldest = video("oldest", channelId = "ch1", uploadedAtMillis = 100)
+        val noDateA = video("no-date-a", channelId = "ch1", uploadedAtMillis = null)
+        val noDateB = video("no-date-b", channelId = "ch1", uploadedAtMillis = null)
+        val (viewModel, _) = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(
+                    ChannelContent(Channel("ch1", "Ch1", ""), listOf(middle, noDateA, newest, noDateB, oldest)),
+                ),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+        )
+
+        assertEquals(listOf(newest, middle, oldest), viewModel.subscriptionsVideos.value)
+    }
+
+    @Test
+    fun `subscriptions section interleaves multiple channels newest-first and caps the overall total at 15`() = runTest {
+        // 5 channels x 4 videos each = 20 candidates; per-channel cap already limits each to its
+        // top 3 (15 total), and the overall list is globally re-sorted newest-first across
+        // channels rather than grouped channel-by-channel.
+        val subscriptions = (1..5).map { subscribedChannel("ch$it", subscribedAtMillis = (100 - it).toLong()) }
+        val channelResults = subscriptions.associate { sub ->
+            val n = sub.channelId.removePrefix("ch").toInt()
+            // Channel n's videos are dated n*10, n*10-1, n*10-2, n*10-3 (its own top-3 are the
+            // first three), so across channels the global newest-first order interleaves them.
+            val videos = (0..3).map { i -> video("v-$n-$i", channelId = sub.channelId, uploadedAtMillis = (n * 10 - i).toLong()) }
+            sub.channelId to AppResult.Success(ChannelContent(Channel(sub.channelId, sub.name, ""), videos))
+        }
+        val (viewModel, _) = buildViewModel(channelResults = channelResults, subscriptions = subscriptions)
+
+        val result = viewModel.subscriptionsVideos.value
+        assertEquals(15, result.size)
+        // Globally sorted newest-first: channel 5's videos (dated 50, 49, 48) sort ahead of
+        // channel 4's (dated 40, 39, 38), etc. -- confirms a global re-sort, not a per-channel
+        // concatenation in subscription order.
+        val expectedOrder = (5 downTo 1).flatMap { n -> (0..2).map { i -> "v-$n-$i" } }
+        assertEquals(expectedOrder, result.map { it.id })
+    }
+
+    @Test
+    fun `a per-channel fetch failure is tolerated -- other channels videos still show`() = runTest {
+        val okVideo = video("ok", channelId = "ch-ok", uploadedAtMillis = 100)
+        val (viewModel, _) = buildViewModel(
+            channelResults = mapOf(
+                "ch-ok" to AppResult.Success(ChannelContent(Channel("ch-ok", "Ok", ""), listOf(okVideo))),
+                "ch-fail" to AppResult.Failure(AppError("channel unavailable")),
+            ),
+            subscriptions = listOf(subscribedChannel("ch-fail", 2000), subscribedChannel("ch-ok", 1000)),
+        )
+
+        assertEquals(listOf(okVideo), viewModel.subscriptionsVideos.value)
+        assertNull(viewModel.errorMessage.value)
     }
 }
