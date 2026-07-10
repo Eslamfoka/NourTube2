@@ -40,6 +40,7 @@ dependencies {
     implementation(project(":player"))
     implementation(project(":feature-browse"))
     implementation(project(":feature-downloads"))
+    implementation(project(":feature-library"))
     implementation(project(":vip-api"))
     implementation(project(":vip-impl"))
     implementation(project(":vip-billing"))

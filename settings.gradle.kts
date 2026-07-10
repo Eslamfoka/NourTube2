@@ -27,6 +27,7 @@ include(
     ":player",
     ":feature-browse",
     ":feature-downloads",
+    ":feature-library",
     ":vip-api",
     ":vip-impl",
     ":vip-billing",

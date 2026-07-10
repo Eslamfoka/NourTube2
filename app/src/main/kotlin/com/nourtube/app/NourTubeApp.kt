@@ -1,7 +1,5 @@
 package com.nourtube.app
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -18,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +36,12 @@ import com.nourtube.app.feature.browse.NotificationsScreen
 import com.nourtube.app.feature.browse.SearchScreen
 import com.nourtube.app.feature.browse.SubscriptionsScreen
 import com.nourtube.app.feature.downloads.DownloadsScreen
+import com.nourtube.app.feature.library.HistoryScreen
+import com.nourtube.app.feature.library.LibraryScreen
+import com.nourtube.app.feature.library.LikedScreen
+import com.nourtube.app.feature.library.PlaylistDetailScreen
+import com.nourtube.app.feature.library.PlaylistsScreen
+import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.library.api.UserProfile
 import com.nourtube.app.onboarding.OnboardingScreen
 import com.nourtube.app.player.PlayerScreen
@@ -58,6 +61,11 @@ private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_PAYWALL = "paywall"
 private const val ROUTE_PLAYER = "player/{videoId}"
 private const val ROUTE_CHANNEL = "channel/{channelId}"
+private const val ROUTE_HISTORY = "history"
+private const val ROUTE_WATCH_LATER = "watchLater"
+private const val ROUTE_LIKED = "liked"
+private const val ROUTE_PLAYLISTS = "playlists"
+private const val ROUTE_PLAYLIST_DETAIL = "playlist/{playlistId}"
 
 /** The 4 bottom-nav tab routes; the app-level top bar is shown only while one of these is current. */
 private val TAB_ROUTES = setOf(ROUTE_HOME, ROUTE_MUSIC, ROUTE_SUBSCRIPTIONS, ROUTE_LIBRARY)
@@ -66,6 +74,9 @@ private fun playerRoute(videoId: String) = "player/$videoId"
 
 /** `channelId` is the canonical channel URL -- URL-encoded here per the plan's channel-id convention, decoded by `ChannelViewModel`. */
 private fun channelRoute(channelId: String) = "channel/" + URLEncoder.encode(channelId, "UTF-8")
+
+/** `playlistId` is a plain UUID string (see [com.nourtube.app.library.api.PlaylistsRepository.create]) -- no URL-encoding needed. */
+private fun playlistRoute(playlistId: String) = "playlist/$playlistId"
 
 @Composable
 fun NourTubeApp() {
@@ -141,9 +152,54 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     onBack = { navController.popBackStack() },
                 )
             }
-            // Task 9 replaces this with the real Library screen; this task only needs the app to
-            // compile, navigate, and run.
-            composable(ROUTE_LIBRARY) { ComingSoonScreen() }
+            composable(ROUTE_LIBRARY) {
+                LibraryScreen(
+                    onHistoryClick = { navController.navigate(ROUTE_HISTORY) },
+                    onWatchLaterClick = { navController.navigate(ROUTE_WATCH_LATER) },
+                    onLikedClick = { navController.navigate(ROUTE_LIKED) },
+                    onDownloadsClick = { navController.navigate(ROUTE_DOWNLOADS) },
+                    onPlaylistsClick = { navController.navigate(ROUTE_PLAYLISTS) },
+                    onPlaylistClick = { playlistId -> navController.navigate(playlistRoute(playlistId)) },
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                )
+            }
+            composable(ROUTE_HISTORY) {
+                HistoryScreen(
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(ROUTE_WATCH_LATER) {
+                WatchLaterScreen(
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(ROUTE_LIKED) {
+                LikedScreen(
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(ROUTE_PLAYLISTS) {
+                PlaylistsScreen(
+                    onPlaylistClick = { playlistId -> navController.navigate(playlistRoute(playlistId)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = ROUTE_PLAYLIST_DETAIL,
+                arguments = listOf(navArgument("playlistId") { type = NavType.StringType }),
+            ) {
+                PlaylistDetailScreen(
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(ROUTE_NOTIFICATIONS) {
                 NotificationsScreen(
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
@@ -191,14 +247,6 @@ private fun NourTubeScaffold(profile: UserProfile?) {
             },
             onDismiss = { showAccountSheet = false },
         )
-    }
-}
-
-/** Placeholder for the Library tab, not yet implemented (Task 9 replaces this). */
-@Composable
-private fun ComingSoonScreen() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("Loading soon…")
     }
 }
 
