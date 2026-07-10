@@ -114,9 +114,23 @@ class ScreenRecordService : Service() {
      * regardless of whether the extras below turn out to be usable, so it happens first and
      * unconditionally -- matching the requirement that a `mediaProjection`-typed foreground
      * service be running *before* [MediaProjectionManager.getMediaProjection] is called at all.
+     *
+     * Guarded against a second [ACTION_START_SCREEN_RECORD] arriving while [mediaRecorder] is
+     * already set -- without this, a double-start would overwrite [mediaRecorder]/
+     * [mediaProjection]/[virtualDisplay]/[outputParcelFileDescriptor] without releasing the first
+     * set, leaking all four and abandoning the first [MediaStore] row stuck at `IS_PENDING = 1`
+     * forever. Same double-start bug class this codebase already fixed app-side for the "Download
+     * full video" button (commit `1eeb9a2`); here it's guarded service-side instead, since this is
+     * the authoritative point where the leak would actually happen.
      */
     private fun beginRecording(intent: Intent?) {
         startForegroundNotification()
+
+        if (mediaRecorder != null) {
+            // A recording is already active -- ignore this second START intent and leave it
+            // running untouched, rather than tearing it down or overwriting its resources.
+            return
+        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             stopUnstarted()

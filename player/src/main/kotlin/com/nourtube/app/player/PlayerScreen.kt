@@ -61,6 +61,7 @@ fun PlayerScreen(
     isInWatchLater: Boolean = false,
     onToggleWatchLater: () -> Unit = {},
     isRecording: Boolean = false,
+    isStartingScreenRecord: Boolean = false,
     onToggleScreenRecord: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -201,12 +202,26 @@ fun PlayerScreen(
                         }
 
                         LockedFeatureGate(unlocked = isScreenRecordUnlocked, onLockedClick = onUpgradeClick) {
-                            IconButton(onClick = onToggleScreenRecord) {
-                                Icon(
-                                    Icons.Filled.FiberManualRecord,
-                                    contentDescription = if (isRecording) "Stop screen recording" else "Record screen",
-                                    tint = if (isRecording) Color.Red else LocalContentColor.current,
-                                )
+                            IconButton(
+                                onClick = onToggleScreenRecord,
+                                // Guards against a second consent dialog / start firing from a
+                                // rapid repeat tap while the first tap's consent flow is still in
+                                // flight -- the same debounce role isDownloadingFullVideo /
+                                // isExportingClip play for their own buttons.
+                                enabled = !isStartingScreenRecord,
+                            ) {
+                                if (isStartingScreenRecord) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Filled.FiberManualRecord,
+                                        contentDescription = if (isRecording) "Stop screen recording" else "Record screen",
+                                        tint = if (isRecording) Color.Red else LocalContentColor.current,
+                                    )
+                                }
                             }
                         }
                     }

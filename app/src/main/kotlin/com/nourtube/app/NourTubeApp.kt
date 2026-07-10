@@ -253,6 +253,15 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                 val context = LocalContext.current
                 val playerCoroutineScope = rememberCoroutineScope()
 
+                // True from the moment the system capture-consent dialog is launched until its
+                // result callback fires -- guards against a rapid repeat tap on "Record screen"
+                // launching a second consent dialog / a second ACTION_START_SCREEN_RECORD while
+                // the first tap's consent flow is still in flight. The service itself also guards
+                // against a double-start (see ScreenRecordService.beginRecording), but that guard
+                // alone would still let a second consent dialog pop up needlessly; this closes the
+                // UI-side gap the same bug class was fixed for on the "Download full video" button.
+                var isStartingScreenRecord by remember { mutableStateOf(false) }
+
                 // Records watch history for every player open, regardless of how the user got
                 // here (direct VideoCard tap or the options sheet's "Play" action) -- see
                 // PlayerLibraryBridge's class doc for why this closes a gap VideoActionsViewModel
@@ -268,6 +277,7 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                 val screenCaptureLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult(),
                 ) { result ->
+                    isStartingScreenRecord = false
                     val consentData = result.data
                     if (result.resultCode == Activity.RESULT_OK && consentData != null) {
                         val startIntent = Intent(context, ScreenRecordService::class.java).apply {
@@ -292,17 +302,23 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     isInWatchLater = isInWatchLater,
                     onToggleWatchLater = libraryBridge::toggleWatchLater,
                     isRecording = isRecording,
+                    isStartingScreenRecord = isStartingScreenRecord,
                     onToggleScreenRecord = {
-                        if (isRecording) {
-                            context.startService(
+                        when {
+                            isRecording -> context.startService(
                                 Intent(context, ScreenRecordService::class.java).apply {
                                     action = ACTION_STOP_SCREEN_RECORD
                                 },
                             )
-                        } else {
-                            val projectionManager =
-                                context.getSystemService(MediaProjectionManager::class.java)
-                            screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                            // A consent dialog is already in flight from an earlier tap -- no-op
+                            // rather than launching a second one.
+                            isStartingScreenRecord -> Unit
+                            else -> {
+                                isStartingScreenRecord = true
+                                val projectionManager =
+                                    context.getSystemService(MediaProjectionManager::class.java)
+                                screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                            }
                         }
                     },
                 )
