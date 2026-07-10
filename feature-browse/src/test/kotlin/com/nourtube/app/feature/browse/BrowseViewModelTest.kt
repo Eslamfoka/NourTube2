@@ -115,12 +115,14 @@ class BrowseViewModelTest {
         subscriptions: List<SubscribedChannel> = emptyList(),
         hiddenVideoIds: Set<String> = emptySet(),
         hiddenChannelIds: Set<String> = emptySet(),
+        subscriptionsFeedCache: SubscriptionsFeedCache = SubscriptionsFeedCache(),
     ): Pair<BrowseViewModel, FakeContentSource> {
         val contentSource = FakeContentSource(homeResult, channelResults)
         val viewModel = BrowseViewModel(
             contentSource = contentSource,
             subscriptionsRepository = FakeSubscriptionsRepository(subscriptions),
             hiddenContentRepository = FakeHiddenContentRepository(hiddenVideoIds, hiddenChannelIds),
+            subscriptionsFeedCache = subscriptionsFeedCache,
         )
         return viewModel to contentSource
     }
@@ -263,5 +265,32 @@ class BrowseViewModelTest {
 
         assertEquals(listOf(okVideo), viewModel.subscriptionsVideos.value)
         assertNull(viewModel.errorMessage.value)
+    }
+
+    @Test
+    fun `the newest upload seen in the subscriptions feed is recorded into the shared cache`() = runTest {
+        val cache = SubscriptionsFeedCache()
+        val (_, _) = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(
+                    ChannelContent(
+                        Channel("ch1", "Ch1", ""),
+                        listOf(video("older", channelId = "ch1", uploadedAtMillis = 100), video("newer", channelId = "ch1", uploadedAtMillis = 500)),
+                    ),
+                ),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            subscriptionsFeedCache = cache,
+        )
+
+        assertEquals(500L, cache.newestUploadMillis.value)
+    }
+
+    @Test
+    fun `the cache is left untouched when there are no subscriptions to fetch`() = runTest {
+        val cache = SubscriptionsFeedCache()
+        val (_, _) = buildViewModel(subscriptions = emptyList(), subscriptionsFeedCache = cache)
+
+        assertEquals(0L, cache.newestUploadMillis.value)
     }
 }

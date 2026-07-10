@@ -1,0 +1,100 @@
+package com.nourtube.app.feature.browse
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.model.Channel
+import com.nourtube.app.core.model.Video
+import com.nourtube.app.extractor.api.ContentSource
+import com.nourtube.app.library.api.SubscribedChannel
+import com.nourtube.app.library.api.SubscriptionsRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.net.URLDecoder
+import javax.inject.Inject
+
+private const val NAV_ARG_CHANNEL_ID = "channelId"
+
+/**
+ * Channel screen's view model: the channel's own metadata + uploads (from
+ * [ContentSource.fetchChannel]), and subscribe/unsubscribe state backed by
+ * [SubscriptionsRepository].
+ *
+ * `channelId` arrives URL-encoded as the `channel/{channelId}` nav argument (per the plan's
+ * channel-id convention -- `channelId` is the canonical channel URL, which can contain characters
+ * a nav route segment can't); it's decoded once here, exactly the mirror image of how the caller
+ * ([SubscriptionsScreen]'s `onChannelClick`) encoded it when navigating.
+ */
+@HiltViewModel
+class ChannelViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val contentSource: ContentSource,
+    private val subscriptionsRepository: SubscriptionsRepository,
+) : ViewModel() {
+
+    private val channelId: String = URLDecoder.decode(
+        checkNotNull(savedStateHandle.get<String>(NAV_ARG_CHANNEL_ID)) {
+            "ChannelViewModel requires a '$NAV_ARG_CHANNEL_ID' navigation argument"
+        },
+        "UTF-8",
+    )
+
+    private val _channel = MutableStateFlow<Channel?>(null)
+    val channel: StateFlow<Channel?> = _channel.asStateFlow()
+
+    private val _videos = MutableStateFlow<List<Video>>(emptyList())
+    val videos: StateFlow<List<Video>> = _videos.asStateFlow()
+
+    /** Set to a user-facing message when [ContentSource.fetchChannel] fails outright, `null` otherwise. */
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    /** Live subscribe/unsubscribe state for this channel, reflecting [SubscriptionsRepository] directly. */
+    val isSubscribed: StateFlow<Boolean> = subscriptionsRepository.isSubscribed(channelId)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    init {
+        viewModelScope.launch {
+            when (val result = contentSource.fetchChannel(channelId)) {
+                is AppResult.Success -> {
+                    _channel.value = result.value.channel
+                    _videos.value = result.value.videos
+                }
+                is AppResult.Failure -> {
+                    _errorMessage.value = result.error.message
+                }
+            }
+        }
+    }
+
+    /**
+     * Toggles subscription state via [SubscriptionsRepository], based on [isSubscribed]'s current
+     * value. Subscribing stores a [SubscribedChannel] built from the already-loaded [channel]
+     * metadata (name/avatar) plus the current time -- a no-op if [channel] hasn't loaded yet (the
+     * button that invokes this is only meaningfully shown once it has, since the header itself
+     * needs that same metadata to render).
+     */
+    fun toggleSubscription() {
+        viewModelScope.launch {
+            if (isSubscribed.value) {
+                subscriptionsRepository.unsubscribe(channelId)
+            } else {
+                val loadedChannel = _channel.value ?: return@launch
+                subscriptionsRepository.subscribe(
+                    SubscribedChannel(
+                        channelId = channelId,
+                        name = loadedChannel.name,
+                        avatarUrl = loadedChannel.avatarUrl,
+                        subscribedAtMillis = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+}

@@ -33,8 +33,11 @@ import androidx.navigation.navArgument
 import com.nourtube.app.core.ui.components.NourTubeTopBar
 import com.nourtube.app.core.ui.theme.NourTubeTheme
 import com.nourtube.app.feature.browse.BrowseScreen
+import com.nourtube.app.feature.browse.ChannelScreen
 import com.nourtube.app.feature.browse.MusicScreen
+import com.nourtube.app.feature.browse.NotificationsScreen
 import com.nourtube.app.feature.browse.SearchScreen
+import com.nourtube.app.feature.browse.SubscriptionsScreen
 import com.nourtube.app.feature.downloads.DownloadsScreen
 import com.nourtube.app.library.api.UserProfile
 import com.nourtube.app.onboarding.OnboardingScreen
@@ -42,6 +45,7 @@ import com.nourtube.app.player.PlayerScreen
 import com.nourtube.app.startup.StartupMessageDialog
 import com.nourtube.app.vip.ui.VipPaywallScreen
 import com.nourtube.app.vip.ui.VipSettingsScreen
+import java.net.URLEncoder
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_MUSIC = "music"
@@ -53,11 +57,15 @@ private const val ROUTE_DOWNLOADS = "downloads"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_PAYWALL = "paywall"
 private const val ROUTE_PLAYER = "player/{videoId}"
+private const val ROUTE_CHANNEL = "channel/{channelId}"
 
 /** The 4 bottom-nav tab routes; the app-level top bar is shown only while one of these is current. */
 private val TAB_ROUTES = setOf(ROUTE_HOME, ROUTE_MUSIC, ROUTE_SUBSCRIPTIONS, ROUTE_LIBRARY)
 
 private fun playerRoute(videoId: String) = "player/$videoId"
+
+/** `channelId` is the canonical channel URL -- URL-encoded here per the plan's channel-id convention, decoded by `ChannelViewModel`. */
+private fun channelRoute(channelId: String) = "channel/" + URLEncoder.encode(channelId, "UTF-8")
 
 @Composable
 fun NourTubeApp() {
@@ -82,13 +90,15 @@ private fun NourTubeScaffold(profile: UserProfile?) {
     val navController = rememberNavController()
     var showAccountSheet by remember { mutableStateOf(false) }
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
+    val inboxViewModel: InboxViewModel = hiltViewModel()
+    val showUnseenDot by inboxViewModel.showUnseenDot.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
             if (currentRoute in TAB_ROUTES) {
                 NourTubeTopBar(
                     profileInitial = profile?.displayName?.firstOrNull()?.uppercaseChar()?.toString() ?: "N",
-                    showUnseenDot = false,
+                    showUnseenDot = showUnseenDot,
                     onNotificationsClick = { navController.navigate(ROUTE_NOTIFICATIONS) },
                     onSearchClick = { navController.navigate(ROUTE_SEARCH) },
                     onAccountClick = { showAccountSheet = true },
@@ -114,11 +124,32 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     onVideoOptions = {}, // Task 10 wires the global video options sheet.
                 )
             }
-            // Tasks 8-9 replace these with the real Subscriptions/Library screens; this task
-            // only needs the app to compile, navigate, and run.
-            composable(ROUTE_SUBSCRIPTIONS) { ComingSoonScreen() }
+            composable(ROUTE_SUBSCRIPTIONS) {
+                SubscriptionsScreen(
+                    onChannelClick = { channelId -> navController.navigate(channelRoute(channelId)) },
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                )
+            }
+            composable(
+                route = ROUTE_CHANNEL,
+                arguments = listOf(navArgument("channelId") { type = NavType.StringType }),
+            ) {
+                ChannelScreen(
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoOptions = {}, // Task 10 wires the global video options sheet.
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            // Task 9 replaces this with the real Library screen; this task only needs the app to
+            // compile, navigate, and run.
             composable(ROUTE_LIBRARY) { ComingSoonScreen() }
-            composable(ROUTE_NOTIFICATIONS) { ComingSoonScreen() }
+            composable(ROUTE_NOTIFICATIONS) {
+                NotificationsScreen(
+                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(ROUTE_SEARCH) {
                 SearchScreen(
                     onBackClick = { navController.popBackStack() },
@@ -163,7 +194,7 @@ private fun NourTubeScaffold(profile: UserProfile?) {
     }
 }
 
-/** Placeholder for tab/notification routes not yet implemented (Tasks 6-9 replace this). */
+/** Placeholder for the Library tab, not yet implemented (Task 9 replaces this). */
 @Composable
 private fun ComingSoonScreen() {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -1,0 +1,206 @@
+package com.nourtube.app.feature.browse
+
+import androidx.lifecycle.SavedStateHandle
+import com.nourtube.app.core.common.AppError
+import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.model.Channel
+import com.nourtube.app.core.model.ChannelContent
+import com.nourtube.app.core.model.Video
+import com.nourtube.app.extractor.api.ContentSource
+import com.nourtube.app.library.api.SubscribedChannel
+import com.nourtube.app.library.api.SubscriptionsRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.net.URLEncoder
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChannelViewModelTest {
+
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    private class FakeContentSource(
+        private val channelResults: Map<String, AppResult<ChannelContent>> = emptyMap(),
+    ) : ContentSource {
+        val fetchedChannelIds = mutableListOf<String>()
+
+        override suspend fun fetchHome(): AppResult<List<Video>> = AppResult.Success(emptyList())
+        override suspend fun fetchMusic(): AppResult<List<Video>> = AppResult.Success(emptyList())
+        override suspend fun search(query: String): AppResult<List<Video>> = AppResult.Success(emptyList())
+        override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> {
+            fetchedChannelIds += channelId
+            return channelResults[channelId] ?: AppResult.Failure(AppError("no fake result for $channelId"))
+        }
+    }
+
+    /** Tracks subscribe/unsubscribe calls and reflects them back through [isSubscribed], the same way the real DataStore-backed repository would. */
+    private class FakeSubscriptionsRepository(
+        initiallySubscribed: Set<String> = emptySet(),
+    ) : SubscriptionsRepository {
+        private val subscribedIds = MutableStateFlow(initiallySubscribed)
+        val subscribeCalls = mutableListOf<SubscribedChannel>()
+        val unsubscribeCalls = mutableListOf<String>()
+
+        // A custom getter, not a `= throw ...` initializer -- the latter would throw eagerly
+        // during construction (a property initializer runs immediately), before any test gets a
+        // chance to exercise the parts of ChannelViewModel that don't touch this property.
+        override val subscriptions: Flow<List<SubscribedChannel>>
+            get() = throw UnsupportedOperationException("not used by ChannelViewModel")
+
+        override suspend fun subscribe(channel: SubscribedChannel) {
+            subscribeCalls += channel
+            subscribedIds.value = subscribedIds.value + channel.channelId
+        }
+
+        override suspend fun unsubscribe(channelId: String) {
+            unsubscribeCalls += channelId
+            subscribedIds.value = subscribedIds.value - channelId
+        }
+
+        override fun isSubscribed(channelId: String): Flow<Boolean> = subscribedIds.map { channelId in it }
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun video(id: String, channelId: String? = null) = Video(
+        id = id,
+        title = "Video $id",
+        channelName = "Channel",
+        thumbnailUrl = "",
+        durationSeconds = 100,
+        channelId = channelId,
+    )
+
+    private fun buildViewModel(
+        rawChannelId: String,
+        channelResults: Map<String, AppResult<ChannelContent>> = emptyMap(),
+        initiallySubscribed: Set<String> = emptySet(),
+    ): Triple<ChannelViewModel, FakeContentSource, FakeSubscriptionsRepository> {
+        val encodedChannelId = URLEncoder.encode(rawChannelId, "UTF-8")
+        val contentSource = FakeContentSource(channelResults)
+        val repository = FakeSubscriptionsRepository(initiallySubscribed)
+        val viewModel = ChannelViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("channelId" to encodedChannelId)),
+            contentSource = contentSource,
+            subscriptionsRepository = repository,
+        )
+        return Triple(viewModel, contentSource, repository)
+    }
+
+    @Test
+    fun `channelId is URL-decoded before being used to fetch or subscribe`() = runTest {
+        // A raw channel URL that would be mangled by encoding/decoding if either step were skipped
+        // or done wrong (contains characters URLEncoder must escape).
+        val rawChannelId = "https://www.youtube.com/channel/UC 123?x=y"
+        val channel = Channel(rawChannelId, "Some Channel", "avatar-url")
+        val (viewModel, contentSource, _) = buildViewModel(
+            rawChannelId = rawChannelId,
+            channelResults = mapOf(rawChannelId to AppResult.Success(ChannelContent(channel, listOf(video("v1", rawChannelId))))),
+        )
+
+        assertEquals(channel, viewModel.channel.value)
+        assertEquals(listOf(video("v1", rawChannelId)), viewModel.videos.value)
+        assertEquals(listOf(rawChannelId), contentSource.fetchedChannelIds)
+        assertNull(viewModel.errorMessage.value)
+    }
+
+    @Test
+    fun `errorMessage is set when fetchChannel fails`() = runTest {
+        val rawChannelId = "https://example.com/channel/broken"
+        val (viewModel, _, _) = buildViewModel(
+            rawChannelId = rawChannelId,
+            channelResults = mapOf(rawChannelId to AppResult.Failure(AppError("channel unavailable"))),
+        )
+
+        assertEquals("channel unavailable", viewModel.errorMessage.value)
+        assertNull(viewModel.channel.value)
+        assertTrue(viewModel.videos.value.isEmpty())
+    }
+
+    @Test
+    fun `isSubscribed reflects the repository's current state`() = runTest {
+        val rawChannelId = "https://example.com/channel/subscribed-one"
+        val (viewModel, _, _) = buildViewModel(rawChannelId = rawChannelId, initiallySubscribed = setOf(rawChannelId))
+
+        assertTrue(viewModel.isSubscribed.value)
+    }
+
+    @Test
+    fun `isSubscribed is false when the repository has no record of this channel`() = runTest {
+        val rawChannelId = "https://example.com/channel/not-subscribed"
+        val (viewModel, _, _) = buildViewModel(rawChannelId = rawChannelId)
+
+        assertFalse(viewModel.isSubscribed.value)
+    }
+
+    @Test
+    fun `toggleSubscription subscribes using the loaded channel's metadata when not yet subscribed`() = runTest {
+        val rawChannelId = "https://example.com/channel/to-subscribe"
+        val channel = Channel(rawChannelId, "To Subscribe", "avatar-url")
+        val (viewModel, _, repository) = buildViewModel(
+            rawChannelId = rawChannelId,
+            channelResults = mapOf(rawChannelId to AppResult.Success(ChannelContent(channel, emptyList()))),
+        )
+        val beforeMillis = System.currentTimeMillis()
+
+        viewModel.toggleSubscription()
+
+        assertEquals(1, repository.subscribeCalls.size)
+        val stored = repository.subscribeCalls.single()
+        assertEquals(rawChannelId, stored.channelId)
+        assertEquals("To Subscribe", stored.name)
+        assertEquals("avatar-url", stored.avatarUrl)
+        assertTrue(stored.subscribedAtMillis >= beforeMillis)
+        assertTrue(viewModel.isSubscribed.value)
+    }
+
+    @Test
+    fun `toggleSubscription unsubscribes when already subscribed`() = runTest {
+        val rawChannelId = "https://example.com/channel/to-unsubscribe"
+        val channel = Channel(rawChannelId, "To Unsubscribe", "avatar-url")
+        val (viewModel, _, repository) = buildViewModel(
+            rawChannelId = rawChannelId,
+            channelResults = mapOf(rawChannelId to AppResult.Success(ChannelContent(channel, emptyList()))),
+            initiallySubscribed = setOf(rawChannelId),
+        )
+
+        viewModel.toggleSubscription()
+
+        assertEquals(listOf(rawChannelId), repository.unsubscribeCalls)
+        assertTrue(repository.subscribeCalls.isEmpty())
+        assertFalse(viewModel.isSubscribed.value)
+    }
+
+    @Test
+    fun `toggleSubscription is a no-op when the channel metadata has not loaded yet`() = runTest {
+        val rawChannelId = "https://example.com/channel/never-resolves"
+        // No channelResults entry -- fetchChannel fails, so `channel` stays null forever.
+        val (viewModel, _, repository) = buildViewModel(rawChannelId = rawChannelId)
+
+        viewModel.toggleSubscription()
+
+        assertTrue(repository.subscribeCalls.isEmpty())
+        assertTrue(repository.unsubscribeCalls.isEmpty())
+    }
+}

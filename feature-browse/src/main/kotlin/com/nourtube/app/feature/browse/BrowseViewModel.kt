@@ -25,9 +25,6 @@ import javax.inject.Inject
 /** Max number of most-recently-subscribed channels whose uploads feed the "From your subscriptions" section. */
 private const val MAX_SUBSCRIBED_CHANNELS = 5
 
-/** Max videos taken from a single channel's uploads for the "From your subscriptions" section. */
-private const val MAX_VIDEOS_PER_CHANNEL = 3
-
 /**
  * Overall cap on the "From your subscriptions" section. With the caps above this can never
  * exceed [MAX_SUBSCRIBED_CHANNELS] * [MAX_VIDEOS_PER_CHANNEL] (= 15) anyway; it's kept as an
@@ -55,12 +52,17 @@ private const val MAX_SUBSCRIPTIONS_SECTION_VIDEOS = 15
  * over each section's already-assembled/capped list, not baked into the assembly itself, so a
  * hidden video never "frees up a slot" for another one to replace it within, e.g., a channel's
  * per-channel cap.
+ *
+ * Every "From your subscriptions" fetch also records its newest upload timestamp into
+ * [subscriptionsFeedCache] -- one of the three feed assemblies (alongside [SubscriptionsViewModel]
+ * and [NotificationsViewModel]) that feed the app-level `InboxViewModel`'s bell-dot decision.
  */
 @HiltViewModel
 class BrowseViewModel @Inject constructor(
     private val contentSource: ContentSource,
     private val subscriptionsRepository: SubscriptionsRepository,
     private val hiddenContentRepository: HiddenContentRepository,
+    private val subscriptionsFeedCache: SubscriptionsFeedCache,
 ) : ViewModel() {
 
     private val _subscriptionsVideos = MutableStateFlow<List<Video>>(emptyList())
@@ -84,7 +86,7 @@ class BrowseViewModel @Inject constructor(
         // Re-fetched every time the subscription list changes (subscribe/unsubscribe), not just
         // once on init.
         val subscriptionsFeedFlow = subscriptionsRepository.subscriptions.map { subscriptions ->
-            fetchSubscriptionsFeed(subscriptions)
+            fetchSubscriptionsFeed(subscriptions).also { subscriptionsFeedCache.recordFeed(it) }
         }
 
         viewModelScope.launch {
@@ -132,12 +134,3 @@ class BrowseViewModel @Inject constructor(
             .take(MAX_SUBSCRIPTIONS_SECTION_VIDEOS)
     }
 }
-
-/**
- * Sorts by [Video.uploadedAtMillis] descending, with `null` (unknown upload date) always last
- * regardless of direction -- substituting [Long.MIN_VALUE] for `null` achieves that in a
- * descending sort without a custom nulls-aware [Comparator], and can never collide with a real
- * epoch-millis timestamp.
- */
-private fun List<Video>.sortedByUploadDateDescNullsLast(): List<Video> =
-    sortedByDescending { it.uploadedAtMillis ?: Long.MIN_VALUE }
