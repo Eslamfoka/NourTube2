@@ -5,7 +5,9 @@ import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Channel
 import com.nourtube.app.core.model.ChannelContent
+import com.nourtube.app.core.model.CommentItem
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
@@ -45,6 +47,10 @@ class ChannelViewModelTest {
         }
         override suspend fun searchSuggestions(query: String): AppResult<List<String>> =
             AppResult.Success(emptyList())
+        override suspend fun fetchVideoDetails(videoId: String): AppResult<VideoDetails> =
+            AppResult.Failure(AppError("not used by ChannelViewModel"))
+        override suspend fun fetchComments(videoId: String): AppResult<List<CommentItem>> =
+            AppResult.Failure(AppError("not used by ChannelViewModel"))
     }
 
     /** Tracks subscribe/unsubscribe calls and reflects them back through [isSubscribed], the same way the real DataStore-backed repository would. */

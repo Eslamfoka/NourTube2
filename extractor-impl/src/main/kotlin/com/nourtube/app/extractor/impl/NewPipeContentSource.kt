@@ -4,7 +4,9 @@ import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Channel
 import com.nourtube.app.core.model.ChannelContent
+import com.nourtube.app.core.model.CommentItem
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.extractor.api.ContentSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -15,12 +17,14 @@ import org.schabi.newpipe.extractor.StreamingService
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
+import org.schabi.newpipe.extractor.comments.CommentsInfo
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeTrendingGamingVideosLinkHandlerFactory
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeTrendingMoviesAndShowsTrailersLinkHandlerFactory
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeTrendingMusicLinkHandlerFactory
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeTrendingPodcastsEpisodesLinkHandlerFactory
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.io.IOException
 import javax.inject.Inject
@@ -177,6 +181,73 @@ class NewPipeContentSource @Inject constructor(
             AppResult.Failure(AppError("Failed to fetch channel channelId=\"$channelId\"", e))
         }
     }
+
+    /**
+     * Fetches the player screen's rich info-panel payload for [videoId] via
+     * [StreamInfo.getInfo] -- the same NewPipeExtractor entry point [NewPipeStreamResolver] calls
+     * to resolve the actual playable stream URL for the same video.
+     *
+     * **Known double-fetch**: when the player opens, [NewPipeStreamResolver.resolveStream] (driven
+     * by `PlayerViewModel`) and this method (driven by `PlayerDetailsViewModel`, `:app`) each call
+     * `StreamInfo.getInfo()` independently -- two full network round-trips to YouTube's internal
+     * API for the same video, back to back. This is a deliberate, documented tradeoff for tonight's
+     * scope rather than an oversight: sharing one fetch would mean either (a) plumbing the already-
+     * resolved `StreamInfo` from `:player`'s data path across the `:player`/`:app` boundary (this
+     * module has no dependency on `:player` and shouldn't grow one), or (b) introducing a
+     * request-scoped cache keyed by videoId in `:extractor-impl` (a real, larger feature -- TTL,
+     * invalidation, concurrent-request de-duplication -- not a one-line fix). Given personal-use
+     * scope and that this only doubles *one* request per player open (not per scroll/tick), the
+     * simpler two-fetches-tonight approach was chosen; a shared per-video-id cache is the natural
+     * follow-up if this ever needs to be cheaper.
+     *
+     * The actual field-by-field mapping (including the "unknown" `-1` sentinel handling and the
+     * null-title drop) lives in the pure, directly-unit-testable [toVideoDetails] -- this method's
+     * own job is just the network call plus [IOException]/[ExtractionException] handling, the same
+     * split every other method in this class uses between "fetch" and "map".
+     */
+    override suspend fun fetchVideoDetails(videoId: String): AppResult<VideoDetails> =
+        withContext(Dispatchers.IO) {
+            try {
+                val watchUrl = "https://www.youtube.com/watch?v=$videoId"
+                val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
+                val details = toVideoDetails(videoId, streamInfo, ::toVideo)
+                if (details == null) {
+                    AppResult.Failure(AppError("Video has no title for videoId=\"$videoId\""))
+                } else {
+                    AppResult.Success(details)
+                }
+            } catch (e: IOException) {
+                AppResult.Failure(AppError("Failed to fetch video details for videoId=\"$videoId\"", e))
+            } catch (e: ExtractionException) {
+                AppResult.Failure(AppError("Failed to fetch video details for videoId=\"$videoId\"", e))
+            }
+        }
+
+    /**
+     * Fetches the first page of top-level comments for [videoId] via [CommentsInfo.getInfo].
+     * [CommentsInfo.isCommentsDisabled] -- true for a video whose uploader turned comments off,
+     * rather than a genuine extraction error -- is folded into the same [AppResult.Failure] path as
+     * an actual failure, matching [ContentSource.fetchComments]'s documented "both render the same"
+     * contract; there's no dedicated "disabled" state for the UI to special-case. Per-item mapping
+     * is delegated to the pure, directly-unit-testable [toCommentItem].
+     */
+    override suspend fun fetchComments(videoId: String): AppResult<List<CommentItem>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val watchUrl = "https://www.youtube.com/watch?v=$videoId"
+                val commentsInfo = CommentsInfo.getInfo(ServiceList.YouTube, watchUrl)
+                if (commentsInfo.isCommentsDisabled) {
+                    AppResult.Failure(AppError("Comments are disabled for videoId=\"$videoId\""))
+                } else {
+                    val comments = (commentsInfo.relatedItems ?: emptyList()).mapNotNull(::toCommentItem)
+                    AppResult.Success(comments)
+                }
+            } catch (e: IOException) {
+                AppResult.Failure(AppError("Failed to fetch comments for videoId=\"$videoId\"", e))
+            } catch (e: ExtractionException) {
+                AppResult.Failure(AppError("Failed to fetch comments for videoId=\"$videoId\"", e))
+            }
+        }
 
     /**
      * Fetches a single category kiosk's first page of videos, catching (rather than propagating)

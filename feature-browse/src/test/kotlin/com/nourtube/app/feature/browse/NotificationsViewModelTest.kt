@@ -4,7 +4,9 @@ import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Channel
 import com.nourtube.app.core.model.ChannelContent
+import com.nourtube.app.core.model.CommentItem
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.InboxStateRepository
 import com.nourtube.app.library.api.SubscribedChannel
@@ -39,6 +41,10 @@ class NotificationsViewModelTest {
             channelResults[channelId] ?: AppResult.Failure(AppError("no fake result for $channelId"))
         override suspend fun searchSuggestions(query: String): AppResult<List<String>> =
             AppResult.Success(emptyList())
+        override suspend fun fetchVideoDetails(videoId: String): AppResult<VideoDetails> =
+            AppResult.Failure(AppError("not used by NotificationsViewModel"))
+        override suspend fun fetchComments(videoId: String): AppResult<List<CommentItem>> =
+            AppResult.Failure(AppError("not used by NotificationsViewModel"))
     }
 
     private class FakeSubscriptionsRepository(initial: List<SubscribedChannel>) : SubscriptionsRepository {

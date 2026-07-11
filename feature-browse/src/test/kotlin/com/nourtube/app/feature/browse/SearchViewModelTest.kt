@@ -3,7 +3,9 @@ package com.nourtube.app.feature.browse
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.ChannelContent
+import com.nourtube.app.core.model.CommentItem
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.extractor.api.ContentSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,10 @@ class SearchViewModelTest {
             suggestionsCallCount++
             return onSuggestions(query)
         }
+        override suspend fun fetchVideoDetails(videoId: String): AppResult<VideoDetails> =
+            AppResult.Failure(AppError("not supported in this fake"))
+        override suspend fun fetchComments(videoId: String): AppResult<List<CommentItem>> =
+            AppResult.Failure(AppError("not supported in this fake"))
     }
 
     @Before

@@ -4,8 +4,10 @@ import app.cash.turbine.test
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.ChannelContent
+import com.nourtube.app.core.model.CommentItem
 import com.nourtube.app.core.model.Feature
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.vip.api.FeatureGate
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,10 @@ class DownloadsViewModelTest {
             AppResult.Failure(AppError("not supported in this fake"))
         override suspend fun searchSuggestions(query: String): AppResult<List<String>> =
             AppResult.Success(emptyList())
+        override suspend fun fetchVideoDetails(videoId: String): AppResult<VideoDetails> =
+            AppResult.Failure(AppError("not supported in this fake"))
+        override suspend fun fetchComments(videoId: String): AppResult<List<CommentItem>> =
+            AppResult.Failure(AppError("not supported in this fake"))
     }
 
     private class FakeDownloadManager : DownloadManager {

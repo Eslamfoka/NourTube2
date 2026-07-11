@@ -255,6 +255,25 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                 val context = LocalContext.current
                 val playerCoroutineScope = rememberCoroutineScope()
 
+                // Backs the GreenTuber-style rich info panel (title/views/likes/channel/comments/
+                // related videos) under the player. Scoped to this same player/{videoId} back-stack
+                // entry, like every other bridge/ViewModel above -- see PlayerDetailsViewModel's
+                // class doc for the videoId/SavedStateHandle wiring and the watch-history-upgrade
+                // rationale. Its own richer sealed [VideoDetailsUiState]/[CommentsUiState] are
+                // flattened here into the plain values/booleans PlayerScreen's params expect --
+                // :player has no dependency on this ViewModel's :app-local state types.
+                val detailsViewModel: PlayerDetailsViewModel = hiltViewModel()
+                val detailsState by detailsViewModel.details.collectAsStateWithLifecycle()
+                val commentsState by detailsViewModel.comments.collectAsStateWithLifecycle()
+                val isCommentsExpanded by detailsViewModel.commentsExpanded.collectAsStateWithLifecycle()
+                val isSubscribedToChannel by detailsViewModel.isSubscribed.collectAsStateWithLifecycle()
+                val videoDetails = (detailsState as? VideoDetailsUiState.Success)?.details
+                val isDetailsLoading = detailsState is VideoDetailsUiState.Loading
+                val detailsErrorMessage = (detailsState as? VideoDetailsUiState.Error)?.message
+                val comments = (commentsState as? CommentsUiState.Success)?.comments
+                val isCommentsLoading = commentsState is CommentsUiState.Loading
+                val commentsErrorMessage = (commentsState as? CommentsUiState.Error)?.message
+
                 // True from the moment the system capture-consent dialog is launched until its
                 // result callback fires -- guards against a rapid repeat tap on "Record screen"
                 // launching a second consent dialog / a second ACTION_START_SCREEN_RECORD while
@@ -342,6 +361,33 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                             }
                         }
                     },
+                    videoDetails = videoDetails,
+                    isDetailsLoading = isDetailsLoading,
+                    detailsErrorMessage = detailsErrorMessage,
+                    isSubscribed = isSubscribedToChannel,
+                    onToggleSubscribe = detailsViewModel::toggleSubscribe,
+                    onShare = {
+                        videoId?.let { id ->
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "https://www.youtube.com/watch?v=$id")
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, null))
+                        }
+                    },
+                    isCommentsExpanded = isCommentsExpanded,
+                    onToggleComments = detailsViewModel::toggleComments,
+                    isCommentsLoading = isCommentsLoading,
+                    comments = comments,
+                    commentsErrorMessage = commentsErrorMessage,
+                    // Tapping (or opening the options sheet for) a related video reuses the exact
+                    // same "rich navigation" the options sheet's own "Play" action already gets --
+                    // VideoActionsViewModel.recordAndPlay records the full Video into watch history
+                    // (not just an id) before navigating, and VideoActionsViewModel.open feeds the
+                    // one global VideoOptionsHost sheet mounted at the scaffold level below, exactly
+                    // like every other screen's onVideoOptions.
+                    onRelatedVideoClick = videoActionsViewModel::recordAndPlay,
+                    onRelatedVideoOptions = videoActionsViewModel::open,
                 )
             }
         }

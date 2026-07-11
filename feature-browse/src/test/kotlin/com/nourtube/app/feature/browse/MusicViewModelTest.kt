@@ -3,7 +3,9 @@ package com.nourtube.app.feature.browse
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.ChannelContent
+import com.nourtube.app.core.model.CommentItem
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.HiddenContentRepository
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,10 @@ class MusicViewModelTest {
         override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> =
             throw UnsupportedOperationException("not used by MusicViewModel; kept unimplemented so an accidental future call fails loudly")
         override suspend fun searchSuggestions(query: String): AppResult<List<String>> =
+            throw UnsupportedOperationException("not used by MusicViewModel; kept unimplemented so an accidental future call fails loudly")
+        override suspend fun fetchVideoDetails(videoId: String): AppResult<VideoDetails> =
+            throw UnsupportedOperationException("not used by MusicViewModel; kept unimplemented so an accidental future call fails loudly")
+        override suspend fun fetchComments(videoId: String): AppResult<List<CommentItem>> =
             throw UnsupportedOperationException("not used by MusicViewModel; kept unimplemented so an accidental future call fails loudly")
     }
 

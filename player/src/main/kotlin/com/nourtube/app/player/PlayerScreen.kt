@@ -61,7 +61,9 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
+import com.nourtube.app.core.model.CommentItem
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.vip.ui.LockedFeatureGate
 import kotlinx.coroutines.launch
 
@@ -85,6 +87,22 @@ fun PlayerScreen(
     queuedVideos: List<Video> = emptyList(),
     onRemoveQueued: (String) -> Unit = {},
     onPlaybackEnded: () -> Unit = {},
+    // GreenTuber-style rich info panel (title/views/actions/channel/comments/related) -- see
+    // VideoInfoPanel.kt's class doc for why these cross the :player/:app boundary as flat
+    // values/callbacks rather than a shared sealed UI-state type.
+    videoDetails: VideoDetails? = null,
+    isDetailsLoading: Boolean = false,
+    detailsErrorMessage: String? = null,
+    isSubscribed: Boolean = false,
+    onToggleSubscribe: () -> Unit = {},
+    onShare: () -> Unit = {},
+    isCommentsExpanded: Boolean = false,
+    onToggleComments: () -> Unit = {},
+    isCommentsLoading: Boolean = false,
+    comments: List<CommentItem>? = null,
+    commentsErrorMessage: String? = null,
+    onRelatedVideoClick: (Video) -> Unit = {},
+    onRelatedVideoOptions: (Video) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isExportingClip by viewModel.isExportingClip.collectAsStateWithLifecycle()
@@ -318,10 +336,39 @@ fun PlayerScreen(
                             }
                         }
 
+                        VideoInfoPanel(
+                            videoDetails = videoDetails,
+                            isDetailsLoading = isDetailsLoading,
+                            detailsErrorMessage = detailsErrorMessage,
+                            isLiked = isLiked,
+                            onToggleLike = onToggleLike,
+                            isDownloadsUnlocked = isDownloadsUnlocked,
+                            isDownloadingFullVideo = isDownloadingFullVideo,
+                            onDownloadFullVideo = onDownloadFullVideo,
+                            onUpgradeClick = onUpgradeClick,
+                            onShare = onShare,
+                            isSubscribed = isSubscribed,
+                            onToggleSubscribe = onToggleSubscribe,
+                            isCommentsExpanded = isCommentsExpanded,
+                            onToggleComments = onToggleComments,
+                            isCommentsLoading = isCommentsLoading,
+                            comments = comments,
+                            commentsErrorMessage = commentsErrorMessage,
+                        )
+
                         if (queuedVideos.isNotEmpty()) {
                             QueueSection(
                                 queuedVideos = queuedVideos,
                                 onRemoveQueued = onRemoveQueued,
+                            )
+                        }
+
+                        val relatedVideos = videoDetails?.relatedVideos.orEmpty()
+                        if (relatedVideos.isNotEmpty()) {
+                            RelatedVideosSection(
+                                relatedVideos = relatedVideos,
+                                onVideoClick = onRelatedVideoClick,
+                                onVideoOptions = onRelatedVideoOptions,
                             )
                         }
                     }
