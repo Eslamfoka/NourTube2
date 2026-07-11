@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -102,6 +103,10 @@ class PlayerViewModelTest {
         var playbackSpeed: Float? = null
         var selectSubtitleCallCount = 0
         var selectedLanguageCode: String? = null
+        var repeatModeEnabled: Boolean? = null
+        var repeatModeCallCount = 0
+        var volume: Float? = null
+        var pauseCallCount = 0
 
         override suspend fun connect() {
             connectCalled = true
@@ -128,7 +133,18 @@ class PlayerViewModelTest {
             selectSubtitleCallCount++
         }
 
-        override fun pause() = Unit
+        override fun pause() {
+            pauseCallCount++
+        }
+
+        override fun setRepeatMode(enabled: Boolean) {
+            repeatModeEnabled = enabled
+            repeatModeCallCount++
+        }
+
+        override fun setVolume(volume: Float) {
+            this.volume = volume
+        }
     }
 
     /** Simulates the real [PlayerConnection.connect] throwing, e.g. a MediaController session-connect failure. */
@@ -145,6 +161,8 @@ class PlayerViewModelTest {
         override fun setPlaybackSpeed(speed: Float) = Unit
         override fun selectSubtitle(languageCode: String?) = Unit
         override fun pause() = Unit
+        override fun setRepeatMode(enabled: Boolean) = Unit
+        override fun setVolume(volume: Float) = Unit
     }
 
     private class FakeFeatureGate(private val unlocked: Boolean) : FeatureGate {
@@ -344,5 +362,116 @@ class PlayerViewModelTest {
         assertNull(viewModel.controlsUiState.value.selectedSubtitleTrack)
         assertNull(playerConnection.selectedLanguageCode)
         assertEquals(2, playerConnection.selectSubtitleCallCount)
+    }
+
+    // ---- setRepeatEnabled ----
+
+    @Test
+    fun `setRepeatEnabled true forwards repeat-one to the connection`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        viewModel.setRepeatEnabled(true)
+
+        assertEquals(true, playerConnection.repeatModeEnabled)
+        assertEquals(1, playerConnection.repeatModeCallCount)
+    }
+
+    @Test
+    fun `setRepeatEnabled false forwards repeat-off to the connection`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        viewModel.setRepeatEnabled(false)
+
+        assertEquals(false, playerConnection.repeatModeEnabled)
+    }
+
+    // ---- toggleMute ----
+
+    @Test
+    fun `toggleMute mutes then unmutes, forwarding volume to the connection`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        viewModel.toggleMute()
+
+        assertTrue(viewModel.isMuted.value)
+        assertEquals(0f, playerConnection.volume)
+
+        viewModel.toggleMute()
+
+        assertFalse(viewModel.isMuted.value)
+        assertEquals(1f, playerConnection.volume)
+    }
+
+    // ---- selectSleepTimer ----
+
+    @Test
+    fun `selectSleepTimer reflects the selected duration immediately`() = runTest {
+        val viewModel = newViewModel(streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)))
+
+        viewModel.selectSleepTimer(45)
+
+        assertEquals(45, viewModel.sleepTimerMinutes.value)
+    }
+
+    @Test
+    fun `selectSleepTimer pauses playback once its delay elapses, then resets to Off`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        viewModel.selectSleepTimer(15)
+        // The delayed pause runs on Dispatchers.Main (= testDispatcher, set in setUp()), which is its
+        // own independent TestCoroutineScheduler from runTest's -- advanced directly here rather than
+        // via this block's own (unrelated) virtual clock.
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, playerConnection.pauseCallCount)
+        assertNull(viewModel.sleepTimerMinutes.value)
+    }
+
+    @Test
+    fun `selectSleepTimer with a new duration cancels the previous timer instead of stacking`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        viewModel.selectSleepTimer(15)
+        viewModel.selectSleepTimer(30)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Exactly one pause -- the cancelled 15-minute timer must not also fire.
+        assertEquals(1, playerConnection.pauseCallCount)
+    }
+
+    @Test
+    fun `selecting Off cancels a running timer before it ever pauses`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        viewModel.selectSleepTimer(15)
+        viewModel.selectSleepTimer(null)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, playerConnection.pauseCallCount)
+        assertNull(viewModel.sleepTimerMinutes.value)
     }
 }

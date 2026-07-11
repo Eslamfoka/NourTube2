@@ -3,6 +3,8 @@ package com.nourtube.app.player
 import android.view.SurfaceView
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +63,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +76,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.nourtube.app.core.model.CommentItem
@@ -79,6 +85,10 @@ import com.nourtube.app.core.model.SubtitleTrack
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.vip.ui.LockedFeatureGate
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Thumbnail width for each [QueueRow] in [QueueSection] -- deliberately compact next to the 2-line title. */
@@ -120,19 +130,37 @@ fun PlayerScreen(
     commentsErrorMessage: String? = null,
     onRelatedVideoClick: (Video) -> Unit = {},
     onRelatedVideoOptions: (Video) -> Unit = {},
-    // GreenTuber-style top overlay row (quality/speed/caption chips + queue/settings icons) --
-    // quality/speed/caption selection is owned entirely by PlayerViewModel's controlsUiState
-    // (:player has no dependency on :app, same as every other piece of playback state), but the
-    // settings icon's actual sheet is Round 5 Task 8's job. Added now, defaulted to a no-op, so
-    // that task only has to fill this callback in rather than thread a new param through
-    // NourTubeApp.kt/PlayerScreen's whole call chain.
-    onOpenSettings: () -> Unit = {},
+    // Round 5 Task 8's settings sheet + gesture params. Every value/callback pair here is plain
+    // (no :library-api types) and, except for the sheet's own visibility (owned locally below,
+    // since PlayerSettingsSheet lives in :player), ultimately round-trips through :app's
+    // PlayerLibraryBridge to :library-api's persisted PlayerPrefs -- see PlayerSettingsSheet's and
+    // PlayerLibraryBridge's class docs. Defaults match PlayerPrefs' own documented defaults.
+    resizeMode: ResizeMode = ResizeMode.FIT,
+    onSelectResizeMode: (ResizeMode) -> Unit = {},
+    repeatEnabled: Boolean = false,
+    onToggleRepeat: () -> Unit = {},
+    brightnessGestureEnabled: Boolean = true,
+    onToggleBrightnessGesture: () -> Unit = {},
+    zoomGestureEnabled: Boolean = true,
+    onToggleZoomGesture: () -> Unit = {},
+    holdSpeed: HoldSpeedOption = HoldSpeedOption.X3,
+    onSelectHoldSpeed: (HoldSpeedOption) -> Unit = {},
+    // Left-half vertical drag over the video surface reports brightness this way rather than
+    // touching the Activity window directly -- :player has no Activity dependency at all. See
+    // NourTubeApp.kt's player route for the app-side implementation (mutates the hosting Activity's
+    // Window.attributes.screenBrightness).
+    onSetBrightness: (Float) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val controlsUiState by viewModel.controlsUiState.collectAsStateWithLifecycle()
     val isExportingClip by viewModel.isExportingClip.collectAsStateWithLifecycle()
     val isDownloadsUnlocked by viewModel.isDownloadsUnlocked.collectAsStateWithLifecycle()
     val isScreenRecordUnlocked by viewModel.isScreenRecordUnlocked.collectAsStateWithLifecycle()
+    // Session-only settings-sheet state (never persisted -- see PlayerViewModel.sleepTimerMinutes'
+    // and .isMuted's class docs for why), as opposed to resizeMode/repeatEnabled/*GestureEnabled/
+    // holdSpeed above, which are all hoisted params round-tripping through :app's PlayerPrefs.
+    val isMuted by viewModel.isMuted.collectAsStateWithLifecycle()
+    val sleepTimerMinutes by viewModel.sleepTimerMinutes.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -140,6 +168,13 @@ fun PlayerScreen(
     val screenshotSaver = remember { ScreenshotSaver(context.applicationContext) }
     val clipExporter = remember { ClipExporter(context.applicationContext) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    // Owned locally, unlike every other settings-sheet value above: PlayerSettingsSheet itself
+    // lives in :player (it needs no app-level data to exist), so its visibility never needs to
+    // cross the :app boundary the way its rows' persisted values do.
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    // The speed in effect immediately before a long-press-hold gesture started, so releasing it
+    // restores exactly that value rather than a hardcoded 1x -- see videoSurfaceGestures' doc.
+    var speedBeforeHold by remember { mutableStateOf<Float?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -161,6 +196,16 @@ fun PlayerScreen(
 
                 is PlayerUiState.Ready -> {
                     val connectedPlayer = viewModel.playerConnection.player
+
+                    // Applies the settings sheet's "Repeat" toggle (bridged from :library-api's
+                    // persisted PlayerPrefs) to the actual player -- see
+                    // PlayerViewModel.setRepeatEnabled's class doc for why this specific
+                    // LaunchedEffect, keyed on the bridged value, is what applies it: both on every
+                    // toggle and once eagerly when a persisted "on" value first arrives for this
+                    // freshly opened video (PlayerConnection.playStream itself never touches repeat
+                    // mode).
+                    LaunchedEffect(repeatEnabled) { viewModel.setRepeatEnabled(repeatEnabled) }
+
                     // Duration isn't available from any metadata field in this data path — it's
                     // read directly off the connected Player once playback reaches STATE_READY,
                     // per the player's own clock rather than a value plumbed through Stream/
@@ -219,7 +264,26 @@ fun PlayerScreen(
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                             AndroidView(
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .videoSurfaceGestures(
+                                        brightnessGestureEnabled = brightnessGestureEnabled,
+                                        onSetBrightness = onSetBrightness,
+                                        zoomGestureEnabled = zoomGestureEnabled,
+                                        onPinchResize = { zoomIn ->
+                                            onSelectResizeMode(if (zoomIn) ResizeMode.ZOOM else ResizeMode.FIT)
+                                        },
+                                        holdSpeedMultiplier = holdSpeed.multiplier,
+                                        isPlaying = { connectedPlayer?.isPlaying == true },
+                                        onHoldSpeedStart = { multiplier ->
+                                            speedBeforeHold = controlsUiState.speed
+                                            viewModel.selectSpeed(multiplier)
+                                        },
+                                        onHoldSpeedEnd = {
+                                            speedBeforeHold?.let(viewModel::selectSpeed)
+                                            speedBeforeHold = null
+                                        },
+                                    ),
                                 factory = { androidContext ->
                                     PlayerView(androidContext).apply {
                                         player = viewModel.playerConnection.player
@@ -228,6 +292,7 @@ fun PlayerScreen(
                                 },
                                 update = { view ->
                                     view.player = viewModel.playerConnection.player
+                                    view.resizeMode = resizeMode.toPlayerViewResizeMode()
                                     playerView = view
                                 },
                             )
@@ -248,7 +313,7 @@ fun PlayerScreen(
                                 onQueueClick = {
                                     coroutineScope.launch { queueBringIntoViewRequester.bringIntoView() }
                                 },
-                                onOpenSettings = onOpenSettings,
+                                onOpenSettings = { showSettingsSheet = true },
                                 modifier = Modifier.align(Alignment.TopStart),
                             )
 
@@ -428,6 +493,29 @@ fun PlayerScreen(
                             )
                         }
                     }
+
+                    if (showSettingsSheet) {
+                        PlayerSettingsSheet(
+                            onDismissRequest = { showSettingsSheet = false },
+                            resizeMode = resizeMode,
+                            onSelectResizeMode = onSelectResizeMode,
+                            subtitles = controlsUiState.subtitles,
+                            selectedSubtitleTrack = controlsUiState.selectedSubtitleTrack,
+                            onSelectSubtitle = viewModel::selectSubtitle,
+                            repeatEnabled = repeatEnabled,
+                            onToggleRepeat = onToggleRepeat,
+                            sleepTimerMinutes = sleepTimerMinutes,
+                            onSelectSleepTimer = viewModel::selectSleepTimer,
+                            isMuted = isMuted,
+                            onToggleMute = viewModel::toggleMute,
+                            brightnessGestureEnabled = brightnessGestureEnabled,
+                            onToggleBrightnessGesture = onToggleBrightnessGesture,
+                            zoomGestureEnabled = zoomGestureEnabled,
+                            onToggleZoomGesture = onToggleZoomGesture,
+                            holdSpeed = holdSpeed,
+                            onSelectHoldSpeed = onSelectHoldSpeed,
+                        )
+                    }
                 }
             }
         }
@@ -443,9 +531,9 @@ fun PlayerScreen(
  * non-empty (a still-loading or failed-to-resolve video) -- the speed chip has no such
  * precondition, since every video is speed-adjustable.
  *
- * [onOpenSettings] is a placeholder callback: Round 5 Task 8 wires it to a real settings sheet.
- * The icon is always shown here (rather than hidden until Task 8 lands) so this row's layout
- * doesn't shift once that sheet exists.
+ * [onOpenSettings] opens [PlayerSettingsSheet] (Round 5 Task 8) -- owned by [PlayerScreen] itself as
+ * local `showSettingsSheet` state, not threaded in from `:app`, since the sheet needs no app-level
+ * data to exist at all.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -522,33 +610,50 @@ private fun CaptionChip(
             },
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("Off") },
-                leadingIcon = if (selected == null) {
-                    { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
-                } else {
-                    null
-                },
-                onClick = {
-                    onSelect(null)
-                    expanded = false
-                },
-            )
-            subtitles.forEach { track ->
-                DropdownMenuItem(
-                    text = { Text(track.languageName) },
-                    leadingIcon = if (track == selected) {
-                        { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
-                    } else {
-                        null
-                    },
-                    onClick = {
-                        onSelect(track)
-                        expanded = false
-                    },
-                )
-            }
+            SubtitleMenuItems(subtitles = subtitles, selected = selected, onSelect = onSelect) { expanded = false }
         }
+    }
+}
+
+/**
+ * Shared "Off" + one-item-per-track subtitle menu content -- used by both [CaptionChip] (top bar)
+ * and [PlayerSettingsSheet]'s "Captions" row so both entry points select captions through
+ * identical behavior, rather than maintaining two copies of the same list. [onSelected] fires once
+ * either item is clicked (regardless of which), letting each caller collapse its own `expanded`
+ * state without this shared content needing to know about it.
+ */
+@Composable
+fun SubtitleMenuItems(
+    subtitles: List<SubtitleTrack>,
+    selected: SubtitleTrack?,
+    onSelect: (SubtitleTrack?) -> Unit,
+    onSelected: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text("Off") },
+        leadingIcon = if (selected == null) {
+            { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+        } else {
+            null
+        },
+        onClick = {
+            onSelect(null)
+            onSelected()
+        },
+    )
+    subtitles.forEach { track ->
+        DropdownMenuItem(
+            text = { Text(track.languageName) },
+            leadingIcon = if (track == selected) {
+                { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+            } else {
+                null
+            },
+            onClick = {
+                onSelect(track)
+                onSelected()
+            },
+        )
     }
 }
 
@@ -668,3 +773,138 @@ private fun QueueRow(video: Video, onRemove: () -> Unit, modifier: Modifier = Mo
         }
     }
 }
+
+/** Maps [ResizeMode] onto [PlayerView.setResizeMode]'s underlying [AspectRatioFrameLayout.RESIZE_MODE_*] ints -- applied on every recomposition via the video [AndroidView]'s `update` block. */
+private fun ResizeMode.toPlayerViewResizeMode(): Int = when (this) {
+    ResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    ResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+    ResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+}
+
+/** Which of [videoSurfaceGestures]' three gestures a touch sequence has committed to, if any -- a fresh instance is tracked per gesture (per [awaitEachGesture] iteration), never shared across gestures. */
+private enum class VideoGestureMode { NONE, BRIGHTNESS, PINCH, HOLD_SPEED }
+
+/**
+ * GreenTuber-style gestures over the video surface (Round 5 Task 8): a left-half vertical drag
+ * adjusts screen brightness via the hoisted [onSetBrightness] (`:player` never touches the
+ * Activity window directly -- see [PlayerScreen]'s own `onSetBrightness` param doc and
+ * `NourTubeApp.kt`'s player route for the app-side implementation that actually applies it to the
+ * hosting Activity's `Window`), a two-finger pinch toggles between [ResizeMode.ZOOM] and
+ * [ResizeMode.FIT] via [onPinchResize] (`true` = pinch-out/zoom-in gesture), and long-pressing while
+ * [isPlaying] temporarily jumps to [holdSpeedMultiplier] (`null` disables the gesture entirely --
+ * [HoldSpeedOption.OFF]), restoring the previous speed via [onHoldSpeedEnd] on release.
+ * [brightnessGestureEnabled]/[zoomGestureEnabled] independently gate their own gesture, matching
+ * the settings sheet's two toggles.
+ *
+ * Hand-rolled (one manual [awaitEachGesture] loop) rather than composed from
+ * `detectDragGestures`/`detectTapGestures`/`detectTransformGestures`: all three unconditionally
+ * consume the initial pointer down as part of claiming the gesture (e.g. `detectTapGestures` calls
+ * `down.consume()` immediately after `awaitFirstDown()`), which would swallow every plain tap
+ * before it ever reaches [PlayerView]'s own native tap-to-show/hide-controls handling on this same
+ * surface. This detector instead only calls `consume()` once a touch is actually recognized as one
+ * of the three gestures above -- movement past [ViewConfiguration.touchSlop][androidx.compose.ui.platform.ViewConfiguration.touchSlop]
+ * for the drag/pinch, elapsed [ViewConfiguration.longPressTimeoutMillis][androidx.compose.ui.platform.ViewConfiguration.longPressTimeoutMillis]
+ * for the long-press -- so an ordinary short tap is never touched by it and falls through
+ * untouched.
+ */
+private fun Modifier.videoSurfaceGestures(
+    brightnessGestureEnabled: Boolean,
+    onSetBrightness: (Float) -> Unit,
+    zoomGestureEnabled: Boolean,
+    onPinchResize: (zoomIn: Boolean) -> Unit,
+    holdSpeedMultiplier: Float?,
+    isPlaying: () -> Boolean,
+    onHoldSpeedStart: (multiplier: Float) -> Unit,
+    onHoldSpeedEnd: () -> Unit,
+): Modifier = pointerInput(brightnessGestureEnabled, zoomGestureEnabled, holdSpeedMultiplier) {
+    // Persists across gestures within this same pointerInput instance (reset only when one of the
+    // keys above changes) so a second drag continues from where the first left off, rather than
+    // snapping back to the arbitrary 0.5f starting midpoint every time. There's no better initial
+    // value to seed this from: onSetBrightness has no matching getter -- :player never reads the
+    // Activity's actual current brightness, by design (see the class doc).
+    var brightnessLevel = 0.5f
+
+    // Wraps awaitEachGesture (rather than nesting inside it) because AwaitPointerEventScope --
+    // awaitEachGesture's block receiver -- is a restricted-suspension scope: only its own
+    // await*/consume members may be suspended on from inside it, so a plain kotlinx.coroutines
+    // `coroutineScope`/`launch` call is illegal there. Wrapping it here instead makes `launch`
+    // (itself a non-suspending call -- it just schedules a child coroutine and returns) available
+    // for the long-press timer below, exactly how `detectTapGestures` itself is structured.
+    coroutineScope {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val isLeftHalf = down.position.x < size.width / 2f
+            var mode = VideoGestureMode.NONE
+            var pinchBaseSpan = 0f
+            var pinchHandled = false
+
+            // Only armed when the gesture could actually become a hold-speed: skips entirely for
+            // HoldSpeedOption.OFF (holdSpeedMultiplier == null) or while paused, satisfying "skip
+            // when OFF" / "while playing" without the main loop below needing to re-check either.
+            val longPressJob = if (holdSpeedMultiplier != null && isPlaying()) {
+                launch {
+                    delay(viewConfiguration.longPressTimeoutMillis)
+                    if (mode == VideoGestureMode.NONE) {
+                        mode = VideoGestureMode.HOLD_SPEED
+                        onHoldSpeedStart(holdSpeedMultiplier)
+                    }
+                }
+            } else {
+                null
+            }
+
+            try {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val changes = event.changes
+                    if (changes.all { !it.pressed }) break
+
+                    when {
+                        // A second pointer joining mid-gesture always reads as the start of a
+                        // pinch, even if the first pointer's movement had already started drifting
+                        // -- pinch takes priority over a same-gesture brightness drag.
+                        zoomGestureEnabled && changes.size >= 2 -> {
+                            longPressJob?.cancel()
+                            mode = VideoGestureMode.PINCH
+                            val span = spanBetween(changes[0].position, changes[1].position)
+                            when {
+                                pinchBaseSpan == 0f -> pinchBaseSpan = span
+                                !pinchHandled && span > pinchBaseSpan * 1.2f -> {
+                                    onPinchResize(true)
+                                    pinchHandled = true
+                                }
+                                !pinchHandled && span < pinchBaseSpan * 0.8f -> {
+                                    onPinchResize(false)
+                                    pinchHandled = true
+                                }
+                            }
+                            changes.forEach { it.consume() }
+                        }
+
+                        mode == VideoGestureMode.HOLD_SPEED -> changes.forEach { it.consume() }
+
+                        brightnessGestureEnabled && isLeftHalf && changes.size == 1 -> {
+                            val change = changes[0]
+                            val dragY = change.positionChange().y
+                            if (mode == VideoGestureMode.NONE && abs(dragY) > viewConfiguration.touchSlop) {
+                                mode = VideoGestureMode.BRIGHTNESS
+                                longPressJob?.cancel()
+                            }
+                            if (mode == VideoGestureMode.BRIGHTNESS) {
+                                brightnessLevel = (brightnessLevel - dragY / size.height).coerceIn(0f, 1f)
+                                onSetBrightness(brightnessLevel)
+                                change.consume()
+                            }
+                        }
+                    }
+                }
+            } finally {
+                longPressJob?.cancel()
+                if (mode == VideoGestureMode.HOLD_SPEED) onHoldSpeedEnd()
+            }
+        }
+    }
+}
+
+/** Straight-line distance between two touch points -- used to tell a pinch-out (zoom in) from a pinch-in (zoom out) in [videoSurfaceGestures]. */
+private fun spanBetween(a: Offset, b: Offset): Float = hypot(a.x - b.x, a.y - b.y)

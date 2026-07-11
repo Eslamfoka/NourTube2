@@ -252,7 +252,16 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                 val isInWatchLater by libraryBridge.isInWatchLater.collectAsStateWithLifecycle()
                 val isRecording by libraryBridge.isRecording.collectAsStateWithLifecycle()
                 val queuedVideos by libraryBridge.queuedVideos.collectAsStateWithLifecycle()
+                // Round 5 Task 8's settings-sheet rows, bridged from :library-api's persisted
+                // PlayerPrefs the same way isLiked/isInWatchLater are bridged above -- see
+                // PlayerLibraryBridge's class doc on these five.
+                val resizeMode by libraryBridge.resizeMode.collectAsStateWithLifecycle()
+                val repeatEnabled by libraryBridge.repeatEnabled.collectAsStateWithLifecycle()
+                val brightnessGestureEnabled by libraryBridge.brightnessGestureEnabled.collectAsStateWithLifecycle()
+                val zoomGestureEnabled by libraryBridge.zoomGestureEnabled.collectAsStateWithLifecycle()
+                val holdSpeed by libraryBridge.holdSpeed.collectAsStateWithLifecycle()
                 val context = LocalContext.current
+                val activity = context as? Activity
                 val playerCoroutineScope = rememberCoroutineScope()
 
                 // Backs the GreenTuber-style rich info panel (title/views/likes/channel/comments/
@@ -388,10 +397,32 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     // like every other screen's onVideoOptions.
                     onRelatedVideoClick = videoActionsViewModel::recordAndPlay,
                     onRelatedVideoOptions = videoActionsViewModel::open,
-                    // Placeholder: Round 5 Task 8 builds the actual player settings sheet and
-                    // replaces this no-op with whatever opens it (likely a bottom-sheet visibility
-                    // flag/ViewModel call, matching every other sheet already wired up here).
-                    onOpenSettings = {},
+                    // Round 5 Task 8's settings sheet + gesture params -- PlayerSettingsSheet
+                    // itself lives entirely in :player (opened by local state there), so nothing
+                    // about *showing* it is wired here; only the persisted rows' values/callbacks
+                    // (bridged above) and the brightness-gesture's Activity-window plumbing are.
+                    resizeMode = resizeMode,
+                    onSelectResizeMode = libraryBridge::onSelectResizeMode,
+                    repeatEnabled = repeatEnabled,
+                    onToggleRepeat = libraryBridge::toggleRepeat,
+                    brightnessGestureEnabled = brightnessGestureEnabled,
+                    onToggleBrightnessGesture = libraryBridge::toggleBrightnessGesture,
+                    zoomGestureEnabled = zoomGestureEnabled,
+                    onToggleZoomGesture = libraryBridge::toggleZoomGesture,
+                    holdSpeed = holdSpeed,
+                    onSelectHoldSpeed = libraryBridge::onSelectHoldSpeed,
+                    // The one place :player's left-half vertical drag gesture actually reaches the
+                    // Activity: :player itself only ever sees this plain (Float) -> Unit callback,
+                    // never the Activity/Window/context it closes over here. A null activity (the
+                    // LocalContext.current in this composition isn't one, e.g. a preview host)
+                    // silently no-ops rather than crashing.
+                    onSetBrightness = { level ->
+                        activity?.window?.let { window ->
+                            val attributes = window.attributes
+                            attributes.screenBrightness = level.coerceIn(0f, 1f)
+                            window.attributes = attributes
+                        }
+                    },
                 )
             }
         }

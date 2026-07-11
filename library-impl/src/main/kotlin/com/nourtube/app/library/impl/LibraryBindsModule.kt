@@ -3,6 +3,7 @@ package com.nourtube.app.library.impl
 import com.nourtube.app.library.api.HiddenContentRepository
 import com.nourtube.app.library.api.InboxStateRepository
 import com.nourtube.app.library.api.LikedVideosRepository
+import com.nourtube.app.library.api.PlayerPrefsRepository
 import com.nourtube.app.library.api.PlaylistsRepository
 import com.nourtube.app.library.api.ProfileRepository
 import com.nourtube.app.library.api.SubscriptionsRepository
@@ -49,4 +50,8 @@ abstract class LibraryBindsModule {
     @Binds
     @Singleton
     abstract fun bindInboxStateRepository(impl: InboxStateRepositoryImpl): InboxStateRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPlayerPrefsRepository(impl: PlayerPrefsRepositoryImpl): PlayerPrefsRepository
 }

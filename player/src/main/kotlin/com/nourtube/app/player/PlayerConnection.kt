@@ -48,4 +48,17 @@ interface PlayerConnection {
 
     /** Pauses playback. */
     fun pause()
+
+    /**
+     * Loops the current video ([Player.REPEAT_MODE_ONE]) when [enabled], otherwise turns repeat off
+     * ([Player.REPEAT_MODE_OFF]) -- backs the settings sheet's "Repeat" toggle.
+     */
+    fun setRepeatMode(enabled: Boolean)
+
+    /**
+     * Sets player volume directly (`0f` = muted, `1f` = full) -- backs the settings sheet's "Sound"
+     * toggle. Session-only: unlike [setPlaybackSpeed]'s persisted-elsewhere counterpart, nothing
+     * remembers this across a fresh [PlayerViewModel]/video.
+     */
+    fun setVolume(volume: Float)
 }

@@ -124,6 +124,14 @@ class MediaControllerPlayerConnection @Inject constructor(
         controller?.pause()
     }
 
+    override fun setRepeatMode(enabled: Boolean) {
+        controller?.repeatMode = if (enabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
+    override fun setVolume(volume: Float) {
+        controller?.volume = volume
+    }
+
     private fun buildMediaItem(streamUrl: String, title: String, subtitles: List<SubtitleTrack>): MediaItem {
         val builder = MediaItem.Builder()
             .setUri(streamUrl)

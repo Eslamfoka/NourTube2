@@ -3,9 +3,14 @@ package com.nourtube.app
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.library.api.HoldSpeed
 import com.nourtube.app.library.api.LikedVideosRepository
+import com.nourtube.app.library.api.PlayerPrefsRepository
+import com.nourtube.app.library.api.PlayerResizeMode
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.library.api.WatchLaterRepository
+import com.nourtube.app.player.HoldSpeedOption
+import com.nourtube.app.player.ResizeMode
 import com.nourtube.app.record.ScreenRecordController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -56,6 +62,7 @@ class PlayerLibraryBridge @Inject constructor(
     private val likedVideosRepository: LikedVideosRepository,
     private val watchLaterRepository: WatchLaterRepository,
     private val playQueue: PlayQueue,
+    private val playerPrefsRepository: PlayerPrefsRepository,
     screenRecordController: ScreenRecordController,
 ) : ViewModel() {
 
@@ -76,6 +83,65 @@ class PlayerLibraryBridge @Inject constructor(
 
     /** Mirrors [PlayQueue.items] -- drives [com.nourtube.app.player.PlayerScreen]'s "Queue" section. */
     val queuedVideos: StateFlow<List<Video>> = playQueue.items
+
+    /**
+     * Bridges `:library-api`'s persisted `PlayerPrefs` to [com.nourtube.app.player.PlayerScreen]'s
+     * settings-sheet params (Round 5 Task 8) -- [resizeMode]/[repeatEnabled]/
+     * [brightnessGestureEnabled]/[zoomGestureEnabled]/[holdSpeed] below, plus their matching
+     * `on*`/`toggle*`/`select*` update functions, are each individually mapped from/to
+     * [PlayerPrefsRepository]'s enums here so `:player` never depends on `:library-api` -- it only
+     * ever sees its own local [ResizeMode]/[HoldSpeedOption] (see `PlayerSettingsOptions.kt`'s class
+     * doc for that isolation). Mirrors how [isLiked]/[isInWatchLater] above map a repository flow
+     * into a plain value PlayerScreen can consume directly.
+     */
+    val resizeMode: StateFlow<ResizeMode> = playerPrefsRepository.prefs
+        .map { it.resizeMode.toResizeMode() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ResizeMode.FIT)
+
+    val repeatEnabled: StateFlow<Boolean> = playerPrefsRepository.prefs
+        .map { it.repeatEnabled }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val brightnessGestureEnabled: StateFlow<Boolean> = playerPrefsRepository.prefs
+        .map { it.brightnessGestureEnabled }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val zoomGestureEnabled: StateFlow<Boolean> = playerPrefsRepository.prefs
+        .map { it.zoomGestureEnabled }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val holdSpeed: StateFlow<HoldSpeedOption> = playerPrefsRepository.prefs
+        .map { it.holdSpeed.toHoldSpeedOption() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, HoldSpeedOption.X3)
+
+    /** Persists the "Screen" row's tap-to-cycle selection. */
+    fun onSelectResizeMode(mode: ResizeMode) {
+        viewModelScope.launch { playerPrefsRepository.update { it.copy(resizeMode = mode.toPlayerResizeMode()) } }
+    }
+
+    /** Persists the "Repeat" row's toggle. */
+    fun toggleRepeat() {
+        viewModelScope.launch { playerPrefsRepository.update { it.copy(repeatEnabled = !it.repeatEnabled) } }
+    }
+
+    /** Persists the "Brightness gesture" row's toggle. */
+    fun toggleBrightnessGesture() {
+        viewModelScope.launch {
+            playerPrefsRepository.update { it.copy(brightnessGestureEnabled = !it.brightnessGestureEnabled) }
+        }
+    }
+
+    /** Persists the "Zoom gesture" row's toggle. */
+    fun toggleZoomGesture() {
+        viewModelScope.launch {
+            playerPrefsRepository.update { it.copy(zoomGestureEnabled = !it.zoomGestureEnabled) }
+        }
+    }
+
+    /** Persists the "Speed when holding" row's menu selection. */
+    fun onSelectHoldSpeed(option: HoldSpeedOption) {
+        viewModelScope.launch { playerPrefsRepository.update { it.copy(holdSpeed = option.toHoldSpeed()) } }
+    }
 
     /**
      * Records watch history for [videoId], called once from `NourTubeApp.kt`'s player route on
@@ -210,4 +276,30 @@ class PlayerLibraryBridge @Inject constructor(
             }
         }
     }
+}
+
+/** [PlayerResizeMode] <-> `:player`'s local [ResizeMode] -- both enums share identical case names by design, mapped explicitly (not by ordinal/name) so a future reordering on either side can't silently cross-wire the two. */
+private fun PlayerResizeMode.toResizeMode(): ResizeMode = when (this) {
+    PlayerResizeMode.FIT -> ResizeMode.FIT
+    PlayerResizeMode.FILL -> ResizeMode.FILL
+    PlayerResizeMode.ZOOM -> ResizeMode.ZOOM
+}
+
+private fun ResizeMode.toPlayerResizeMode(): PlayerResizeMode = when (this) {
+    ResizeMode.FIT -> PlayerResizeMode.FIT
+    ResizeMode.FILL -> PlayerResizeMode.FILL
+    ResizeMode.ZOOM -> PlayerResizeMode.ZOOM
+}
+
+/** [HoldSpeed] <-> `:player`'s local [HoldSpeedOption] -- same explicit-mapping rationale as [PlayerResizeMode.toResizeMode]. */
+private fun HoldSpeed.toHoldSpeedOption(): HoldSpeedOption = when (this) {
+    HoldSpeed.OFF -> HoldSpeedOption.OFF
+    HoldSpeed.X2 -> HoldSpeedOption.X2
+    HoldSpeed.X3 -> HoldSpeedOption.X3
+}
+
+private fun HoldSpeedOption.toHoldSpeed(): HoldSpeed = when (this) {
+    HoldSpeedOption.OFF -> HoldSpeed.OFF
+    HoldSpeedOption.X2 -> HoldSpeed.X2
+    HoldSpeedOption.X3 -> HoldSpeed.X3
 }

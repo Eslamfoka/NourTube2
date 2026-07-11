@@ -4,9 +4,15 @@ import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.library.api.HistoryEntry
+import com.nourtube.app.library.api.HoldSpeed
 import com.nourtube.app.library.api.LikedVideosRepository
+import com.nourtube.app.library.api.PlayerPrefs
+import com.nourtube.app.library.api.PlayerPrefsRepository
+import com.nourtube.app.library.api.PlayerResizeMode
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.library.api.WatchLaterRepository
+import com.nourtube.app.player.HoldSpeedOption
+import com.nourtube.app.player.ResizeMode
 import com.nourtube.app.record.ScreenRecordController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -77,10 +83,21 @@ class PlayerLibraryBridgeTest {
         override fun contains(videoId: String): Flow<Boolean> = state.map { list -> list.any { it.id == videoId } }
     }
 
+    /** Mirrors [PlayerPrefsRepositoryImpl][com.nourtube.app.library.impl.PlayerPrefsRepositoryImpl]'s observable-update contract without any real DataStore -- same fake-over-a-MutableStateFlow shape as [FakeWatchHistoryRepository]/[FakeVideoListRepository] above. */
+    private class FakePlayerPrefsRepository : PlayerPrefsRepository {
+        private val state = MutableStateFlow(PlayerPrefs())
+        override val prefs: Flow<PlayerPrefs> = state.asStateFlow()
+
+        override suspend fun update(transform: (PlayerPrefs) -> PlayerPrefs) {
+            state.value = transform(state.value)
+        }
+    }
+
     private lateinit var watchHistoryRepository: FakeWatchHistoryRepository
     private lateinit var likedVideosRepository: FakeVideoListRepository
     private lateinit var watchLaterRepository: FakeVideoListRepository
     private lateinit var playQueue: PlayQueue
+    private lateinit var playerPrefsRepository: FakePlayerPrefsRepository
     private lateinit var screenRecordController: ScreenRecordController
 
     @Before
@@ -90,6 +107,7 @@ class PlayerLibraryBridgeTest {
         likedVideosRepository = FakeVideoListRepository()
         watchLaterRepository = FakeVideoListRepository()
         playQueue = PlayQueue()
+        playerPrefsRepository = FakePlayerPrefsRepository()
         screenRecordController = ScreenRecordController()
     }
 
@@ -103,6 +121,7 @@ class PlayerLibraryBridgeTest {
         likedVideosRepository = likedVideosRepository,
         watchLaterRepository = watchLaterRepository,
         playQueue = playQueue,
+        playerPrefsRepository = playerPrefsRepository,
         screenRecordController = screenRecordController,
     )
 
@@ -385,6 +404,92 @@ class PlayerLibraryBridgeTest {
 
         assertEquals(listOf(queued), playQueue.items.value)
         assertNull(navigated)
+    }
+
+    // ---- player prefs (Round 5 Task 8's settings sheet) ----
+
+    @Test
+    fun `resizeMode defaults to FIT and reflects onSelectResizeMode`() = runTest {
+        val bridge = newBridge()
+
+        bridge.resizeMode.test {
+            assertEquals(ResizeMode.FIT, awaitItem())
+
+            bridge.onSelectResizeMode(ResizeMode.ZOOM)
+
+            assertEquals(ResizeMode.ZOOM, awaitItem())
+        }
+        assertEquals(PlayerResizeMode.ZOOM, playerPrefsRepository.prefs.first().resizeMode)
+    }
+
+    @Test
+    fun `repeatEnabled defaults to false and toggleRepeat flips it`() = runTest {
+        val bridge = newBridge()
+
+        bridge.repeatEnabled.test {
+            assertFalse(awaitItem())
+
+            bridge.toggleRepeat()
+
+            assertTrue(awaitItem())
+
+            bridge.toggleRepeat()
+
+            assertFalse(awaitItem())
+        }
+    }
+
+    @Test
+    fun `brightnessGestureEnabled defaults to true and toggleBrightnessGesture flips it`() = runTest {
+        val bridge = newBridge()
+
+        bridge.brightnessGestureEnabled.test {
+            assertTrue(awaitItem())
+
+            bridge.toggleBrightnessGesture()
+
+            assertFalse(awaitItem())
+        }
+    }
+
+    @Test
+    fun `zoomGestureEnabled defaults to true and toggleZoomGesture flips it`() = runTest {
+        val bridge = newBridge()
+
+        bridge.zoomGestureEnabled.test {
+            assertTrue(awaitItem())
+
+            bridge.toggleZoomGesture()
+
+            assertFalse(awaitItem())
+        }
+    }
+
+    @Test
+    fun `holdSpeed defaults to X3 and reflects onSelectHoldSpeed`() = runTest {
+        val bridge = newBridge()
+
+        bridge.holdSpeed.test {
+            assertEquals(HoldSpeedOption.X3, awaitItem())
+
+            bridge.onSelectHoldSpeed(HoldSpeedOption.OFF)
+
+            assertEquals(HoldSpeedOption.OFF, awaitItem())
+        }
+        assertEquals(HoldSpeed.OFF, playerPrefsRepository.prefs.first().holdSpeed)
+    }
+
+    @Test
+    fun `toggling one pref leaves the others untouched`() = runTest {
+        val bridge = newBridge()
+
+        bridge.toggleRepeat()
+
+        val prefs = playerPrefsRepository.prefs.first()
+        assertEquals(PlayerResizeMode.FIT, prefs.resizeMode)
+        assertTrue(prefs.brightnessGestureEnabled)
+        assertTrue(prefs.zoomGestureEnabled)
+        assertEquals(HoldSpeed.X3, prefs.holdSpeed)
     }
 
     // ---- isRecording ----

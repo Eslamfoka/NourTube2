@@ -12,6 +12,8 @@ import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.vip.api.FeatureGate
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -23,6 +25,9 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 private const val NAV_ARG_VIDEO_ID = "videoId"
+
+/** Converts the sleep timer's minute-granularity selection ([SleepTimerOption.minutes]) to the milliseconds [selectSleepTimer]'s `delay` needs. */
+private const val MILLIS_PER_MINUTE = 60_000L
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
@@ -105,6 +110,26 @@ class PlayerViewModel @Inject constructor(
      */
     val controlsUiState: StateFlow<PlayerControlsUiState> = _controlsUiState.asStateFlow()
 
+    private val _sleepTimerMinutes = MutableStateFlow<Int?>(null)
+
+    /**
+     * The currently selected sleep-timer duration in minutes (`null` = off) -- backs the settings
+     * sheet's "Timer" row trailing label via [SleepTimerOption]/[sleepTimerOptionForMinutes].
+     * Session-only, unlike every other settings-sheet row: a timer set for one video should never
+     * silently reappear and pause a *different* video the user opens next, or survive a process
+     * death/relaunch -- so it lives here, in this per-video-open [PlayerViewModel], rather than in
+     * `:library-api`'s persisted `PlayerPrefs` (which `:player` couldn't depend on anyway).
+     */
+    val sleepTimerMinutes: StateFlow<Int?> = _sleepTimerMinutes.asStateFlow()
+
+    /** The in-flight delay-then-pause coroutine for [selectSleepTimer], cancelled by any later call (including selecting "Off"). */
+    private var sleepTimerJob: Job? = null
+
+    private val _isMuted = MutableStateFlow(false)
+
+    /** Whether the "Sound" toggle is muted -- session-only, forwarded to [playerConnection] as `0f`/`1f` volume. See [toggleMute]. */
+    val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
+
     init {
         viewModelScope.launch {
             // playerConnection.connect() (MediaController.Builder(...).buildAsync().await() in the
@@ -174,6 +199,43 @@ class PlayerViewModel @Inject constructor(
     fun selectSubtitle(track: SubtitleTrack?) {
         _controlsUiState.value = _controlsUiState.value.copy(selectedSubtitleTrack = track)
         playerConnection.selectSubtitle(track?.languageCode)
+    }
+
+    /**
+     * Applies the settings sheet's "Repeat" toggle to the actual player. The persisted on/off state
+     * itself lives in `:library-api`'s `PlayerPrefs` (via `:app`'s `PlayerLibraryBridge` -- `:player`
+     * has no dependency on `:library-api`), so [PlayerScreen] calls this from a
+     * `LaunchedEffect(repeatEnabled)` keyed on that bridged value, both on every toggle and once
+     * eagerly when a persisted "on" value first arrives for a freshly opened video.
+     */
+    fun setRepeatEnabled(enabled: Boolean) {
+        playerConnection.setRepeatMode(enabled)
+    }
+
+    /** Toggles the "Sound" row's mute state and forwards it to [playerConnection] as `0f`/`1f` volume. */
+    fun toggleMute() {
+        val muted = !_isMuted.value
+        _isMuted.value = muted
+        playerConnection.setVolume(if (muted) 0f else 1f)
+    }
+
+    /**
+     * Selects the sleep-timer duration ([SleepTimerOption.minutes], `null` for
+     * [SleepTimerOption.OFF]) -- cancels any previously running timer first (covers both "Off" and
+     * picking a new duration before the old one fired), then, for a non-null [minutes], starts a
+     * fresh coroutine that delays and pauses playback via [playerConnection] once it elapses.
+     * [sleepTimerMinutes] resets to `null` once the timer actually fires, so the row's label reverts
+     * to "Off" instead of claiming a timer that already went off is still running.
+     */
+    fun selectSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        _sleepTimerMinutes.value = minutes
+        if (minutes == null) return
+        sleepTimerJob = viewModelScope.launch {
+            delay(minutes * MILLIS_PER_MINUTE)
+            playerConnection.pause()
+            _sleepTimerMinutes.value = null
+        }
     }
 
     /** Guards against overlapping captures if the screenshot button is double-tapped. */
