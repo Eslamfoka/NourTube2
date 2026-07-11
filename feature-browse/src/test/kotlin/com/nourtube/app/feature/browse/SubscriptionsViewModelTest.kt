@@ -2,23 +2,27 @@ package com.nourtube.app.feature.browse
 
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.common.DispatcherProvider
 import com.nourtube.app.core.model.Channel
 import com.nourtube.app.core.model.ChannelContent
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -50,14 +54,36 @@ class SubscriptionsViewModelTest {
     ) : SubscriptionsRepository {
         private val state = MutableStateFlow(initial)
         override val subscriptions: Flow<List<SubscribedChannel>> = state.asStateFlow()
+
+        /** Records every [subscribeAll] call's argument list -- lets tests assert a bulk import performs exactly one batch call, not one per row. */
+        val subscribeAllCalls = mutableListOf<List<SubscribedChannel>>()
+
         override suspend fun subscribe(channel: SubscribedChannel) {
             state.value = listOf(channel) + state.value.filterNot { it.channelId == channel.channelId }
+        }
+        override suspend fun subscribeAll(channels: List<SubscribedChannel>) {
+            subscribeAllCalls += channels
+            if (channels.isEmpty()) return
+            // Mirrors SubscriptionsRepositoryImpl.subscribeAll's real semantics: dedupe the batch
+            // by channelId (last occurrence wins), then merge it in front of any pre-existing
+            // subscriptions the batch doesn't touch.
+            val deduped = LinkedHashMap<String, SubscribedChannel>()
+            channels.forEach { deduped[it.channelId] = it }
+            val withoutBatch = state.value.filterNot { it.channelId in deduped.keys }
+            state.value = deduped.values.toList() + withoutBatch
         }
         override suspend fun unsubscribe(channelId: String) {
             state.value = state.value.filterNot { it.channelId == channelId }
         }
         override fun isSubscribed(channelId: String): Flow<Boolean> =
             throw UnsupportedOperationException("not used by SubscriptionsViewModel")
+    }
+
+    /** Routes every [DispatcherProvider] dispatcher to a single test dispatcher, so `withContext(dispatcherProvider.io)` in [SubscriptionsViewModel.importFromTakeout] doesn't hop onto a real background thread during tests. */
+    private class FakeDispatcherProvider(dispatcher: CoroutineDispatcher) : DispatcherProvider {
+        override val io: CoroutineDispatcher = dispatcher
+        override val default: CoroutineDispatcher = dispatcher
+        override val main: CoroutineDispatcher = dispatcher
     }
 
     @Before
@@ -94,6 +120,7 @@ class SubscriptionsViewModelTest {
         channelResults: Map<String, AppResult<ChannelContent>> = emptyMap(),
         subscriptions: List<SubscribedChannel> = emptyList(),
         cache: SubscriptionsFeedCache = SubscriptionsFeedCache(),
+        dispatcherProvider: DispatcherProvider = FakeDispatcherProvider(dispatcher),
     ): Harness {
         val contentSource = FakeContentSource(channelResults)
         val repository = FakeSubscriptionsRepository(subscriptions)
@@ -101,6 +128,7 @@ class SubscriptionsViewModelTest {
             contentSource = contentSource,
             subscriptionsRepository = repository,
             subscriptionsFeedCache = cache,
+            dispatcherProvider = dispatcherProvider,
         )
         return Harness(viewModel, contentSource, repository, cache)
     }
@@ -242,6 +270,25 @@ class SubscriptionsViewModelTest {
             setOf("https://www.youtube.com/channel/UC1", "https://www.youtube.com/channel/UC2"),
             harness.viewModel.channels.value.map { it.channelId }.toSet(),
         )
+        // One batch call, not two -- this is the O(n^2) import-cascade fix.
+        assertEquals(1, harness.repository.subscribeAllCalls.size)
+    }
+
+    @Test
+    fun `importFromTakeout imports 1000 rows with exactly one repository batch call`() = runTest {
+        val harness = buildViewModel()
+        val rows = (1..1000).map { "UC$it" to "Channel $it" }.toTypedArray()
+        val csv = takeoutCsv(*rows)
+
+        harness.viewModel.importFromTakeout(nowMillis = 1_000_000) { csv.byteInputStream() }
+
+        assertEquals(SubscriptionsImportResult.Imported(1000), harness.viewModel.importResult.value)
+        // The whole point of subscribeAll: a 1000-row import is ONE repository write/emission,
+        // not 1000 -- see the Critical finding this guards against (an O(n^2) network-fetch
+        // cascade from a reactive collector re-running on every subscribe() emission).
+        assertEquals(1, harness.repository.subscribeAllCalls.size)
+        assertEquals(1000, harness.repository.subscribeAllCalls.single().size)
+        assertEquals(1000, harness.viewModel.channels.value.size)
     }
 
     @Test
@@ -295,5 +342,41 @@ class SubscriptionsViewModelTest {
         harness.viewModel.importResultShown()
 
         assertEquals(null, harness.viewModel.importResult.value)
+    }
+
+    @Test
+    fun `isImporting is false before and after a completed import`() = runTest {
+        val harness = buildViewModel()
+        assertFalse(harness.viewModel.isImporting.value)
+
+        harness.viewModel.importFromTakeout(nowMillis = 5000) { takeoutCsv("UC1" to "First").byteInputStream() }
+
+        assertFalse(harness.viewModel.isImporting.value)
+    }
+
+    @Test
+    fun `a second importFromTakeout call while one is still in flight is ignored`() = runTest {
+        // Uses a StandardTestDispatcher (queued, not eager) instead of the class-level
+        // UnconfinedTestDispatcher so the first import's launched coroutine doesn't run to
+        // completion synchronously inside the first importFromTakeout(...) call -- that's what
+        // lets the second call below actually race a still-in-flight first import instead of an
+        // already-finished one.
+        val standardDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(standardDispatcher)
+        val harness = buildViewModel(dispatcherProvider = FakeDispatcherProvider(standardDispatcher))
+        val csv = takeoutCsv("UC1" to "First Channel", "UC2" to "Second Channel")
+
+        harness.viewModel.importFromTakeout(nowMillis = 5000) { csv.byteInputStream() }
+        assertTrue(harness.viewModel.isImporting.value)
+
+        // A second tap while the first import is still running -- must be a no-op, not a second
+        // concurrent import racing the first.
+        harness.viewModel.importFromTakeout(nowMillis = 6000) { csv.byteInputStream() }
+
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(1, harness.repository.subscribeAllCalls.size)
+        assertEquals(SubscriptionsImportResult.Imported(2), harness.viewModel.importResult.value)
+        assertFalse(harness.viewModel.isImporting.value)
     }
 }

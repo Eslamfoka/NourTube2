@@ -61,6 +61,8 @@ class BrowseViewModelTest {
         override suspend fun subscribe(channel: SubscribedChannel) {
             state.value = listOf(channel) + state.value.filterNot { it.channelId == channel.channelId }
         }
+        override suspend fun subscribeAll(channels: List<SubscribedChannel>) =
+            throw UnsupportedOperationException("not used by BrowseViewModel; kept unimplemented so an accidental future call fails loudly")
         override suspend fun unsubscribe(channelId: String) {
             state.value = state.value.filterNot { it.channelId == channelId }
         }

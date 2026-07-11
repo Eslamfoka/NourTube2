@@ -44,6 +44,7 @@ class NotificationsViewModelTest {
     private class FakeSubscriptionsRepository(initial: List<SubscribedChannel>) : SubscriptionsRepository {
         override val subscriptions: Flow<List<SubscribedChannel>> = MutableStateFlow(initial).asStateFlow()
         override suspend fun subscribe(channel: SubscribedChannel) = throw UnsupportedOperationException("not used by NotificationsViewModel")
+        override suspend fun subscribeAll(channels: List<SubscribedChannel>) = throw UnsupportedOperationException("not used by NotificationsViewModel")
         override suspend fun unsubscribe(channelId: String) = throw UnsupportedOperationException("not used by NotificationsViewModel")
         override fun isSubscribed(channelId: String): Flow<Boolean> = throw UnsupportedOperationException("not used by NotificationsViewModel")
     }

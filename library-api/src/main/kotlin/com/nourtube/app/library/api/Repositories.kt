@@ -11,6 +11,19 @@ interface ProfileRepository {
 interface SubscriptionsRepository {
     val subscriptions: Flow<List<SubscribedChannel>>   // newest-subscribed first
     suspend fun subscribe(channel: SubscribedChannel)  // idempotent by channelId
+
+    /**
+     * Batch [subscribe]: writes every channel in [channels] in a single underlying storage
+     * write, so callers importing many channels at once (e.g. a Google Takeout import) trigger
+     * exactly one downstream emission on [subscriptions] instead of one per channel -- avoiding
+     * an O(n) (or, combined with a reactive collector that re-fetches on every emission, O(n^2))
+     * cascade for a large N. Idempotent by channelId like [subscribe]; a channelId repeated
+     * within [channels] keeps only its *last* occurrence (matching what N sequential [subscribe]
+     * calls with that id would leave behind). A no-op for an empty list -- no write, no
+     * emission.
+     */
+    suspend fun subscribeAll(channels: List<SubscribedChannel>)
+
     suspend fun unsubscribe(channelId: String)
     fun isSubscribed(channelId: String): Flow<Boolean>
 }

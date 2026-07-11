@@ -131,6 +131,9 @@ class VideoActionsViewModelTest {
             channels.value = channels.value + channel
         }
 
+        override suspend fun subscribeAll(channels: List<SubscribedChannel>) =
+            throw UnsupportedOperationException("not used by VideoActionsViewModel")
+
         override suspend fun unsubscribe(channelId: String) {
             unsubscribeCalls += channelId
             subscribedIds.value = subscribedIds.value - channelId

@@ -60,6 +60,41 @@ class SubscriptionsRepositoryImpl @Inject constructor(
         }
     }
 
+    /**
+     * Batch version of [subscribe] -- a single `dataStore.edit` call (one write, one downstream
+     * [subscriptions] emission) no matter how many channels are in [channels], instead of N
+     * separate O(n) re-encodes/emissions. This is what [subscriptions]' reactive collectors
+     * (e.g. `SubscriptionsViewModel`'s combined-feed refresh) need for a bulk import to avoid
+     * re-fetching every subscribed channel's content once per imported row.
+     *
+     * [channels] is deduped by `channelId` first, keeping the *last* occurrence -- the same
+     * outcome N sequential [subscribe] calls with a repeated id would leave behind, since each
+     * call fully overwrites the previous entry for that id. The deduped batch is then written in
+     * *input order* at the front of storage, ahead of any pre-existing subscriptions not present
+     * in the batch (which are otherwise left untouched). Note that storage order does not, by
+     * itself, determine [subscriptions]' emitted order -- that Flow always
+     * `sortedByDescending { it.subscribedAtMillis }` regardless of storage order -- so this only
+     * matters as a documented tie-break for equal `subscribedAtMillis` values; callers that want
+     * "row order preserved" (like a Takeout import numbering each row `nowMillis - index`)
+     * already get that from distinct `subscribedAtMillis` values, not from storage order.
+     *
+     * A no-op for an empty [channels] list: no `dataStore.edit` call, so no write and no
+     * emission.
+     */
+    override suspend fun subscribeAll(channels: List<SubscribedChannel>) {
+        if (channels.isEmpty()) return
+
+        val deduped = LinkedHashMap<String, StoredSubscribedChannel>()
+        channels.forEach { deduped[it.channelId] = it.toStoredSubscribedChannel() }
+
+        dataStore.edit { prefs ->
+            val withoutBatch = decodeSubscriptions(prefs[KEY_SUBSCRIPTIONS])
+                .filterNot { it.channelId in deduped.keys }
+            val updated = deduped.values.toList() + withoutBatch
+            prefs[KEY_SUBSCRIPTIONS] = libraryJson.encodeToString(updated)
+        }
+    }
+
     override suspend fun unsubscribe(channelId: String) {
         dataStore.edit { prefs ->
             val updated = decodeSubscriptions(prefs[KEY_SUBSCRIPTIONS]).filterNot { it.channelId == channelId }

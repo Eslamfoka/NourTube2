@@ -66,6 +66,9 @@ class ChannelViewModelTest {
             subscribedIds.value = subscribedIds.value + channel.channelId
         }
 
+        override suspend fun subscribeAll(channels: List<SubscribedChannel>) =
+            throw UnsupportedOperationException("not used by ChannelViewModel")
+
         override suspend fun unsubscribe(channelId: String) {
             unsubscribeCalls += channelId
             subscribedIds.value = subscribedIds.value - channelId

@@ -2,6 +2,7 @@ package com.nourtube.app.library.impl
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
+import app.cash.turbine.test
 import com.nourtube.app.library.api.SubscribedChannel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -88,5 +89,81 @@ class SubscriptionsRepositoryTest {
         val repository = SubscriptionsRepositoryImpl(dataStore)
 
         assertEquals(emptyList<SubscribedChannel>(), repository.subscriptions.first())
+    }
+
+    // ---- subscribeAll (batch subscribe -- see the O(n^2) import-cascade fix) ----
+
+    @Test
+    fun `subscribeAll adds every channel, observe reflects them all`() = runTest {
+        val repository = SubscriptionsRepositoryImpl(newDataStore())
+
+        repository.subscribeAll(listOf(channel("a", 3_000L), channel("b", 2_000L), channel("c", 1_000L)))
+
+        val result = repository.subscriptions.first()
+        assertEquals(setOf("a", "b", "c"), result.map { it.channelId }.toSet())
+    }
+
+    @Test
+    fun `subscribeAll performs exactly one DataStore write -- one emission for the whole batch`() = runTest {
+        val repository = SubscriptionsRepositoryImpl(newDataStore())
+
+        repository.subscriptions.test {
+            assertEquals(emptyList<SubscribedChannel>(), awaitItem())
+
+            repository.subscribeAll(listOf(channel("a", 3_000L), channel("b", 2_000L), channel("c", 1_000L)))
+
+            val afterBatch = awaitItem()
+            assertEquals(setOf("a", "b", "c"), afterBatch.map { it.channelId }.toSet())
+            // If subscribeAll wrote once per channel (the O(n^2) bug this method exists to fix),
+            // two more emissions would be pending here.
+            expectNoEvents()
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `subscribeAll dedupes a channelId repeated within the same batch, keeping the last occurrence`() = runTest {
+        val repository = SubscriptionsRepositoryImpl(newDataStore())
+
+        repository.subscribeAll(
+            listOf(
+                SubscribedChannel("a", "First", "https://example.com/first.jpg", 1_000L),
+                SubscribedChannel("a", "Second", "https://example.com/second.jpg", 2_000L),
+            ),
+        )
+
+        val result = repository.subscriptions.first()
+        assertEquals(1, result.size)
+        assertEquals("Second", result.single().name)
+        assertEquals(2_000L, result.single().subscribedAtMillis)
+    }
+
+    @Test
+    fun `subscribeAll merges with pre-existing subscriptions, overwriting duplicates by channelId`() = runTest {
+        val repository = SubscriptionsRepositoryImpl(newDataStore())
+        repository.subscribe(channel("a", 1_000L))
+
+        repository.subscribeAll(listOf(channel("a", 5_000L), channel("b", 4_000L)))
+
+        val result = repository.subscriptions.first()
+        assertEquals(2, result.size)
+        assertEquals(5_000L, result.single { it.channelId == "a" }.subscribedAtMillis)
+        assertEquals(listOf("a", "b"), result.map { it.channelId }) // newest-subscribed first
+    }
+
+    @Test
+    fun `subscribeAll with an empty list is a no-op -- no write, no emission`() = runTest {
+        val repository = SubscriptionsRepositoryImpl(newDataStore())
+        repository.subscribe(channel("a", 1_000L))
+
+        repository.subscriptions.test {
+            assertEquals(listOf("a"), awaitItem().map { it.channelId })
+
+            repository.subscribeAll(emptyList())
+
+            expectNoEvents()
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 }

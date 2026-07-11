@@ -69,6 +69,7 @@ fun SubscriptionsScreen(
     val channels by viewModel.channels.collectAsStateWithLifecycle()
     val feedVideos by viewModel.feedVideos.collectAsStateWithLifecycle()
     val importResult by viewModel.importResult.collectAsStateWithLifecycle()
+    val isImporting by viewModel.isImporting.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -99,9 +100,13 @@ fun SubscriptionsScreen(
                 )
                 TextButton(
                     onClick = { importLauncher.launch(IMPORT_MIME_TYPES) },
+                    // Guards against a second picker invocation racing an import still in flight
+                    // -- the same debounce role isDownloadingFullVideo / isExportingClip play for
+                    // their own buttons (see SubscriptionsViewModel.isImporting's KDoc).
+                    enabled = !isImporting,
                     modifier = Modifier.padding(top = 8.dp),
                 ) {
-                    Text("Import")
+                    Text(if (isImporting) "Importing…" else "Import")
                 }
             }
         }
@@ -110,7 +115,7 @@ fun SubscriptionsScreen(
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
-            ImportHeader(onImportClick = { importLauncher.launch(IMPORT_MIME_TYPES) })
+            ImportHeader(isImporting = isImporting, onImportClick = { importLauncher.launch(IMPORT_MIME_TYPES) })
             SubscribedChannelRow(channels = channels, onChannelClick = onChannelClick)
         }
         items(feedVideos) { video ->
@@ -125,10 +130,10 @@ fun SubscriptionsScreen(
 }
 
 @Composable
-private fun ImportHeader(onImportClick: () -> Unit) {
+private fun ImportHeader(isImporting: Boolean, onImportClick: () -> Unit) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        TextButton(onClick = onImportClick) {
-            Text("Import subscriptions")
+        TextButton(onClick = onImportClick, enabled = !isImporting) {
+            Text(if (isImporting) "Importing…" else "Import subscriptions")
         }
     }
 }

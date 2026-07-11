@@ -2,6 +2,7 @@ package com.nourtube.app.feature.browse
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.core.common.DispatcherProvider
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.SubscribedChannel
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /** Result of a completed Takeout/NewPipe subscriptions import -- see [SubscriptionsViewModel.importFromTakeout]. */
@@ -45,6 +47,7 @@ class SubscriptionsViewModel @Inject constructor(
     private val contentSource: ContentSource,
     private val subscriptionsRepository: SubscriptionsRepository,
     private val subscriptionsFeedCache: SubscriptionsFeedCache,
+    private val dispatcherProvider: DispatcherProvider,
 ) : ViewModel() {
 
     private val _channels = MutableStateFlow<List<SubscribedChannel>>(emptyList())
@@ -57,6 +60,19 @@ class SubscriptionsViewModel @Inject constructor(
 
     /** Latest completed import's outcome, for [SubscriptionsScreen] to surface as a snackbar; cleared by [importResultShown]. */
     val importResult: StateFlow<SubscriptionsImportResult?> = _importResult.asStateFlow()
+
+    private val _isImporting = MutableStateFlow(false)
+
+    /**
+     * Whether [importFromTakeout] is currently running -- lets [SubscriptionsScreen] disable its
+     * "Import" button while true, mirroring how `PlayerDownloadBridge.isDownloadingFullVideo` /
+     * `PlayerViewModel.isExportingClip` guard their own buttons. Without this, a second tap while
+     * a large import is still reading/parsing/writing would race the first: both would
+     * independently snapshot [SubscriptionsRepository.subscriptions] and write their own
+     * [importResult], and `StateFlow` conflation means one of the two snackbar messages could be
+     * silently dropped.
+     */
+    val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -72,12 +88,21 @@ class SubscriptionsViewModel @Inject constructor(
     /**
      * Reads [openStream]'s bytes as UTF-8 text, parses it with [TakeoutSubscriptionsParser] (Google
      * Takeout CSV or a NewPipe subscriptions.json export), then bulk-subscribes every parsed channel
-     * through [subscriptionsRepository] -- whose `subscribe` is idempotent by `channelId`, so
-     * re-importing the same file (or one that overlaps existing subscriptions) is always safe.
+     * through a single [SubscriptionsRepository.subscribeAll] call -- whose batch is idempotent by
+     * `channelId`, so re-importing the same file (or one that overlaps existing subscriptions) is
+     * always safe. A single batch call (rather than one `subscribe` call per row) matters at scale: a
+     * Takeout export can carry hundreds/thousands of rows, and [subscriptionsRepository]'s
+     * `subscriptions` Flow is reactively collected in [init] to refresh the combined feed -- one
+     * `subscribe` call per row would mean one full network re-fetch of every subscribed channel per
+     * row, an O(n^2) cascade for a bulk import.
      *
      * [openStream] -- rather than a `Uri`/`ContentResolver` -- is the seam that keeps this testable
      * without an Android `Context`: [SubscriptionsScreen] hoists the SAF file-picker launcher and
-     * hands this a lambda that opens the picked `Uri` via `contentResolver.openInputStream`.
+     * hands this a lambda that opens the picked `Uri` via `contentResolver.openInputStream`. Reading
+     * and parsing both run on [dispatcherProvider]'s `io` dispatcher -- `openStream()` can itself
+     * block (some SAF document providers proxy over the network) and a multi-hundred-KB CSV read +
+     * parse is real off-Main work, matching how every other I/O-bound call site in this codebase
+     * (`NewPipeContentSource`, `ScreenshotSaver`, `ClipExporter`) avoids doing this on Main.
      *
      * The subscribed-at timestamp for row *N* (0-indexed) is `nowMillis - N`, so the file's row order
      * is preserved in the subscriptions list (which sorts newest-subscribed-first) -- the file itself
@@ -90,30 +115,42 @@ class SubscriptionsViewModel @Inject constructor(
      * the parser finds no usable rows, or [SubscriptionsImportResult.Imported] with the count of
      * rows whose channel wasn't already subscribed (duplicates -- both against existing subscriptions
      * and repeated within the file itself -- are subscribed idempotently but not counted twice).
+     *
+     * A no-op while [isImporting] is already true: guards against a second picker invocation (or
+     * rapid repeat tap) racing an import still in flight, the same way
+     * `PlayerViewModel.downloadSegment` guards on `isExportingClip`.
      */
     fun importFromTakeout(nowMillis: Long = System.currentTimeMillis(), openStream: () -> InputStream?) {
-        viewModelScope.launch {
-            val text = runCatching { openStream()?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
-            val parsed = text?.let(TakeoutSubscriptionsParser::parse).orEmpty()
-            if (parsed.isEmpty()) {
-                _importResult.value = SubscriptionsImportResult.NoneFound
-                return@launch
-            }
+        if (_isImporting.value) return
+        _isImporting.value = true
 
-            val seenChannelIds = subscriptionsRepository.subscriptions.first().map { it.channelId }.toMutableSet()
-            var newCount = 0
-            parsed.forEachIndexed { index, subscription ->
-                if (seenChannelIds.add(subscription.channelId)) newCount++
-                subscriptionsRepository.subscribe(
+        viewModelScope.launch {
+            try {
+                val parsed = withContext(dispatcherProvider.io) {
+                    val text = runCatching { openStream()?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+                    text?.let(TakeoutSubscriptionsParser::parse).orEmpty()
+                }
+                if (parsed.isEmpty()) {
+                    _importResult.value = SubscriptionsImportResult.NoneFound
+                    return@launch
+                }
+
+                val seenChannelIds = subscriptionsRepository.subscriptions.first().map { it.channelId }.toMutableSet()
+                var newCount = 0
+                val channels = parsed.mapIndexed { index, subscription ->
+                    if (seenChannelIds.add(subscription.channelId)) newCount++
                     SubscribedChannel(
                         channelId = subscription.channelId,
                         name = subscription.name,
                         avatarUrl = "",
                         subscribedAtMillis = nowMillis - index,
-                    ),
-                )
+                    )
+                }
+                subscriptionsRepository.subscribeAll(channels)
+                _importResult.value = SubscriptionsImportResult.Imported(newCount)
+            } finally {
+                _isImporting.value = false
             }
-            _importResult.value = SubscriptionsImportResult.Imported(newCount)
         }
     }
 
