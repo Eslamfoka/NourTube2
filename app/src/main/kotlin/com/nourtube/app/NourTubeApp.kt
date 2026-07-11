@@ -344,6 +344,11 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     // which is scoped to this back-stack entry and would be cancelled by a
                     // concurrent user back-press mid-advance) so the watch-history write can't be
                     // torn apart from removing the video off the queue -- see advanceToNext's doc.
+                    // Only ever invoked off a genuine STATE_ENDED transition (PlaybackEndedGuard,
+                    // inside PlayerScreen), which never happens while the "Repeat" toggle below is
+                    // on (Player.REPEAT_MODE_ONE) -- intentional, documented decision (Round 5 Task
+                    // 8 review): see PlayerViewModel.setRepeatEnabled's doc. Repeat silently wins
+                    // over auto-advance for as long as it stays on.
                     onPlaybackEnded = {
                         libraryBridge.advanceToNext { next ->
                             navController.navigate(playerRoute(next.id)) {

@@ -172,9 +172,6 @@ fun PlayerScreen(
     // lives in :player (it needs no app-level data to exist), so its visibility never needs to
     // cross the :app boundary the way its rows' persisted values do.
     var showSettingsSheet by remember { mutableStateOf(false) }
-    // The speed in effect immediately before a long-press-hold gesture started, so releasing it
-    // restores exactly that value rather than a hardcoded 1x -- see videoSurfaceGestures' doc.
-    var speedBeforeHold by remember { mutableStateOf<Float?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -275,14 +272,15 @@ fun PlayerScreen(
                                         },
                                         holdSpeedMultiplier = holdSpeed.multiplier,
                                         isPlaying = { connectedPlayer?.isPlaying == true },
-                                        onHoldSpeedStart = { multiplier ->
-                                            speedBeforeHold = controlsUiState.speed
-                                            viewModel.selectSpeed(multiplier)
-                                        },
-                                        onHoldSpeedEnd = {
-                                            speedBeforeHold?.let(viewModel::selectSpeed)
-                                            speedBeforeHold = null
-                                        },
+                                        // Delegated to the ViewModel (rather than a local
+                                        // speedBeforeHold var owned here, as this originally worked)
+                                        // so the "restore only if the T7 speed menu didn't change
+                                        // it mid-hold" guard is unit-testable -- see
+                                        // PlayerViewModel.beginHoldSpeedGesture/
+                                        // .endHoldSpeedGesture's docs (review finding 2, Round 5
+                                        // Task 8).
+                                        onHoldSpeedStart = viewModel::beginHoldSpeedGesture,
+                                        onHoldSpeedEnd = viewModel::endHoldSpeedGesture,
                                     ),
                                 factory = { androidContext ->
                                     PlayerView(androidContext).apply {
@@ -781,8 +779,34 @@ private fun ResizeMode.toPlayerViewResizeMode(): Int = when (this) {
     ResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 }
 
-/** Which of [videoSurfaceGestures]' three gestures a touch sequence has committed to, if any -- a fresh instance is tracked per gesture (per [awaitEachGesture] iteration), never shared across gestures. */
-private enum class VideoGestureMode { NONE, BRIGHTNESS, PINCH, HOLD_SPEED }
+/** Which of [videoSurfaceGestures]' three gestures a touch sequence has committed to, if any -- a fresh instance is tracked per gesture (per [awaitEachGesture] iteration), never shared across gestures. Not `private` (unlike the rest of this file's gesture internals) so [shouldStartPinch] is directly unit-testable. */
+internal enum class VideoGestureMode { NONE, BRIGHTNESS, PINCH, HOLD_SPEED }
+
+/**
+ * Whether a second pointer joining mid-gesture inside [videoSurfaceGestures]'s `awaitEachGesture`
+ * loop should switch [currentMode] to [VideoGestureMode.PINCH]. Pulled out as a pure, directly
+ * unit-testable function to pin down review finding 1 (Round 5 Task 8): the pinch branch used to
+ * fire unconditionally whenever `pointerCount >= 2`, even while [currentMode] was already
+ * [VideoGestureMode.HOLD_SPEED] (i.e. a long-press-hold had already jumped playback to the hold
+ * multiplier). A second finger landing anywhere on the surface mid-hold silently reassigned `mode`
+ * away from `HOLD_SPEED`, so `videoSurfaceGestures`' `finally` block (which only called
+ * `onHoldSpeedEnd()` `if (mode == VideoGestureMode.HOLD_SPEED)`) never ran it, leaving the video
+ * stuck at the hold multiplier permanently.
+ *
+ * Documented choice, picked over the alternative: **hold-speed always wins over a same-touch pinch
+ * once started.** A second finger touching down during an active hold is treated as inert noise on
+ * top of the hold (the caller still consumes it via the `mode == VideoGestureMode.HOLD_SPEED`
+ * branch, it just doesn't switch modes) rather than as a request to end the hold and hand off to
+ * pinch. The rejected alternative -- calling `onHoldSpeedEnd()` first, then letting the pinch
+ * proceed -- would make a second finger merely *resting* on the surface (plausible two-handed
+ * usage, not necessarily deliberate pinch intent) silently cancel a hold-speed the user is still
+ * actively performing with the first finger.
+ */
+internal fun shouldStartPinch(
+    currentMode: VideoGestureMode,
+    zoomGestureEnabled: Boolean,
+    pointerCount: Int,
+): Boolean = zoomGestureEnabled && pointerCount >= 2 && currentMode != VideoGestureMode.HOLD_SPEED
 
 /**
  * GreenTuber-style gestures over the video surface (Round 5 Task 8): a left-half vertical drag
@@ -794,7 +818,9 @@ private enum class VideoGestureMode { NONE, BRIGHTNESS, PINCH, HOLD_SPEED }
  * [isPlaying] temporarily jumps to [holdSpeedMultiplier] (`null` disables the gesture entirely --
  * [HoldSpeedOption.OFF]), restoring the previous speed via [onHoldSpeedEnd] on release.
  * [brightnessGestureEnabled]/[zoomGestureEnabled] independently gate their own gesture, matching
- * the settings sheet's two toggles.
+ * the settings sheet's two toggles. A second finger landing mid-*hold* never hands off to pinch --
+ * see [shouldStartPinch]'s doc for why, and [PlayerViewModel.endHoldSpeedGesture]'s doc for the
+ * matching rule on the speed-restore side.
  *
  * Hand-rolled (one manual [awaitEachGesture] loop) rather than composed from
  * `detectDragGestures`/`detectTapGestures`/`detectTransformGestures`: all three unconditionally
@@ -835,6 +861,13 @@ private fun Modifier.videoSurfaceGestures(
             val down = awaitFirstDown(requireUnconsumed = false)
             val isLeftHalf = down.position.x < size.width / 2f
             var mode = VideoGestureMode.NONE
+            // Tracks "a hold-speed gesture is currently active" independently of `mode`, so the
+            // `finally` block below never depends on `mode` still reading HOLD_SPEED by the time
+            // the loop exits. [shouldStartPinch] already stops the pinch branch from reassigning
+            // `mode` away from HOLD_SPEED today, but keeping this decoupled means a future change
+            // to the `when` block below can't silently reopen review finding 1 (Round 5 Task 8) by
+            // adding some other branch that reassigns `mode` mid-hold.
+            var holdActive = false
             var pinchBaseSpan = 0f
             var pinchHandled = false
 
@@ -846,6 +879,7 @@ private fun Modifier.videoSurfaceGestures(
                     delay(viewConfiguration.longPressTimeoutMillis)
                     if (mode == VideoGestureMode.NONE) {
                         mode = VideoGestureMode.HOLD_SPEED
+                        holdActive = true
                         onHoldSpeedStart(holdSpeedMultiplier)
                     }
                 }
@@ -860,10 +894,14 @@ private fun Modifier.videoSurfaceGestures(
                     if (changes.all { !it.pressed }) break
 
                     when {
-                        // A second pointer joining mid-gesture always reads as the start of a
+                        // A second pointer joining mid-gesture normally reads as the start of a
                         // pinch, even if the first pointer's movement had already started drifting
-                        // -- pinch takes priority over a same-gesture brightness drag.
-                        zoomGestureEnabled && changes.size >= 2 -> {
+                        // -- pinch takes priority over a same-gesture brightness drag. *Except*
+                        // once a hold-speed is active: see [shouldStartPinch]'s doc for why a
+                        // second finger during an active hold is deliberately not treated as a
+                        // mode switch (it falls through to the HOLD_SPEED branch below instead,
+                        // which still consumes it).
+                        shouldStartPinch(mode, zoomGestureEnabled, changes.size) -> {
                             longPressJob?.cancel()
                             mode = VideoGestureMode.PINCH
                             val span = spanBetween(changes[0].position, changes[1].position)
@@ -900,7 +938,7 @@ private fun Modifier.videoSurfaceGestures(
                 }
             } finally {
                 longPressJob?.cancel()
-                if (mode == VideoGestureMode.HOLD_SPEED) onHoldSpeedEnd()
+                if (holdActive) onHoldSpeedEnd()
             }
         }
     }

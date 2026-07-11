@@ -165,6 +165,19 @@ class PlayerViewModel @Inject constructor(
                         speed = 1f,
                     )
                     playerConnection.playStream(defaultVariant.url, videoId, options.subtitles)
+                    // Review finding 3 (Round 5 Task 8): MediaControllerPlayerConnection's real
+                    // `controller` is a `@Singleton` `MediaController` that outlives any single
+                    // PlayerViewModel/video -- toggleMute's setVolume(0f) from a *previous* video
+                    // would otherwise still be in effect on the shared controller here, playing
+                    // this fresh video silently even though _isMuted (declared above) correctly
+                    // defaults to false/"unmuted" for this new instance. PlayerPrefs' mute-is-
+                    // session-only design (see isMuted's class doc) depends on this reset actually
+                    // happening on every new video open, not just on an explicit un-mute tap -- this
+                    // init block is the one place every video open passes through exactly once, so
+                    // it's the single authoritative point for it (as opposed to
+                    // MediaControllerPlayerConnection.playStream itself, which isn't unit-testable
+                    // and duplicates knowledge of "1f = unmuted" that already lives in toggleMute).
+                    playerConnection.setVolume(1f)
                     _uiState.value = PlayerUiState.Ready
                 }
                 is AppResult.Failure -> {
@@ -195,6 +208,59 @@ class PlayerViewModel @Inject constructor(
         playerConnection.setPlaybackSpeed(speed)
     }
 
+    /**
+     * The speed in effect immediately before the currently active hold-speed gesture, paired with
+     * the multiplier [beginHoldSpeedGesture] switched playback to -- both needed by
+     * [endHoldSpeedGesture] to tell whether the user changed speed via the T7 speed menu mid-hold
+     * (in which case that explicit choice wins) or not (in which case the pre-hold speed is
+     * restored). `null` when no hold-speed gesture is currently in progress -- also doubles as the
+     * no-op guard for a stray/duplicate [endHoldSpeedGesture] call.
+     */
+    private data class HoldSpeedGesture(val speedBeforeHold: Float, val appliedSpeed: Float)
+
+    private var activeHoldSpeedGesture: HoldSpeedGesture? = null
+
+    /**
+     * Starts a long-press-hold-speed gesture (see `videoSurfaceGestures` in [PlayerScreen]):
+     * remembers the speed in effect right now (to restore on [endHoldSpeedGesture]) together with
+     * [multiplier] itself, then jumps playback to it via [selectSpeed].
+     *
+     * Owning this bookkeeping here (rather than in a local `var speedBeforeHold` inside
+     * [PlayerScreen]'s Composable, as it originally lived) is what makes [endHoldSpeedGesture]'s
+     * "only restore if unchanged" guard unit-testable without a Compose UI test harness -- see
+     * review finding 2 (Round 5 Task 8).
+     */
+    fun beginHoldSpeedGesture(multiplier: Float) {
+        activeHoldSpeedGesture = HoldSpeedGesture(
+            speedBeforeHold = _controlsUiState.value.speed,
+            appliedSpeed = multiplier,
+        )
+        selectSpeed(multiplier)
+    }
+
+    /**
+     * Ends a long-press-hold-speed gesture started by [beginHoldSpeedGesture]. Restores the
+     * pre-hold speed *only* if the current speed still equals the hold multiplier that was applied
+     * -- i.e. the user didn't explicitly pick a different speed via the T7 speed menu while still
+     * holding (reachable with a second finger, since the hold and the menu tap are independent
+     * touches). If they did, [selectSpeed] was already called with that explicit choice and this
+     * method leaves it alone rather than stomping it back to the stale pre-hold value.
+     *
+     * This is review finding 2 (Round 5 Task 8) fixed: unconditionally restoring
+     * [HoldSpeedGesture.speedBeforeHold] here, like the original implementation did, would silently
+     * discard a speed change made mid-hold the instant the holding finger lifts.
+     *
+     * A no-op if no [beginHoldSpeedGesture] is currently in progress (including a stray second call
+     * after the first already cleared [activeHoldSpeedGesture]).
+     */
+    fun endHoldSpeedGesture() {
+        val gesture = activeHoldSpeedGesture ?: return
+        activeHoldSpeedGesture = null
+        if (_controlsUiState.value.speed == gesture.appliedSpeed) {
+            selectSpeed(gesture.speedBeforeHold)
+        }
+    }
+
     /** Selects [track] as the active caption, or turns captions off when [track] is `null`. */
     fun selectSubtitle(track: SubtitleTrack?) {
         _controlsUiState.value = _controlsUiState.value.copy(selectedSubtitleTrack = track)
@@ -207,6 +273,16 @@ class PlayerViewModel @Inject constructor(
      * has no dependency on `:library-api`), so [PlayerScreen] calls this from a
      * `LaunchedEffect(repeatEnabled)` keyed on that bridged value, both on every toggle and once
      * eagerly when a persisted "on" value first arrives for a freshly opened video.
+     *
+     * **Documented decision (Round 5 Task 8 review):** `enabled = true` forwards to
+     * [PlayerConnection.setRepeatMode], which sets `Player.REPEAT_MODE_ONE` -- a Media3/ExoPlayer
+     * mode that loops the current item indefinitely and *never* transitions the player into
+     * `Player.STATE_ENDED`. Since `PlayerScreen`'s `onPlaybackEnded` (T3's queue auto-advance, wired
+     * in `NourTubeApp.kt` to `libraryBridge.advanceToNext`) only fires off a transition into
+     * `STATE_ENDED` (see [PlaybackEndedGuard]), turning Repeat on inherently and silently blocks
+     * queue auto-advance for as long as it stays on. This is intentional, not an oversight: an
+     * explicit user request to loop this video wins over an implicit queue auto-advance. See
+     * `PlaybackEndedGuardTest`'s repeat-one pinning test for the guard-level half of this contract.
      */
     fun setRepeatEnabled(enabled: Boolean) {
         playerConnection.setRepeatMode(enabled)

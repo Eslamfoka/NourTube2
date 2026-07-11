@@ -52,6 +52,11 @@ interface PlayerConnection {
     /**
      * Loops the current video ([Player.REPEAT_MODE_ONE]) when [enabled], otherwise turns repeat off
      * ([Player.REPEAT_MODE_OFF]) -- backs the settings sheet's "Repeat" toggle.
+     *
+     * [Player.REPEAT_MODE_ONE] never transitions the player into [Player.STATE_ENDED], so `enabled
+     * = true` inherently (and, per a Round 5 Task 8 review decision, intentionally) blocks T3's
+     * queue auto-advance for as long as repeat stays on -- see
+     * [PlayerViewModel.setRepeatEnabled]'s doc for the full rationale.
      */
     fun setRepeatMode(enabled: Boolean)
 

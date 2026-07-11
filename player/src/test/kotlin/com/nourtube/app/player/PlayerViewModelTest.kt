@@ -338,6 +338,91 @@ class PlayerViewModelTest {
         assertEquals(1.5f, playerConnection.playbackSpeed)
     }
 
+    // ---- hold-speed gesture (review findings 1/2: PlayerScreen's videoSurfaceGestures delegates
+    // the actual speed bookkeeping to these two methods rather than owning speedBeforeHold itself,
+    // so the "restore only if unchanged" guard is unit-testable here without a Compose UI harness)
+
+    @Test
+    fun `beginHoldSpeedGesture jumps playback to the hold multiplier`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        viewModel.beginHoldSpeedGesture(3f)
+
+        assertEquals(3f, viewModel.controlsUiState.value.speed)
+        assertEquals(3f, playerConnection.playbackSpeed)
+    }
+
+    @Test
+    fun `endHoldSpeedGesture restores the pre-hold speed when nothing changed it mid-hold`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+        viewModel.selectSpeed(1.5f)
+
+        viewModel.beginHoldSpeedGesture(3f)
+        viewModel.endHoldSpeedGesture()
+
+        assertEquals(1.5f, viewModel.controlsUiState.value.speed)
+        assertEquals(1.5f, playerConnection.playbackSpeed)
+    }
+
+    @Test
+    fun `endHoldSpeedGesture keeps a speed explicitly chosen mid-hold instead of stomping it`() = runTest {
+        // Simulates the review's exact scenario: a second finger opens the T7 speed chip/menu
+        // while the hold-speed finger is still down, and the user picks 2x. Releasing the hold
+        // must not silently revert that explicit choice back to the pre-hold speed.
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+        viewModel.selectSpeed(1f)
+
+        viewModel.beginHoldSpeedGesture(3f)
+        viewModel.selectSpeed(2f)
+        viewModel.endHoldSpeedGesture()
+
+        assertEquals(2f, viewModel.controlsUiState.value.speed)
+        assertEquals(2f, playerConnection.playbackSpeed)
+    }
+
+    @Test
+    fun `endHoldSpeedGesture without a preceding beginHoldSpeedGesture is a no-op`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+        viewModel.selectSpeed(1.5f)
+
+        viewModel.endHoldSpeedGesture()
+
+        assertEquals(1.5f, viewModel.controlsUiState.value.speed)
+    }
+
+    @Test
+    fun `a second endHoldSpeedGesture call after the first is a no-op, not a double restore`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+        viewModel.selectSpeed(1.5f)
+
+        viewModel.beginHoldSpeedGesture(3f)
+        viewModel.endHoldSpeedGesture()
+        viewModel.selectSpeed(2f)
+        viewModel.endHoldSpeedGesture()
+
+        assertEquals(2f, viewModel.controlsUiState.value.speed)
+    }
+
     @Test
     fun `selectSubtitle updates state and forwards the language code`() = runTest {
         val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
@@ -391,6 +476,26 @@ class PlayerViewModelTest {
         viewModel.setRepeatEnabled(false)
 
         assertEquals(false, playerConnection.repeatModeEnabled)
+    }
+
+    // ---- mute doesn't leak across videos (review finding 3) ----
+
+    @Test
+    fun `a fresh PlayerViewModel resets the connection's volume to 1f once playback starts`() = runTest {
+        // MediaControllerPlayerConnection's real controller is a singleton that outlives any one
+        // PlayerViewModel/video (see its class doc) -- toggleMute's setVolume(0f) from a *previous*
+        // video would otherwise still be in effect on this fresh video's connection even though
+        // _isMuted here defaults to false. Asserting on the connection's volume (not just isMuted)
+        // is the point: this is exactly the gap the review finding describes -- UI state alone
+        // looking right was never the bug.
+        val playerConnection = FakePlayerConnection()
+
+        newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertEquals(1f, playerConnection.volume)
     }
 
     // ---- toggleMute ----
