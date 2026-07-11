@@ -1,5 +1,6 @@
 package com.nourtube.app
 
+import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.library.api.HistoryEntry
@@ -9,12 +10,15 @@ import com.nourtube.app.library.api.WatchLaterRepository
 import com.nourtube.app.record.ScreenRecordController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -36,7 +40,15 @@ class PlayerLibraryBridgeTest {
         override val history: Flow<List<HistoryEntry>> = state.asStateFlow()
         val recordCalls = mutableListOf<Pair<Video, Long>>()
 
+        // 0 by default -- every existing test relies on record() completing synchronously under
+        // UnconfinedTestDispatcher without calling advanceUntilIdle(). Set to a positive value to
+        // give a genuine in-flight suspension point (mirrors PlaylistDetailViewModelTest's
+        // FakePlaylistsRepository.delete(), which does the same for the NonCancellable fix it
+        // covers) for tests that need to cancel the caller's scope mid-write.
+        var recordDelayMillis: Long = 0
+
         override suspend fun record(video: Video, watchedAtMillis: Long) {
+            delay(recordDelayMillis)
             recordCalls += video to watchedAtMillis
             state.value = listOf(HistoryEntry(video, watchedAtMillis)) + state.value.filterNot { it.video.id == video.id }
         }
@@ -317,7 +329,7 @@ class PlayerLibraryBridgeTest {
     }
 
     @Test
-    fun `popNextQueuedAndRecord pops the next queued video and records it into watch history`() = runTest {
+    fun `advanceToNext records the queued video then removes it and navigates, exactly once`() = runTest {
         val bridge = newBridge()
         val queued = Video(
             id = "q1",
@@ -327,23 +339,52 @@ class PlayerLibraryBridgeTest {
             durationSeconds = 42,
         )
         playQueue.add(queued)
+        val navigated = mutableListOf<Video>()
 
-        val next = bridge.popNextQueuedAndRecord()
+        bridge.advanceToNext { navigated += it }
+        advanceUntilIdle()
 
-        assertEquals(queued, next)
+        assertEquals(listOf(queued), watchHistoryRepository.recordCalls.map { it.first })
         assertTrue(playQueue.items.value.isEmpty())
-        val recorded = watchHistoryRepository.recordCalls.single().first
-        assertEquals(queued, recorded)
+        assertEquals(listOf(queued), navigated)
     }
 
     @Test
-    fun `popNextQueuedAndRecord returns null and records nothing when the queue is empty`() = runTest {
+    fun `advanceToNext is a no-op and does not navigate when the queue is empty`() = runTest {
         val bridge = newBridge()
+        var navigated = false
 
-        val next = bridge.popNextQueuedAndRecord()
+        bridge.advanceToNext { navigated = true }
+        advanceUntilIdle()
 
-        assertNull(next)
         assertTrue(watchHistoryRepository.recordCalls.isEmpty())
+        assertFalse(navigated)
+    }
+
+    @Test
+    fun `advanceToNext leaves the video queued and does not navigate if the scope is cancelled mid-record`() = runTest {
+        // Mirrors PlaylistDetailViewModelTest's "delete finishes even when the view model scope is
+        // cancelled immediately after": simulates the user tapping back at the exact moment
+        // playback ends, cancelling this back-stack-entry-scoped bridge's viewModelScope while the
+        // watch-history write is still suspended in flight. The Round-5 Task-3 review's Important
+        // finding: PlayQueue.popNext() used to run synchronously *before* the suspending record()
+        // call, so this exact race popped the video off the queue but the cancelled coroutine
+        // never recorded or navigated to it -- silently losing it. advanceToNext only peeks the
+        // head until after the write settles, so a cancellation here must leave the video sitting
+        // right where it was: still queued, never removed, and the caller's navigate callback never
+        // invoked (the user's back-press wins -- no forced re-entry into the player).
+        watchHistoryRepository.recordDelayMillis = 100
+        val bridge = newBridge()
+        val queued = Video(id = "q1", title = "Queued", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        playQueue.add(queued)
+        var navigated: Video? = null
+
+        bridge.advanceToNext { navigated = it }
+        bridge.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(queued), playQueue.items.value)
+        assertNull(navigated)
     }
 
     // ---- isRecording ----

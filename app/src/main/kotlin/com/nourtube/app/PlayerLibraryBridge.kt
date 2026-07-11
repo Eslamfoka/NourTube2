@@ -9,6 +9,7 @@ import com.nourtube.app.library.api.WatchLaterRepository
 import com.nourtube.app.record.ScreenRecordController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +17,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
@@ -42,8 +45,8 @@ import javax.inject.Inject
  * the player open instead of being overwritten by the stub.
  *
  * Also bridges [PlayQueue] to [com.nourtube.app.player.PlayerScreen]'s "Queue" section
- * ([queuedVideos]/[removeQueued]) and drives auto-advance ([popNextQueuedAndRecord], called from
- * the player route's `onPlaybackEnded`) -- grouped here rather than in a separate ViewModel since
+ * ([queuedVideos]/[removeQueued]) and drives auto-advance ([advanceToNext], called from the
+ * player route's `onPlaybackEnded`) -- grouped here rather than in a separate ViewModel since
  * it's the same "player-scoped bridge into an `:app`-only collaborator" role this class already
  * plays for watch history/likes/watch-later.
  */
@@ -166,20 +169,45 @@ class PlayerLibraryBridge @Inject constructor(
     }
 
     /**
-     * Pops the next queued video (if any) and records it into watch history with its full,
-     * already-known metadata -- mirroring [VideoActionsViewModel.recordAndPlay], the only other
-     * path that records history from a complete [Video] rather than [onVideoOpened]'s id-only
-     * fallback (the queued [Video] came from the options sheet's "Enqueue" action, which always
-     * has the real metadata in hand).
+     * Advances to the next queued video (if any) once the current one finishes playing --
+     * called from the player route's `onPlaybackEnded` (itself driven by
+     * [com.nourtube.app.player.PlaybackEndedGuard]). Records the video into watch history with
+     * its full, already-known metadata -- mirroring [VideoActionsViewModel.recordAndPlay], the
+     * only other path that records history from a complete [Video] rather than [onVideoOpened]'s
+     * id-only fallback (the queued [Video] came from the options sheet's "Enqueue" action, which
+     * always has the real metadata in hand) -- then invokes [navigateToNext] with it so the
+     * caller can navigate, replacing the current player back-stack entry so "back" from the
+     * auto-advanced video doesn't return to the one that just ended.
      *
-     * Called from the player route's `onPlaybackEnded` (itself driven by
-     * [com.nourtube.app.player.PlaybackEndedGuard]) once the current video finishes; the caller
-     * navigates to the returned video's id afterwards, replacing the current player back-stack
-     * entry so "back" from the auto-advanced video doesn't return to the one that just ended.
+     * Fixes the Round-5 Task-3 review's Important finding: this used to run as
+     * `PlayQueue.popNext()` (synchronous) followed by a suspending `record()` call inside the
+     * *caller's* `rememberCoroutineScope()`, which is scoped to the current back-stack entry. A
+     * user tapping "back" at the exact moment playback ended could cancel that coroutine after
+     * the pop but before the record/navigate, silently losing the video -- not played, not
+     * recorded, no longer queued.
+     *
+     * Now: the queue head is only *peeked* ([PlayQueue.items] directly, not [PlayQueue.popNext]),
+     * and the whole sequence runs in [viewModelScope] rather than the caller's scope -- though
+     * that alone isn't sufficient, since this ViewModel is *also* back-stack-entry-scoped (its
+     * `viewModelScope` is cancelled by the very same back-press). The write itself runs inside
+     * `withContext(NonCancellable)`, so once started it always finishes -- mirroring
+     * `PlaylistDetailViewModel.delete`'s fix for the same class of race -- guaranteeing the video
+     * is never left half-recorded. [PlayQueue.remove] and [navigateToNext] only run afterwards if
+     * this coroutine is still active; if the user's back-press cancelled it while the write was
+     * in flight, both are skipped and the video is left exactly where it was -- still the head of
+     * the queue, never removed, never navigated to. Since those two steps run back-to-back with
+     * no suspension in between, a concurrent back-press can't land between them either.
      */
-    suspend fun popNextQueuedAndRecord(): Video? {
-        val next = playQueue.popNext() ?: return null
-        watchHistoryRepository.record(next, System.currentTimeMillis())
-        return next
+    fun advanceToNext(navigateToNext: (Video) -> Unit) {
+        val next = playQueue.items.value.firstOrNull() ?: return
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                watchHistoryRepository.record(next, System.currentTimeMillis())
+            }
+            if (isActive) {
+                playQueue.remove(next.id)
+                navigateToNext(next)
+            }
+        }
     }
 }

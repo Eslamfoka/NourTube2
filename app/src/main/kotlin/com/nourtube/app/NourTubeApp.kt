@@ -306,19 +306,20 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     isStartingScreenRecord = isStartingScreenRecord,
                     queuedVideos = queuedVideos,
                     onRemoveQueued = libraryBridge::removeQueued,
-                    // Auto-advance: pop the next queued video (if any), record it into watch
-                    // history with its full metadata, then navigate to it, replacing the current
-                    // player back-stack entry (popUpTo this route inclusive + launchSingleTop) so
-                    // "back" from the auto-advanced video returns to wherever the *first* video
-                    // was opened from, not to the video that just finished playing.
+                    // Auto-advance: record the next queued video (if any) into watch history with
+                    // its full metadata, then navigate to it, replacing the current player
+                    // back-stack entry (popUpTo this route inclusive + launchSingleTop) so "back"
+                    // from the auto-advanced video returns to wherever the *first* video was
+                    // opened from, not to the video that just finished playing. Delegated to
+                    // libraryBridge.advanceToNext (rather than driven from playerCoroutineScope,
+                    // which is scoped to this back-stack entry and would be cancelled by a
+                    // concurrent user back-press mid-advance) so the watch-history write can't be
+                    // torn apart from removing the video off the queue -- see advanceToNext's doc.
                     onPlaybackEnded = {
-                        playerCoroutineScope.launch {
-                            val next = libraryBridge.popNextQueuedAndRecord()
-                            if (next != null) {
-                                navController.navigate(playerRoute(next.id)) {
-                                    popUpTo(ROUTE_PLAYER) { inclusive = true }
-                                    launchSingleTop = true
-                                }
+                        libraryBridge.advanceToNext { next ->
+                            navController.navigate(playerRoute(next.id)) {
+                                popUpTo(ROUTE_PLAYER) { inclusive = true }
+                                launchSingleTop = true
                             }
                         }
                     },
