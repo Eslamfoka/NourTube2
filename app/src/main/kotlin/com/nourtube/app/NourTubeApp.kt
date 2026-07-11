@@ -157,6 +157,7 @@ private fun NourTubeScaffold(profile: UserProfile?) {
             }
             composable(ROUTE_SUBSCRIPTIONS) {
                 SubscriptionsScreen(
+                    snackbarHostState = snackbarHostState,
                     onChannelClick = { channelId -> navController.navigate(channelRoute(channelId)) },
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
                     onVideoOptions = videoActionsViewModel::open,

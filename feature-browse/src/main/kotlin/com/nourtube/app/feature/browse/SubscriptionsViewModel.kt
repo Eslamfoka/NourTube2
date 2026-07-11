@@ -7,11 +7,22 @@ import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.InputStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** Result of a completed Takeout/NewPipe subscriptions import -- see [SubscriptionsViewModel.importFromTakeout]. */
+sealed class SubscriptionsImportResult {
+    /** [newCount] excludes rows whose channel was already subscribed (repository `subscribe` is idempotent by id). */
+    data class Imported(val newCount: Int) : SubscriptionsImportResult()
+
+    /** The file couldn't be opened, or [TakeoutSubscriptionsParser] found no usable rows in it. */
+    data object NoneFound : SubscriptionsImportResult()
+}
 
 /**
  * Subscriptions tab's view model: the subscribed-channel list (feeding the top avatar row) plus
@@ -42,6 +53,11 @@ class SubscriptionsViewModel @Inject constructor(
     private val _feedVideos = MutableStateFlow<List<Video>>(emptyList())
     val feedVideos: StateFlow<List<Video>> = _feedVideos.asStateFlow()
 
+    private val _importResult = MutableStateFlow<SubscriptionsImportResult?>(null)
+
+    /** Latest completed import's outcome, for [SubscriptionsScreen] to surface as a snackbar; cleared by [importResultShown]. */
+    val importResult: StateFlow<SubscriptionsImportResult?> = _importResult.asStateFlow()
+
     init {
         viewModelScope.launch {
             subscriptionsRepository.subscriptions.collect { subscriptions ->
@@ -51,5 +67,58 @@ class SubscriptionsViewModel @Inject constructor(
                 subscriptionsFeedCache.recordFeed(feed)
             }
         }
+    }
+
+    /**
+     * Reads [openStream]'s bytes as UTF-8 text, parses it with [TakeoutSubscriptionsParser] (Google
+     * Takeout CSV or a NewPipe subscriptions.json export), then bulk-subscribes every parsed channel
+     * through [subscriptionsRepository] -- whose `subscribe` is idempotent by `channelId`, so
+     * re-importing the same file (or one that overlaps existing subscriptions) is always safe.
+     *
+     * [openStream] -- rather than a `Uri`/`ContentResolver` -- is the seam that keeps this testable
+     * without an Android `Context`: [SubscriptionsScreen] hoists the SAF file-picker launcher and
+     * hands this a lambda that opens the picked `Uri` via `contentResolver.openInputStream`.
+     *
+     * The subscribed-at timestamp for row *N* (0-indexed) is `nowMillis - N`, so the file's row order
+     * is preserved in the subscriptions list (which sorts newest-subscribed-first) -- the file itself
+     * has no per-row date to use instead. [SubscribedChannel.avatarUrl] is left blank: neither export
+     * format carries an avatar image, and [SubscriptionsScreen]'s `AsyncImage` simply renders nothing
+     * for a blank URL until the user visits that channel and it's re-subscribed with a real one via
+     * another path (e.g. [com.nourtube.app.VideoActionsViewModel]'s "Subscribe" video option).
+     *
+     * Sets [importResult] to [SubscriptionsImportResult.NoneFound] if the stream can't be opened or
+     * the parser finds no usable rows, or [SubscriptionsImportResult.Imported] with the count of
+     * rows whose channel wasn't already subscribed (duplicates -- both against existing subscriptions
+     * and repeated within the file itself -- are subscribed idempotently but not counted twice).
+     */
+    fun importFromTakeout(nowMillis: Long = System.currentTimeMillis(), openStream: () -> InputStream?) {
+        viewModelScope.launch {
+            val text = runCatching { openStream()?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            val parsed = text?.let(TakeoutSubscriptionsParser::parse).orEmpty()
+            if (parsed.isEmpty()) {
+                _importResult.value = SubscriptionsImportResult.NoneFound
+                return@launch
+            }
+
+            val seenChannelIds = subscriptionsRepository.subscriptions.first().map { it.channelId }.toMutableSet()
+            var newCount = 0
+            parsed.forEachIndexed { index, subscription ->
+                if (seenChannelIds.add(subscription.channelId)) newCount++
+                subscriptionsRepository.subscribe(
+                    SubscribedChannel(
+                        channelId = subscription.channelId,
+                        name = subscription.name,
+                        avatarUrl = "",
+                        subscribedAtMillis = nowMillis - index,
+                    ),
+                )
+            }
+            _importResult.value = SubscriptionsImportResult.Imported(newCount)
+        }
+    }
+
+    /** Clears [importResult] once [SubscriptionsScreen] has shown its snackbar, so rotation/re-collection doesn't repeat it. */
+    fun importResultShown() {
+        _importResult.value = null
     }
 }

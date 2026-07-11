@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -25,10 +26,13 @@ dependencies {
     implementation(project(":extractor-api"))
     implementation(project(":library-api"))
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
+    // SAF file-picker launcher for Takeout subscriptions import (see SubscriptionsScreen).
+    implementation(libs.androidx.activity.compose)
     ksp(libs.hilt.compiler)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

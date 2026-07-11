@@ -223,4 +223,77 @@ class SubscriptionsViewModelTest {
         assertEquals(listOf("v1"), harness.viewModel.feedVideos.value.map { it.id })
         assertEquals(listOf("ch1"), harness.contentSource.fetchedChannelIds)
     }
+
+    private fun takeoutCsv(vararg rows: Pair<String, String>): String {
+        val header = "Channel Id,Channel Url,Channel Title"
+        val body = rows.joinToString("\n") { (id, title) -> "$id,https://www.youtube.com/channel/$id,$title" }
+        return "$header\n$body"
+    }
+
+    @Test
+    fun `importFromTakeout subscribes every parsed channel and reports them all as new`() = runTest {
+        val harness = buildViewModel()
+        val csv = takeoutCsv("UC1" to "First Channel", "UC2" to "Second Channel")
+
+        harness.viewModel.importFromTakeout(nowMillis = 5000) { csv.byteInputStream() }
+
+        assertEquals(SubscriptionsImportResult.Imported(2), harness.viewModel.importResult.value)
+        assertEquals(
+            setOf("https://www.youtube.com/channel/UC1", "https://www.youtube.com/channel/UC2"),
+            harness.viewModel.channels.value.map { it.channelId }.toSet(),
+        )
+    }
+
+    @Test
+    fun `importFromTakeout only counts channels that weren't already subscribed`() = runTest {
+        val harness = buildViewModel(
+            subscriptions = listOf(subscribedChannel("https://www.youtube.com/channel/UC1", 1000)),
+        )
+        val csv = takeoutCsv("UC1" to "Already Subscribed", "UC2" to "Brand New")
+
+        harness.viewModel.importFromTakeout(nowMillis = 5000) { csv.byteInputStream() }
+
+        assertEquals(SubscriptionsImportResult.Imported(1), harness.viewModel.importResult.value)
+        assertEquals(2, harness.viewModel.channels.value.size)
+    }
+
+    @Test
+    fun `importFromTakeout dedupes repeated channel ids within the same file`() = runTest {
+        val harness = buildViewModel()
+        val csv = takeoutCsv("UC1" to "First Row", "UC1" to "Duplicate Row")
+
+        harness.viewModel.importFromTakeout(nowMillis = 5000) { csv.byteInputStream() }
+
+        assertEquals(SubscriptionsImportResult.Imported(1), harness.viewModel.importResult.value)
+    }
+
+    @Test
+    fun `importFromTakeout reports no subscriptions found for a file with no usable rows`() = runTest {
+        val harness = buildViewModel()
+
+        harness.viewModel.importFromTakeout(nowMillis = 5000) { "not,a,takeout,file\nfoo,bar,baz".byteInputStream() }
+
+        assertEquals(SubscriptionsImportResult.NoneFound, harness.viewModel.importResult.value)
+        assertTrue(harness.viewModel.channels.value.isEmpty())
+    }
+
+    @Test
+    fun `importFromTakeout reports no subscriptions found when the stream can't be opened`() = runTest {
+        val harness = buildViewModel()
+
+        harness.viewModel.importFromTakeout(nowMillis = 5000) { null }
+
+        assertEquals(SubscriptionsImportResult.NoneFound, harness.viewModel.importResult.value)
+    }
+
+    @Test
+    fun `importResultShown clears the pending import result`() = runTest {
+        val harness = buildViewModel()
+        harness.viewModel.importFromTakeout(nowMillis = 5000) { null }
+        assertEquals(SubscriptionsImportResult.NoneFound, harness.viewModel.importResult.value)
+
+        harness.viewModel.importResultShown()
+
+        assertEquals(null, harness.viewModel.importResult.value)
+    }
 }

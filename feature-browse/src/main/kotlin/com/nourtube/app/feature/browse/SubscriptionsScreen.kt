@@ -1,5 +1,7 @@
 package com.nourtube.app.feature.browse
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,13 +15,18 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -28,6 +35,10 @@ import coil3.compose.AsyncImage
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.ui.components.VideoCard
 import com.nourtube.app.library.api.SubscribedChannel
+import kotlinx.coroutines.launch
+
+/** SAF mime types accepted by the import picker: Takeout CSV exports arrive under all sorts of odd mimes, so we ask for everything and let [TakeoutSubscriptionsParser] validate the content instead of the mime type. */
+private val IMPORT_MIME_TYPES = arrayOf("text/*", "application/json", "application/octet-stream", "*/*")
 
 /**
  * Subscriptions tab: a horizontal row of subscribed-channel avatars (tapping one opens its
@@ -35,26 +46,73 @@ import com.nourtube.app.library.api.SubscribedChannel
  * subscriptions" feed ([SubscriptionsViewModel.feedVideos]), rendered as [VideoCard]s the same way
  * every other feed screen does. When there are no subscriptions at all, shows a single centered
  * empty-state message instead.
+ *
+ * Both the empty and non-empty states carry an "Import" action: since NewPipeExtractor can't do
+ * authenticated YouTube access, bulk-importing a Google Takeout `subscriptions.csv` export (see
+ * [TakeoutSubscriptionsParser]) is the only way real subscriptions get into this app. Tapping it
+ * launches the system SAF file picker; the picked file is read and parsed by
+ * [SubscriptionsViewModel.importFromTakeout], and the result is reported via a snackbar.
+ *
+ * [snackbarHostState] is the app-shell-level host ([com.nourtube.app.VideoOptionsHost] shares the
+ * same instance for its own snackbar events) rather than a screen-local `Scaffold` -- this screen is
+ * itself hosted inside `NourTubeApp`'s outer `Scaffold`/`NavHost`, so a nested `Scaffold` here would
+ * double up the top/bottom bar insets and stack a second snackbar host on top of the app-level one.
  */
 @Composable
 fun SubscriptionsScreen(
     viewModel: SubscriptionsViewModel = hiltViewModel(),
+    snackbarHostState: SnackbarHostState,
     onChannelClick: (String) -> Unit,
     onVideoClick: (String) -> Unit,
     onVideoOptions: (Video) -> Unit,
 ) {
     val channels by viewModel.channels.collectAsStateWithLifecycle()
     val feedVideos by viewModel.feedVideos.collectAsStateWithLifecycle()
+    val importResult by viewModel.importResult.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            viewModel.importFromTakeout { context.contentResolver.openInputStream(uri) }
+        }
+    }
+
+    LaunchedEffect(importResult) {
+        val result = importResult ?: return@LaunchedEffect
+        val message = when (result) {
+            is SubscriptionsImportResult.Imported -> "Imported ${result.newCount} channels"
+            SubscriptionsImportResult.NoneFound -> "No subscriptions found in this file"
+        }
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+        viewModel.importResultShown()
+    }
 
     if (channels.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Subscribe to channels to see their videos here")
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Subscribe to channels to see their videos here")
+                Text(
+                    text = "Import your YouTube subscriptions (Google Takeout)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                TextButton(
+                    onClick = { importLauncher.launch(IMPORT_MIME_TYPES) },
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    Text("Import")
+                }
+            }
         }
         return
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item { SubscribedChannelRow(channels = channels, onChannelClick = onChannelClick) }
+        item {
+            ImportHeader(onImportClick = { importLauncher.launch(IMPORT_MIME_TYPES) })
+            SubscribedChannelRow(channels = channels, onChannelClick = onChannelClick)
+        }
         items(feedVideos) { video ->
             VideoCard(
                 video = video,
@@ -62,6 +120,15 @@ fun SubscriptionsScreen(
                 onLongPress = { onVideoOptions(video) },
                 onOptionsClick = { onVideoOptions(video) },
             )
+        }
+    }
+}
+
+@Composable
+private fun ImportHeader(onImportClick: () -> Unit) {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        TextButton(onClick = onImportClick) {
+            Text("Import subscriptions")
         }
     }
 }
