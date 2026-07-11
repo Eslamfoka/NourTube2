@@ -204,6 +204,37 @@ class PlayerLibraryBridgeTest {
         assertEquals("", recorded.thumbnailUrl)
     }
 
+    // ---- currentVideo ----
+
+    @Test
+    fun `currentVideo is null before any video is opened`() = runTest {
+        val bridge = newBridge()
+
+        bridge.currentVideo.test {
+            assertNull(awaitItem())
+        }
+    }
+
+    @Test
+    fun `currentVideo reflects the most recently opened video, upgraded to the richest known entry`() = runTest {
+        val bridge = newBridge()
+        val richVideo = Video(
+            id = "v1",
+            title = "Rich Title",
+            channelName = "Rich Channel",
+            thumbnailUrl = "https://example.com/thumb.jpg",
+            durationSeconds = 120,
+        )
+        watchHistoryRepository.record(richVideo, watchedAtMillis = 1L)
+
+        bridge.onVideoOpened("v1")
+
+        val current = bridge.currentVideo.value
+        assertEquals("v1", current?.id)
+        assertEquals("Rich Title", current?.title)
+        assertEquals("https://example.com/thumb.jpg", current?.thumbnailUrl)
+    }
+
     // ---- isLiked / toggleLike ----
 
     @Test

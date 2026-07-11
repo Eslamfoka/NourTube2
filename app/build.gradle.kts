@@ -70,6 +70,10 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
+    // :player declares this as `implementation`, so it isn't exposed transitively -- needed here
+    // only to implement PlayerConnection's `val player: Player?` in VideoActionsViewModelTest's
+    // fake (Round 5 Task 9).
+    testImplementation(libs.androidx.media3.common)
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }

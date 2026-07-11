@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.AddToQueue
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.NotInterested
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Subscriptions
@@ -13,9 +14,11 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WatchLater
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Feature
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.ui.components.VideoOption
+import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.feature.downloads.DownloadManager
 import com.nourtube.app.library.api.HiddenContentRepository
 import com.nourtube.app.library.api.LikedVideosRepository
@@ -25,8 +28,10 @@ import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.library.api.WatchLaterRepository
+import com.nourtube.app.player.PlayerConnection
 import com.nourtube.app.vip.api.FeatureGate
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,6 +86,14 @@ sealed class VideoActionEvent {
  * is itself a plain process-wide `@Singleton` with no persistence/IO to abstract behind one (see
  * its own class doc). The queue it holds is read back out on the player route's `onPlaybackEnded`
  * (via [PlayerLibraryBridge]) to drive auto-advance.
+ *
+ * [playerConnection]/[streamResolver] (Round 5 Task 9) back the options sheet's "Start playing in
+ * the background" entry ([playInBackground]) -- both are direct app-wide `@Singleton`s the same
+ * way [downloadManager]/[featureGate] are, injected here rather than reusing
+ * `PlayerLibraryBridge`/`PlayerViewModel` (both back-stack-entry-scoped to a *specific open player
+ * screen*, which "start playback without opening the player screen" has no such thing). [addToPlaylist]
+ * needs neither: it's a thin wrapper the Player screen's "Add To" panel button shares with the
+ * sheet's own "Add to playlist" entry, both just opening [VideoOptionsHost]'s picker dialog.
  */
 @HiltViewModel
 class VideoActionsViewModel @Inject constructor(
@@ -93,6 +106,8 @@ class VideoActionsViewModel @Inject constructor(
     private val downloadManager: DownloadManager,
     private val featureGate: FeatureGate,
     private val playQueue: PlayQueue,
+    private val playerConnection: PlayerConnection,
+    private val streamResolver: StreamResolver,
 ) : ViewModel() {
 
     private val _activeVideo = MutableStateFlow<Video?>(null)
@@ -149,7 +164,8 @@ class VideoActionsViewModel @Inject constructor(
         when (key) {
             "play" -> recordAndPlay(video)
             "download" -> download(video)
-            "add_playlist" -> emitEvent(VideoActionEvent.ShowPlaylistPicker(video))
+            "add_playlist" -> addToPlaylist(video)
+            "background" -> playInBackground(video)
             "enqueue" -> enqueue(video)
             "watch_later" -> toggleWatchLater(video)
             "like" -> toggleLike(video)
@@ -170,6 +186,70 @@ class VideoActionsViewModel @Inject constructor(
         viewModelScope.launch {
             watchHistoryRepository.record(video, System.currentTimeMillis())
             _events.emit(VideoActionEvent.NavigateToPlayer(video.id))
+        }
+    }
+
+    /**
+     * Opens the playlist-picker dialog for [video] by emitting [VideoActionEvent.ShowPlaylistPicker]
+     * -- shared by the options sheet's "Add to playlist" entry ([onOption]'s `"add_playlist"` case)
+     * and the Player screen's dedicated "Add To" panel button (wired directly to this function in
+     * `NourTubeApp.kt`'s player route, using [PlayerLibraryBridge.currentVideo] to know which video
+     * is open -- see that property's doc). Both land on the same [VideoOptionsHost] picker dialog
+     * since it's the same shared [VideoActionsViewModel] instance either way.
+     */
+    fun addToPlaylist(video: Video) {
+        emitEvent(VideoActionEvent.ShowPlaylistPicker(video))
+    }
+
+    /**
+     * Starts playback of [video] directly via [playerConnection]/[streamResolver] -- without
+     * emitting [VideoActionEvent.NavigateToPlayer] or otherwise opening the Player screen -- and
+     * records it into watch history exactly like [recordAndPlay] does (just without the navigation
+     * half). Backs the options sheet's "Start playing in the background" entry ([onOption]'s
+     * `"background"` key). Gated behind [Feature.BACKGROUND_PLAYBACK] the same way [download] gates
+     * [Feature.DOWNLOADS] -- this is the "future UI affordance/enforcement pass"
+     * [PlayerViewModel.isBackgroundPlaybackUnlocked]'s doc anticipated, now landed for both this
+     * sheet entry and the Player screen's own "Background" panel button (which gates identically,
+     * via [PlayerViewModel.isBackgroundPlaybackUnlocked] + `LockedFeatureGate`).
+     *
+     * This works with no separate "background service" plumbing because [PlaybackService] is a
+     * real Media3 `MediaSessionService`: once [PlayerConnection.playStream] starts it, the session
+     * (and its media notification) keeps running independent of any UI observing it -- there is no
+     * further "enter background mode" step. A later Player screen open for this (or any) video
+     * simply reattaches to this same `MediaController`/session rather than starting a new one --
+     * see the real [PlayerConnection.connect]'s idempotent "already connected" early-return.
+     *
+     * [playerConnection.connect] failures are handled the same way [PlayerViewModel]'s own `init`
+     * block handles them: rethrow [CancellationException] so structured concurrency still sees
+     * cancellation, turn any other failure into a snackbar rather than letting it crash
+     * [viewModelScope].
+     */
+    private fun playInBackground(video: Video) {
+        if (!featureGate.isUnlocked(Feature.BACKGROUND_PLAYBACK)) {
+            emitEvent(VideoActionEvent.RequirePaywall)
+            return
+        }
+        viewModelScope.launch {
+            watchHistoryRepository.record(video, System.currentTimeMillis())
+            try {
+                playerConnection.connect()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _events.emit(VideoActionEvent.ShowSnackbar("Couldn't start playback"))
+                return@launch
+            }
+            when (val result = streamResolver.resolveOptions(video.id)) {
+                is AppResult.Success -> {
+                    val options = result.value
+                    val defaultVariant = options.variants[options.defaultVariantIndex]
+                    playerConnection.playStream(defaultVariant.url, video.title, options.subtitles)
+                    _events.emit(VideoActionEvent.ShowSnackbar("Playing in background"))
+                }
+                is AppResult.Failure -> {
+                    _events.emit(VideoActionEvent.ShowSnackbar("Couldn't start playback"))
+                }
+            }
         }
     }
 
@@ -262,6 +342,7 @@ class VideoActionsViewModel @Inject constructor(
         val options = mutableListOf(
             VideoOption("play", "Play", Icons.Filled.PlayArrow),
             VideoOption("download", "Download", Icons.Filled.Download),
+            VideoOption("background", "Start playing in the background", Icons.Filled.Headphones),
             VideoOption("add_playlist", "Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd),
             VideoOption("enqueue", "Enqueue", Icons.Filled.AddToQueue),
             VideoOption(

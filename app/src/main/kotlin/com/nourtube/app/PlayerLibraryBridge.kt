@@ -18,6 +18,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -67,6 +68,16 @@ class PlayerLibraryBridge @Inject constructor(
 ) : ViewModel() {
 
     private val _currentVideo = MutableStateFlow<Video?>(null)
+
+    /**
+     * The video currently open in the player (from the most recent [onVideoOpened] call, itself
+     * upgraded to the richest known [Video] via [bestKnownVideo]); `null` before any video has
+     * opened this session. Backs the "Add To" panel button's playlist-picker wiring in
+     * `NourTubeApp.kt`'s player route -- the same [_currentVideo] [isLiked]/[isInWatchLater]/
+     * [toggleLike]/[toggleWatchLater] already key off of, just exposed read-only here instead of
+     * re-derived.
+     */
+    val currentVideo: StateFlow<Video?> = _currentVideo.asStateFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val isLiked: StateFlow<Boolean> = _currentVideo

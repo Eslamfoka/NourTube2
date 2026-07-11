@@ -1,8 +1,16 @@
 package com.nourtube.app
 
+import androidx.media3.common.Player
 import app.cash.turbine.test
+import com.nourtube.app.core.common.AppError
+import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Feature
+import com.nourtube.app.core.model.Stream
+import com.nourtube.app.core.model.StreamOptions
+import com.nourtube.app.core.model.StreamVariant
+import com.nourtube.app.core.model.SubtitleTrack
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.feature.downloads.DownloadManager
 import com.nourtube.app.feature.downloads.DownloadStatus
 import com.nourtube.app.library.api.HiddenContentRepository
@@ -14,6 +22,7 @@ import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.library.api.WatchLaterRepository
+import com.nourtube.app.player.PlayerConnection
 import com.nourtube.app.vip.api.FeatureGate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -175,6 +184,56 @@ class VideoActionsViewModelTest {
         override fun observeUnlocked(feature: Feature): Flow<Boolean> = unlockedState
     }
 
+    /** Records every [playStream]/[connect] call -- backs the "background" option's tests. */
+    private class FakePlayerConnection : PlayerConnection {
+        override val isPlaying = MutableStateFlow(false)
+        override val player: Player? = null
+        var connectCallCount = 0
+        var playedUrl: String? = null
+        var playedTitle: String? = null
+        var playedSubtitles: List<SubtitleTrack> = emptyList()
+
+        override suspend fun connect() {
+            connectCallCount++
+        }
+
+        override fun playStream(streamUrl: String, title: String, subtitles: List<SubtitleTrack>) {
+            playedUrl = streamUrl
+            playedTitle = title
+            playedSubtitles = subtitles
+        }
+
+        override fun switchVariant(streamUrl: String, subtitles: List<SubtitleTrack>) = Unit
+        override fun setPlaybackSpeed(speed: Float) = Unit
+        override fun selectSubtitle(languageCode: String?) = Unit
+        override fun pause() = Unit
+        override fun setRepeatMode(enabled: Boolean) = Unit
+        override fun setVolume(volume: Float) = Unit
+        override fun setVideoTrackDisabled(disabled: Boolean) = Unit
+    }
+
+    /** [resolveOptions] returns whatever [result] is given, recording the [videoId] it was asked for. */
+    private class FakeStreamResolver(private val result: AppResult<StreamOptions>) : StreamResolver {
+        var requestedVideoId: String? = null
+
+        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
+            throw UnsupportedOperationException("VideoActionsViewModel resolves via resolveOptions only")
+
+        override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> {
+            requestedVideoId = videoId
+            return result
+        }
+    }
+
+    private val sampleStreamOptions = StreamOptions(
+        variants = listOf(
+            StreamVariant(url = "https://example.com/video-720p.mp4", qualityLabel = "720p", heightPx = 720),
+            StreamVariant(url = "https://example.com/video-360p.mp4", qualityLabel = "360p", heightPx = 360),
+        ),
+        subtitles = emptyList(),
+        defaultVariantIndex = 0,
+    )
+
     private lateinit var watchLaterRepository: FakeVideoListRepository
     private lateinit var likedVideosRepository: FakeVideoListRepository
     private lateinit var playlistsRepository: FakePlaylistsRepository
@@ -204,7 +263,10 @@ class VideoActionsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun newViewModel() = VideoActionsViewModel(
+    private fun newViewModel(
+        playerConnection: PlayerConnection = FakePlayerConnection(),
+        streamResolver: StreamResolver = FakeStreamResolver(AppResult.Success(sampleStreamOptions)),
+    ) = VideoActionsViewModel(
         watchLaterRepository = watchLaterRepository,
         likedVideosRepository = likedVideosRepository,
         playlistsRepository = playlistsRepository,
@@ -214,6 +276,8 @@ class VideoActionsViewModelTest {
         downloadManager = downloadManager,
         featureGate = featureGate,
         playQueue = playQueue,
+        playerConnection = playerConnection,
+        streamResolver = streamResolver,
     )
 
     // ---- activeVideo / options list construction ----
@@ -234,7 +298,7 @@ class VideoActionsViewModelTest {
 
         val keys = viewModel.options.value.map { it.key }
         assertEquals(
-            listOf("play", "download", "add_playlist", "enqueue", "watch_later", "like", "not_interested"),
+            listOf("play", "download", "background", "add_playlist", "enqueue", "watch_later", "like", "not_interested"),
             keys,
         )
     }
@@ -370,6 +434,87 @@ class VideoActionsViewModelTest {
         assertTrue(downloadManager.enqueuedRequests.isEmpty())
     }
 
+    // ---- background ----
+
+    @Test
+    fun `background is offered as an option`() = runTest {
+        val viewModel = newViewModel()
+
+        viewModel.open(video())
+
+        assertTrue(viewModel.options.value.any { it.key == "background" })
+        assertEquals(
+            "Start playing in the background",
+            viewModel.options.value.first { it.key == "background" }.label,
+        )
+    }
+
+    @Test
+    fun `background records watch history, starts playback via the player connection, and shows a snackbar`() = runTest {
+        val target = video(id = "v40")
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(playerConnection = playerConnection)
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("background")
+            assertEquals(VideoActionEvent.ShowSnackbar("Playing in background"), awaitItem())
+        }
+        assertEquals(listOf(target), watchHistoryRepository.recordCalls.map { it.first })
+        assertEquals(1, playerConnection.connectCallCount)
+        assertEquals("https://example.com/video-720p.mp4", playerConnection.playedUrl)
+        assertEquals(target.title, playerConnection.playedTitle)
+        assertNull(viewModel.activeVideo.value)
+    }
+
+    @Test
+    fun `background never emits NavigateToPlayer`() = runTest {
+        val target = video(id = "v41")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("background")
+            val event = awaitItem()
+            assertTrue(event is VideoActionEvent.ShowSnackbar)
+        }
+    }
+
+    @Test
+    fun `background shows an error snackbar and does not start playback when stream resolution fails`() = runTest {
+        val target = video(id = "v42")
+        val playerConnection = FakePlayerConnection()
+        val streamResolver = FakeStreamResolver(AppResult.Failure(AppError("no stream")))
+        val viewModel = newViewModel(playerConnection = playerConnection, streamResolver = streamResolver)
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("background")
+            assertEquals(VideoActionEvent.ShowSnackbar("Couldn't start playback"), awaitItem())
+        }
+        assertNull(playerConnection.playedUrl)
+        // The history record still happens -- mirrors recordAndPlay recording before the
+        // navigate/play half, regardless of whether that half later succeeds.
+        assertEquals(listOf(target), watchHistoryRepository.recordCalls.map { it.first })
+    }
+
+    @Test
+    fun `background emits RequirePaywall and neither records history nor starts playback when the gate is locked`() = runTest {
+        featureGate.unlockedState.value = false
+        val target = video(id = "v43")
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(playerConnection = playerConnection)
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("background")
+            assertEquals(VideoActionEvent.RequirePaywall, awaitItem())
+        }
+        assertTrue(watchHistoryRepository.recordCalls.isEmpty())
+        assertEquals(0, playerConnection.connectCallCount)
+        assertNull(viewModel.activeVideo.value)
+    }
+
     // ---- add_playlist ----
 
     @Test
@@ -383,6 +528,17 @@ class VideoActionsViewModelTest {
             assertEquals(VideoActionEvent.ShowPlaylistPicker(target), awaitItem())
         }
         assertNull(viewModel.activeVideo.value)
+    }
+
+    @Test
+    fun `addToPlaylist emits ShowPlaylistPicker independent of the sheet -- backs the Player screen's Add To button`() = runTest {
+        val target = video(id = "v44")
+        val viewModel = newViewModel()
+
+        viewModel.events.test {
+            viewModel.addToPlaylist(target)
+            assertEquals(VideoActionEvent.ShowPlaylistPicker(target), awaitItem())
+        }
     }
 
     @Test

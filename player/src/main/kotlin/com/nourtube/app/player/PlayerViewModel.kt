@@ -52,15 +52,19 @@ class PlayerViewModel @Inject constructor(
     /**
      * Whether the user has unlocked background playback.
      *
-     * Not yet enforced anywhere: background playback already works for every user (VIP or not)
-     * once [PlaybackService] keeps the [androidx.media3.session.MediaSession] alive after the UI
-     * backgrounds — nothing currently reads this flag to pause or restrict playback for users who
-     * haven't unlocked [Feature.BACKGROUND_PLAYBACK]. This is exposed for a future UI affordance/
-     * enforcement pass; until that lands it is dead plumbing on purpose, the same as
-     * [Feature.NO_ADS], [Feature.POPUP_PLAYER] and [Feature.HD_DOWNLOADS] — all defined in
-     * [Feature] and granted to VIPs by `VipRules.featuresFor`, but none of them are actually
-     * consumed by any feature code yet (unlike [Feature.DOWNLOADS], which [isDownloadsUnlocked]
-     * gates on, and [Feature.SCREEN_RECORD], which [isScreenRecordUnlocked] gates on below).
+     * [PlaybackService] keeps the [androidx.media3.session.MediaSession] (and its media
+     * notification) alive independent of any open [PlayerScreen]/[PlayerViewModel] for every user
+     * (VIP or not) -- this flag was originally exposed with nothing reading it, as documented "dead
+     * plumbing" awaiting "a future UI affordance/enforcement pass". Round 5 Task 9 is that pass:
+     * [PlayerScreen] now gates its "Background" panel button behind this flag (wrapped in a
+     * `LockedFeatureGate`, the same pattern [isDownloadsUnlocked]/[isScreenRecordUnlocked] use for
+     * their own buttons), and `com.nourtube.app.VideoActionsViewModel.playInBackground` gates the
+     * options sheet's "Start playing in the background" entry behind the same
+     * [Feature.BACKGROUND_PLAYBACK] via its own `FeatureGate` (that ViewModel lives in `:app`, so it
+     * can't share this exact [StateFlow], only the same underlying [Feature] check). Note this only
+     * gates the *explicit* "run with nothing on screen" affordances -- it still doesn't pause
+     * playback for a locked user who backgrounds the app by other means (home button, etc.); that
+     * broader restriction remains out of scope, same as before.
      */
     val isBackgroundPlaybackUnlocked: StateFlow<Boolean> = featureGate
         .observeUnlocked(Feature.BACKGROUND_PLAYBACK)
@@ -129,6 +133,17 @@ class PlayerViewModel @Inject constructor(
 
     /** Whether the "Sound" toggle is muted -- session-only, forwarded to [playerConnection] as `0f`/`1f` volume. See [toggleMute]. */
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
+
+    private val _isMusicPlayerMode = MutableStateFlow(false)
+
+    /**
+     * Whether "Music player" (audio-only) mode is active -- see [setMusicPlayerMode]. Session-only,
+     * like [isMuted]/[sleepTimerMinutes]: never persisted, never shared across a fresh video open.
+     * [PlayerScreen] reads this directly (no `:app`/`:library-api` round trip needed, unlike
+     * `resizeMode`/`repeatEnabled`/etc.) to decide whether to render the video surface or the
+     * artwork/title card in its place.
+     */
+    val isMusicPlayerMode: StateFlow<Boolean> = _isMusicPlayerMode.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -293,6 +308,20 @@ class PlayerViewModel @Inject constructor(
         val muted = !_isMuted.value
         _isMuted.value = muted
         playerConnection.setVolume(if (muted) 0f else 1f)
+    }
+
+    /**
+     * Toggles "Music player" (audio-only) mode: [enabled] disables the video track via
+     * [PlayerConnection.setVideoTrackDisabled] (real decode/render savings -- see that method's
+     * doc for the one caveat on this app's progressive-muxed streams) and [isMusicPlayerMode]
+     * flips so [PlayerScreen] swaps the video surface for an artwork/title card in the same 16:9
+     * area; `false` re-enables the track and lets [PlayerScreen] re-attach a fresh surface. Real
+     * audio keeps playing through the same [PlaybackService] session throughout -- this never
+     * calls [PlayerConnection.pause]/[PlayerConnection.playStream].
+     */
+    fun setMusicPlayerMode(enabled: Boolean) {
+        _isMusicPlayerMode.value = enabled
+        playerConnection.setVideoTrackDisabled(enabled)
     }
 
     /**

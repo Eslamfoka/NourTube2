@@ -252,6 +252,9 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                 val isInWatchLater by libraryBridge.isInWatchLater.collectAsStateWithLifecycle()
                 val isRecording by libraryBridge.isRecording.collectAsStateWithLifecycle()
                 val queuedVideos by libraryBridge.queuedVideos.collectAsStateWithLifecycle()
+                // Round 5 Task 9's "Add To" panel button: the currently open video, needed to call
+                // VideoActionsViewModel.addToPlaylist -- see PlayerLibraryBridge.currentVideo's doc.
+                val currentVideo by libraryBridge.currentVideo.collectAsStateWithLifecycle()
                 // Round 5 Task 8's settings-sheet rows, bridged from :library-api's persisted
                 // PlayerPrefs the same way isLiked/isInWatchLater are bridged above -- see
                 // PlayerLibraryBridge's class doc on these five.
@@ -335,6 +338,21 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     isStartingScreenRecord = isStartingScreenRecord,
                     queuedVideos = queuedVideos,
                     onRemoveQueued = libraryBridge::removeQueued,
+                    // Round 5 Task 9's "Background" panel button: PlaybackService (:player) is a
+                    // real Media3 MediaSessionService that already keeps the session + media
+                    // notification running independent of this composable/PlayerViewModel's
+                    // lifecycle (see PlaybackService's own class doc) -- nothing here pauses or
+                    // releases playback on the way out, so popping this back-stack entry alone is
+                    // "leave without stopping playback"; re-entering the same player/{videoId}
+                    // route later reattaches to that same running MediaController/session rather
+                    // than starting a fresh one.
+                    onBackground = { navController.popBackStack() },
+                    // "Add To" panel button -- shares VideoActionsViewModel's playlist-picker
+                    // dialog (VideoOptionsHost, mounted once below) with the options sheet's own
+                    // "Add to playlist" entry; libraryBridge.currentVideo (Round 5 Task 9) is what
+                    // this button knows to add, since the panel button itself has no Video in hand
+                    // the way an options-sheet row does.
+                    onAddToPlaylist = { currentVideo?.let(videoActionsViewModel::addToPlaylist) },
                     // Auto-advance: record the next queued video (if any) into watch history with
                     // its full metadata, then navigate to it, replacing the current player
                     // back-stack entry (popUpTo this route inclusive + launchSingleTop) so "back"

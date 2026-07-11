@@ -30,9 +30,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.WatchLater
@@ -130,6 +132,17 @@ fun PlayerScreen(
     commentsErrorMessage: String? = null,
     onRelatedVideoClick: (Video) -> Unit = {},
     onRelatedVideoOptions: (Video) -> Unit = {},
+    // Round 5 Task 9's "Background"/"Add To" panel actions, both rendered by
+    // VideoInfoPanel.SecondaryActionRow -- see that composable's doc for the "Add To"/"Background"/
+    // "Music player" three-way split (Add To/Background cross the :app boundary as plain callbacks
+    // like every other app-wired action here; "Music player" is pure :player-internal
+    // PlayerViewModel state, read directly below, so it needs no callback param at all). This
+    // screen carries no playback-session code for either: onBackground's caller (NourTubeApp.kt's
+    // player route) just pops this back-stack entry, since PlaybackService already keeps the
+    // session/notification running independent of this screen's lifecycle -- see that service's
+    // own class doc.
+    onBackground: () -> Unit = {},
+    onAddToPlaylist: () -> Unit = {},
     // Round 5 Task 8's settings sheet + gesture params. Every value/callback pair here is plain
     // (no :library-api types) and, except for the sheet's own visibility (owned locally below,
     // since PlayerSettingsSheet lives in :player), ultimately round-trips through :app's
@@ -161,6 +174,12 @@ fun PlayerScreen(
     // holdSpeed above, which are all hoisted params round-tripping through :app's PlayerPrefs.
     val isMuted by viewModel.isMuted.collectAsStateWithLifecycle()
     val sleepTimerMinutes by viewModel.sleepTimerMinutes.collectAsStateWithLifecycle()
+    // Round 5 Task 9: "Music player" mode is pure :player-internal session state (like isMuted/
+    // sleepTimerMinutes above) -- read directly from the ViewModel rather than hoisted from :app.
+    // isBackgroundPlaybackUnlocked was already exposed by PlayerViewModel (Round 2) but never
+    // consumed by any UI until now -- see its own class doc.
+    val isMusicPlayerMode by viewModel.isMusicPlayerMode.collectAsStateWithLifecycle()
+    val isBackgroundPlaybackUnlocked by viewModel.isBackgroundPlaybackUnlocked.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -260,40 +279,64 @@ fun PlayerScreen(
                             .verticalScroll(rememberScrollState()),
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                            AndroidView(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .videoSurfaceGestures(
-                                        brightnessGestureEnabled = brightnessGestureEnabled,
-                                        onSetBrightness = onSetBrightness,
-                                        zoomGestureEnabled = zoomGestureEnabled,
-                                        onPinchResize = { zoomIn ->
-                                            onSelectResizeMode(if (zoomIn) ResizeMode.ZOOM else ResizeMode.FIT)
-                                        },
-                                        holdSpeedMultiplier = holdSpeed.multiplier,
-                                        isPlaying = { connectedPlayer?.isPlaying == true },
-                                        // Delegated to the ViewModel (rather than a local
-                                        // speedBeforeHold var owned here, as this originally worked)
-                                        // so the "restore only if the T7 speed menu didn't change
-                                        // it mid-hold" guard is unit-testable -- see
-                                        // PlayerViewModel.beginHoldSpeedGesture/
-                                        // .endHoldSpeedGesture's docs (review finding 2, Round 5
-                                        // Task 8).
-                                        onHoldSpeedStart = viewModel::beginHoldSpeedGesture,
-                                        onHoldSpeedEnd = viewModel::endHoldSpeedGesture,
-                                    ),
-                                factory = { androidContext ->
-                                    PlayerView(androidContext).apply {
-                                        player = viewModel.playerConnection.player
-                                        playerView = this
-                                    }
-                                },
-                                update = { view ->
-                                    view.player = viewModel.playerConnection.player
-                                    view.resizeMode = resizeMode.toPlayerViewResizeMode()
-                                    playerView = view
-                                },
-                            )
+                            // Round 5 Task 9's "Music player" (audio-only) mode: the video surface
+                            // is fully out of composition (not just hidden) while active -- see
+                            // MusicPlayerCard's own doc and PlayerViewModel.setMusicPlayerMode's
+                            // for why. Toggling back to false recreates a fresh AndroidView/
+                            // PlayerView below ("re-attaches the surface"), which is safe: the
+                            // underlying Player/session in PlaybackService was never paused or
+                            // released, only its video track was disabled/re-enabled.
+                            if (isMusicPlayerMode) {
+                                MusicPlayerCard(
+                                    thumbnailUrl = videoDetails?.video?.thumbnailUrl,
+                                    title = videoDetails?.video?.title,
+                                    onSwitchToVideo = { viewModel.setMusicPlayerMode(false) },
+                                )
+                            } else {
+                                AndroidView(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .videoSurfaceGestures(
+                                            brightnessGestureEnabled = brightnessGestureEnabled,
+                                            onSetBrightness = onSetBrightness,
+                                            zoomGestureEnabled = zoomGestureEnabled,
+                                            onPinchResize = { zoomIn ->
+                                                onSelectResizeMode(if (zoomIn) ResizeMode.ZOOM else ResizeMode.FIT)
+                                            },
+                                            holdSpeedMultiplier = holdSpeed.multiplier,
+                                            isPlaying = { connectedPlayer?.isPlaying == true },
+                                            // Delegated to the ViewModel (rather than a local
+                                            // speedBeforeHold var owned here, as this originally worked)
+                                            // so the "restore only if the T7 speed menu didn't change
+                                            // it mid-hold" guard is unit-testable -- see
+                                            // PlayerViewModel.beginHoldSpeedGesture/
+                                            // .endHoldSpeedGesture's docs (review finding 2, Round 5
+                                            // Task 8).
+                                            onHoldSpeedStart = viewModel::beginHoldSpeedGesture,
+                                            onHoldSpeedEnd = viewModel::endHoldSpeedGesture,
+                                        ),
+                                    factory = { androidContext ->
+                                        PlayerView(androidContext).apply {
+                                            player = viewModel.playerConnection.player
+                                            playerView = this
+                                        }
+                                    },
+                                    update = { view ->
+                                        view.player = viewModel.playerConnection.player
+                                        view.resizeMode = resizeMode.toPlayerViewResizeMode()
+                                        playerView = view
+                                    },
+                                    // "Music player" mode (Round 5 Task 9) can now dispose this
+                                    // AndroidView mid-session (toggling into audio-only mode removes
+                                    // it from composition, toggling back creates a fresh one) far
+                                    // more often than the old "once per player screen exit"
+                                    // lifecycle -- so, unlike before, explicitly detach the Player
+                                    // from the disposed PlayerView rather than leaving it bound to a
+                                    // View that's about to be thrown away. The underlying
+                                    // Player/session itself is untouched.
+                                    onRelease = { view -> view.player = null },
+                                )
+                            }
 
                             // GreenTuber-style top overlay row: quality/speed/caption chips plus
                             // queue/settings icons. Rendered unconditionally alongside the rest of
@@ -470,6 +513,11 @@ fun PlayerScreen(
                             isCommentsLoading = isCommentsLoading,
                             comments = comments,
                             commentsErrorMessage = commentsErrorMessage,
+                            isBackgroundPlaybackUnlocked = isBackgroundPlaybackUnlocked,
+                            onBackground = onBackground,
+                            onAddToPlaylist = onAddToPlaylist,
+                            isMusicPlayerMode = isMusicPlayerMode,
+                            onToggleMusicPlayerMode = { viewModel.setMusicPlayerMode(!isMusicPlayerMode) },
                         )
 
                         if (queuedVideos.isNotEmpty()) {
@@ -515,6 +563,60 @@ fun PlayerScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Shown instead of the video [AndroidView] while "Music player" (audio-only) mode is active
+ * ([PlayerViewModel.isMusicPlayerMode]) -- fills the same 16:9 area the video surface normally
+ * occupies with a centered thumbnail (or a music-note fallback when none is available), the
+ * video's title, and a button to switch back to the video player. Real audio keeps playing
+ * through the same [PlaybackService] session throughout -- this composable has zero interaction
+ * with [PlayerViewModel]/[PlayerConnection]/playback state itself, matching [VideoInfoPanel]'s own
+ * "pure params" contract; [onSwitchToVideo] is the only callback, wired by [PlayerScreen] directly
+ * to `viewModel.setMusicPlayerMode(false)`.
+ */
+@Composable
+private fun MusicPlayerCard(
+    thumbnailUrl: String?,
+    title: String?,
+    onSwitchToVideo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(120.dp).clip(RoundedCornerShape(8.dp)),
+                )
+            } else {
+                Icon(
+                    Icons.Filled.MusicNote,
+                    contentDescription = null,
+                    modifier = Modifier.size(120.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = title ?: "Now playing",
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(onClick = onSwitchToVideo) {
+                Icon(Icons.Filled.Videocam, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Switch to video player")
             }
         }
     }

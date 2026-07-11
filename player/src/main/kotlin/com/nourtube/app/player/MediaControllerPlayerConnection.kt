@@ -132,6 +132,13 @@ class MediaControllerPlayerConnection @Inject constructor(
         controller?.volume = volume
     }
 
+    override fun setVideoTrackDisabled(disabled: Boolean) {
+        val activeController = controller ?: return
+        val current = activeController.trackSelectionParameters
+        activeController.trackSelectionParameters =
+            current.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled).build()
+    }
+
     private fun buildMediaItem(streamUrl: String, title: String, subtitles: List<SubtitleTrack>): MediaItem {
         val builder = MediaItem.Builder()
             .setUri(streamUrl)

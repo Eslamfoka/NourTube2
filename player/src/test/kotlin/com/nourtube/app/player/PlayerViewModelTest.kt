@@ -107,6 +107,8 @@ class PlayerViewModelTest {
         var repeatModeCallCount = 0
         var volume: Float? = null
         var pauseCallCount = 0
+        var videoTrackDisabled: Boolean? = null
+        var setVideoTrackDisabledCallCount = 0
 
         override suspend fun connect() {
             connectCalled = true
@@ -145,6 +147,11 @@ class PlayerViewModelTest {
         override fun setVolume(volume: Float) {
             this.volume = volume
         }
+
+        override fun setVideoTrackDisabled(disabled: Boolean) {
+            videoTrackDisabled = disabled
+            setVideoTrackDisabledCallCount++
+        }
     }
 
     /** Simulates the real [PlayerConnection.connect] throwing, e.g. a MediaController session-connect failure. */
@@ -163,6 +170,7 @@ class PlayerViewModelTest {
         override fun pause() = Unit
         override fun setRepeatMode(enabled: Boolean) = Unit
         override fun setVolume(volume: Float) = Unit
+        override fun setVideoTrackDisabled(disabled: Boolean) = Unit
     }
 
     private class FakeFeatureGate(private val unlocked: Boolean) : FeatureGate {
@@ -578,5 +586,60 @@ class PlayerViewModelTest {
 
         assertEquals(0, playerConnection.pauseCallCount)
         assertNull(viewModel.sleepTimerMinutes.value)
+    }
+
+    // ---- setMusicPlayerMode / isMusicPlayerMode ----
+
+    @Test
+    fun `isMusicPlayerMode defaults to false`() = runTest {
+        val viewModel = newViewModel(streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)))
+
+        assertFalse(viewModel.isMusicPlayerMode.value)
+    }
+
+    @Test
+    fun `setMusicPlayerMode true flips isMusicPlayerMode and disables the video track`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        viewModel.setMusicPlayerMode(true)
+
+        assertTrue(viewModel.isMusicPlayerMode.value)
+        assertEquals(true, playerConnection.videoTrackDisabled)
+    }
+
+    @Test
+    fun `setMusicPlayerMode false re-enables the video track`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+        viewModel.setMusicPlayerMode(true)
+
+        viewModel.setMusicPlayerMode(false)
+
+        assertFalse(viewModel.isMusicPlayerMode.value)
+        assertEquals(false, playerConnection.videoTrackDisabled)
+        assertEquals(2, playerConnection.setVideoTrackDisabledCallCount)
+    }
+
+    @Test
+    fun `setMusicPlayerMode never touches playback itself`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        viewModel.setMusicPlayerMode(true)
+
+        assertEquals(0, playerConnection.pauseCallCount)
+        // playedUrl/playedTitle only ever get set by PlayerViewModel.init's own playStream call
+        // (asserted elsewhere) -- setMusicPlayerMode must not issue a second one.
+        assertEquals("big-buck-bunny", playerConnection.playedTitle)
     }
 }

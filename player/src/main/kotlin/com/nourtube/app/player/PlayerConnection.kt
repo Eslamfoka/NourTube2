@@ -66,4 +66,24 @@ interface PlayerConnection {
      * remembers this across a fresh [PlayerViewModel]/video.
      */
     fun setVolume(volume: Float)
+
+    /**
+     * Disables (`disabled = true`) or re-enables (`false`) the video track via
+     * [Player.getTrackSelectionParameters]/[Player.setTrackSelectionParameters] -- the same
+     * mechanism [selectSubtitle] already uses for the text track type, applied to the video track
+     * type instead. Backs the "Music player" (audio-only) toggle ([PlayerViewModel.setMusicPlayerMode]):
+     * with the video track disabled, Media3 stops selecting/decoding/rendering the video renderer
+     * entirely (a real CPU/battery saving), while the audio track keeps playing uninterrupted
+     * through the same [PlaybackService] session -- this never touches [playStream]/[pause].
+     *
+     * **Known limitation, documented rather than silently claimed away:** this app's streams are
+     * progressive/muxed -- video and audio interleaved in one file (see `NewPipeStreamResolver`'s
+     * class doc for why: no DASH adaptive-set merging is implemented). Disabling the video track
+     * this way stops decode/render work, but does **not** reduce the network bytes already being
+     * fetched for that one file, unlike it would for a genuinely adaptive (DASH) source with
+     * separate video/audio representations. It is still the correct, real mechanism the task calls
+     * for (as opposed to only hiding the UI surface), just not a network-bandwidth saving on top of
+     * the CPU/battery one in this codebase's current stream architecture.
+     */
+    fun setVideoTrackDisabled(disabled: Boolean)
 }

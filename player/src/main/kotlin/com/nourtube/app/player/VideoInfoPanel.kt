@@ -1,6 +1,8 @@
 package com.nourtube.app.player
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,13 +13,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
@@ -39,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,6 +103,17 @@ fun VideoInfoPanel(
     isCommentsLoading: Boolean,
     comments: List<CommentItem>?,
     commentsErrorMessage: String?,
+    // Round 5 Task 9's GreenTuber-style second action row (Add To / Background / Music player --
+    // "Popup" is deliberately omitted here, see SecondaryActionRow's doc). onAddToPlaylist/
+    // onBackground are plain callbacks like every other :app-wired action above; isMusicPlayerMode/
+    // onToggleMusicPlayerMode instead round-trip through PlayerViewModel directly (session-only,
+    // :player-internal state -- see PlayerViewModel.isMusicPlayerMode's doc for why it never
+    // crosses the :app boundary the way resizeMode/repeatEnabled/etc. do).
+    isBackgroundPlaybackUnlocked: Boolean,
+    onBackground: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    isMusicPlayerMode: Boolean,
+    onToggleMusicPlayerMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -110,6 +129,14 @@ fun VideoInfoPanel(
                     onDownloadFullVideo = onDownloadFullVideo,
                     onUpgradeClick = onUpgradeClick,
                     onShare = onShare,
+                )
+                SecondaryActionRow(
+                    isBackgroundPlaybackUnlocked = isBackgroundPlaybackUnlocked,
+                    onBackground = onBackground,
+                    onUpgradeClick = onUpgradeClick,
+                    onAddToPlaylist = onAddToPlaylist,
+                    isMusicPlayerMode = isMusicPlayerMode,
+                    onToggleMusicPlayerMode = onToggleMusicPlayerMode,
                 )
                 ChannelRow(
                     details = videoDetails,
@@ -237,6 +264,69 @@ private fun ActionRow(
         IconButton(onClick = onShare) {
             Icon(Icons.Filled.Share, contentDescription = "Share")
         }
+    }
+}
+
+/**
+ * GreenTuber's second action row (Round 5 Task 9), shown under [ActionRow]: "Add To" (opens the
+ * same playlist-picker dialog the options sheet's "Add to playlist" entry does --
+ * [onAddToPlaylist] is wired in `NourTubeApp.kt`'s player route to
+ * `com.nourtube.app.VideoActionsViewModel.addToPlaylist`), "Background" (headphones icon --
+ * [onBackground] navigates back out of the player without stopping playback; see
+ * [PlayerScreen]'s own "Background" doc for why that alone is sufficient), and "Music player"
+ * (toggles [isMusicPlayerMode] via [onToggleMusicPlayerMode] -- see
+ * [PlayerViewModel.setMusicPlayerMode]).
+ *
+ * "Popup" is intentionally **not** rendered here: it's Round 5 Task 11's floating/popup player,
+ * not yet built. Showing a button with nothing behind it would violate this codebase's own
+ * "never a dead button" precedent (Round 4 Task 12's final report explicitly called this pattern
+ * out when the popup-player stretch task was skipped). Re-add it here once Task 11 lands.
+ */
+@Composable
+private fun SecondaryActionRow(
+    isBackgroundPlaybackUnlocked: Boolean,
+    onBackground: () -> Unit,
+    onUpgradeClick: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    isMusicPlayerMode: Boolean,
+    onToggleMusicPlayerMode: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(28.dp),
+    ) {
+        PanelActionButton(
+            icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+            label = "Add to",
+            onClick = onAddToPlaylist,
+        )
+        LockedFeatureGate(unlocked = isBackgroundPlaybackUnlocked, onLockedClick = onUpgradeClick) {
+            PanelActionButton(icon = Icons.Filled.Headphones, label = "Background", onClick = onBackground)
+        }
+        PanelActionButton(
+            icon = if (isMusicPlayerMode) Icons.Filled.MusicOff else Icons.Filled.MusicNote,
+            label = if (isMusicPlayerMode) "Video player" else "Music player",
+            onClick = onToggleMusicPlayerMode,
+        )
+    }
+}
+
+/** A single icon-over-label button used by [SecondaryActionRow] -- matches the reference UI's compact action-chip shape (icon, small label below), distinct from [ActionRow]'s plain [IconButton]s. */
+@Composable
+private fun PanelActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = label)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(text = label, style = MaterialTheme.typography.labelSmall)
     }
 }
 
