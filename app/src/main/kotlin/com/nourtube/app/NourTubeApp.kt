@@ -250,6 +250,7 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                 val isLiked by libraryBridge.isLiked.collectAsStateWithLifecycle()
                 val isInWatchLater by libraryBridge.isInWatchLater.collectAsStateWithLifecycle()
                 val isRecording by libraryBridge.isRecording.collectAsStateWithLifecycle()
+                val queuedVideos by libraryBridge.queuedVideos.collectAsStateWithLifecycle()
                 val context = LocalContext.current
                 val playerCoroutineScope = rememberCoroutineScope()
 
@@ -303,6 +304,24 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     onToggleWatchLater = libraryBridge::toggleWatchLater,
                     isRecording = isRecording,
                     isStartingScreenRecord = isStartingScreenRecord,
+                    queuedVideos = queuedVideos,
+                    onRemoveQueued = libraryBridge::removeQueued,
+                    // Auto-advance: pop the next queued video (if any), record it into watch
+                    // history with its full metadata, then navigate to it, replacing the current
+                    // player back-stack entry (popUpTo this route inclusive + launchSingleTop) so
+                    // "back" from the auto-advanced video returns to wherever the *first* video
+                    // was opened from, not to the video that just finished playing.
+                    onPlaybackEnded = {
+                        playerCoroutineScope.launch {
+                            val next = libraryBridge.popNextQueuedAndRecord()
+                            if (next != null) {
+                                navController.navigate(playerRoute(next.id)) {
+                                    popUpTo(ROUTE_PLAYER) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
+                    },
                     onToggleScreenRecord = {
                         when {
                             isRecording -> context.startService(

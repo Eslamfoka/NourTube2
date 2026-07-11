@@ -46,6 +46,12 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.extended)
+    // Queue-row thumbnails in PlayerScreen's "Queue" section; coil-network-okhttp provides the
+    // actual http(s) fetch engine -- coil-compose alone only wires up the `AsyncImage` composable
+    // and in-memory/disk caching (same split as core-ui's/feature-browse's/feature-library's own
+    // build.gradle.kts for the same reason).
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

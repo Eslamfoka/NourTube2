@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -67,6 +68,7 @@ class PlayerLibraryBridgeTest {
     private lateinit var watchHistoryRepository: FakeWatchHistoryRepository
     private lateinit var likedVideosRepository: FakeVideoListRepository
     private lateinit var watchLaterRepository: FakeVideoListRepository
+    private lateinit var playQueue: PlayQueue
     private lateinit var screenRecordController: ScreenRecordController
 
     @Before
@@ -75,6 +77,7 @@ class PlayerLibraryBridgeTest {
         watchHistoryRepository = FakeWatchHistoryRepository()
         likedVideosRepository = FakeVideoListRepository()
         watchLaterRepository = FakeVideoListRepository()
+        playQueue = PlayQueue()
         screenRecordController = ScreenRecordController()
     }
 
@@ -87,6 +90,7 @@ class PlayerLibraryBridgeTest {
         watchHistoryRepository = watchHistoryRepository,
         likedVideosRepository = likedVideosRepository,
         watchLaterRepository = watchLaterRepository,
+        playQueue = playQueue,
         screenRecordController = screenRecordController,
     )
 
@@ -283,6 +287,63 @@ class PlayerLibraryBridgeTest {
 
         assertFalse(bridge.isLiked.value)
         assertFalse(bridge.isInWatchLater.value)
+    }
+
+    // ---- play queue ----
+
+    @Test
+    fun `queuedVideos mirrors the play queue`() = runTest {
+        val bridge = newBridge()
+        val queued = Video(id = "q1", title = "Queued", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+
+        bridge.queuedVideos.test {
+            assertTrue(awaitItem().isEmpty())
+
+            playQueue.add(queued)
+
+            assertEquals(listOf(queued), awaitItem())
+        }
+    }
+
+    @Test
+    fun `removeQueued removes the matching video from the play queue`() = runTest {
+        val bridge = newBridge()
+        val queued = Video(id = "q1", title = "Queued", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        playQueue.add(queued)
+
+        bridge.removeQueued("q1")
+
+        assertTrue(playQueue.items.value.isEmpty())
+    }
+
+    @Test
+    fun `popNextQueuedAndRecord pops the next queued video and records it into watch history`() = runTest {
+        val bridge = newBridge()
+        val queued = Video(
+            id = "q1",
+            title = "Rich Queued Title",
+            channelName = "Rich Channel",
+            thumbnailUrl = "https://example.com/thumb.jpg",
+            durationSeconds = 42,
+        )
+        playQueue.add(queued)
+
+        val next = bridge.popNextQueuedAndRecord()
+
+        assertEquals(queued, next)
+        assertTrue(playQueue.items.value.isEmpty())
+        val recorded = watchHistoryRepository.recordCalls.single().first
+        assertEquals(queued, recorded)
+    }
+
+    @Test
+    fun `popNextQueuedAndRecord returns null and records nothing when the queue is empty`() = runTest {
+        val bridge = newBridge()
+
+        val next = bridge.popNextQueuedAndRecord()
+
+        assertNull(next)
+        assertTrue(watchHistoryRepository.recordCalls.isEmpty())
     }
 
     // ---- isRecording ----

@@ -2,6 +2,7 @@ package com.nourtube.app
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.AddToQueue
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.NotInterested
 import androidx.compose.material.icons.filled.PlayArrow
@@ -74,6 +75,12 @@ sealed class VideoActionEvent {
  * singleton this whole-app-shell ViewModel could reuse. Unlike the Player screen (which gates the
  * "Download" button behind a `LockedFeatureGate` composable wrapper), this sheet has no such UI
  * wrapper around each list row, so the gate check happens here instead, in [download].
+ *
+ * [playQueue] backs the "Enqueue" option ([enqueue]): unlike every other collaborator here, it's
+ * injected directly rather than through a `:library-api` repository interface, since [PlayQueue]
+ * is itself a plain process-wide `@Singleton` with no persistence/IO to abstract behind one (see
+ * its own class doc). The queue it holds is read back out on the player route's `onPlaybackEnded`
+ * (via [PlayerLibraryBridge]) to drive auto-advance.
  */
 @HiltViewModel
 class VideoActionsViewModel @Inject constructor(
@@ -85,6 +92,7 @@ class VideoActionsViewModel @Inject constructor(
     private val watchHistoryRepository: WatchHistoryRepository,
     private val downloadManager: DownloadManager,
     private val featureGate: FeatureGate,
+    private val playQueue: PlayQueue,
 ) : ViewModel() {
 
     private val _activeVideo = MutableStateFlow<Video?>(null)
@@ -142,6 +150,7 @@ class VideoActionsViewModel @Inject constructor(
             "play" -> recordAndPlay(video)
             "download" -> download(video)
             "add_playlist" -> emitEvent(VideoActionEvent.ShowPlaylistPicker(video))
+            "enqueue" -> enqueue(video)
             "watch_later" -> toggleWatchLater(video)
             "like" -> toggleLike(video)
             "not_interested" -> notInterested(video)
@@ -183,6 +192,19 @@ class VideoActionsViewModel @Inject constructor(
         } else {
             emitEvent(VideoActionEvent.RequirePaywall)
         }
+    }
+
+    /**
+     * Appends [video] to [PlayQueue] -- the "Enqueue" option -- then reports whether it was
+     * actually added or was already queued. Reads [PlayQueue.items] synchronously *before*
+     * calling [PlayQueue.add], the same "read first, mutate after" ordering [toggleWatchLater]/
+     * [toggleLike] use, since [PlayQueue.add] itself would otherwise already reflect the
+     * just-added video by the time the dup check ran.
+     */
+    private fun enqueue(video: Video) {
+        val alreadyQueued = playQueue.items.value.any { it.id == video.id }
+        playQueue.add(video)
+        emitEvent(VideoActionEvent.ShowSnackbar(if (alreadyQueued) "Already in queue" else "Added to queue"))
     }
 
     private fun toggleWatchLater(video: Video) {
@@ -241,6 +263,7 @@ class VideoActionsViewModel @Inject constructor(
             VideoOption("play", "Play", Icons.Filled.PlayArrow),
             VideoOption("download", "Download", Icons.Filled.Download),
             VideoOption("add_playlist", "Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd),
+            VideoOption("enqueue", "Enqueue", Icons.Filled.AddToQueue),
             VideoOption(
                 key = "watch_later",
                 label = if (inWatchLater) "Remove from Watch Later" else "Add to Watch Later",

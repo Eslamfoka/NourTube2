@@ -180,6 +180,7 @@ class VideoActionsViewModelTest {
     private lateinit var watchHistoryRepository: FakeWatchHistoryRepository
     private lateinit var downloadManager: FakeDownloadManager
     private lateinit var featureGate: FakeFeatureGate
+    private lateinit var playQueue: PlayQueue
 
     @Before
     fun setUp() {
@@ -192,6 +193,7 @@ class VideoActionsViewModelTest {
         watchHistoryRepository = FakeWatchHistoryRepository()
         downloadManager = FakeDownloadManager()
         featureGate = FakeFeatureGate(unlocked = true)
+        playQueue = PlayQueue()
     }
 
     @After
@@ -208,6 +210,7 @@ class VideoActionsViewModelTest {
         watchHistoryRepository = watchHistoryRepository,
         downloadManager = downloadManager,
         featureGate = featureGate,
+        playQueue = playQueue,
     )
 
     // ---- activeVideo / options list construction ----
@@ -228,7 +231,7 @@ class VideoActionsViewModelTest {
 
         val keys = viewModel.options.value.map { it.key }
         assertEquals(
-            listOf("play", "download", "add_playlist", "watch_later", "like", "not_interested"),
+            listOf("play", "download", "add_playlist", "enqueue", "watch_later", "like", "not_interested"),
             keys,
         )
     }
@@ -398,6 +401,46 @@ class VideoActionsViewModelTest {
 
         assertEquals(listOf("My mix"), playlistsRepository.createCalls)
         assertEquals(listOf("playlist-0" to target), playlistsRepository.addVideoCalls)
+    }
+
+    // ---- enqueue ----
+
+    @Test
+    fun `enqueue is offered as an option`() = runTest {
+        val viewModel = newViewModel()
+
+        viewModel.open(video())
+
+        assertTrue(viewModel.options.value.any { it.key == "enqueue" })
+        assertEquals("Enqueue", viewModel.options.value.first { it.key == "enqueue" }.label)
+    }
+
+    @Test
+    fun `enqueue adds the video to the play queue and shows a snackbar`() = runTest {
+        val target = video(id = "v20")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("enqueue")
+            assertEquals(VideoActionEvent.ShowSnackbar("Added to queue"), awaitItem())
+        }
+        assertEquals(listOf("v20"), playQueue.items.value.map { it.id })
+        assertNull(viewModel.activeVideo.value)
+    }
+
+    @Test
+    fun `enqueue a video already queued shows an already-queued snackbar without duplicating it`() = runTest {
+        val target = video(id = "v21")
+        playQueue.add(target)
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("enqueue")
+            assertEquals(VideoActionEvent.ShowSnackbar("Already in queue"), awaitItem())
+        }
+        assertEquals(listOf("v21"), playQueue.items.value.map { it.id })
     }
 
     // ---- watch_later / like toggles ----

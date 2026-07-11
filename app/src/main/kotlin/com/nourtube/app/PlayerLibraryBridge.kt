@@ -40,12 +40,19 @@ import javax.inject.Inject
  * any real [Video] `VideoActionsViewModel.recordAndPlay` had just recorded for the same id moments
  * earlier. It now consults [bestKnownVideo] first, so a pre-existing rich history entry survives
  * the player open instead of being overwritten by the stub.
+ *
+ * Also bridges [PlayQueue] to [com.nourtube.app.player.PlayerScreen]'s "Queue" section
+ * ([queuedVideos]/[removeQueued]) and drives auto-advance ([popNextQueuedAndRecord], called from
+ * the player route's `onPlaybackEnded`) -- grouped here rather than in a separate ViewModel since
+ * it's the same "player-scoped bridge into an `:app`-only collaborator" role this class already
+ * plays for watch history/likes/watch-later.
  */
 @HiltViewModel
 class PlayerLibraryBridge @Inject constructor(
     private val watchHistoryRepository: WatchHistoryRepository,
     private val likedVideosRepository: LikedVideosRepository,
     private val watchLaterRepository: WatchLaterRepository,
+    private val playQueue: PlayQueue,
     screenRecordController: ScreenRecordController,
 ) : ViewModel() {
 
@@ -63,6 +70,9 @@ class PlayerLibraryBridge @Inject constructor(
 
     /** Mirrors [ScreenRecordController.isRecording] -- drives [com.nourtube.app.player.PlayerScreen]'s "Record screen" button state. */
     val isRecording: StateFlow<Boolean> = screenRecordController.isRecording
+
+    /** Mirrors [PlayQueue.items] -- drives [com.nourtube.app.player.PlayerScreen]'s "Queue" section. */
+    val queuedVideos: StateFlow<List<Video>> = playQueue.items
 
     /**
      * Records watch history for [videoId], called once from `NourTubeApp.kt`'s player route on
@@ -148,5 +158,28 @@ class PlayerLibraryBridge @Inject constructor(
         viewModelScope.launch {
             if (shouldRemove) watchLaterRepository.remove(video.id) else watchLaterRepository.add(bestKnownVideo(video.id))
         }
+    }
+
+    /** Removes [videoId] from the play queue -- backs each [com.nourtube.app.player.PlayerScreen] queue row's remove button. */
+    fun removeQueued(videoId: String) {
+        playQueue.remove(videoId)
+    }
+
+    /**
+     * Pops the next queued video (if any) and records it into watch history with its full,
+     * already-known metadata -- mirroring [VideoActionsViewModel.recordAndPlay], the only other
+     * path that records history from a complete [Video] rather than [onVideoOpened]'s id-only
+     * fallback (the queued [Video] came from the options sheet's "Enqueue" action, which always
+     * has the real metadata in hand).
+     *
+     * Called from the player route's `onPlaybackEnded` (itself driven by
+     * [com.nourtube.app.player.PlaybackEndedGuard]) once the current video finishes; the caller
+     * navigates to the returned video's id afterwards, replacing the current player back-stack
+     * entry so "back" from the auto-advanced video doesn't return to the one that just ended.
+     */
+    suspend fun popNextQueuedAndRecord(): Video? {
+        val next = playQueue.popNext() ?: return null
+        watchHistoryRepository.record(next, System.currentTimeMillis())
+        return next
     }
 }
