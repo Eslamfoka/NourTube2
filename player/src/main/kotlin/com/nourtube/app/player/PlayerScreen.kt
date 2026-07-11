@@ -1,7 +1,9 @@
 package com.nourtube.app.player
 
 import android.view.SurfaceView
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,20 +15,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.WatchLater
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +74,8 @@ import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.nourtube.app.core.model.CommentItem
+import com.nourtube.app.core.model.StreamVariant
+import com.nourtube.app.core.model.SubtitleTrack
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.vip.ui.LockedFeatureGate
@@ -70,7 +84,10 @@ import kotlinx.coroutines.launch
 /** Thumbnail width for each [QueueRow] in [QueueSection] -- deliberately compact next to the 2-line title. */
 private val QUEUE_THUMBNAIL_WIDTH = 100.dp
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Background behind [PlayerControlsTopBar] so its white icons/text stay legible over any video frame. */
+private val TOP_BAR_SCRIM = Color.Black.copy(alpha = 0.35f)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
@@ -103,8 +120,16 @@ fun PlayerScreen(
     commentsErrorMessage: String? = null,
     onRelatedVideoClick: (Video) -> Unit = {},
     onRelatedVideoOptions: (Video) -> Unit = {},
+    // GreenTuber-style top overlay row (quality/speed/caption chips + queue/settings icons) --
+    // quality/speed/caption selection is owned entirely by PlayerViewModel's controlsUiState
+    // (:player has no dependency on :app, same as every other piece of playback state), but the
+    // settings icon's actual sheet is Round 5 Task 8's job. Added now, defaulted to a no-op, so
+    // that task only has to fill this callback in rather than thread a new param through
+    // NourTubeApp.kt/PlayerScreen's whole call chain.
+    onOpenSettings: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val controlsUiState by viewModel.controlsUiState.collectAsStateWithLifecycle()
     val isExportingClip by viewModel.isExportingClip.collectAsStateWithLifecycle()
     val isDownloadsUnlocked by viewModel.isDownloadsUnlocked.collectAsStateWithLifecycle()
     val isScreenRecordUnlocked by viewModel.isScreenRecordUnlocked.collectAsStateWithLifecycle()
@@ -142,6 +167,12 @@ fun PlayerScreen(
                     // ContentSource.
                     var durationMs by remember { mutableStateOf(0L) }
                     var clipRange by remember { mutableStateOf(0f..0f) }
+                    // Target for the top bar's queue icon: "scrolls/reveals the queue" is
+                    // implemented as bringing the (already-rendered, further down this same
+                    // scrollable Column) QueueSection into view, rather than a separate expand/
+                    // collapse mechanism -- the queue is always visible once populated, the icon
+                    // just jumps to it.
+                    val queueBringIntoViewRequester = remember { BringIntoViewRequester() }
                     // Read via rememberUpdatedState (not captured directly) so the DisposableEffect
                     // below -- keyed only on connectedPlayer, not on this lambda -- always invokes
                     // the latest onPlaybackEnded passed in, even across recompositions that give it
@@ -201,10 +232,32 @@ fun PlayerScreen(
                                 },
                             )
 
+                            // GreenTuber-style top overlay row: quality/speed/caption chips plus
+                            // queue/settings icons. Rendered unconditionally alongside the rest of
+                            // this Box's overlay controls (the screenshot/download/like/etc. icon
+                            // column below), which are themselves always visible rather than tied
+                            // to PlayerView's own native controller show/hide -- this row follows
+                            // that same established precedent rather than introducing a new
+                            // auto-hide mechanism.
+                            PlayerControlsTopBar(
+                                controlsUiState = controlsUiState,
+                                onSelectVariant = viewModel::selectVariant,
+                                onSelectSpeed = viewModel::selectSpeed,
+                                onSelectSubtitle = viewModel::selectSubtitle,
+                                hasQueue = queuedVideos.isNotEmpty(),
+                                onQueueClick = {
+                                    coroutineScope.launch { queueBringIntoViewRequester.bringIntoView() }
+                                },
+                                onOpenSettings = onOpenSettings,
+                                modifier = Modifier.align(Alignment.TopStart),
+                            )
+
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(16.dp),
+                                    // Top-padded below PlayerControlsTopBar's row so the two
+                                    // overlays don't visually collide in the top-right corner.
+                                    .padding(top = 56.dp, end = 16.dp),
                                 horizontalAlignment = Alignment.End,
                             ) {
                                 IconButton(
@@ -360,6 +413,9 @@ fun PlayerScreen(
                             QueueSection(
                                 queuedVideos = queuedVideos,
                                 onRemoveQueued = onRemoveQueued,
+                                // Lets the top bar's queue icon scroll this section into view --
+                                // see queueBringIntoViewRequester's doc above.
+                                modifier = Modifier.bringIntoViewRequester(queueBringIntoViewRequester),
                             )
                         }
 
@@ -373,6 +429,188 @@ fun PlayerScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * GreenTuber-style top overlay row shown over the video: a scrollable row of quality/speed/caption
+ * chips on the left, and a queue icon (only when [hasQueue]) plus a settings icon on the right.
+ *
+ * The caption chip is only shown when [PlayerControlsUiState.subtitles] is non-empty (most videos
+ * have no captions at all) and the quality chip only when [PlayerControlsUiState.variants] is
+ * non-empty (a still-loading or failed-to-resolve video) -- the speed chip has no such
+ * precondition, since every video is speed-adjustable.
+ *
+ * [onOpenSettings] is a placeholder callback: Round 5 Task 8 wires it to a real settings sheet.
+ * The icon is always shown here (rather than hidden until Task 8 lands) so this row's layout
+ * doesn't shift once that sheet exists.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerControlsTopBar(
+    controlsUiState: PlayerControlsUiState,
+    onSelectVariant: (Int) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onSelectSubtitle: (SubtitleTrack?) -> Unit,
+    hasQueue: Boolean,
+    onQueueClick: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(TOP_BAR_SCRIM)
+            .padding(start = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState())
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (controlsUiState.subtitles.isNotEmpty()) {
+                CaptionChip(
+                    subtitles = controlsUiState.subtitles,
+                    selected = controlsUiState.selectedSubtitleTrack,
+                    onSelect = onSelectSubtitle,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            if (controlsUiState.variants.isNotEmpty()) {
+                QualityChip(
+                    variants = controlsUiState.variants,
+                    selectedIndex = controlsUiState.selectedVariantIndex,
+                    onSelect = onSelectVariant,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            SpeedChip(speed = controlsUiState.speed, onSelect = onSelectSpeed)
+        }
+
+        if (hasQueue) {
+            IconButton(onClick = onQueueClick) {
+                Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = "Jump to queue", tint = Color.White)
+            }
+        }
+        IconButton(onClick = onOpenSettings) {
+            Icon(Icons.Filled.Settings, contentDescription = "Player settings", tint = Color.White)
+        }
+    }
+}
+
+/** Caption-language chip: shows the selected language name (or "CC" when off) and opens a language/"Off" menu. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CaptionChip(
+    subtitles: List<SubtitleTrack>,
+    selected: SubtitleTrack?,
+    onSelect: (SubtitleTrack?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        AssistChip(
+            onClick = { expanded = true },
+            label = { Text(selected?.languageName ?: "CC") },
+            leadingIcon = {
+                Icon(Icons.Filled.ClosedCaption, contentDescription = null, modifier = Modifier.size(18.dp))
+            },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("Off") },
+                leadingIcon = if (selected == null) {
+                    { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                } else {
+                    null
+                },
+                onClick = {
+                    onSelect(null)
+                    expanded = false
+                },
+            )
+            subtitles.forEach { track ->
+                DropdownMenuItem(
+                    text = { Text(track.languageName) },
+                    leadingIcon = if (track == selected) {
+                        { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onSelect(track)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Quality chip: shows the selected quality's label (e.g. "720p") and opens a menu of every available quality. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QualityChip(
+    variants: List<StreamVariant>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        AssistChip(
+            onClick = { expanded = true },
+            label = { Text(variants.getOrNull(selectedIndex)?.qualityLabel ?: "") },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            variants.forEachIndexed { index, variant ->
+                DropdownMenuItem(
+                    text = { Text(variant.qualityLabel) },
+                    leadingIcon = if (index == selectedIndex) {
+                        { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onSelect(index)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Speed chip: shows the current speed (e.g. "1x") and opens a menu of [PLAYBACK_SPEED_OPTIONS]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeedChip(speed: Float, onSelect: (Float) -> Unit, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        AssistChip(
+            onClick = { expanded = true },
+            label = { Text(formatSpeedLabel(speed)) },
+            leadingIcon = { Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            PLAYBACK_SPEED_OPTIONS.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(formatSpeedLabel(option)) },
+                    leadingIcon = if (option == speed) {
+                        { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    },
+                )
             }
         }
     }

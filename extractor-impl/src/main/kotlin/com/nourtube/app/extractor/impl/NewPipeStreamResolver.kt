@@ -3,6 +3,7 @@ package com.nourtube.app.extractor.impl
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Stream
+import com.nourtube.app.core.model.StreamOptions
 import com.nourtube.app.extractor.api.StreamResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,6 +26,20 @@ import javax.inject.Inject
  * separate video+audio stream merging, a materially bigger feature that is explicitly out of
  * scope for this task.
  *
+ * [resolveStream] and [resolveOptions] each make their own independent call to
+ * [StreamInfo.getInfo] (via the shared [fetchStreamInfo] helper) -- they are never both called for
+ * the same player-open in this app (the player screen's initial load now calls only
+ * [resolveOptions]; downloads/clips call only [resolveStream]), so this doesn't add a further
+ * double-fetch on top of the one already documented on `NewPipeContentSource.fetchVideoDetails`.
+ * [resolveStream]'s video (non-audio-only) branch intentionally keeps its own
+ * [bestVideoStream]-based selection rather than delegating to [resolveOptions] and picking
+ * `variants[defaultVariantIndex]`: [StreamOptions.variants] doesn't carry a MIME type (the player's
+ * quality/caption selectors have no use for one), and re-deriving [Stream.mimeType] from a
+ * [com.nourtube.app.core.model.StreamVariant] would either lose the real per-stream MIME type or
+ * require growing that model type for a field only this one compatibility path would ever read.
+ * The two methods still share the actual network call and its exception handling via
+ * [fetchStreamInfo], which is the meaningful duplication to avoid.
+ *
  * [newPipeInitializer] is never called directly -- it's a constructor dependency purely so Hilt
  * constructs it (and thus runs `NewPipe.init(...)`) before this class does any extraction. See
  * [NewPipeInitializer].
@@ -35,45 +50,72 @@ class NewPipeStreamResolver @Inject constructor(
 
     override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
         withContext(Dispatchers.IO) {
-            try {
-                val watchUrl = "https://www.youtube.com/watch?v=$videoId"
-                val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
+            fetchStreamInfo(videoId).fold(
+                onSuccess = { streamInfo -> streamFromInfo(videoId, streamInfo, audioOnly) },
+                onFailure = { AppResult.Failure(AppError("Failed to resolve stream for videoId=$videoId", it)) },
+            )
+        }
 
-                if (audioOnly) {
-                    val audioStream = bestAudioStream(streamInfo.audioStreams)
-                    if (audioStream == null) {
-                        AppResult.Failure(AppError("No usable audio-only stream for videoId=$videoId"))
-                    } else {
-                        AppResult.Success(
-                            Stream(
-                                videoId = videoId,
-                                streamUrl = audioStream.content,
-                                mimeType = audioStream.format?.getMimeType() ?: "audio/mp4",
-                                isAudioOnly = true,
-                            ),
-                        )
-                    }
-                } else {
-                    val videoStream = bestVideoStream(streamInfo.videoStreams)
-                    if (videoStream == null) {
-                        AppResult.Failure(
-                            AppError("No usable progressive (muxed) video stream for videoId=$videoId"),
-                        )
-                    } else {
-                        AppResult.Success(
-                            Stream(
-                                videoId = videoId,
-                                streamUrl = videoStream.content,
-                                mimeType = videoStream.format?.getMimeType() ?: "video/mp4",
-                                isAudioOnly = false,
-                            ),
-                        )
-                    }
-                }
-            } catch (e: IOException) {
-                AppResult.Failure(AppError("Failed to resolve stream for videoId=$videoId", e))
-            } catch (e: ExtractionException) {
-                AppResult.Failure(AppError("Failed to resolve stream for videoId=$videoId", e))
+    override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> =
+        withContext(Dispatchers.IO) {
+            fetchStreamInfo(videoId).fold(
+                onSuccess = { streamInfo -> optionsFromInfo(videoId, streamInfo) },
+                onFailure = {
+                    AppResult.Failure(AppError("Failed to resolve stream options for videoId=$videoId", it))
+                },
+            )
+        }
+
+    private fun streamFromInfo(videoId: String, streamInfo: StreamInfo, audioOnly: Boolean): AppResult<Stream> =
+        if (audioOnly) {
+            val audioStream = bestAudioStream(streamInfo.audioStreams)
+            if (audioStream == null) {
+                AppResult.Failure(AppError("No usable audio-only stream for videoId=$videoId"))
+            } else {
+                AppResult.Success(
+                    Stream(
+                        videoId = videoId,
+                        streamUrl = audioStream.content,
+                        mimeType = audioStream.format?.getMimeType() ?: "audio/mp4",
+                        isAudioOnly = true,
+                    ),
+                )
+            }
+        } else {
+            val videoStream = bestVideoStream(streamInfo.videoStreams)
+            if (videoStream == null) {
+                AppResult.Failure(
+                    AppError("No usable progressive (muxed) video stream for videoId=$videoId"),
+                )
+            } else {
+                AppResult.Success(
+                    Stream(
+                        videoId = videoId,
+                        streamUrl = videoStream.content,
+                        mimeType = videoStream.format?.getMimeType() ?: "video/mp4",
+                        isAudioOnly = false,
+                    ),
+                )
             }
         }
+
+    private fun optionsFromInfo(videoId: String, streamInfo: StreamInfo): AppResult<StreamOptions> {
+        val variants = toStreamVariants(streamInfo.videoStreams ?: emptyList())
+        return if (variants.isEmpty()) {
+            AppResult.Failure(AppError("No usable progressive (muxed) video stream for videoId=$videoId"))
+        } else {
+            val subtitles = toSubtitleTracks(streamInfo.subtitles ?: emptyList())
+            AppResult.Success(StreamOptions(variants, subtitles, defaultVariantIndex(variants)))
+        }
+    }
+
+    /** Shared network call + exception handling for both [resolveStream] and [resolveOptions]. */
+    private fun fetchStreamInfo(videoId: String): Result<StreamInfo> = try {
+        val watchUrl = "https://www.youtube.com/watch?v=$videoId"
+        Result.success(StreamInfo.getInfo(ServiceList.YouTube, watchUrl))
+    } catch (e: IOException) {
+        Result.failure(e)
+    } catch (e: ExtractionException) {
+        Result.failure(e)
+    }
 }

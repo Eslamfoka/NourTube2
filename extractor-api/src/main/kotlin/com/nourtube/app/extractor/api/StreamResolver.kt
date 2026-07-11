@@ -2,6 +2,7 @@ package com.nourtube.app.extractor.api
 
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Stream
+import com.nourtube.app.core.model.StreamOptions
 
 interface StreamResolver {
     /**
@@ -16,4 +17,14 @@ interface StreamResolver {
      * wired correctly ahead of a real extractor providing a genuinely distinct audio stream.
      */
     suspend fun resolveStream(videoId: String, audioOnly: Boolean = false): AppResult<Stream>
+
+    /**
+     * Resolves every progressive-muxed playback quality and every caption track available for
+     * [videoId] -- the richer sibling of [resolveStream] that backs the player's quality/caption
+     * selectors. A [AppResult.Success] always carries a non-empty
+     * [StreamOptions.variants] list; a video with no usable progressive stream is a
+     * [AppResult.Failure], mirroring [resolveStream]'s own "no usable stream" failure contract.
+     * [StreamOptions.subtitles] is commonly empty -- most videos have no captions at all.
+     */
+    suspend fun resolveOptions(videoId: String): AppResult<StreamOptions>
 }

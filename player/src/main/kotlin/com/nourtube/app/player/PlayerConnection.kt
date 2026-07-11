@@ -1,6 +1,7 @@
 package com.nourtube.app.player
 
 import androidx.media3.common.Player
+import com.nourtube.app.core.model.SubtitleTrack
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -21,8 +22,29 @@ interface PlayerConnection {
     /** Connects to [PlaybackService], creating the [Player] if not already connected. */
     suspend fun connect()
 
-    /** Sets and starts playback of [streamUrl] with the given [title] as media metadata. */
-    fun playStream(streamUrl: String, title: String)
+    /**
+     * Sets and starts playback of [streamUrl] with the given [title] as media metadata.
+     * [subtitles], when non-empty, are attached to the media item as selectable text tracks (off
+     * by default) -- see [selectSubtitle] to turn one on.
+     */
+    fun playStream(streamUrl: String, title: String, subtitles: List<SubtitleTrack> = emptyList())
+
+    /**
+     * Switches the currently playing media to [streamUrl] (a different quality of the same video)
+     * while preserving playback position and play/pause state -- used by the quality selector.
+     * [subtitles] are re-attached the same way [playStream] attaches them, since replacing the
+     * media item also replaces its subtitle configurations.
+     */
+    fun switchVariant(streamUrl: String, subtitles: List<SubtitleTrack> = emptyList())
+
+    /** Sets the playback speed (e.g. `1f` = normal, `1.5f` = 1.5x). */
+    fun setPlaybackSpeed(speed: Float)
+
+    /**
+     * Selects the text track for [languageCode] (matching [SubtitleTrack.languageCode]), or turns
+     * captions off entirely when [languageCode] is `null`.
+     */
+    fun selectSubtitle(languageCode: String?)
 
     /** Pauses playback. */
     fun pause()

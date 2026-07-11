@@ -7,6 +7,9 @@ import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Feature
 import com.nourtube.app.core.model.Stream
+import com.nourtube.app.core.model.StreamOptions
+import com.nourtube.app.core.model.StreamVariant
+import com.nourtube.app.core.model.SubtitleTrack
 import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.vip.api.FeatureGate
 import kotlinx.coroutines.CompletableDeferred
@@ -40,28 +43,47 @@ class PlayerViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private val sampleStream = Stream(
-        videoId = "big-buck-bunny",
-        streamUrl = "https://example.com/BigBuckBunny.mp4",
-        mimeType = "video/mp4",
-        isAudioOnly = false,
+    private val sampleVariant = StreamVariant(
+        url = "https://example.com/BigBuckBunny.mp4",
+        qualityLabel = "720p",
+        heightPx = 720,
+    )
+    private val sampleSubtitle = SubtitleTrack(
+        url = "https://example.com/BigBuckBunny.ar.vtt",
+        languageCode = "ar",
+        languageName = "Arabic",
+        mimeType = "text/vtt",
+    )
+    private val sampleOptions = StreamOptions(
+        variants = listOf(
+            sampleVariant,
+            StreamVariant(url = "https://example.com/BigBuckBunny.360p.mp4", qualityLabel = "360p", heightPx = 360),
+        ),
+        subtitles = listOf(sampleSubtitle),
+        defaultVariantIndex = 0,
     )
 
     /** Resolves only once [complete] is called, so tests can observe the Loading state deterministically. */
     private class DeferredStreamResolver : StreamResolver {
-        val resultDeferred = CompletableDeferred<AppResult<Stream>>()
+        val optionsDeferred = CompletableDeferred<AppResult<StreamOptions>>()
         var requestedVideoId: String? = null
 
-        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
+        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
+            throw UnsupportedOperationException("PlayerViewModel resolves via resolveOptions only")
+
+        override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> {
             requestedVideoId = videoId
-            return resultDeferred.await()
+            return optionsDeferred.await()
         }
     }
 
-    private class ImmediateStreamResolver(private val result: AppResult<Stream>) : StreamResolver {
+    private class ImmediateStreamResolver(private val result: AppResult<StreamOptions>) : StreamResolver {
         var requestedVideoId: String? = null
 
-        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
+        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
+            throw UnsupportedOperationException("PlayerViewModel resolves via resolveOptions only")
+
+        override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> {
             requestedVideoId = videoId
             return result
         }
@@ -73,14 +95,37 @@ class PlayerViewModelTest {
         var connectCalled = false
         var playedUrl: String? = null
         var playedTitle: String? = null
+        var playedSubtitles: List<SubtitleTrack> = emptyList()
+        var switchedUrl: String? = null
+        var switchedSubtitles: List<SubtitleTrack> = emptyList()
+        var switchVariantCallCount = 0
+        var playbackSpeed: Float? = null
+        var selectSubtitleCallCount = 0
+        var selectedLanguageCode: String? = null
 
         override suspend fun connect() {
             connectCalled = true
         }
 
-        override fun playStream(streamUrl: String, title: String) {
+        override fun playStream(streamUrl: String, title: String, subtitles: List<SubtitleTrack>) {
             playedUrl = streamUrl
             playedTitle = title
+            playedSubtitles = subtitles
+        }
+
+        override fun switchVariant(streamUrl: String, subtitles: List<SubtitleTrack>) {
+            switchedUrl = streamUrl
+            switchedSubtitles = subtitles
+            switchVariantCallCount++
+        }
+
+        override fun setPlaybackSpeed(speed: Float) {
+            playbackSpeed = speed
+        }
+
+        override fun selectSubtitle(languageCode: String?) {
+            selectedLanguageCode = languageCode
+            selectSubtitleCallCount++
         }
 
         override fun pause() = Unit
@@ -95,7 +140,10 @@ class PlayerViewModelTest {
             throw SecurityException("session connect failed")
         }
 
-        override fun playStream(streamUrl: String, title: String) = Unit
+        override fun playStream(streamUrl: String, title: String, subtitles: List<SubtitleTrack>) = Unit
+        override fun switchVariant(streamUrl: String, subtitles: List<SubtitleTrack>) = Unit
+        override fun setPlaybackSpeed(speed: Float) = Unit
+        override fun selectSubtitle(languageCode: String?) = Unit
         override fun pause() = Unit
     }
 
@@ -125,15 +173,16 @@ class PlayerViewModelTest {
         viewModel.uiState.test {
             assertEquals(PlayerUiState.Loading, awaitItem())
 
-            streamResolver.resultDeferred.complete(AppResult.Success(sampleStream))
+            streamResolver.optionsDeferred.complete(AppResult.Success(sampleOptions))
 
             assertEquals(PlayerUiState.Ready, awaitItem())
         }
 
         assertEquals("big-buck-bunny", streamResolver.requestedVideoId)
         assertTrue(playerConnection.connectCalled)
-        assertEquals(sampleStream.streamUrl, playerConnection.playedUrl)
+        assertEquals(sampleVariant.url, playerConnection.playedUrl)
         assertEquals("big-buck-bunny", playerConnection.playedTitle)
+        assertEquals(sampleOptions.subtitles, playerConnection.playedSubtitles)
     }
 
     @Test
@@ -155,7 +204,7 @@ class PlayerViewModelTest {
 
     @Test
     fun `uiState becomes Error instead of crashing when playerConnection connect throws`() = runTest {
-        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleStream))
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
         val playerConnection = ThrowingConnectPlayerConnection()
         val viewModel = newViewModel(streamResolver = streamResolver, playerConnection = playerConnection)
 
@@ -167,7 +216,7 @@ class PlayerViewModelTest {
 
     @Test
     fun `isBackgroundPlaybackUnlocked reflects the feature gate`() = runTest {
-        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleStream))
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
         val viewModel = newViewModel(
             streamResolver = streamResolver,
             featureGate = FakeFeatureGate(unlocked = true),
@@ -180,7 +229,7 @@ class PlayerViewModelTest {
 
     @Test
     fun `isDownloadsUnlocked reflects the feature gate`() = runTest {
-        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleStream))
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
         val viewModel = newViewModel(
             streamResolver = streamResolver,
             featureGate = FakeFeatureGate(unlocked = true),
@@ -193,7 +242,7 @@ class PlayerViewModelTest {
 
     @Test
     fun `isScreenRecordUnlocked reflects the feature gate`() = runTest {
-        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleStream))
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
         val viewModel = newViewModel(
             streamResolver = streamResolver,
             featureGate = FakeFeatureGate(unlocked = true),
@@ -202,5 +251,98 @@ class PlayerViewModelTest {
         viewModel.isScreenRecordUnlocked.test {
             assertTrue(awaitItem())
         }
+    }
+
+    @Test
+    fun `controlsUiState reflects the resolved variants, subtitles, and default index once ready`() = runTest {
+        val streamResolver = DeferredStreamResolver()
+        val viewModel = newViewModel(streamResolver = streamResolver)
+
+        viewModel.controlsUiState.test {
+            assertEquals(PlayerControlsUiState(), awaitItem())
+
+            streamResolver.optionsDeferred.complete(AppResult.Success(sampleOptions))
+
+            val ready = awaitItem()
+            assertEquals(sampleOptions.variants, ready.variants)
+            assertEquals(sampleOptions.defaultVariantIndex, ready.selectedVariantIndex)
+            assertEquals(sampleOptions.subtitles, ready.subtitles)
+            assertNull(ready.selectedSubtitleTrack)
+            assertEquals(1f, ready.speed)
+        }
+    }
+
+    @Test
+    fun `selectVariant switches the connection and updates the selected index`() = runTest {
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(streamResolver = streamResolver, playerConnection = playerConnection)
+
+        viewModel.selectVariant(1)
+
+        assertEquals(1, viewModel.controlsUiState.value.selectedVariantIndex)
+        assertEquals(sampleOptions.variants[1].url, playerConnection.switchedUrl)
+        assertEquals(sampleOptions.subtitles, playerConnection.switchedSubtitles)
+    }
+
+    @Test
+    fun `selectVariant is a no-op for an out-of-range index`() = runTest {
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(streamResolver = streamResolver, playerConnection = playerConnection)
+
+        viewModel.selectVariant(99)
+
+        assertEquals(0, viewModel.controlsUiState.value.selectedVariantIndex)
+        assertEquals(0, playerConnection.switchVariantCallCount)
+    }
+
+    @Test
+    fun `selectVariant is a no-op when re-selecting the already-selected index`() = runTest {
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(streamResolver = streamResolver, playerConnection = playerConnection)
+
+        viewModel.selectVariant(0)
+
+        assertEquals(0, playerConnection.switchVariantCallCount)
+    }
+
+    @Test
+    fun `selectSpeed updates state and forwards to the connection`() = runTest {
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(streamResolver = streamResolver, playerConnection = playerConnection)
+
+        viewModel.selectSpeed(1.5f)
+
+        assertEquals(1.5f, viewModel.controlsUiState.value.speed)
+        assertEquals(1.5f, playerConnection.playbackSpeed)
+    }
+
+    @Test
+    fun `selectSubtitle updates state and forwards the language code`() = runTest {
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(streamResolver = streamResolver, playerConnection = playerConnection)
+
+        viewModel.selectSubtitle(sampleSubtitle)
+
+        assertEquals(sampleSubtitle, viewModel.controlsUiState.value.selectedSubtitleTrack)
+        assertEquals("ar", playerConnection.selectedLanguageCode)
+    }
+
+    @Test
+    fun `selectSubtitle with null turns captions off`() = runTest {
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(streamResolver = streamResolver, playerConnection = playerConnection)
+
+        viewModel.selectSubtitle(sampleSubtitle)
+        viewModel.selectSubtitle(null)
+
+        assertNull(viewModel.controlsUiState.value.selectedSubtitleTrack)
+        assertNull(playerConnection.selectedLanguageCode)
+        assertEquals(2, playerConnection.selectSubtitleCallCount)
     }
 }

@@ -388,6 +388,10 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     // like every other screen's onVideoOptions.
                     onRelatedVideoClick = videoActionsViewModel::recordAndPlay,
                     onRelatedVideoOptions = videoActionsViewModel::open,
+                    // Placeholder: Round 5 Task 8 builds the actual player settings sheet and
+                    // replaces this no-op with whatever opens it (likely a bottom-sheet visibility
+                    // flag/ViewModel call, matching every other sheet already wired up here).
+                    onOpenSettings = {},
                 )
             }
         }

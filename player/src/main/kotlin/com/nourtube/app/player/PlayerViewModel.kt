@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Feature
+import com.nourtube.app.core.model.SubtitleTrack
 import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.vip.api.FeatureGate
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -81,7 +82,10 @@ class PlayerViewModel @Inject constructor(
 
     /**
      * The resolved stream URL currently playing, cached from [streamResolver] so [downloadSegment]
-     * can reuse it for clip export instead of re-resolving the stream.
+     * can reuse it for clip export instead of re-resolving the stream. Kept in sync with whatever
+     * quality is currently selected -- [selectVariant] updates it on every quality switch -- so a
+     * clip export always matches what's actually on screen, not just the video's initial default
+     * quality.
      */
     private var currentStreamUrl: String? = null
 
@@ -89,6 +93,17 @@ class PlayerViewModel @Inject constructor(
 
     /** Whether a clip export is currently in progress — drives an indeterminate progress indicator. */
     val isExportingClip: StateFlow<Boolean> = _isExportingClip.asStateFlow()
+
+    private val _controlsUiState = MutableStateFlow(PlayerControlsUiState())
+
+    /**
+     * Backs the GreenTuber-style top overlay row's quality/speed/caption chips (see
+     * [PlayerControlsUiState]'s class doc). Populated once [streamResolver]'s
+     * [StreamResolver.resolveOptions] call succeeds, alongside [uiState] becoming
+     * [PlayerUiState.Ready] -- both come from the exact same resolved [com.nourtube.app.core.model.StreamOptions],
+     * not a separate network call.
+     */
+    val controlsUiState: StateFlow<PlayerControlsUiState> = _controlsUiState.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -107,10 +122,24 @@ class PlayerViewModel @Inject constructor(
                 _uiState.value = PlayerUiState.Error("Couldn't connect to the player")
                 return@launch
             }
-            when (val result = streamResolver.resolveStream(videoId)) {
+            // resolveOptions (not resolveStream) so the quality/caption selectors have every
+            // available option from the very same resolution call that picks what actually starts
+            // playing -- see NewPipeStreamResolver's class doc for why this doesn't add a further
+            // "double fetch" on top of the one already documented between this and
+            // PlayerDetailsViewModel's (`:app`) independent details fetch.
+            when (val result = streamResolver.resolveOptions(videoId)) {
                 is AppResult.Success -> {
-                    currentStreamUrl = result.value.streamUrl
-                    playerConnection.playStream(result.value.streamUrl, videoId)
+                    val options = result.value
+                    val defaultVariant = options.variants[options.defaultVariantIndex]
+                    currentStreamUrl = defaultVariant.url
+                    _controlsUiState.value = PlayerControlsUiState(
+                        variants = options.variants,
+                        selectedVariantIndex = options.defaultVariantIndex,
+                        subtitles = options.subtitles,
+                        selectedSubtitleTrack = null,
+                        speed = 1f,
+                    )
+                    playerConnection.playStream(defaultVariant.url, videoId, options.subtitles)
                     _uiState.value = PlayerUiState.Ready
                 }
                 is AppResult.Failure -> {
@@ -118,6 +147,33 @@ class PlayerViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * Switches playback to the quality at [index] in [controlsUiState]'s `variants` -- a no-op for
+     * an out-of-range index or the already-selected one. Routed through
+     * [PlayerConnection.switchVariant] so Media3 preserves playback position/play-state (see that
+     * method's doc) instead of restarting the video.
+     */
+    fun selectVariant(index: Int) {
+        val state = _controlsUiState.value
+        if (index == state.selectedVariantIndex) return
+        val variant = state.variants.getOrNull(index) ?: return
+        currentStreamUrl = variant.url
+        _controlsUiState.value = state.copy(selectedVariantIndex = index)
+        playerConnection.switchVariant(variant.url, state.subtitles)
+    }
+
+    /** Sets the playback speed to [speed] (one of [PLAYBACK_SPEED_OPTIONS]) via [playerConnection]. */
+    fun selectSpeed(speed: Float) {
+        _controlsUiState.value = _controlsUiState.value.copy(speed = speed)
+        playerConnection.setPlaybackSpeed(speed)
+    }
+
+    /** Selects [track] as the active caption, or turns captions off when [track] is `null`. */
+    fun selectSubtitle(track: SubtitleTrack?) {
+        _controlsUiState.value = _controlsUiState.value.copy(selectedSubtitleTrack = track)
+        playerConnection.selectSubtitle(track?.languageCode)
     }
 
     /** Guards against overlapping captures if the screenshot button is double-tapped. */

@@ -1,6 +1,9 @@
 package com.nourtube.app.extractor.impl
 
+import com.nourtube.app.core.model.StreamVariant
+import com.nourtube.app.core.model.SubtitleTrack
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.SubtitlesStream
 import org.schabi.newpipe.extractor.stream.VideoStream
 
 /** Matches a trailing high-frame-rate suffix, e.g. the "0p60" in "720p60". */
@@ -50,3 +53,81 @@ fun bestVideoStream(streams: List<VideoStream>): VideoStream? =
 /** Picks the highest-average-bitrate entry from [streams]. */
 fun bestAudioStream(streams: List<AudioStream>): AudioStream? =
     streams.maxWithOrNull(compareBy { it.averageBitrate })
+
+/**
+ * Maps NewPipeExtractor's progressive/muxed [streams] into playable [StreamVariant]s, sorted
+ * best-to-worst using the exact same [parseVideoResolution]-based comparator [bestVideoStream]
+ * uses -- so `toStreamVariants(streams).first()`'s URL always matches what [bestVideoStream] would
+ * have picked for the same [streams].
+ *
+ * A stream with an unparseable resolution (e.g. [VideoStream.RESOLUTION_UNKNOWN]) is still kept
+ * (so a video that only exposes such a stream has *something* selectable) but sorts last and gets
+ * an "Unknown quality" label rather than a blank one.
+ *
+ * [VideoStream.getHeight] is used for [StreamVariant.heightPx] (the real pixel height, populated
+ * by NewPipeExtractor's YouTube extractor from the underlying itag's metadata) rather than
+ * [parseVideoResolution]'s label-derived score, which intentionally isn't a real height (e.g. it
+ * scores `"720p60"` as `721` to break ties in favor of the higher frame rate). A height of `0`
+ * (itag metadata unavailable -- e.g. a hand-built [VideoStream] in a test that never called
+ * `setItagItem`) maps to `null`.
+ */
+fun toStreamVariants(streams: List<VideoStream>): List<StreamVariant> =
+    streams
+        .sortedByDescending { parseVideoResolution(it.getResolution()) ?: -1 }
+        .map { stream ->
+            val resolution = stream.getResolution()
+            StreamVariant(
+                url = stream.content,
+                qualityLabel = resolution.takeUnless { it.isNullOrBlank() } ?: "Unknown quality",
+                heightPx = stream.height.takeIf { it > 0 },
+            )
+        }
+
+/**
+ * Picks which [variants] index playback should start on. NewPipeExtractor's muxed/progressive
+ * streams are already capped around 720p in practice (see [NewPipeStreamResolver]'s class doc),
+ * but this explicitly prefers an exact 720p match, else the best quality at or below 720p, else
+ * (only if every variant is somehow above 720p) the lowest-quality variant available -- matching
+ * this app's existing "playback tops out around 720p" behavior even if a future NewPipeExtractor
+ * version ever surfaces a higher-resolution progressive stream.
+ *
+ * [variants] must already be sorted best-to-worst (see [toStreamVariants]). Returns `0` for an
+ * empty list -- callers must not use that index without first checking [variants] is non-empty,
+ * matching [StreamOptions][com.nourtube.app.core.model.StreamOptions]'s "never empty on success"
+ * contract.
+ */
+fun defaultVariantIndex(variants: List<StreamVariant>): Int {
+    if (variants.isEmpty()) return 0
+    val exactMatch = variants.indexOfFirst { it.heightPx == PREFERRED_MAX_HEIGHT_PX }
+    if (exactMatch >= 0) return exactMatch
+    val bestAtOrBelowPreferred = variants.indexOfFirst { (it.heightPx ?: Int.MAX_VALUE) <= PREFERRED_MAX_HEIGHT_PX }
+    if (bestAtOrBelowPreferred >= 0) return bestAtOrBelowPreferred
+    return variants.lastIndex
+}
+
+/** The quality [defaultVariantIndex] prefers, matching this app's existing ~720p playback cap. */
+private const val PREFERRED_MAX_HEIGHT_PX = 720
+
+/**
+ * Maps NewPipeExtractor's [streams] into this app's [SubtitleTrack]s for the caption selector.
+ * [SubtitlesStream.getLanguageTag] and [SubtitlesStream.getDisplayLanguageName] are guaranteed
+ * non-blank for any successfully-constructed [SubtitlesStream] (NewPipeExtractor's own builder
+ * validates the language code at construction time -- see [SubtitlesStream]'s class doc), but are
+ * still treated as nullable/blank-checked here per this codebase's "every NewPipeExtractor getter
+ * is an untrusted platform type" convention (see `NewPipeContentSource`'s class docs).
+ */
+fun toSubtitleTracks(streams: List<SubtitlesStream>): List<SubtitleTrack> =
+    streams.mapNotNull { stream ->
+        val languageCode = stream.languageTag
+        val languageName = stream.displayLanguageName
+        if (languageCode.isNullOrBlank() || languageName.isNullOrBlank()) {
+            null
+        } else {
+            SubtitleTrack(
+                url = stream.content,
+                languageCode = languageCode,
+                languageName = languageName,
+                mimeType = stream.format?.getMimeType() ?: "text/vtt",
+            )
+        }
+    }
