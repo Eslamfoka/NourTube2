@@ -23,11 +23,17 @@ interface PlayerConnection {
     suspend fun connect()
 
     /**
-     * Sets and starts playback of [streamUrl] with the given [title] as media metadata.
-     * [subtitles], when non-empty, are attached to the media item as selectable text tracks (off
-     * by default) -- see [selectSubtitle] to turn one on.
+     * Sets and starts playback of [streamUrl] for [videoId], with [title] as media metadata.
+     * [videoId] is stamped onto the underlying media item as its media ID (see
+     * [MediaControllerPlayerConnection]'s `buildMediaItem`) so a later caller can ask
+     * [currentMediaId] "is this same video already loaded?" -- the reattach check
+     * [PlayerViewModel.init] uses to tell "leave and come back to the same video" apart from "open
+     * a different video", fixed by Round 5 Task 9's review (the Critical finding: every open used
+     * to restart playback from zero, even a reattach to a still-running session). [subtitles], when
+     * non-empty, are attached to the media item as selectable text tracks (off by default) -- see
+     * [selectSubtitle] to turn one on.
      */
-    fun playStream(streamUrl: String, title: String, subtitles: List<SubtitleTrack> = emptyList())
+    fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack> = emptyList())
 
     /**
      * Switches the currently playing media to [streamUrl] (a different quality of the same video)
@@ -86,4 +92,36 @@ interface PlayerConnection {
      * the CPU/battery one in this codebase's current stream architecture.
      */
     fun setVideoTrackDisabled(disabled: Boolean)
+
+    /**
+     * The media ID of whatever [MediaItem][androidx.media3.common.MediaItem] is currently loaded
+     * on the connected session (the [videoId] a prior [playStream] call was given), or `null` if
+     * nothing is loaded yet (never connected, or connected but idle).
+     *
+     * Paired with [isIdleOrEnded] by [PlayerViewModel.init]'s reattach check -- see [playStream]'s
+     * doc for why this exists (Round 5 Task 9 review, Critical finding).
+     */
+    fun currentMediaId(): String?
+
+    /**
+     * Whether the connected session has no playable media loaded, or has run off the end of the
+     * current item ([Player.STATE_IDLE] / [Player.STATE_ENDED]) -- `true` means [currentMediaId]
+     * can't be trusted as "this video is actually live/resumable right now" even if it happens to
+     * match. `true` when not yet connected.
+     *
+     * Named for what it reports, not for the check it enables, so it reads correctly at every call
+     * site (`!isIdleOrEnded()` in [PlayerViewModel.init]'s reattach check, but potentially other
+     * uses later).
+     */
+    fun isIdleOrEnded(): Boolean
+
+    /**
+     * The player's current volume (`0f`..`1f`), the counterpart getter to [setVolume]. Lets
+     * [PlayerViewModel.init]'s reattach path sync [PlayerViewModel.isMuted] from whatever the
+     * *already-connected* session's volume actually is (e.g. a mute set before backgrounding),
+     * instead of assuming unmuted -- the Round 5 Task 8 fix's "single authoritative reset point" in
+     * `init` only fires for a genuinely fresh video now, so this is what keeps the T8 UI/state
+     * agreement holding for a reattach too.
+     */
+    fun getVolume(): Float
 }

@@ -190,6 +190,7 @@ class VideoActionsViewModelTest {
         override val player: Player? = null
         var connectCallCount = 0
         var playedUrl: String? = null
+        var playedVideoId: String? = null
         var playedTitle: String? = null
         var playedSubtitles: List<SubtitleTrack> = emptyList()
 
@@ -197,8 +198,9 @@ class VideoActionsViewModelTest {
             connectCallCount++
         }
 
-        override fun playStream(streamUrl: String, title: String, subtitles: List<SubtitleTrack>) {
+        override fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>) {
             playedUrl = streamUrl
+            playedVideoId = videoId
             playedTitle = title
             playedSubtitles = subtitles
         }
@@ -210,6 +212,9 @@ class VideoActionsViewModelTest {
         override fun setRepeatMode(enabled: Boolean) = Unit
         override fun setVolume(volume: Float) = Unit
         override fun setVideoTrackDisabled(disabled: Boolean) = Unit
+        override fun currentMediaId(): String? = playedVideoId
+        override fun isIdleOrEnded(): Boolean = playedVideoId == null
+        override fun getVolume(): Float = 1f
     }
 
     /** [resolveOptions] returns whatever [result] is given, recording the [videoId] it was asked for. */
@@ -463,6 +468,7 @@ class VideoActionsViewModelTest {
         assertEquals(listOf(target), watchHistoryRepository.recordCalls.map { it.first })
         assertEquals(1, playerConnection.connectCallCount)
         assertEquals("https://example.com/video-720p.mp4", playerConnection.playedUrl)
+        assertEquals(target.id, playerConnection.playedVideoId)
         assertEquals(target.title, playerConnection.playedTitle)
         assertNull(viewModel.activeVideo.value)
     }

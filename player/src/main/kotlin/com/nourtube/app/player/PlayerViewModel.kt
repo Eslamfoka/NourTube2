@@ -179,20 +179,44 @@ class PlayerViewModel @Inject constructor(
                         selectedSubtitleTrack = null,
                         speed = 1f,
                     )
-                    playerConnection.playStream(defaultVariant.url, videoId, options.subtitles)
-                    // Review finding 3 (Round 5 Task 8): MediaControllerPlayerConnection's real
-                    // `controller` is a `@Singleton` `MediaController` that outlives any single
-                    // PlayerViewModel/video -- toggleMute's setVolume(0f) from a *previous* video
-                    // would otherwise still be in effect on the shared controller here, playing
-                    // this fresh video silently even though _isMuted (declared above) correctly
-                    // defaults to false/"unmuted" for this new instance. PlayerPrefs' mute-is-
-                    // session-only design (see isMuted's class doc) depends on this reset actually
-                    // happening on every new video open, not just on an explicit un-mute tap -- this
-                    // init block is the one place every video open passes through exactly once, so
-                    // it's the single authoritative point for it (as opposed to
-                    // MediaControllerPlayerConnection.playStream itself, which isn't unit-testable
-                    // and duplicates knowledge of "1f = unmuted" that already lives in toggleMute).
-                    playerConnection.setVolume(1f)
+                    // Round 5 Task 9 review, Critical finding: this init block runs on *every*
+                    // PlayerViewModel construction, including re-navigating to a video that's
+                    // already playing on the connected (possibly reattached, per connect()'s
+                    // idempotent early-return) session -- backgrounding and returning, or opening
+                    // the Player screen for a video started via "Start playing in the background".
+                    // Unconditionally calling playStream below used to blow that away every time:
+                    // Player.setMediaItem's single-arg overload (which playStream uses) resets
+                    // position to 0, so "reattach" actually meant "restart from zero". Checking
+                    // "is this the same video, and is the session actually still alive (not
+                    // idle/ended)?" first lets a true reattach skip setMediaItem/prepare/play
+                    // entirely and just adopt the session's existing position/play-state as-is --
+                    // the same "don't restart, preserve position" idea switchVariant already uses
+                    // for a quality switch, applied to "re-entering the same video" instead.
+                    val isReattach = playerConnection.currentMediaId() == videoId && !playerConnection.isIdleOrEnded()
+                    if (isReattach) {
+                        // Sync isMuted from the connection's *actual* current volume rather than
+                        // assuming unmuted: this is a reattach, so the Round 5 Task 8 volume reset
+                        // below (setVolume(1f)) intentionally does NOT run -- it must stay reserved
+                        // for a genuinely fresh video, or it would silently discard a mute the user
+                        // set before backgrounding (Round 5 Task 9 review, Important finding).
+                        _isMuted.value = playerConnection.getVolume() == 0f
+                    } else {
+                        playerConnection.playStream(defaultVariant.url, videoId, videoId, options.subtitles)
+                        // Review finding 3 (Round 5 Task 8): MediaControllerPlayerConnection's real
+                        // `controller` is a `@Singleton` `MediaController` that outlives any single
+                        // PlayerViewModel/video -- toggleMute's setVolume(0f) from a *previous* video
+                        // would otherwise still be in effect on the shared controller here, playing
+                        // this fresh video silently even though _isMuted (declared above) correctly
+                        // defaults to false/"unmuted" for this new instance. PlayerPrefs' mute-is-
+                        // session-only design (see isMuted's class doc) depends on this reset actually
+                        // happening on every new video open, not just on an explicit un-mute tap -- this
+                        // branch is the one place every *fresh* video open passes through exactly once
+                        // (see the reattach branch above for why it must NOT also run there), so it's
+                        // the single authoritative point for it (as opposed to
+                        // MediaControllerPlayerConnection.playStream itself, which isn't unit-testable
+                        // and duplicates knowledge of "1f = unmuted" that already lives in toggleMute).
+                        playerConnection.setVolume(1f)
+                    }
                     _uiState.value = PlayerUiState.Ready
                 }
                 is AppResult.Failure -> {

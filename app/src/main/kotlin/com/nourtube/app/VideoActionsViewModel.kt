@@ -243,7 +243,7 @@ class VideoActionsViewModel @Inject constructor(
                 is AppResult.Success -> {
                     val options = result.value
                     val defaultVariant = options.variants[options.defaultVariantIndex]
-                    playerConnection.playStream(defaultVariant.url, video.title, options.subtitles)
+                    playerConnection.playStream(defaultVariant.url, video.id, video.title, options.subtitles)
                     _events.emit(VideoActionEvent.ShowSnackbar("Playing in background"))
                 }
                 is AppResult.Failure -> {

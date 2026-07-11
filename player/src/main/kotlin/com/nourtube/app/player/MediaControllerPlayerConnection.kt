@@ -35,6 +35,14 @@ class MediaControllerPlayerConnection @Inject constructor(
      */
     private var currentTitle: String = ""
 
+    /**
+     * The video ID of the media item currently playing, cached here for the same reason
+     * [currentTitle] is: [switchVariant] rebuilds the [MediaItem] from scratch (a fresh
+     * [MediaItem.Builder]) and would otherwise drop the media ID [playStream] stamped on it,
+     * breaking [currentMediaId] the moment a quality switch happens.
+     */
+    private var currentVideoId: String? = null
+
     private val _isPlaying = MutableStateFlow(false)
     override val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
@@ -67,10 +75,11 @@ class MediaControllerPlayerConnection @Inject constructor(
         controller = newController
     }
 
-    override fun playStream(streamUrl: String, title: String, subtitles: List<SubtitleTrack>) {
+    override fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>) {
         val activeController = controller ?: return
         currentTitle = title
-        activeController.setMediaItem(buildMediaItem(streamUrl, title, subtitles))
+        currentVideoId = videoId
+        activeController.setMediaItem(buildMediaItem(streamUrl, videoId, title, subtitles))
         activeController.prepare()
         activeController.play()
     }
@@ -92,7 +101,10 @@ class MediaControllerPlayerConnection @Inject constructor(
         val activeController = controller ?: return
         val positionMs = activeController.currentPosition
         val wasPlaying = activeController.isPlaying
-        activeController.setMediaItem(buildMediaItem(streamUrl, currentTitle, subtitles), positionMs)
+        activeController.setMediaItem(
+            buildMediaItem(streamUrl, currentVideoId.orEmpty(), currentTitle, subtitles),
+            positionMs,
+        )
         activeController.prepare()
         if (wasPlaying) activeController.play() else activeController.pause()
     }
@@ -139,8 +151,18 @@ class MediaControllerPlayerConnection @Inject constructor(
             current.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled).build()
     }
 
-    private fun buildMediaItem(streamUrl: String, title: String, subtitles: List<SubtitleTrack>): MediaItem {
+    override fun currentMediaId(): String? = controller?.currentMediaItem?.mediaId
+
+    override fun isIdleOrEnded(): Boolean {
+        val state = controller?.playbackState ?: return true
+        return state == Player.STATE_IDLE || state == Player.STATE_ENDED
+    }
+
+    override fun getVolume(): Float = controller?.volume ?: 1f
+
+    private fun buildMediaItem(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>): MediaItem {
         val builder = MediaItem.Builder()
+            .setMediaId(videoId)
             .setUri(streamUrl)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
         if (subtitles.isNotEmpty()) {

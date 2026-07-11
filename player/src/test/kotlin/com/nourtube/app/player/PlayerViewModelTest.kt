@@ -95,8 +95,10 @@ class PlayerViewModelTest {
         override val player: Player? = null
         var connectCalled = false
         var playedUrl: String? = null
+        var playedVideoId: String? = null
         var playedTitle: String? = null
         var playedSubtitles: List<SubtitleTrack> = emptyList()
+        var playStreamCallCount = 0
         var switchedUrl: String? = null
         var switchedSubtitles: List<SubtitleTrack> = emptyList()
         var switchVariantCallCount = 0
@@ -110,12 +112,33 @@ class PlayerViewModelTest {
         var videoTrackDisabled: Boolean? = null
         var setVideoTrackDisabledCallCount = 0
 
+        /**
+         * Simulates whatever the connected session already has loaded, independent of anything
+         * this fake's own [playStream] records -- exactly like the real
+         * `MediaControllerPlayerConnection`'s `@Singleton` controller, which can already be playing
+         * something *before* a given [PlayerViewModel] is even constructed (e.g. started via
+         * `VideoActionsViewModel.playInBackground`, or left running by a previous `PlayerViewModel`
+         * that was destroyed on backgrounding). `null` (the default) matches a fresh/never-played
+         * session, same as the real connection's [currentMediaId] before any `playStream` call.
+         */
+        var stubCurrentMediaId: String? = null
+
+        /**
+         * Simulates [Player.STATE_IDLE]/[Player.STATE_ENDED] on the connected session -- `true` (the
+         * default) matches a fresh/never-played session, same as the real connection's
+         * [isIdleOrEnded] before any `playStream` call. Set to `false` to simulate "already playing
+         * or paused mid-video" for reattach tests.
+         */
+        var stubIsIdleOrEnded: Boolean = true
+
         override suspend fun connect() {
             connectCalled = true
         }
 
-        override fun playStream(streamUrl: String, title: String, subtitles: List<SubtitleTrack>) {
+        override fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>) {
+            playStreamCallCount++
             playedUrl = streamUrl
+            playedVideoId = videoId
             playedTitle = title
             playedSubtitles = subtitles
         }
@@ -152,6 +175,12 @@ class PlayerViewModelTest {
             videoTrackDisabled = disabled
             setVideoTrackDisabledCallCount++
         }
+
+        override fun currentMediaId(): String? = stubCurrentMediaId
+
+        override fun isIdleOrEnded(): Boolean = stubIsIdleOrEnded
+
+        override fun getVolume(): Float = volume ?: 1f
     }
 
     /** Simulates the real [PlayerConnection.connect] throwing, e.g. a MediaController session-connect failure. */
@@ -163,7 +192,7 @@ class PlayerViewModelTest {
             throw SecurityException("session connect failed")
         }
 
-        override fun playStream(streamUrl: String, title: String, subtitles: List<SubtitleTrack>) = Unit
+        override fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>) = Unit
         override fun switchVariant(streamUrl: String, subtitles: List<SubtitleTrack>) = Unit
         override fun setPlaybackSpeed(speed: Float) = Unit
         override fun selectSubtitle(languageCode: String?) = Unit
@@ -171,6 +200,9 @@ class PlayerViewModelTest {
         override fun setRepeatMode(enabled: Boolean) = Unit
         override fun setVolume(volume: Float) = Unit
         override fun setVideoTrackDisabled(disabled: Boolean) = Unit
+        override fun currentMediaId(): String? = null
+        override fun isIdleOrEnded(): Boolean = true
+        override fun getVolume(): Float = 1f
     }
 
     private class FakeFeatureGate(private val unlocked: Boolean) : FeatureGate {
@@ -206,7 +238,9 @@ class PlayerViewModelTest {
 
         assertEquals("big-buck-bunny", streamResolver.requestedVideoId)
         assertTrue(playerConnection.connectCalled)
+        assertEquals(1, playerConnection.playStreamCallCount)
         assertEquals(sampleVariant.url, playerConnection.playedUrl)
+        assertEquals("big-buck-bunny", playerConnection.playedVideoId)
         assertEquals("big-buck-bunny", playerConnection.playedTitle)
         assertEquals(sampleOptions.subtitles, playerConnection.playedSubtitles)
     }
@@ -503,6 +537,112 @@ class PlayerViewModelTest {
             playerConnection = playerConnection,
         )
 
+        assertEquals(1f, playerConnection.volume)
+    }
+
+    // ---- reattach vs. fresh open (Round 5 Task 9 review, Critical + Important findings) ----
+    //
+    // PlayerViewModel.init used to call playStream/setVolume(1f) unconditionally on every
+    // construction, even when the connected session was already playing this same video (e.g.
+    // re-navigating to the Player screen after backgrounding, or after
+    // VideoActionsViewModel.playInBackground started it). playStream's setMediaItem restarts
+    // position to 0, and setVolume(1f) silently discards a mute the user set before leaving --
+    // neither should happen on a true reattach.
+
+    @Test
+    fun `init does not call playStream or reset volume when the connection already has this video active`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "big-buck-bunny"
+            stubIsIdleOrEnded = false
+            // Simulates a mute set before backgrounding, still in effect on the singleton
+            // controller -- must survive the reattach untouched.
+            volume = 0f
+        }
+
+        val viewModel = newViewModel(
+            videoId = "big-buck-bunny",
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertEquals(PlayerUiState.Ready, viewModel.uiState.value)
+        assertEquals(0, playerConnection.playStreamCallCount)
+        assertNull(playerConnection.playedUrl)
+        // Still 0f (the pre-existing mute), not reset back to 1f.
+        assertEquals(0f, playerConnection.volume)
+    }
+
+    @Test
+    fun `init still resolves stream options and syncs isMuted from the connection on reattach`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "big-buck-bunny"
+            stubIsIdleOrEnded = false
+            volume = 0f
+        }
+
+        val viewModel = newViewModel(
+            videoId = "big-buck-bunny",
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        val controls = viewModel.controlsUiState.value
+        assertEquals(sampleOptions.variants, controls.variants)
+        assertEquals(sampleOptions.defaultVariantIndex, controls.selectedVariantIndex)
+        assertEquals(sampleOptions.subtitles, controls.subtitles)
+        assertTrue(viewModel.isMuted.value)
+    }
+
+    @Test
+    fun `init syncs isMuted false on reattach when the connection is unmuted`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "big-buck-bunny"
+            stubIsIdleOrEnded = false
+            volume = 1f
+        }
+
+        val viewModel = newViewModel(
+            videoId = "big-buck-bunny",
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertFalse(viewModel.isMuted.value)
+    }
+
+    @Test
+    fun `init takes the fresh playStream path and resets volume when the connection holds a different video`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "some-other-video"
+            stubIsIdleOrEnded = false
+        }
+
+        newViewModel(
+            videoId = "big-buck-bunny",
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertEquals(1, playerConnection.playStreamCallCount)
+        assertEquals(sampleVariant.url, playerConnection.playedUrl)
+        assertEquals("big-buck-bunny", playerConnection.playedVideoId)
+        assertEquals(1f, playerConnection.volume)
+    }
+
+    @Test
+    fun `init takes the fresh playStream path when the matching video is idle or ended, not a live reattach`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "big-buck-bunny"
+            stubIsIdleOrEnded = true
+        }
+
+        newViewModel(
+            videoId = "big-buck-bunny",
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertEquals(1, playerConnection.playStreamCallCount)
         assertEquals(1f, playerConnection.volume)
     }
 
