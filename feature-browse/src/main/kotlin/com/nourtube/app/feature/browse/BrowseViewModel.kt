@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -79,15 +78,30 @@ class BrowseViewModel @Inject constructor(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+    /**
+     * True from the moment [refresh] is called (a pull-to-refresh gesture on [BrowseScreen])
+     * until the re-fetch it triggers lands -- drives that screen's `PullToRefreshBox` spinner.
+     * Never true for the automatic initial load, only for an explicit [refresh] call.
+     */
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    /**
+     * Bumped by [refresh] to force both [homeResultFlow] and the subscriptions feed below to
+     * re-fetch. `combine()`'s other upstream flows only emit reactively on a genuine change
+     * (`hiddenContentRepository`'s flows) or when the subscription list itself changes -- neither
+     * of which a pull-to-refresh gesture causes on its own, so this is what actually retriggers
+     * the fetch. Also serves as the initial-load trigger (its starting value 0), replacing the
+     * previous single-shot `flow { emit(...) }` wrapper.
+     */
+    private val refreshSignal = MutableStateFlow(0)
+
     init {
-        // A single-shot flow wrapping the one-time fetchHome() call, so it can be combined
-        // alongside the genuinely reactive flows below.
-        val homeResultFlow = flow { emit(contentSource.fetchHome()) }
-        // Re-fetched every time the subscription list changes (subscribe/unsubscribe), not just
-        // once on init.
-        val subscriptionsFeedFlow = subscriptionsRepository.subscriptions.map { subscriptions ->
-            fetchSubscriptionsFeed(subscriptions).also { subscriptionsFeedCache.recordFeed(it) }
-        }
+        val homeResultFlow = refreshSignal.map { contentSource.fetchHome() }
+        // Re-fetched every time the subscription list changes (subscribe/unsubscribe) or
+        // [refresh] is called, not just once on init.
+        val subscriptionsFeedFlow = combine(subscriptionsRepository.subscriptions, refreshSignal) { subscriptions, _ -> subscriptions }
+            .map { subscriptions -> fetchSubscriptionsFeed(subscriptions).also { subscriptionsFeedCache.recordFeed(it) } }
 
         viewModelScope.launch {
             combine(
@@ -110,8 +124,15 @@ class BrowseViewModel @Inject constructor(
                         _errorMessage.value = homeResult.error.message
                     }
                 }
+                _isRefreshing.value = false
             }.collect {}
         }
+    }
+
+    /** Pull-to-refresh: re-fetches both sections from scratch. See [refreshSignal]'s doc. */
+    fun refresh() {
+        _isRefreshing.value = true
+        refreshSignal.value += 1
     }
 
     /**

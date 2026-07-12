@@ -7,6 +7,7 @@ import com.nourtube.app.core.model.ChannelContent
 import com.nourtube.app.core.model.CommentItem
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.model.VideoDetails
+import app.cash.turbine.test
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.HiddenContentRepository
 import com.nourtube.app.library.api.SubscribedChannel
@@ -22,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -39,12 +41,23 @@ class BrowseViewModelTest {
      * tests omit an entry instead of wiring an explicit failure.
      */
     private class FakeContentSource(
-        private val homeResult: AppResult<List<Video>> = AppResult.Success(emptyList()),
+        homeResult: AppResult<List<Video>> = AppResult.Success(emptyList()),
         private val channelResults: Map<String, AppResult<ChannelContent>> = emptyMap(),
     ) : ContentSource {
         val fetchedChannelIds = mutableListOf<String>()
+        var fetchHomeCallCount = 0
+            private set
+        private var homeResult = homeResult
 
-        override suspend fun fetchHome(): AppResult<List<Video>> = homeResult
+        /** Lets a test simulate content changing server-side between the initial load and a [BrowseViewModel.refresh] call. */
+        fun setHomeResult(result: AppResult<List<Video>>) {
+            homeResult = result
+        }
+
+        override suspend fun fetchHome(): AppResult<List<Video>> {
+            fetchHomeCallCount++
+            return homeResult
+        }
         override suspend fun fetchMusic(): AppResult<List<Video>> = AppResult.Success(emptyList())
         override suspend fun search(query: String): AppResult<List<Video>> = AppResult.Success(emptyList())
         override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> {
@@ -302,5 +315,46 @@ class BrowseViewModelTest {
         val (_, _) = buildViewModel(subscriptions = emptyList(), subscriptionsFeedCache = cache)
 
         assertEquals(0L, cache.newestUploadMillis.value)
+    }
+
+    @Test
+    fun `isRefreshing starts false`() = runTest {
+        val (viewModel, _) = buildViewModel()
+
+        assertFalse(viewModel.isRefreshing.value)
+    }
+
+    @Test
+    fun `refresh re-fetches the feed and flips isRefreshing true then false around it`() = runTest {
+        val (viewModel, contentSource) = buildViewModel()
+        assertEquals(1, contentSource.fetchHomeCallCount)
+
+        viewModel.isRefreshing.test {
+            assertFalse(awaitItem())
+
+            viewModel.refresh()
+
+            assertTrue(awaitItem())
+            assertFalse(awaitItem())
+        }
+        assertEquals(2, contentSource.fetchHomeCallCount)
+    }
+
+    @Test
+    fun `refresh picks up content that changed since the initial load`() = runTest {
+        val cache = SubscriptionsFeedCache()
+        val contentSource = FakeContentSource(homeResult = AppResult.Success(listOf(video("stale"))))
+        val viewModel = BrowseViewModel(
+            contentSource = contentSource,
+            subscriptionsRepository = FakeSubscriptionsRepository(),
+            hiddenContentRepository = FakeHiddenContentRepository(),
+            subscriptionsFeedCache = cache,
+        )
+        assertEquals(listOf(video("stale")), viewModel.trendingVideos.value)
+
+        contentSource.setHomeResult(AppResult.Success(listOf(video("fresh"))))
+        viewModel.refresh()
+
+        assertEquals(listOf(video("fresh")), viewModel.trendingVideos.value)
     }
 }

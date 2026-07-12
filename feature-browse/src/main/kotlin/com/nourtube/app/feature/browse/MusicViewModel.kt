@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -40,10 +40,23 @@ class MusicViewModel @Inject constructor(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+    /**
+     * True from the moment [refresh] is called (a pull-to-refresh gesture on [MusicScreen]) until
+     * the re-fetch it triggers lands. Never true for the automatic initial load, only for an
+     * explicit [refresh] call -- same shape as `BrowseViewModel.isRefreshing`.
+     */
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    /**
+     * Bumped by [refresh] to force [musicResultFlow] to re-fetch. Also serves as the initial-load
+     * trigger (its starting value 0), replacing the previous single-shot `flow { emit(...) }`
+     * wrapper -- same shape as `BrowseViewModel.refreshSignal`.
+     */
+    private val refreshSignal = MutableStateFlow(0)
+
     init {
-        // A single-shot flow wrapping the one-time fetchMusic() call, so it can be combined
-        // alongside the genuinely reactive hidden-content flows below.
-        val musicResultFlow = flow { emit(contentSource.fetchMusic()) }
+        val musicResultFlow = refreshSignal.map { contentSource.fetchMusic() }
 
         viewModelScope.launch {
             combine(
@@ -64,7 +77,14 @@ class MusicViewModel @Inject constructor(
                         _errorMessage.value = musicResult.error.message
                     }
                 }
+                _isRefreshing.value = false
             }.collect {}
         }
+    }
+
+    /** Pull-to-refresh: re-fetches the feed from scratch. See [refreshSignal]'s doc. */
+    fun refresh() {
+        _isRefreshing.value = true
+        refreshSignal.value += 1
     }
 }

@@ -616,11 +616,35 @@ private fun NourTubeScaffold(
 
 @Composable
 private fun NourTubeBottomBar(navController: NavHostController, currentRoute: String?) {
+    // ROOT CAUSE (Round 6 Task 1): Home is the graph's *start* destination, so `popUpTo` never
+    // actually removes it from the back stack -- `inclusive` defaults to false, so the pop stops
+    // just above Home, only clearing whatever secondary/non-tab route(s) sit on top of it (e.g.
+    // Downloads, pushed from the account sheet on top of whichever tab was current). That part is
+    // fine. The break is in what AndroidX Navigation's `popUpTo(...) { saveState = true }` does as
+    // bookkeeping for that pop: `NavController.popBackStackInternal` *also* records the
+    // just-popped state under the popUpTo target's own id -- "in case it's a nested graph's start
+    // destination" (this is the mechanism the framework's own multiple-back-stacks pattern relies
+    // on, where each tab is a nested graph and its start destination needs its own sub-stack
+    // restorable). Here, Home is simultaneously the popUpTo target *and* the destination being
+    // navigated to in this same call, so that fresh `backStackMap[home.id] -> <just-popped state>`
+    // entry is immediately visible to the `restoreState = true` check later in that same
+    // `navigate()` invocation -- which matches on it and pushes the just-popped secondary route(s)
+    // straight back onto the stack. Net effect: tapping Home from Downloads (or from any secondary
+    // route sitting above any tab) pops it, then instantly re-pushes it -- the screen never
+    // visibly changes, i.e. the tap "does nothing". Music/Subscriptions/Library don't hit this,
+    // since none of them is ever simultaneously the popUpTo target and the navigate target.
+    //
+    // Fix: Home never needs `restoreState` -- it's never removed from the back stack in the first
+    // place (popUpTo's default `inclusive = false` guarantees that), so there is nothing to
+    // restore for it. Disabling `restoreState` only when navigating to the start destination
+    // closes the self-undo while leaving `saveState`/`restoreState` intact for the other three
+    // tabs, so their own scroll position / state is still preserved when switching away and back.
     fun navigateToTab(route: String) {
+        val isStartDestination = route == navController.graph.findStartDestination().route
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
-            restoreState = true
+            restoreState = !isStartDestination
         }
     }
 

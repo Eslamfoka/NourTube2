@@ -1,5 +1,6 @@
 package com.nourtube.app.feature.browse
 
+import app.cash.turbine.test
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.ChannelContent
@@ -19,7 +20,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -30,10 +33,22 @@ class MusicViewModelTest {
 
     /** [musicResult] backs [fetchMusic] -- the only call [MusicViewModel] makes on [ContentSource]. */
     private class FakeContentSource(
-        private val musicResult: AppResult<List<Video>> = AppResult.Success(emptyList()),
+        musicResult: AppResult<List<Video>> = AppResult.Success(emptyList()),
     ) : ContentSource {
+        private var musicResult = musicResult
+        var fetchMusicCallCount = 0
+            private set
+
+        /** Lets a test simulate content changing server-side between the initial load and a [MusicViewModel.refresh] call. */
+        fun setMusicResult(result: AppResult<List<Video>>) {
+            musicResult = result
+        }
+
         override suspend fun fetchHome(): AppResult<List<Video>> = AppResult.Success(emptyList())
-        override suspend fun fetchMusic(): AppResult<List<Video>> = musicResult
+        override suspend fun fetchMusic(): AppResult<List<Video>> {
+            fetchMusicCallCount++
+            return musicResult
+        }
         override suspend fun search(query: String): AppResult<List<Video>> = AppResult.Success(emptyList())
         override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> =
             throw UnsupportedOperationException("not used by MusicViewModel; kept unimplemented so an accidental future call fails loudly")
@@ -84,15 +99,19 @@ class MusicViewModelTest {
         musicResult: AppResult<List<Video>> = AppResult.Success(emptyList()),
         hiddenVideoIds: Set<String> = emptySet(),
         hiddenChannelIds: Set<String> = emptySet(),
-    ): MusicViewModel = MusicViewModel(
-        contentSource = FakeContentSource(musicResult),
-        hiddenContentRepository = FakeHiddenContentRepository(hiddenVideoIds, hiddenChannelIds),
-    )
+    ): Pair<MusicViewModel, FakeContentSource> {
+        val contentSource = FakeContentSource(musicResult)
+        val viewModel = MusicViewModel(
+            contentSource = contentSource,
+            hiddenContentRepository = FakeHiddenContentRepository(hiddenVideoIds, hiddenChannelIds),
+        )
+        return viewModel to contentSource
+    }
 
     @Test
     fun `music videos are populated from fetchMusic on init`() = runTest {
         val sample = listOf(video("1"), video("2"))
-        val viewModel = buildViewModel(musicResult = AppResult.Success(sample))
+        val (viewModel, _) = buildViewModel(musicResult = AppResult.Success(sample))
 
         assertEquals(sample, viewModel.musicVideos.value)
         assertNull(viewModel.errorMessage.value)
@@ -100,7 +119,7 @@ class MusicViewModelTest {
 
     @Test
     fun `a fetchMusic failure clears music videos and surfaces the error message`() = runTest {
-        val viewModel = buildViewModel(musicResult = AppResult.Failure(AppError("network is down")))
+        val (viewModel, _) = buildViewModel(musicResult = AppResult.Failure(AppError("network is down")))
 
         assertEquals(emptyList<Video>(), viewModel.musicVideos.value)
         assertEquals("network is down", viewModel.errorMessage.value)
@@ -109,7 +128,7 @@ class MusicViewModelTest {
     @Test
     fun `hidden video ids are filtered out of the music section`() = runTest {
         val videos = listOf(video("keep"), video("hide-me"))
-        val viewModel = buildViewModel(
+        val (viewModel, _) = buildViewModel(
             musicResult = AppResult.Success(videos),
             hiddenVideoIds = setOf("hide-me"),
         )
@@ -120,11 +139,45 @@ class MusicViewModelTest {
     @Test
     fun `hidden channel ids are filtered out of the music section`() = runTest {
         val videos = listOf(video("keep", channelId = "safe"), video("blocked", channelId = "blocked-channel"))
-        val viewModel = buildViewModel(
+        val (viewModel, _) = buildViewModel(
             musicResult = AppResult.Success(videos),
             hiddenChannelIds = setOf("blocked-channel"),
         )
 
         assertEquals(listOf(video("keep", channelId = "safe")), viewModel.musicVideos.value)
+    }
+
+    @Test
+    fun `isRefreshing starts false`() = runTest {
+        val (viewModel, _) = buildViewModel()
+
+        assertFalse(viewModel.isRefreshing.value)
+    }
+
+    @Test
+    fun `refresh re-fetches the feed and flips isRefreshing true then false around it`() = runTest {
+        val (viewModel, contentSource) = buildViewModel()
+        assertEquals(1, contentSource.fetchMusicCallCount)
+
+        viewModel.isRefreshing.test {
+            assertFalse(awaitItem())
+
+            viewModel.refresh()
+
+            assertTrue(awaitItem())
+            assertFalse(awaitItem())
+        }
+        assertEquals(2, contentSource.fetchMusicCallCount)
+    }
+
+    @Test
+    fun `refresh picks up content that changed since the initial load`() = runTest {
+        val (viewModel, contentSource) = buildViewModel(musicResult = AppResult.Success(listOf(video("stale"))))
+        assertEquals(listOf(video("stale")), viewModel.musicVideos.value)
+
+        contentSource.setMusicResult(AppResult.Success(listOf(video("fresh"))))
+        viewModel.refresh()
+
+        assertEquals(listOf(video("fresh")), viewModel.musicVideos.value)
     }
 }

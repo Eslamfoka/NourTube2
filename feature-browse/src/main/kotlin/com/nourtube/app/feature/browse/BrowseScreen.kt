@@ -3,8 +3,10 @@ package com.nourtube.app.feature.browse
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -20,8 +22,11 @@ import com.nourtube.app.core.ui.components.VideoCard
  * "Trending". Every row is a [VideoCard]; tapping it opens the video ([onVideoClick]), and either
  * long-pressing it or tapping its 3-dot button opens the shared video-options sheet
  * ([onVideoOptions] -- a no-op from the caller until Task 10 wires the global sheet, same as
- * [SearchScreen]'s).
+ * [SearchScreen]'s). Wrapped in a [PullToRefreshBox] (Round 6 Task 1) driven by
+ * [BrowseViewModel.isRefreshing]/[BrowseViewModel.refresh] -- pulling down re-fetches both
+ * sections from scratch.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowseScreen(
     viewModel: BrowseViewModel = hiltViewModel(),
@@ -31,21 +36,33 @@ fun BrowseScreen(
     val subscriptionsVideos by viewModel.subscriptionsVideos.collectAsStateWithLifecycle()
     val trendingVideos by viewModel.trendingVideos.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
 
-    LazyColumn {
-        val message = errorMessage
-        if (message != null) {
-            item {
-                Text(
-                    text = message,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(16.dp),
-                )
+    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
+        LazyColumn {
+            val message = errorMessage
+            if (message != null) {
+                item {
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
-        }
-        if (subscriptionsVideos.isNotEmpty()) {
-            item { SectionHeader("From your subscriptions") }
-            items(subscriptionsVideos) { video ->
+            if (subscriptionsVideos.isNotEmpty()) {
+                item { SectionHeader("From your subscriptions") }
+                items(subscriptionsVideos) { video ->
+                    VideoCard(
+                        video = video,
+                        onClick = { onVideoClick(video.id) },
+                        onLongPress = { onVideoOptions(video) },
+                        onOptionsClick = { onVideoOptions(video) },
+                    )
+                }
+            }
+            item { SectionHeader("Trending") }
+            items(trendingVideos) { video ->
                 VideoCard(
                     video = video,
                     onClick = { onVideoClick(video.id) },
@@ -53,15 +70,6 @@ fun BrowseScreen(
                     onOptionsClick = { onVideoOptions(video) },
                 )
             }
-        }
-        item { SectionHeader("Trending") }
-        items(trendingVideos) { video ->
-            VideoCard(
-                video = video,
-                onClick = { onVideoClick(video.id) },
-                onLongPress = { onVideoOptions(video) },
-                onOptionsClick = { onVideoOptions(video) },
-            )
         }
     }
 }
