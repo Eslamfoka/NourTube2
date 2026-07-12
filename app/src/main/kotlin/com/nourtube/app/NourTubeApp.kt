@@ -61,6 +61,7 @@ import com.nourtube.app.onboarding.OnboardingScreen
 import com.nourtube.app.player.PlayerScreen
 import com.nourtube.app.popup.EXTRA_POPUP_VIDEO_ID
 import com.nourtube.app.popup.PopupPlayerService
+import com.nourtube.app.popup.shouldRequestOverlayPermission
 import com.nourtube.app.record.ACTION_START_SCREEN_RECORD
 import com.nourtube.app.record.ACTION_STOP_SCREEN_RECORD
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
@@ -164,9 +165,17 @@ private fun NourTubeScaffold(
     // ACTION_MANAGE_OVERLAY_PERMISSION, so canDrawOverlays is re-checked on return instead) back to
     // whichever caller requested it.
     var pendingOverlayGrantedAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // True from the moment ACTION_MANAGE_OVERLAY_PERMISSION is launched until its result callback
+    // fires -- guards against a rapid repeat tap on the panel's "Popup" button (or the options
+    // sheet's "Start playing in a popup" entry) firing overlayPermissionLauncher.launch(...) twice
+    // back-to-back, which isn't guaranteed safe on ActivityResultLauncher. Same guard shape as
+    // isStartingScreenRecord below (the screen-capture consent launcher) and
+    // PlayerDownloadBridge.isDownloadingFullVideo -- see shouldRequestOverlayPermission's doc.
+    var isRequestingOverlayPermission by remember { mutableStateOf(false) }
     val overlayPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) {
+        isRequestingOverlayPermission = false
         val onGranted = pendingOverlayGrantedAction
         pendingOverlayGrantedAction = null
         if (onGranted != null) {
@@ -180,16 +189,22 @@ private fun NourTubeScaffold(
         }
     }
     fun requestOverlayPermission(onGranted: () -> Unit) {
-        if (Settings.canDrawOverlays(scaffoldContext)) {
-            onGranted()
-        } else {
-            pendingOverlayGrantedAction = onGranted
-            overlayPermissionLauncher.launch(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${scaffoldContext.packageName}")),
-            )
-            scaffoldCoroutineScope.launch {
-                snackbarHostState.showSnackbar("Allow NourTube to draw over other apps, then try Popup again")
+        val hasPermission = Settings.canDrawOverlays(scaffoldContext)
+        when {
+            hasPermission -> onGranted()
+            shouldRequestOverlayPermission(hasOverlayPermission = hasPermission, isRequestInFlight = isRequestingOverlayPermission) -> {
+                pendingOverlayGrantedAction = onGranted
+                isRequestingOverlayPermission = true
+                overlayPermissionLauncher.launch(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${scaffoldContext.packageName}")),
+                )
+                scaffoldCoroutineScope.launch {
+                    snackbarHostState.showSnackbar("Allow NourTube to draw over other apps, then try Popup again")
+                }
             }
+            // A request is already in flight from an earlier tap -- ignore this repeat tap rather
+            // than launching a second settings screen.
+            else -> Unit
         }
     }
 

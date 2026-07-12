@@ -29,6 +29,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -89,6 +90,11 @@ private const val POPUP_WIDTH_DP = 240
  * - [onDestroy] always removes the overlay view if one was added, so the system killing this
  *   service (or the user swiping away its foreground notification) never leaves a dangling,
  *   unremovable overlay window.
+ * - [observeConnectionLoss] watches the shared [PlayerConnection]'s [PlayerConnection.isConnected]
+ *   while the popup is showing, and tears down the same way Close does if the underlying
+ *   [PlaybackService] session dies out from under it (see that function's doc for the concrete
+ *   repro) -- otherwise the popup's [PlayerView] would keep referencing a dead `MediaController`
+ *   and freeze silently on its last frame instead of closing.
  */
 @AndroidEntryPoint
 class PopupPlayerService : Service() {
@@ -102,6 +108,13 @@ class PopupPlayerService : Service() {
     private var popupView: View? = null
     private var isShowingOrStarting = false
     private var expandVideoId: String? = null
+
+    /**
+     * Watches [PlayerConnection.isConnected] while the popup is showing -- see
+     * [observeConnectionLoss]'s doc for why this exists. Cancelled in [removeOverlay] alongside
+     * everything else the popup owns, so it can't outlive the window it was watching for.
+     */
+    private var connectionJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -205,8 +218,33 @@ class PopupPlayerService : Service() {
         try {
             wm.addView(root, params)
             popupView = root
+            observeConnectionLoss()
         } catch (e: Exception) {
             stopCleanly()
+        }
+    }
+
+    /**
+     * Reacts to the shared [PlayerConnection]'s underlying [PlaybackService] session dying while
+     * the popup is showing -- see [shouldTearDownOnSessionDisconnect]'s doc for the concrete repro
+     * (pause via the media notification, then swipe the app off Recents). Without this, the
+     * popup's already-attached `PlayerView` would keep referencing the old, now-dead
+     * `MediaController` and freeze silently on its last frame instead of closing itself the same
+     * clean way the Close button does.
+     *
+     * Started only once [showPopup] has actually added the overlay view (so the connection is
+     * already known-connected -- [showPopup] bails out via [stopCleanly] before this point if
+     * [PlayerConnection.player] is `null`), and cancelled in [removeOverlay] so it can't fire a
+     * second, redundant [stopCleanly] after the popup is already torn down another way (Close,
+     * Expand, or `onDestroy`).
+     */
+    private fun observeConnectionLoss() {
+        connectionJob = serviceScope.launch {
+            playerConnection.isConnected.collect { connected ->
+                if (shouldTearDownOnSessionDisconnect(isConnected = connected)) {
+                    stopCleanly()
+                }
+            }
         }
     }
 
@@ -299,6 +337,8 @@ class PopupPlayerService : Service() {
     }
 
     private fun removeOverlay() {
+        connectionJob?.cancel()
+        connectionJob = null
         popupView?.let { view -> runCatching { windowManager?.removeView(view) } }
         popupView = null
         windowManager = null

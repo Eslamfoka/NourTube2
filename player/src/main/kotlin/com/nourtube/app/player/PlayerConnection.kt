@@ -16,6 +16,22 @@ interface PlayerConnection {
     /** Whether the underlying player is currently playing. */
     val isPlaying: StateFlow<Boolean>
 
+    /**
+     * Whether this connection currently holds a live [androidx.media3.session.MediaController]
+     * connection to [PlaybackService]'s session -- `true` once [connect] establishes it, `false`
+     * before that and again if the underlying session is torn down out from under this connection
+     * (e.g. Media3's `MediaSessionService.onTaskRemoved()` default `pauseAllPlayersAndStopSelf()`
+     * when the app's task is swiped from Recents while nothing is playing -- see
+     * [MediaControllerPlayerConnection]'s `onDisconnected` listener doc).
+     *
+     * Exists for long-lived consumers that hold onto [player]'s reference directly instead of
+     * re-reading it on every access -- [com.nourtube.app.popup.PopupPlayerService] hands the
+     * `Player` straight to a `PlayerView` once at show time, so it needs an explicit signal to
+     * notice the session dying underneath it and tear itself down, rather than freezing silently
+     * on the last frame.
+     */
+    val isConnected: StateFlow<Boolean>
+
     /** The connected [Player] instance, or `null` until [connect] has completed. */
     val player: Player?
 

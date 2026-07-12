@@ -46,6 +46,9 @@ class MediaControllerPlayerConnection @Inject constructor(
     private val _isPlaying = MutableStateFlow(false)
     override val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
+    private val _isConnected = MutableStateFlow(false)
+    override val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+
     override val player: Player?
         get() = controller
 
@@ -59,10 +62,13 @@ class MediaControllerPlayerConnection @Inject constructor(
                 // MediaController forever: connect()'s early-return above only rebuilds when
                 // `controller == null`, so a subsequent connect() call would be a permanent no-op.
                 // Clearing the cache here lets the next connect() actually establish a fresh
-                // connection instead.
+                // connection instead. Also flips isConnected false so any long-lived consumer
+                // holding the old Player directly (see isConnected's doc -- PopupPlayerService)
+                // finds out the session died instead of freezing on it silently.
                 override fun onDisconnected(controller: MediaController) {
                     this@MediaControllerPlayerConnection.controller = null
                     _isPlaying.value = false
+                    _isConnected.value = false
                 }
             })
             .buildAsync()
@@ -73,6 +79,7 @@ class MediaControllerPlayerConnection @Inject constructor(
             }
         })
         controller = newController
+        _isConnected.value = true
     }
 
     override fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>) {

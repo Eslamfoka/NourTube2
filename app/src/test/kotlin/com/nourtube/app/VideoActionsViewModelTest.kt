@@ -187,6 +187,7 @@ class VideoActionsViewModelTest {
     /** Records every [playStream]/[connect] call -- backs the "background" option's tests. */
     private class FakePlayerConnection : PlayerConnection {
         override val isPlaying = MutableStateFlow(false)
+        override val isConnected = MutableStateFlow(false)
         override val player: Player? = null
         var connectCallCount = 0
         var playedUrl: String? = null

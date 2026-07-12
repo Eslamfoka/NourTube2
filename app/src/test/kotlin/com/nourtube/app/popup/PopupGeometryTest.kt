@@ -90,4 +90,18 @@ class PopupGeometryTest {
         assertFalse(shouldShowPopup(hasOverlayPermission = true, alreadyShowing = true))
         assertFalse(shouldShowPopup(hasOverlayPermission = false, alreadyShowing = true))
     }
+
+    @Test
+    fun `shouldRequestOverlayPermission is true only when missing and no request is already in flight`() {
+        assertTrue(shouldRequestOverlayPermission(hasOverlayPermission = false, isRequestInFlight = false))
+        assertFalse(shouldRequestOverlayPermission(hasOverlayPermission = true, isRequestInFlight = false))
+        assertFalse(shouldRequestOverlayPermission(hasOverlayPermission = false, isRequestInFlight = true))
+        assertFalse(shouldRequestOverlayPermission(hasOverlayPermission = true, isRequestInFlight = true))
+    }
+
+    @Test
+    fun `shouldTearDownOnSessionDisconnect mirrors the connected flag`() {
+        assertTrue(shouldTearDownOnSessionDisconnect(isConnected = false))
+        assertFalse(shouldTearDownOnSessionDisconnect(isConnected = true))
+    }
 }

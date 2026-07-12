@@ -92,6 +92,7 @@ class PlayerViewModelTest {
 
     private class FakePlayerConnection : PlayerConnection {
         override val isPlaying = MutableStateFlow(false)
+        override val isConnected = MutableStateFlow(false)
         override val player: Player? = null
         var connectCalled = false
         var playedUrl: String? = null
@@ -196,6 +197,7 @@ class PlayerViewModelTest {
     /** Simulates the real [PlayerConnection.connect] throwing, e.g. a MediaController session-connect failure. */
     private class ThrowingConnectPlayerConnection : PlayerConnection {
         override val isPlaying = MutableStateFlow(false)
+        override val isConnected = MutableStateFlow(false)
         override val player: Player? = null
 
         override suspend fun connect() {

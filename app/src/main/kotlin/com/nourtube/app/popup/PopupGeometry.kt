@@ -66,3 +66,38 @@ fun draggedPopupPosition(
  */
 fun shouldShowPopup(hasOverlayPermission: Boolean, alreadyShowing: Boolean): Boolean =
     hasOverlayPermission && !alreadyShowing
+
+/**
+ * Whether `NourTubeScaffold`'s `requestOverlayPermission` (in `NourTubeApp.kt`) should actually
+ * call `ActivityResultLauncher.launch(ACTION_MANAGE_OVERLAY_PERMISSION)`: only when the permission
+ * isn't already granted ([hasOverlayPermission]) and no request is already in flight from an
+ * earlier tap ([isRequestInFlight]) -- guards a rapid repeat tap on the player panel's "Popup"
+ * button (or the options sheet's "Start playing in a popup" entry) from firing `launch()` twice
+ * back-to-back, which isn't guaranteed safe on `ActivityResultLauncher`. Same guard-flag shape as
+ * `ScreenRecordService`'s `isStartingScreenRecord` (screen-capture consent launcher) and
+ * `PlayerDownloadBridge.isDownloadingFullVideo` (the "Download full video" button, commit
+ * `1eeb9a2`) -- both close the identical rapid-repeat-tap bug class for their own
+ * `ActivityResultLauncher`/enqueue call.
+ */
+fun shouldRequestOverlayPermission(hasOverlayPermission: Boolean, isRequestInFlight: Boolean): Boolean =
+    !hasOverlayPermission && !isRequestInFlight
+
+/**
+ * Whether [PopupPlayerService] should tear itself down (same clean path as its Close button)
+ * because the shared [com.nourtube.app.player.PlayerConnection]'s underlying [PlaybackService]
+ * session just died ([isConnected] went `false`) while the popup was showing.
+ *
+ * Reachable, not hypothetical: [PlaybackService] (`:player`'s `MediaSessionService`) doesn't
+ * override `onTaskRemoved()`, so Media3's default `pauseAllPlayersAndStopSelf()` applies if no
+ * session is playing when the app's task is swiped from Recents -- e.g. pause via
+ * `PlaybackService`'s own media notification (the popup's `PlayerView` has `useController =
+ * false`, so that's the only way to pause without hitting the popup's own Close button), then
+ * swipe the app off Recents. Without reacting to this, the popup's already-attached `PlayerView`
+ * keeps referencing the old, now-dead `MediaController` and freezes silently on its last frame.
+ *
+ * A trivial negation on its own, but extracted (rather than inlined as `!connected` at the call
+ * site) so the actual decision is unit-testable independent of [PopupPlayerService]'s
+ * `Service`/`WindowManager` framework glue, the same "extract the decision, compile-verify the
+ * glue" split [shouldShowPopup] follows.
+ */
+fun shouldTearDownOnSessionDisconnect(isConnected: Boolean): Boolean = !isConnected
