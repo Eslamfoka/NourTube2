@@ -6,6 +6,7 @@ import com.nourtube.app.library.api.LikedVideosRepository
 import com.nourtube.app.library.api.PlayerPrefsRepository
 import com.nourtube.app.library.api.PlaylistsRepository
 import com.nourtube.app.library.api.ProfileRepository
+import com.nourtube.app.library.api.SearchHistoryRepository
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.library.api.WatchLaterRepository
@@ -54,4 +55,8 @@ abstract class LibraryBindsModule {
     @Binds
     @Singleton
     abstract fun bindPlayerPrefsRepository(impl: PlayerPrefsRepositoryImpl): PlayerPrefsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSearchHistoryRepository(impl: SearchHistoryRepositoryImpl): SearchHistoryRepository
 }

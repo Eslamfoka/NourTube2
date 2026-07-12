@@ -13,12 +13,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +48,7 @@ fun SearchScreen(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val uiState by viewModel.results.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -93,6 +96,46 @@ fun SearchScreen(
                     ) {
                         Icon(Icons.Filled.Search, contentDescription = null)
                         Text(text = suggestion, modifier = Modifier.padding(start = 16.dp))
+                    }
+                }
+            }
+        } else if (uiState is SearchUiState.Idle && history.isNotEmpty()) {
+            // Recent-search rows: shown on the screen's initial/idle state (nothing searched yet,
+            // no live suggestions typed) so the user can re-run a past search without retyping it.
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Recent searches",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    TextButton(onClick = viewModel::clearHistory) {
+                        Text("Clear all")
+                    }
+                }
+                history.forEach { pastQuery ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                focusManager.clearFocus()
+                                viewModel.onHistoryClick(pastQuery)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.History, contentDescription = null)
+                        Text(
+                            text = pastQuery,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 16.dp),
+                        )
                     }
                 }
             }

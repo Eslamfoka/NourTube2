@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
+import com.nourtube.app.library.api.SearchHistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,6 +26,7 @@ sealed interface SearchUiState {
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val contentSource: ContentSource,
+    private val searchHistoryRepository: SearchHistoryRepository,
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
@@ -36,8 +38,19 @@ class SearchViewModel @Inject constructor(
     private val _suggestions = MutableStateFlow<List<String>>(emptyList())
     val suggestions: StateFlow<List<String>> = _suggestions.asStateFlow()
 
+    private val _history = MutableStateFlow<List<String>>(emptyList())
+
+    /** Recent searches, newest first -- see [SearchHistoryRepository]. [SearchScreen] shows these as rows while [results] is [SearchUiState.Idle] and [suggestions] is empty. */
+    val history: StateFlow<List<String>> = _history.asStateFlow()
+
     /** The in-flight [search] coroutine, if any -- cancelled when a newer search starts. */
     private var searchJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            searchHistoryRepository.history.collect { _history.value = it }
+        }
+    }
 
     /**
      * The in-flight debounce-then-fetch coroutine for live suggestions, if any -- cancelled on
@@ -82,6 +95,10 @@ class SearchViewModel @Inject constructor(
      * overwrite the result of a newer one (last-completed-wins race). Also cancels any pending
      * suggestions fetch and clears [suggestions] -- once a search is running, the suggestion list
      * underneath the field is no longer relevant.
+     *
+     * Records the trimmed query into [searchHistoryRepository] -- re-submitting a query already in
+     * [history] moves it to the front rather than duplicating it (see
+     * [SearchHistoryRepository.record]).
      */
     fun search() {
         suggestionsJob?.cancel()
@@ -94,6 +111,7 @@ class SearchViewModel @Inject constructor(
         }
         _results.value = SearchUiState.Loading
         searchJob = viewModelScope.launch {
+            searchHistoryRepository.record(trimmedQuery)
             _results.value = when (val result = contentSource.search(trimmedQuery)) {
                 is AppResult.Success -> SearchUiState.Success(result.value)
                 is AppResult.Failure -> SearchUiState.Error(result.error.message)
@@ -107,6 +125,16 @@ class SearchViewModel @Inject constructor(
         _query.value = suggestion
         _suggestions.value = emptyList()
         search()
+    }
+
+    /** Picks a recent-search row: identical to [onSuggestionClick] -- sets it as the query and runs [search]. */
+    fun onHistoryClick(query: String) = onSuggestionClick(query)
+
+    /** Clears every entry in [history] (the search screen's "Clear all" affordance). */
+    fun clearHistory() {
+        viewModelScope.launch {
+            searchHistoryRepository.clear()
+        }
     }
 
     private companion object {

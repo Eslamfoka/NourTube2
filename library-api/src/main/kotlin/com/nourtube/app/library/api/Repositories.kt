@@ -65,3 +65,9 @@ interface InboxStateRepository {
     val lastOpenedMillis: Flow<Long>           // 0 default
     suspend fun markOpened(nowMillis: Long)
 }
+
+interface SearchHistoryRepository {
+    val history: Flow<List<String>>            // newest-searched first, capped at 20
+    suspend fun record(query: String)          // re-searching an existing query moves it to the front instead of duplicating
+    suspend fun clear()
+}

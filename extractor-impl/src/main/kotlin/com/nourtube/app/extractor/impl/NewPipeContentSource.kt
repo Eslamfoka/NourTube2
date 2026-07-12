@@ -123,6 +123,12 @@ class NewPipeContentSource @Inject constructor(
      * rationale on [toVideo]'s handling of `item.name`: individual elements are treated as
      * possibly-null platform types and filtered out rather than trusted, even though
      * NewPipeExtractor's own implementation only ever populates non-null/non-blank strings today.
+     *
+     * Each suggestion is run through [decodeHtmlEntities] before being returned: YouTube's suggest
+     * endpoint HTML-entity-escapes non-Latin-script suggestion text (e.g. Arabic) inside its JSON
+     * response, and NewPipeExtractor passes that text through undecoded -- see [decodeHtmlEntities]'s
+     * KDoc for the full root-cause writeup and why this is the only NewPipe-sourced text field that
+     * needs it.
      */
     override suspend fun searchSuggestions(query: String): AppResult<List<String>> = withContext(Dispatchers.IO) {
         val trimmedQuery = query.trim()
@@ -132,7 +138,9 @@ class NewPipeContentSource @Inject constructor(
         try {
             val service = ServiceList.YouTube
             val suggestions = service.suggestionExtractor.suggestionList(trimmedQuery)
-            AppResult.Success(suggestions.filterNotNull().filter { it.isNotBlank() })
+            AppResult.Success(
+                suggestions.filterNotNull().filter { it.isNotBlank() }.map(::decodeHtmlEntities),
+            )
         } catch (e: IOException) {
             AppResult.Failure(AppError("Failed to fetch search suggestions for query=\"$trimmedQuery\"", e))
         } catch (e: ExtractionException) {
