@@ -56,3 +56,15 @@ fun isValidClipRange(startMs: Long, endMs: Long, durationMs: Long): Boolean {
     if (endMs > durationMs) return false
     return true
 }
+
+/**
+ * Whether [PlayerScreen]'s clip/segment `RangeSlider` + "Download segment" button overlay should
+ * be rendered. Round 6 Task 3: that overlay used to render unconditionally as soon as the video's
+ * duration was known (`durationMs > 0L` alone) -- permanently sitting over the seek bar and
+ * blocking normal seeking/watching (user complaint, screenshots 18/19). Requiring [showClipEditor]
+ * as well hides it by default; only the download chooser's "Download part" option sets
+ * [showClipEditor] to `true` ([DownloadChooserSheet] in `PlayerScreen.kt`), and the clip editor's
+ * own "X" close button sets it back to `false`.
+ */
+fun shouldShowClipEditor(showClipEditor: Boolean, durationMs: Long): Boolean =
+    showClipEditor && durationMs > 0L

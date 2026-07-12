@@ -3,6 +3,7 @@ package com.nourtube.app.player
 import android.view.SurfaceView
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.MusicNote
@@ -46,13 +49,17 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -206,6 +213,21 @@ fun PlayerScreen(
     // lives in :player (it needs no app-level data to exist), so its visibility never needs to
     // cross the :app boundary the way its rows' persisted values do.
     var showSettingsSheet by remember { mutableStateOf(false) }
+    // Round 6 Task 3: consolidates this screen's two separate "Download" icons -- the video
+    // overlay's own icon below and VideoInfoPanel's ActionRow icon -- into a single chooser
+    // ([DownloadChooserSheet]) offering "Full video" vs. "Download part", rather than each icon
+    // triggering a full-video download directly. Both icons stay wrapped in the exact same
+    // `LockedFeatureGate(isDownloadsUnlocked)` they always were, so reaching this chooser at all
+    // already implies downloads are unlocked -- the chooser itself needs no gate of its own.
+    var showDownloadChooser by remember { mutableStateOf(false) }
+    // Whether the clip/segment RangeSlider + "Download segment" button overlay is showing.
+    // Defaults to false -- this is the fix for the user complaint (screenshots 18/19): that
+    // overlay used to render unconditionally over the video as soon as the duration was known,
+    // permanently sitting on top of the seek bar and blocking normal seeking/watching. Only the
+    // download chooser's "Download part" option sets this true (see DownloadChooserSheet below);
+    // the clip editor's own "X" close button sets it back to false. See shouldShowClipEditor's
+    // doc (ClipTrimming.kt) for the combined visibility rule against `durationMs`.
+    var showClipEditor by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -402,12 +424,10 @@ fun PlayerScreen(
 
                                 LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
                                     IconButton(
-                                        onClick = {
-                                            coroutineScope.launch {
-                                                snackbarHostState.showSnackbar("Downloading full video…")
-                                            }
-                                            onDownloadFullVideo()
-                                        },
+                                        // Round 6 Task 3: opens the "Full video" / "Download part"
+                                        // chooser instead of downloading the full video directly --
+                                        // see showDownloadChooser's doc above.
+                                        onClick = { showDownloadChooser = true },
                                         // Guards against rapid repeat taps enqueueing more than one
                                         // WorkManager job, the same way the "Download segment" button
                                         // below is guarded by isExportingClip.
@@ -419,7 +439,7 @@ fun PlayerScreen(
                                                 strokeWidth = 2.dp,
                                             )
                                         } else {
-                                            Icon(Icons.Filled.Download, contentDescription = "Download full video")
+                                            Icon(Icons.Filled.Download, contentDescription = "Download")
                                         }
                                     }
                                 }
@@ -463,7 +483,12 @@ fun PlayerScreen(
                                 }
                             }
 
-                            if (durationMs > 0L) {
+                            // Round 6 Task 3: hidden by default -- only rendered once the download
+                            // chooser's "Download part" option sets showClipEditor true. See
+                            // shouldShowClipEditor's doc (ClipTrimming.kt) for why this used to be
+                            // just `durationMs > 0L` (permanently overlapping the seek bar) and
+                            // isn't anymore.
+                            if (shouldShowClipEditor(showClipEditor, durationMs)) {
                                 val startMs = clipRange.start.toLong()
                                 val endMs = clipRange.endInclusive.toLong()
 
@@ -475,10 +500,26 @@ fun PlayerScreen(
                                             .background(Color.Black.copy(alpha = 0.6f))
                                             .padding(16.dp),
                                     ) {
-                                        Text(
-                                            text = "${formatClipTimeLabel(startMs)} – ${formatClipTimeLabel(endMs)}",
-                                            color = Color.White,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "${formatClipTimeLabel(startMs)} – ${formatClipTimeLabel(endMs)}",
+                                                color = Color.White,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            // Dismisses the clip editor back to hidden -- normal
+                                            // seeking/watching is fully restored once this closes,
+                                            // the whole point of Round 6 Task 3.
+                                            IconButton(onClick = { showClipEditor = false }) {
+                                                Icon(
+                                                    Icons.Filled.Close,
+                                                    contentDescription = "Close clip editor",
+                                                    tint = Color.White,
+                                                )
+                                            }
+                                        }
                                         RangeSlider(
                                             value = clipRange,
                                             onValueChange = { clipRange = it },
@@ -518,7 +559,10 @@ fun PlayerScreen(
                             onToggleLike = onToggleLike,
                             isDownloadsUnlocked = isDownloadsUnlocked,
                             isDownloadingFullVideo = isDownloadingFullVideo,
-                            onDownloadFullVideo = onDownloadFullVideo,
+                            // Round 6 Task 3: this info-panel icon now opens the same download
+                            // chooser as the video overlay's own Download icon above, instead of
+                            // downloading the full video directly -- see showDownloadChooser's doc.
+                            onDownloadFullVideo = { showDownloadChooser = true },
                             onUpgradeClick = onUpgradeClick,
                             onShare = onShare,
                             isSubscribed = isSubscribed,
@@ -581,8 +625,74 @@ fun PlayerScreen(
                             onSelectHoldSpeed = onSelectHoldSpeed,
                         )
                     }
+
+                    if (showDownloadChooser) {
+                        DownloadChooserSheet(
+                            onDismissRequest = { showDownloadChooser = false },
+                            onSelectFullVideo = {
+                                showDownloadChooser = false
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar("Downloading full video…")
+                                }
+                                onDownloadFullVideo()
+                            },
+                            onSelectDownloadPart = {
+                                showDownloadChooser = false
+                                showClipEditor = true
+                            },
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The player's "Download" chooser (Round 6 Task 3), opened by [PlayerScreen]'s
+ * `showDownloadChooser` from either of its two Download icons -- the video overlay's own icon and
+ * [VideoInfoPanel]'s `ActionRow` icon -- both still wrapped in the same
+ * `LockedFeatureGate(isDownloadsUnlocked)` they always were, so reaching this sheet at all already
+ * implies downloads are unlocked; it needs no gate of its own.
+ *
+ * - **Full video** ([onSelectFullVideo]) reuses the existing gated full-video download path
+ *   unchanged (`PlayerScreen`'s `onDownloadFullVideo` -> `PlayerDownloadBridge`, wired in
+ *   `NourTubeApp.kt`'s player route) -- not duplicated here.
+ * - **Download part** ([onSelectDownloadPart]) doesn't download anything itself: it just reveals
+ *   the clip/segment `RangeSlider` + "Download segment" button overlay (`showClipEditor`) so the
+ *   user can pick a range first -- the actual clip export still goes through
+ *   [PlayerViewModel.downloadSegment] from that overlay's own button.
+ *
+ * Replaces that clip overlay's old always-visible presentation, which used to permanently overlap
+ * the seek bar and block normal seeking/watching (user complaint, screenshots 18/19) -- see
+ * `showClipEditor`'s doc in [PlayerScreen] and [shouldShowClipEditor]'s doc (`ClipTrimming.kt`).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DownloadChooserSheet(
+    onDismissRequest: () -> Unit,
+    onSelectFullVideo: () -> Unit,
+    onSelectDownloadPart: () -> Unit,
+    modifier: Modifier = Modifier,
+    sheetState: SheetState = rememberModalBottomSheetState(),
+) {
+    ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState, modifier = modifier) {
+        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+            Text(
+                text = "Download",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            ListItem(
+                headlineContent = { Text("Full video") },
+                leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
+                modifier = Modifier.clickable(onClick = onSelectFullVideo),
+            )
+            ListItem(
+                headlineContent = { Text("Download part") },
+                leadingContent = { Icon(Icons.Filled.ContentCut, contentDescription = null) },
+                modifier = Modifier.clickable(onClick = onSelectDownloadPart),
+            )
         }
     }
 }

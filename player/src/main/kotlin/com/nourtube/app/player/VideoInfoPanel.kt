@@ -228,7 +228,9 @@ private fun viewsAndAgeText(videoDetails: VideoDetails): String {
  * Like count chip (merged with the existing like toggle -- same [isLiked]/[onToggleLike] this
  * screen's top-end overlay button already uses, so both entry points stay in sync), a
  * non-interactive dislike icon (YouTube exposes no public dislike count to show a toggle/count
- * for), the existing gated "Download full video" action, and "Share".
+ * for), the gated "Download" action (Round 6 Task 3: opens `PlayerScreen`'s "Full
+ * video"/"Download part" chooser -- see `DownloadChooserSheet`'s doc -- rather than downloading
+ * directly, despite [onDownloadFullVideo]'s name), and "Share".
  */
 @Composable
 private fun ActionRow(
@@ -259,11 +261,15 @@ private fun ActionRow(
         Icon(Icons.Outlined.ThumbDown, contentDescription = "Dislike")
         Spacer(modifier = Modifier.width(16.dp))
         LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
+            // Round 6 Task 3: onDownloadFullVideo, despite its name (kept as-is -- see this
+            // param's own doc below), is wired by PlayerScreen to open the "Full video"/"Download
+            // part" chooser rather than downloading directly; "Download full video" as a
+            // contentDescription would now be misleading.
             IconButton(onClick = onDownloadFullVideo, enabled = !isDownloadingFullVideo) {
                 if (isDownloadingFullVideo) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Filled.Download, contentDescription = "Download full video")
+                    Icon(Icons.Filled.Download, contentDescription = "Download")
                 }
             }
         }

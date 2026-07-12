@@ -134,4 +134,30 @@ class ClipTrimmingTest {
     fun `accepts start at zero`() {
         assertTrue(isValidClipRange(startMs = 0L, endMs = 1_000L, durationMs = 10_000L))
     }
+
+    // ---- shouldShowClipEditor (Round 6 Task 3: the clip/segment RangeSlider + "Download
+    // segment" button used to render unconditionally over the video whenever the duration was
+    // known, permanently overlapping the seek bar and blocking normal seeking -- user complaint,
+    // screenshots 18/19. It's now hidden by default and only shown once the user explicitly picks
+    // "Download part" from the download chooser.) ----
+
+    @Test
+    fun `hidden when showClipEditor is false even once duration is known`() {
+        assertFalse(shouldShowClipEditor(showClipEditor = false, durationMs = 10_000L))
+    }
+
+    @Test
+    fun `hidden when duration is not yet known, even if showClipEditor was requested`() {
+        assertFalse(shouldShowClipEditor(showClipEditor = true, durationMs = 0L))
+    }
+
+    @Test
+    fun `hidden when duration is negative, even if showClipEditor was requested`() {
+        assertFalse(shouldShowClipEditor(showClipEditor = true, durationMs = -1L))
+    }
+
+    @Test
+    fun `shown once both showClipEditor is requested and duration is known`() {
+        assertTrue(shouldShowClipEditor(showClipEditor = true, durationMs = 10_000L))
+    }
 }
