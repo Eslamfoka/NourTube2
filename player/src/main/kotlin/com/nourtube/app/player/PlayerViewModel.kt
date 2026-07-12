@@ -223,6 +223,17 @@ class PlayerViewModel @Inject constructor(
                         // is actually still disabled: a black surface with audio playing, while the
                         // UI claims video mode.
                         _isMusicPlayerMode.value = playerConnection.isVideoTrackDisabled()
+                        // Same idea, same bug family, for playback speed (final-review Critical
+                        // finding): PlaybackParameters.speed is another player-level setting on
+                        // the singleton session player that outlives this ViewModel -- T9's
+                        // reset/sync pass covered volume and video-track-disabled but never
+                        // revisited speed, so a speed set via the T7 chip or a T8 hold-speed
+                        // gesture before backgrounding used to keep playing at that speed on
+                        // reattach while the top-bar chip and settings sheet both silently
+                        // reverted to claiming "1x" (the _controlsUiState default set above).
+                        // Syncing from the connection's actual speed here closes that gap the
+                        // same way _isMuted/_isMusicPlayerMode already do for their settings.
+                        _controlsUiState.value = _controlsUiState.value.copy(speed = playerConnection.getPlaybackSpeed())
                     } else {
                         playerConnection.playStream(defaultVariant.url, videoId, videoId, options.subtitles)
                         // Review finding 3 (Round 5 Task 8): MediaControllerPlayerConnection's real
@@ -250,6 +261,19 @@ class PlayerViewModel @Inject constructor(
                         // the reattach branch must leave the session's actual track state alone
                         // (it just synced isMusicPlayerMode from it instead).
                         playerConnection.setVideoTrackDisabled(false)
+                        // Same fix, same reason, for playback speed (final-review Critical
+                        // finding, the actual bug this review promoted from T9's deferred
+                        // "reattach chip desync" note): if the *previous* video left speed at,
+                        // say, 2x (via the T7 speed chip or a T8 hold-speed gesture), that setting
+                        // is still in effect on this singleton controller even though
+                        // _controlsUiState above already defaults speed to 1f for this new
+                        // instance -- without this reset, a fresh video would silently *start
+                        // playing at 2x* while both the top-bar speed chip and the settings sheet
+                        // show "1x". Unlike the reattach branch above (which only syncs the UI
+                        // from the session's actual speed), a fresh open must also change the
+                        // session's actual speed, exactly mirroring setVolume(1f)/
+                        // setVideoTrackDisabled(false) immediately above.
+                        playerConnection.setPlaybackSpeed(1f)
                     }
                     _uiState.value = PlayerUiState.Ready
                 }

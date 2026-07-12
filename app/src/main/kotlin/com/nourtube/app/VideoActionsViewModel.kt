@@ -306,6 +306,20 @@ class VideoActionsViewModel @Inject constructor(
      * (snackbar / `onReady`) on failure -- a connect failure or [AppResult.Failure] both surface a
      * "Couldn't start playback" snackbar from here directly (the one message both callers want on
      * failure) and return `false`.
+     *
+     * **Reattach guard (final-review Important finding 1):** mirrors
+     * [com.nourtube.app.player.PlayerViewModel.init]'s reattach check -- if [playerConnection]
+     * already has [video] loaded and live (not idle/ended), this skips [PlayerConnection.playStream]
+     * entirely rather than re-resolving the stream and restarting it from position 0 via
+     * `setMediaItem`. This is the identical bug class Round 5 Task 9 fixed at the Player-screen
+     * call site (`PlayerViewModel.init`), just left open here until now: the same video can appear
+     * in a list the user is browsing (recently watched, subscriptions, a related-videos row) while
+     * already playing elsewhere (started via a prior Background/Popup tap, or the Player screen
+     * itself), and tapping "Start playing in the background"/"Start playing in a popup" for it
+     * used to blow that away every time. On a true reattach, [PlayerConnection.play] is called
+     * only if the session isn't already playing -- resuming a paused video without touching the
+     * media item, the same "adopt the existing state, don't restart" idea `switchVariant`/
+     * `PlayerViewModel.init`'s own reattach branch already use elsewhere.
      */
     private suspend fun startPlaybackViaConnection(video: Video): Boolean {
         try {
@@ -315,6 +329,10 @@ class VideoActionsViewModel @Inject constructor(
         } catch (e: Exception) {
             _events.emit(VideoActionEvent.ShowSnackbar("Couldn't start playback"))
             return false
+        }
+        if (playerConnection.currentMediaId() == video.id && !playerConnection.isIdleOrEnded()) {
+            if (!playerConnection.isPlaying.value) playerConnection.play()
+            return true
         }
         return when (val result = streamResolver.resolveOptions(video.id)) {
             is AppResult.Success -> {

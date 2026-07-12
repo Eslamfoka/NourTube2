@@ -77,6 +77,16 @@ private const val POPUP_WIDTH_DP = 240
  *   service's own class doc -- and relaunches [MainActivity] with [EXTRA_EXPAND_VIDEO_ID] set, which
  *   navigates straight to that video's player route (see `MainActivity.pendingExpandVideoId`).
  *
+ * **Music player mode (final-review Important finding 2):** [showPopup] always re-enables the
+ * video track ([PlayerConnection.setVideoTrackDisabled]`(false)`) before attaching the
+ * [PlayerView]. Without this, opening the popup while Task 9's Music player mode is active would
+ * attach a [PlayerView] to a session with the video track deliberately disabled -- rendering a
+ * blank/black overlay with no explanation, unlike the main Player screen, which swaps in
+ * `MusicPlayerCard` (artwork + title) for exactly this state. This service has no such
+ * artwork-card fallback to draw instead, so the simplest robust fix -- and the documented,
+ * deliberate choice here -- is: **entering popup always exits Music player mode.** Audio keeps
+ * playing throughout either way; only the video-track setting changes.
+ *
  * Robustness:
  * - Double-start guard: [isShowingOrStarting] is set synchronously in [onStartCommand], *before*
  *   the suspending `connect()`/`showPopup()` work runs -- closing a race a synchronous-only guard
@@ -173,6 +183,14 @@ class PopupPlayerService : Service() {
             stopCleanly()
             return
         }
+
+        // Final-review fix (Important finding 2): re-enable the video track before attaching the
+        // PlayerView -- see the class doc's "Music player mode" paragraph for why. Without this,
+        // if Music player mode (Task 9's setVideoTrackDisabled) was left on from the main Player
+        // screen, this PlayerView would attach to a session with no video track selected and
+        // render a blank/black surface with no explanation (audio would still be audible, but
+        // there'd be nothing on screen to say why).
+        playerConnection.setVideoTrackDisabled(false)
 
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         windowManager = wm

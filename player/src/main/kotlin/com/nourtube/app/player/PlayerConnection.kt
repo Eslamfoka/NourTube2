@@ -59,7 +59,12 @@ interface PlayerConnection {
      */
     fun switchVariant(streamUrl: String, subtitles: List<SubtitleTrack> = emptyList())
 
-    /** Sets the playback speed (e.g. `1f` = normal, `1.5f` = 1.5x). */
+    /**
+     * Sets the playback speed (e.g. `1f` = normal, `1.5f` = 1.5x). Like [setVolume]/
+     * [setVideoTrackDisabled], this is a *player-level* [Player.getPlaybackParameters] setting on
+     * the singleton session player -- see [getPlaybackSpeed]'s doc for the reset-on-fresh-open/
+     * sync-on-reattach handling [PlayerViewModel.init] gives it.
+     */
     fun setPlaybackSpeed(speed: Float)
 
     /**
@@ -70,6 +75,17 @@ interface PlayerConnection {
 
     /** Pauses playback. */
     fun pause()
+
+    /**
+     * Resumes playback if paused -- the counterpart to [pause]. Exists for
+     * [com.nourtube.app.VideoActionsViewModel]'s reattach path (this review's Important finding
+     * 1): when the options sheet's "Start playing in the background"/"Start playing in a popup"
+     * entries are tapped for a video that's already loaded on the connected session (see
+     * [currentMediaId]/[isIdleOrEnded]), skipping [playStream] avoids restarting it from zero, but
+     * a *paused* video still needs to actually resume -- this does that without touching the media
+     * item at all, unlike [playStream].
+     */
+    fun play()
 
     /**
      * Loops the current video ([Player.REPEAT_MODE_ONE]) when [enabled], otherwise turns repeat off
@@ -84,8 +100,18 @@ interface PlayerConnection {
 
     /**
      * Sets player volume directly (`0f` = muted, `1f` = full) -- backs the settings sheet's "Sound"
-     * toggle. Session-only: unlike [setPlaybackSpeed]'s persisted-elsewhere counterpart, nothing
-     * remembers this across a fresh [PlayerViewModel]/video.
+     * toggle. A *player-level* [Player.getTrackSelectionParameters]-adjacent setting on the
+     * singleton session player, same category as [setPlaybackSpeed]/[setVideoTrackDisabled]: it
+     * persists across [playStream]'s `setMediaItem` and across a [PlayerViewModel] being
+     * destroyed/recreated, which is why [PlayerViewModel.init] resets it to `1f` on every fresh
+     * video open and syncs [PlayerViewModel.isMuted] from [getVolume] on a reattach, instead of
+     * either leaking across videos or being silently "remembered" by anything outside this one
+     * mechanism.
+     *
+     * **Correction (this review):** an earlier version of this doc claimed [setPlaybackSpeed] had
+     * a "persisted-elsewhere counterpart" that made this comparatively session-only -- that was
+     * never true; nothing reset speed either, until this review's Critical finding fixed it to
+     * match this method's own reset-on-fresh-open/sync-on-reattach handling exactly.
      */
     fun setVolume(volume: Float)
 
@@ -154,4 +180,22 @@ interface PlayerConnection {
      * re-review, remaining Important finding.
      */
     fun isVideoTrackDisabled(): Boolean
+
+    /**
+     * The player's current playback speed multiplier (e.g. `1f` = normal, `2f` = 2x), the
+     * counterpart getter to [setPlaybackSpeed] -- same role [getVolume] plays for [setVolume].
+     * Like volume and video-track-disabled, playback speed is a *player-level*
+     * [Player.getPlaybackParameters] setting on the singleton session player: it persists across
+     * [playStream]'s `setMediaItem` and across a [PlayerViewModel] being destroyed/recreated, so
+     * it needs the exact same sync-on-reattach / reset-on-fresh-open handling [getVolume]/
+     * [isVideoTrackDisabled] get -- this review's Critical finding: speed was the one player-level
+     * singleton setting T9's reset/sync pass never got around to. Lets [PlayerViewModel.init]'s
+     * reattach path sync [PlayerControlsUiState.speed] from whatever the *already-connected*
+     * session's actual speed is (e.g. 2x set via the T7 speed chip, or a T8 hold-speed gesture,
+     * before backgrounding), instead of assuming `1f`.
+     *
+     * Default `1f` when not connected, matching [Player.getPlaybackParameters]'s own default
+     * speed.
+     */
+    fun getPlaybackSpeed(): Float
 }

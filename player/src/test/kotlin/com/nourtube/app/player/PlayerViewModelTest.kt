@@ -104,12 +104,14 @@ class PlayerViewModelTest {
         var switchedSubtitles: List<SubtitleTrack> = emptyList()
         var switchVariantCallCount = 0
         var playbackSpeed: Float? = null
+        var setPlaybackSpeedCallCount = 0
         var selectSubtitleCallCount = 0
         var selectedLanguageCode: String? = null
         var repeatModeEnabled: Boolean? = null
         var repeatModeCallCount = 0
         var volume: Float? = null
         var pauseCallCount = 0
+        var playCallCount = 0
 
         /**
          * Doubles as both [setVideoTrackDisabled]'s recorded value and [isVideoTrackDisabled]'s
@@ -160,6 +162,7 @@ class PlayerViewModelTest {
 
         override fun setPlaybackSpeed(speed: Float) {
             playbackSpeed = speed
+            setPlaybackSpeedCallCount++
         }
 
         override fun selectSubtitle(languageCode: String?) {
@@ -169,6 +172,10 @@ class PlayerViewModelTest {
 
         override fun pause() {
             pauseCallCount++
+        }
+
+        override fun play() {
+            playCallCount++
         }
 
         override fun setRepeatMode(enabled: Boolean) {
@@ -192,6 +199,8 @@ class PlayerViewModelTest {
         override fun getVolume(): Float = volume ?: 1f
 
         override fun isVideoTrackDisabled(): Boolean = videoTrackDisabled ?: false
+
+        override fun getPlaybackSpeed(): Float = playbackSpeed ?: 1f
     }
 
     /** Simulates the real [PlayerConnection.connect] throwing, e.g. a MediaController session-connect failure. */
@@ -209,6 +218,7 @@ class PlayerViewModelTest {
         override fun setPlaybackSpeed(speed: Float) = Unit
         override fun selectSubtitle(languageCode: String?) = Unit
         override fun pause() = Unit
+        override fun play() = Unit
         override fun setRepeatMode(enabled: Boolean) = Unit
         override fun setVolume(volume: Float) = Unit
         override fun setVideoTrackDisabled(disabled: Boolean) = Unit
@@ -216,6 +226,7 @@ class PlayerViewModelTest {
         override fun isIdleOrEnded(): Boolean = true
         override fun getVolume(): Float = 1f
         override fun isVideoTrackDisabled(): Boolean = false
+        override fun getPlaybackSpeed(): Float = 1f
     }
 
     private class FakeFeatureGate(private val unlocked: Boolean) : FeatureGate {
@@ -736,6 +747,75 @@ class PlayerViewModelTest {
 
         assertEquals(false, playerConnection.videoTrackDisabled)
         assertFalse(viewModel.isMusicPlayerMode.value)
+    }
+
+    // ---- Playback speed leak across reattach/fresh-open (final-review Critical finding) ----
+    //
+    // setPlaybackSpeed is the same kind of player-level, singleton-controller-persisted setting
+    // setVolume/setVideoTrackDisabled are -- a speed set on one video (via the T7 speed chip or a
+    // T8 hold-speed gesture) leaks onto the next open/reattach unless init explicitly syncs
+    // (reattach) or resets (fresh) it, exactly like the isMuted/getVolume and
+    // isMusicPlayerMode/isVideoTrackDisabled patterns above. T9's reset/sync pass covered volume
+    // and video-track-disabled but never revisited speed -- this is that fix.
+
+    @Test
+    fun `init resets the connection's playback speed to 1f on a fresh open`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            // Simulates 2x speed left in effect by a previous video's ViewModel (T7 speed chip or
+            // T8 hold-speed gesture), still in effect on the singleton controller -- the exact
+            // analogue of the stale-volume/stale-video-track bugs setVolume(1f)/
+            // setVideoTrackDisabled(false) on this same fresh path already fix.
+            playbackSpeed = 2f
+        }
+
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertEquals(1f, playerConnection.playbackSpeed)
+        assertEquals(1f, viewModel.controlsUiState.value.speed)
+    }
+
+    @Test
+    fun `init syncs controlsUiState speed from the connection on reattach instead of assuming 1x`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "big-buck-bunny"
+            stubIsIdleOrEnded = false
+            // Simulates 2x speed set via the T7 speed chip before backgrounding, still in effect
+            // on the singleton controller -- must be reflected in the new ViewModel's
+            // controlsUiState rather than defaulting to the construction-time 1f every
+            // PlayerControlsUiState starts at.
+            playbackSpeed = 2f
+        }
+
+        val viewModel = newViewModel(
+            videoId = "big-buck-bunny",
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertEquals(2f, viewModel.controlsUiState.value.speed)
+        // A sync, not a fresh call -- the reattach branch must only read the existing speed, not
+        // reissue setPlaybackSpeed (which would be indistinguishable from a real reset here).
+        assertEquals(0, playerConnection.setPlaybackSpeedCallCount)
+    }
+
+    @Test
+    fun `init syncs controlsUiState speed to 1x on reattach when the connection is already at normal speed`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "big-buck-bunny"
+            stubIsIdleOrEnded = false
+            playbackSpeed = 1f
+        }
+
+        val viewModel = newViewModel(
+            videoId = "big-buck-bunny",
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertEquals(1f, viewModel.controlsUiState.value.speed)
     }
 
     // ---- toggleMute ----

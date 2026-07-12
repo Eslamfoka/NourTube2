@@ -194,6 +194,24 @@ class VideoActionsViewModelTest {
         var playedVideoId: String? = null
         var playedTitle: String? = null
         var playedSubtitles: List<SubtitleTrack> = emptyList()
+        var playCallCount = 0
+
+        /**
+         * Simulates whatever the connected session already has loaded, independent of anything
+         * this fake's own [playStream] records -- mirrors `PlayerViewModelTest.FakePlayerConnection`'s
+         * identical field/reasoning: the real connection's controller is a `@Singleton` that can
+         * already be playing something *before* [startPlaybackViaConnection] is even called (e.g.
+         * this same video already started via a previous "background"/"popup" tap, or via the
+         * Player screen itself). `null` (the default) matches a fresh/never-played session.
+         */
+        var stubCurrentMediaId: String? = null
+
+        /**
+         * Simulates [Player.STATE_IDLE]/[Player.STATE_ENDED] on the connected session -- `true`
+         * (the default) matches a fresh/never-played session. Set to `false` to simulate "already
+         * playing or paused mid-video" for reattach tests.
+         */
+        var stubIsIdleOrEnded: Boolean = true
 
         override suspend fun connect() {
             connectCallCount++
@@ -210,13 +228,17 @@ class VideoActionsViewModelTest {
         override fun setPlaybackSpeed(speed: Float) = Unit
         override fun selectSubtitle(languageCode: String?) = Unit
         override fun pause() = Unit
+        override fun play() {
+            playCallCount++
+        }
         override fun setRepeatMode(enabled: Boolean) = Unit
         override fun setVolume(volume: Float) = Unit
         override fun setVideoTrackDisabled(disabled: Boolean) = Unit
-        override fun currentMediaId(): String? = playedVideoId
-        override fun isIdleOrEnded(): Boolean = playedVideoId == null
+        override fun currentMediaId(): String? = stubCurrentMediaId
+        override fun isIdleOrEnded(): Boolean = stubIsIdleOrEnded
         override fun getVolume(): Float = 1f
         override fun isVideoTrackDisabled(): Boolean = false
+        override fun getPlaybackSpeed(): Float = 1f
     }
 
     /** [resolveOptions] returns whatever [result] is given, recording the [videoId] it was asked for. */
@@ -506,6 +528,69 @@ class VideoActionsViewModelTest {
         assertEquals(listOf(target), watchHistoryRepository.recordCalls.map { it.first })
     }
 
+    // ---- background/popup reattach guard (final-review Important finding 1) ----
+    //
+    // Mirrors PlayerViewModel.init's reattach check (Round 5 Task 9's Critical fix): tapping
+    // "Start playing in the background"/"Start playing in a popup" for a video that's already
+    // loaded and live on the shared session (e.g. it also appears in a list being browsed while
+    // playing elsewhere) must not re-resolve the stream and restart it from position 0 via
+    // playStream's setMediaItem -- it should just make sure playback is actually running.
+
+    @Test
+    fun `background skips playStream and resumes playback when the connection already has this video active`() = runTest {
+        val target = video(id = "v60")
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "v60"
+            stubIsIdleOrEnded = false
+            isPlaying.value = false
+        }
+        val viewModel = newViewModel(playerConnection = playerConnection)
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("background")
+            assertEquals(VideoActionEvent.ShowSnackbar("Playing in background"), awaitItem())
+        }
+        assertNull(playerConnection.playedUrl)
+        assertEquals(1, playerConnection.playCallCount)
+        // History is still recorded -- WatchHistoryRepository.record moves an existing entry to
+        // the front, so re-recording an already-playing video is harmless, not a bug.
+        assertEquals(listOf(target), watchHistoryRepository.recordCalls.map { it.first })
+    }
+
+    @Test
+    fun `background does not call play again when the connection's video is already playing`() = runTest {
+        val target = video(id = "v61")
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "v61"
+            stubIsIdleOrEnded = false
+            isPlaying.value = true
+        }
+        val viewModel = newViewModel(playerConnection = playerConnection)
+        viewModel.open(target)
+
+        viewModel.onOption("background")
+
+        assertNull(playerConnection.playedUrl)
+        assertEquals(0, playerConnection.playCallCount)
+    }
+
+    @Test
+    fun `background still calls playStream when the connection holds a different video`() = runTest {
+        val target = video(id = "v62")
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "some-other-video"
+            stubIsIdleOrEnded = false
+        }
+        val viewModel = newViewModel(playerConnection = playerConnection)
+        viewModel.open(target)
+
+        viewModel.onOption("background")
+
+        assertEquals("v62", playerConnection.playedVideoId)
+        assertEquals(0, playerConnection.playCallCount)
+    }
+
     @Test
     fun `background emits RequirePaywall and neither records history nor starts playback when the gate is locked`() = runTest {
         featureGate.unlockedState.value = false
@@ -585,6 +670,25 @@ class VideoActionsViewModelTest {
         assertEquals("https://example.com/video-720p.mp4", playerConnection.playedUrl)
         assertEquals(target.id, playerConnection.playedVideoId)
         assertEquals(1, onReadyCallCount)
+    }
+
+    @Test
+    fun `startPopupPlayback skips playStream and resumes playback when the connection already has this video active`() = runTest {
+        val target = video(id = "v63")
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "v63"
+            stubIsIdleOrEnded = false
+            isPlaying.value = false
+        }
+        val viewModel = newViewModel(playerConnection = playerConnection)
+        var onReadyCallCount = 0
+
+        viewModel.startPopupPlayback(target) { onReadyCallCount++ }
+
+        assertNull(playerConnection.playedUrl)
+        assertEquals(1, playerConnection.playCallCount)
+        assertEquals(1, onReadyCallCount)
+        assertEquals(listOf(target), watchHistoryRepository.recordCalls.map { it.first })
     }
 
     @Test

@@ -143,6 +143,10 @@ class MediaControllerPlayerConnection @Inject constructor(
         controller?.pause()
     }
 
+    override fun play() {
+        controller?.play()
+    }
+
     override fun setRepeatMode(enabled: Boolean) {
         controller?.repeatMode = if (enabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
@@ -171,6 +175,8 @@ class MediaControllerPlayerConnection @Inject constructor(
         val activeController = controller ?: return false
         return activeController.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
     }
+
+    override fun getPlaybackSpeed(): Float = controller?.playbackParameters?.speed ?: 1f
 
     private fun buildMediaItem(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>): MediaItem {
         val builder = MediaItem.Builder()
