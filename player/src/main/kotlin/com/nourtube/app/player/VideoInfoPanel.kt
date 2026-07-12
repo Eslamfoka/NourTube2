@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -467,16 +468,42 @@ private fun CommentRow(comment: CommentItem, modifier: Modifier = Modifier) {
  * navigation" every other entry point into the player already gets via
  * `com.nourtube.app.VideoActionsViewModel.recordAndPlay`. The 3-dot button invokes [onVideoOptions]
  * with the same [Video], which callers wire to that identical global per-video options sheet.
+ *
+ * The header also carries Round 5 Task 10's GreenTuber-style "Auto-queue" switch ([autoQueueEnabled]/
+ * [onToggleAutoQueue]) -- matching the reference UI's own "Selections by track / Auto-queue" row,
+ * which likewise sits directly on the related-videos header rather than in the settings sheet. When
+ * on and playback ends with the user's play queue empty, the player auto-advances to the top
+ * related video instead of just stopping; see `com.nourtube.app.PlayerLibraryBridge.advanceToNext`'s
+ * doc for the full precedence rule against the explicit play queue. It's placed here, gated behind
+ * this same `relatedVideos.isNotEmpty()` check [PlayerScreen] already applies before rendering this
+ * whole section, rather than always-visible somewhere else on the panel: the toggle only ever has
+ * an effect when a related-videos list actually exists to advance into, so hiding it whenever that
+ * list is empty (still loading, or a video NewPipeExtractor returned none for) keeps it from
+ * promising a behavior that can't fire yet.
  */
 @Composable
 fun RelatedVideosSection(
     relatedVideos: List<Video>,
     onVideoClick: (Video) -> Unit,
     onVideoOptions: (Video) -> Unit,
+    autoQueueEnabled: Boolean,
+    onToggleAutoQueue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(16.dp)) {
-        Text(text = "Related videos", style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Related videos",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(text = "Auto-queue", style = MaterialTheme.typography.labelLarge)
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(checked = autoQueueEnabled, onCheckedChange = { onToggleAutoQueue() })
+        }
         Spacer(modifier = Modifier.height(8.dp))
         relatedVideos.forEach { video ->
             RelatedVideoRow(

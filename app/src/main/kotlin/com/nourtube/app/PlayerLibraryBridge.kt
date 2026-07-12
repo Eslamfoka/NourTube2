@@ -125,6 +125,16 @@ class PlayerLibraryBridge @Inject constructor(
         .map { it.holdSpeed.toHoldSpeedOption() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, HoldSpeedOption.X3)
 
+    /**
+     * Backs the "Auto-queue" switch on the player info panel's related-videos header (Round 5 Task
+     * 10) -- same [PlayerPrefsRepository]-backed mapping shape as [resizeMode]/[repeatEnabled]/etc.
+     * above. Read directly (`.value`) by [advanceToNext] below rather than collected as a
+     * `StateFlow` param the way it's exposed to the UI, since that call site isn't composable.
+     */
+    val autoQueueEnabled: StateFlow<Boolean> = playerPrefsRepository.prefs
+        .map { it.autoQueueEnabled }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     /** Persists the "Screen" row's tap-to-cycle selection. */
     fun onSelectResizeMode(mode: ResizeMode) {
         viewModelScope.launch { playerPrefsRepository.update { it.copy(resizeMode = mode.toPlayerResizeMode()) } }
@@ -152,6 +162,11 @@ class PlayerLibraryBridge @Inject constructor(
     /** Persists the "Speed when holding" row's menu selection. */
     fun onSelectHoldSpeed(option: HoldSpeedOption) {
         viewModelScope.launch { playerPrefsRepository.update { it.copy(holdSpeed = option.toHoldSpeed()) } }
+    }
+
+    /** Persists the "Auto-queue" row's toggle (Round 5 Task 10). */
+    fun toggleAutoQueue() {
+        viewModelScope.launch { playerPrefsRepository.update { it.copy(autoQueueEnabled = !it.autoQueueEnabled) } }
     }
 
     /**
@@ -246,15 +261,41 @@ class PlayerLibraryBridge @Inject constructor(
     }
 
     /**
-     * Advances to the next queued video (if any) once the current one finishes playing --
-     * called from the player route's `onPlaybackEnded` (itself driven by
-     * [com.nourtube.app.player.PlaybackEndedGuard]). Records the video into watch history with
-     * its full, already-known metadata -- mirroring [VideoActionsViewModel.recordAndPlay], the
-     * only other path that records history from a complete [Video] rather than [onVideoOpened]'s
-     * id-only fallback (the queued [Video] came from the options sheet's "Enqueue" action, which
-     * always has the real metadata in hand) -- then invokes [navigateToNext] with it so the
-     * caller can navigate, replacing the current player back-stack entry so "back" from the
-     * auto-advanced video doesn't return to the one that just ended.
+     * Advances to the next video once the current one finishes playing -- called from the player
+     * route's `onPlaybackEnded` (itself driven by [com.nourtube.app.player.PlaybackEndedGuard]).
+     * The user's explicit [PlayQueue] always takes precedence: if it holds a video, that one is
+     * used exactly as this function always worked, and [relatedVideos]/[autoQueueEnabled] are
+     * never even consulted. Only when the queue is *empty* does Round 5 Task 10's GreenTuber-style
+     * "Auto-queue" toggle kick in: if [autoQueueEnabled] is on, this falls through to
+     * [relatedVideos], advancing to the first entry that isn't the video which just finished
+     * (avoiding an immediate self-loop -- a video's own related list not infrequently surfaces
+     * itself) -- or no-ops if every related video is filtered out, the list is empty, or the
+     * toggle is off. Either way, the chosen video is recorded into watch history with its full,
+     * already-known metadata -- mirroring [VideoActionsViewModel.recordAndPlay], the only other
+     * path that records history from a complete [Video] rather than [onVideoOpened]'s id-only
+     * fallback (both the queued [Video] from the options sheet's "Enqueue" action and a related
+     * [Video] from [com.nourtube.app.core.model.VideoDetails.relatedVideos] always have real
+     * metadata in hand) -- then invokes [navigateToNext] with it so the caller can navigate,
+     * replacing the current player back-stack entry so "back" from the auto-advanced video
+     * doesn't return to the one that just ended.
+     *
+     * [relatedVideos] is passed in by the caller (NourTubeApp.kt's player route) rather than this
+     * ViewModel reaching into `PlayerDetailsViewModel.details` itself: both ViewModels are
+     * independently scoped to the same `player/{videoId}` back-stack entry already (see
+     * `PlayerDetailsViewModel`'s own class doc for why it likewise doesn't coordinate with this
+     * bridge for its watch-history write), and the one call site that wires `onPlaybackEnded`
+     * already holds both values in scope. Giving this bridge a direct dependency on
+     * `PlayerDetailsViewModel` -- or inventing some third shared holder -- would be strictly more
+     * machinery than the caller just passing the list straight through, the same reasoning
+     * `PlayerDetailsViewModel` itself already documents for not coordinating with this class.
+     *
+     * Deliberately does **not** filter [relatedVideos] against
+     * `com.nourtube.app.library.api.HiddenContentRepository`: unlike [PlayQueue.items] (already an
+     * in-memory `StateFlow`, safe to peek synchronously), `HiddenContentRepository.hiddenVideoIds`
+     * is a suspending, DataStore-backed `Flow` -- consulting it here would add a real suspension
+     * point (and a dependency this bridge doesn't otherwise need) to the hot `STATE_ENDED` decision
+     * path for what's otherwise a nice-to-have filter. Left as a known, documented gap rather than
+     * paying that cost; a hidden video can still surface as an auto-queued "up next" pick.
      *
      * Fixes the Round-5 Task-3 review's Important finding: this used to run as
      * `PlayQueue.popNext()` (synchronous) followed by a suspending `record()` call inside the
@@ -269,20 +310,26 @@ class PlayerLibraryBridge @Inject constructor(
      * `viewModelScope` is cancelled by the very same back-press). The write itself runs inside
      * `withContext(NonCancellable)`, so once started it always finishes -- mirroring
      * `PlaylistDetailViewModel.delete`'s fix for the same class of race -- guaranteeing the video
-     * is never left half-recorded. [PlayQueue.remove] and [navigateToNext] only run afterwards if
-     * this coroutine is still active; if the user's back-press cancelled it while the write was
-     * in flight, both are skipped and the video is left exactly where it was -- still the head of
-     * the queue, never removed, never navigated to. Since those two steps run back-to-back with
-     * no suspension in between, a concurrent back-press can't land between them either.
+     * is never left half-recorded. [PlayQueue.remove] (only when the pick came from the queue) and
+     * [navigateToNext] only run afterwards if this coroutine is still active; if the user's
+     * back-press cancelled it while the write was in flight, both are skipped and, for a queued
+     * pick, the video is left exactly where it was -- still the head of the queue, never removed,
+     * never navigated to (an auto-queued pick, having never been queued, simply isn't navigated to
+     * -- there's nothing else to leave untouched). Since those two steps run back-to-back with no
+     * suspension in between, a concurrent back-press can't land between them either.
      */
-    fun advanceToNext(navigateToNext: (Video) -> Unit) {
-        val next = playQueue.items.value.firstOrNull() ?: return
+    fun advanceToNext(relatedVideos: List<Video> = emptyList(), navigateToNext: (Video) -> Unit) {
+        val queuedNext = playQueue.items.value.firstOrNull()
+        val next = queuedNext
+            ?: relatedVideos.takeIf { autoQueueEnabled.value }
+                ?.firstOrNull { it.id != _currentVideo.value?.id }
+            ?: return
         viewModelScope.launch {
             withContext(NonCancellable) {
                 watchHistoryRepository.record(next, System.currentTimeMillis())
             }
             if (isActive) {
-                playQueue.remove(next.id)
+                if (queuedNext != null) playQueue.remove(next.id)
                 navigateToNext(next)
             }
         }

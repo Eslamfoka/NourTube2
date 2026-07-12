@@ -14,11 +14,18 @@ enum class HoldSpeed { OFF, X2, X3 }
 /**
  * Persisted player settings (Round 5 Task 8's GreenTuber-style settings sheet): screen resize mode,
  * repeat-current-video, the brightness/zoom gesture toggles, and the long-press "hold speed".
+ * [autoQueueEnabled] (Round 5 Task 10) is the GreenTuber-style "Auto-queue" toggle shown on the
+ * player info panel's related-videos header: when on and playback ends with the user's play queue
+ * empty, the player auto-advances to the top related video instead of just stopping -- see
+ * `com.nourtube.app.PlayerLibraryBridge.advanceToNext`'s doc for the full precedence rule (the
+ * explicit play queue always wins over this).
  *
  * Deliberately excludes the sleep timer and mute state -- both are session-only by design (see the
  * feature's task doc): a sleep timer that silently survived an app restart, or a video that stayed
  * muted forever after one session, would surprise the user far more than it would help them. Both
- * live entirely in `:player`'s `PlayerViewModel` instead.
+ * live entirely in `:player`'s `PlayerViewModel` instead. [autoQueueEnabled] is *not* session-only
+ * like those -- GreenTuber's own Auto-queue toggle persists across sessions, and a user who turns
+ * it on expects every future video to keep auto-advancing, not just the current one.
  */
 data class PlayerPrefs(
     val resizeMode: PlayerResizeMode = PlayerResizeMode.FIT,
@@ -26,6 +33,7 @@ data class PlayerPrefs(
     val brightnessGestureEnabled: Boolean = true,
     val zoomGestureEnabled: Boolean = true,
     val holdSpeed: HoldSpeed = HoldSpeed.X3,
+    val autoQueueEnabled: Boolean = false,
 )
 
 /**

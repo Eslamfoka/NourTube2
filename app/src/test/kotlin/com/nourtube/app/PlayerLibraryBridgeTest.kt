@@ -411,6 +411,107 @@ class PlayerLibraryBridgeTest {
         assertFalse(navigated)
     }
 
+    // ---- advanceToNext / auto-queue (Round 5 Task 10) ----
+
+    @Test
+    fun `advanceToNext is a no-op when the queue is empty, auto-queue is off, and related videos exist`() = runTest {
+        val bridge = newBridge()
+        val related = Video(id = "r1", title = "Related", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        var navigated = false
+
+        bridge.advanceToNext(relatedVideos = listOf(related)) { navigated = true }
+        advanceUntilIdle()
+
+        assertTrue(watchHistoryRepository.recordCalls.isEmpty())
+        assertFalse(navigated)
+    }
+
+    @Test
+    fun `advanceToNext auto-advances to the first related video when the queue is empty and auto-queue is on`() = runTest {
+        val bridge = newBridge()
+        bridge.onVideoOpened("current")
+        bridge.toggleAutoQueue()
+        val related = Video(id = "r1", title = "Related", channelName = "Chan", thumbnailUrl = "https://x/r1.jpg", durationSeconds = 10)
+        val navigated = mutableListOf<Video>()
+
+        bridge.advanceToNext(relatedVideos = listOf(related)) { navigated += it }
+        advanceUntilIdle()
+
+        // onVideoOpened's own stub record ("current") plus the auto-advance's record ("r1").
+        assertEquals(listOf("current", "r1"), watchHistoryRepository.recordCalls.map { it.first.id })
+        assertEquals(listOf(related), navigated)
+    }
+
+    @Test
+    fun `advanceToNext prefers the play queue over auto-queue even when auto-queue is on and related videos exist`() = runTest {
+        val bridge = newBridge()
+        bridge.onVideoOpened("current")
+        bridge.toggleAutoQueue()
+        val queued = Video(id = "q1", title = "Queued", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        val related = Video(id = "r1", title = "Related", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        playQueue.add(queued)
+        val navigated = mutableListOf<Video>()
+
+        bridge.advanceToNext(relatedVideos = listOf(related)) { navigated += it }
+        advanceUntilIdle()
+
+        assertEquals(listOf(queued), navigated)
+        assertTrue(playQueue.items.value.isEmpty())
+        // The related video was never touched -- only the queued one was recorded.
+        assertFalse(watchHistoryRepository.recordCalls.map { it.first.id }.contains("r1"))
+    }
+
+    @Test
+    fun `advanceToNext skips a related video that is the same as the one that just finished`() = runTest {
+        val bridge = newBridge()
+        bridge.onVideoOpened("current")
+        bridge.toggleAutoQueue()
+        val self = Video(id = "current", title = "Self", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        val other = Video(id = "r2", title = "Other", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        val navigated = mutableListOf<Video>()
+
+        bridge.advanceToNext(relatedVideos = listOf(self, other)) { navigated += it }
+        advanceUntilIdle()
+
+        assertEquals(listOf(other), navigated)
+    }
+
+    @Test
+    fun `advanceToNext is a no-op when auto-queue is on but every related video is the one that just finished`() = runTest {
+        val bridge = newBridge()
+        bridge.onVideoOpened("current")
+        bridge.toggleAutoQueue()
+        val self = Video(id = "current", title = "Self", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        var navigated = false
+
+        bridge.advanceToNext(relatedVideos = listOf(self)) { navigated = true }
+        advanceUntilIdle()
+
+        // Only onVideoOpened's own stub record -- no second record from an auto-advance attempt.
+        assertEquals(listOf("current"), watchHistoryRepository.recordCalls.map { it.first.id })
+        assertFalse(navigated)
+    }
+
+    @Test
+    fun `advanceToNext auto-queue pick still records via NonCancellable but skips navigate if the scope is cancelled mid-record`() = runTest {
+        // Same race as the queue-path test below, but for the auto-queue branch: the write must
+        // still finish even if the caller's back-press cancels viewModelScope while it's in flight.
+        watchHistoryRepository.recordDelayMillis = 100
+        val bridge = newBridge()
+        bridge.onVideoOpened("current")
+        advanceUntilIdle()
+        bridge.toggleAutoQueue()
+        val related = Video(id = "r1", title = "Related", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        var navigated: Video? = null
+
+        bridge.advanceToNext(relatedVideos = listOf(related)) { navigated = it }
+        bridge.viewModelScope.cancel()
+        advanceUntilIdle()
+
+        assertEquals(listOf("current", "r1"), watchHistoryRepository.recordCalls.map { it.first.id })
+        assertNull(navigated)
+    }
+
     @Test
     fun `advanceToNext leaves the video queued and does not navigate if the scope is cancelled mid-record`() = runTest {
         // Mirrors PlaylistDetailViewModelTest's "delete finishes even when the view model scope is
@@ -511,6 +612,23 @@ class PlayerLibraryBridgeTest {
     }
 
     @Test
+    fun `autoQueueEnabled defaults to false and toggleAutoQueue flips it`() = runTest {
+        val bridge = newBridge()
+
+        bridge.autoQueueEnabled.test {
+            assertFalse(awaitItem())
+
+            bridge.toggleAutoQueue()
+
+            assertTrue(awaitItem())
+
+            bridge.toggleAutoQueue()
+
+            assertFalse(awaitItem())
+        }
+    }
+
+    @Test
     fun `toggling one pref leaves the others untouched`() = runTest {
         val bridge = newBridge()
 
@@ -521,6 +639,7 @@ class PlayerLibraryBridgeTest {
         assertTrue(prefs.brightnessGestureEnabled)
         assertTrue(prefs.zoomGestureEnabled)
         assertEquals(HoldSpeed.X3, prefs.holdSpeed)
+        assertFalse(prefs.autoQueueEnabled)
     }
 
     // ---- isRecording ----

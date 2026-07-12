@@ -32,6 +32,7 @@ class PlayerPrefsRepositoryTest {
         assertEquals(true, prefs.brightnessGestureEnabled)
         assertEquals(true, prefs.zoomGestureEnabled)
         assertEquals(HoldSpeed.X3, prefs.holdSpeed)
+        assertEquals(false, prefs.autoQueueEnabled)
     }
 
     @Test
@@ -43,6 +44,7 @@ class PlayerPrefsRepositoryTest {
             brightnessGestureEnabled = false,
             zoomGestureEnabled = false,
             holdSpeed = HoldSpeed.X2,
+            autoQueueEnabled = true,
         )
 
         repository.update { updated }
@@ -86,5 +88,30 @@ class PlayerPrefsRepositoryTest {
         val repository = PlayerPrefsRepositoryImpl(dataStore)
 
         assertEquals(HoldSpeed.X3, repository.prefs.first().holdSpeed)
+    }
+
+    @Test
+    fun `autoQueueEnabled round-trips and defaults false, leaving other fields untouched`() = runTest {
+        val repository = PlayerPrefsRepositoryImpl(newDataStore())
+        repository.update { it.copy(resizeMode = PlayerResizeMode.FILL) }
+
+        repository.update { it.copy(autoQueueEnabled = true) }
+
+        val prefs = repository.prefs.first()
+        assertEquals(true, prefs.autoQueueEnabled)
+        // Untouched by the auto-queue update -- same partial-update guarantee as every other field.
+        assertEquals(PlayerResizeMode.FILL, prefs.resizeMode)
+    }
+
+    @Test
+    fun `missing autoQueueEnabled key falls back to its default without affecting other fields`() = runTest {
+        val dataStore = newDataStore()
+        dataStore.edit { prefs -> prefs[KEY_REPEAT_ENABLED] = true }
+        val repository = PlayerPrefsRepositoryImpl(dataStore)
+
+        val prefs = repository.prefs.first()
+
+        assertEquals(false, prefs.autoQueueEnabled)
+        assertEquals(true, prefs.repeatEnabled)
     }
 }

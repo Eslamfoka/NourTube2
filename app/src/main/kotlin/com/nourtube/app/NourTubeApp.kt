@@ -263,6 +263,9 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                 val brightnessGestureEnabled by libraryBridge.brightnessGestureEnabled.collectAsStateWithLifecycle()
                 val zoomGestureEnabled by libraryBridge.zoomGestureEnabled.collectAsStateWithLifecycle()
                 val holdSpeed by libraryBridge.holdSpeed.collectAsStateWithLifecycle()
+                // Round 5 Task 10's GreenTuber-style "Auto-queue" switch -- same PlayerPrefs-bridged
+                // shape as the five settings-sheet values above.
+                val autoQueueEnabled by libraryBridge.autoQueueEnabled.collectAsStateWithLifecycle()
                 val context = LocalContext.current
                 val activity = context as? Activity
                 val playerCoroutineScope = rememberCoroutineScope()
@@ -367,8 +370,14 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     // on (Player.REPEAT_MODE_ONE) -- intentional, documented decision (Round 5 Task
                     // 8 review): see PlayerViewModel.setRepeatEnabled's doc. Repeat silently wins
                     // over auto-advance for as long as it stays on.
+                    //
+                    // videoDetails?.relatedVideos (Round 5 Task 10's "Auto-queue") is passed straight
+                    // through from this same composition's PlayerDetailsViewModel state -- see
+                    // advanceToNext's doc for why it's plumbed in here rather than the bridge
+                    // reaching into that ViewModel itself. Only ever consulted when the play queue
+                    // above is empty and the Auto-queue toggle is on.
                     onPlaybackEnded = {
-                        libraryBridge.advanceToNext { next ->
+                        libraryBridge.advanceToNext(relatedVideos = videoDetails?.relatedVideos.orEmpty()) { next ->
                             navController.navigate(playerRoute(next.id)) {
                                 popUpTo(ROUTE_PLAYER) { inclusive = true }
                                 launchSingleTop = true
@@ -434,6 +443,8 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     onToggleZoomGesture = libraryBridge::toggleZoomGesture,
                     holdSpeed = holdSpeed,
                     onSelectHoldSpeed = libraryBridge::onSelectHoldSpeed,
+                    autoQueueEnabled = autoQueueEnabled,
+                    onToggleAutoQueue = libraryBridge::toggleAutoQueue,
                     // The one place :player's left-half vertical drag gesture actually reaches the
                     // Activity: :player itself only ever sees this plain (Float) -> Unit callback,
                     // never the Activity/Window/context it closes over here. A null activity (the

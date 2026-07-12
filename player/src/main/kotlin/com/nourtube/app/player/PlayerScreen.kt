@@ -158,6 +158,12 @@ fun PlayerScreen(
     onToggleZoomGesture: () -> Unit = {},
     holdSpeed: HoldSpeedOption = HoldSpeedOption.X3,
     onSelectHoldSpeed: (HoldSpeedOption) -> Unit = {},
+    // Round 5 Task 10's GreenTuber-style "Auto-queue" switch, shown on RelatedVideosSection's own
+    // header (see that composable's doc for placement) -- round-trips through :app's
+    // PlayerLibraryBridge to :library-api's persisted PlayerPrefs, the same as resizeMode/
+    // repeatEnabled/etc. above.
+    autoQueueEnabled: Boolean = false,
+    onToggleAutoQueue: () -> Unit = {},
     // Left-half vertical drag over the video surface reports brightness this way rather than
     // touching the Activity window directly -- :player has no Activity dependency at all. See
     // NourTubeApp.kt's player route for the app-side implementation (mutates the hosting Activity's
@@ -536,6 +542,8 @@ fun PlayerScreen(
                                 relatedVideos = relatedVideos,
                                 onVideoClick = onRelatedVideoClick,
                                 onVideoOptions = onRelatedVideoOptions,
+                                autoQueueEnabled = autoQueueEnabled,
+                                onToggleAutoQueue = onToggleAutoQueue,
                             )
                         }
                     }
