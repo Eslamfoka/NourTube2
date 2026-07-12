@@ -200,6 +200,16 @@ class PlayerViewModel @Inject constructor(
                         // for a genuinely fresh video, or it would silently discard a mute the user
                         // set before backgrounding (Round 5 Task 9 review, Important finding).
                         _isMuted.value = playerConnection.getVolume() == 0f
+                        // Same idea, same bug family, for Music player mode (Round 5 Task 9
+                        // fix-pass re-review, remaining Important finding): setVideoTrackDisabled
+                        // is another player-level setting on the singleton session player that
+                        // outlives this ViewModel. _isMusicPlayerMode's declaration-site default of
+                        // false is correct for a fresh video, but wrong here -- without this sync,
+                        // reattaching to a session left in Music player mode would render the video
+                        // AndroidView (isMusicPlayerMode == false) over a session whose video track
+                        // is actually still disabled: a black surface with audio playing, while the
+                        // UI claims video mode.
+                        _isMusicPlayerMode.value = playerConnection.isVideoTrackDisabled()
                     } else {
                         playerConnection.playStream(defaultVariant.url, videoId, videoId, options.subtitles)
                         // Review finding 3 (Round 5 Task 8): MediaControllerPlayerConnection's real
@@ -216,6 +226,17 @@ class PlayerViewModel @Inject constructor(
                         // MediaControllerPlayerConnection.playStream itself, which isn't unit-testable
                         // and duplicates knowledge of "1f = unmuted" that already lives in toggleMute).
                         playerConnection.setVolume(1f)
+                        // Same fix, same reason, for the video track (Round 5 Task 9 fix-pass
+                        // re-review, remaining Important finding): if the *previous* video left
+                        // Music player mode on, setTrackTypeDisabled(TRACK_TYPE_VIDEO, true) is
+                        // still in effect on this singleton controller even though
+                        // _isMusicPlayerMode (declared above) correctly defaults to false/"video
+                        // mode" for this new instance -- without this reset, a fresh video would
+                        // play audio-only on a black surface despite the UI showing the video
+                        // AndroidView. Only runs on the fresh path, mirroring setVolume(1f) above:
+                        // the reattach branch must leave the session's actual track state alone
+                        // (it just synced isMusicPlayerMode from it instead).
+                        playerConnection.setVideoTrackDisabled(false)
                     }
                     _uiState.value = PlayerUiState.Ready
                 }

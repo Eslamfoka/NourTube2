@@ -215,6 +215,7 @@ class VideoActionsViewModelTest {
         override fun currentMediaId(): String? = playedVideoId
         override fun isIdleOrEnded(): Boolean = playedVideoId == null
         override fun getVolume(): Float = 1f
+        override fun isVideoTrackDisabled(): Boolean = false
     }
 
     /** [resolveOptions] returns whatever [result] is given, recording the [videoId] it was asked for. */

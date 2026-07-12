@@ -160,6 +160,11 @@ class MediaControllerPlayerConnection @Inject constructor(
 
     override fun getVolume(): Float = controller?.volume ?: 1f
 
+    override fun isVideoTrackDisabled(): Boolean {
+        val activeController = controller ?: return false
+        return activeController.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
+    }
+
     private fun buildMediaItem(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>): MediaItem {
         val builder = MediaItem.Builder()
             .setMediaId(videoId)

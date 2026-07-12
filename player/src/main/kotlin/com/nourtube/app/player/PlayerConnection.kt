@@ -124,4 +124,18 @@ interface PlayerConnection {
      * agreement holding for a reattach too.
      */
     fun getVolume(): Float
+
+    /**
+     * Whether the video track is currently disabled on the connected session, the counterpart
+     * getter to [setVideoTrackDisabled] -- same role [getVolume] plays for [setVolume]. Like
+     * volume, video-track-disabled is a *player-level* [Player.getTrackSelectionParameters]
+     * setting on the singleton session player: it persists across [playStream]'s `setMediaItem`
+     * and across a [PlayerViewModel] being destroyed/recreated, so it needs the same
+     * sync-on-reattach / reset-on-fresh-open handling [getVolume] gets. Lets
+     * [PlayerViewModel.init]'s reattach path sync [PlayerViewModel.isMusicPlayerMode] from whatever
+     * the *already-connected* session's track-disabled state actually is (e.g. Music player mode
+     * left on before backgrounding), instead of assuming enabled -- see Round 5 Task 9's fix-pass
+     * re-review, remaining Important finding.
+     */
+    fun isVideoTrackDisabled(): Boolean
 }

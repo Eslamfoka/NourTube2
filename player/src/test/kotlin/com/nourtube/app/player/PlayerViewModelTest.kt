@@ -109,6 +109,14 @@ class PlayerViewModelTest {
         var repeatModeCallCount = 0
         var volume: Float? = null
         var pauseCallCount = 0
+
+        /**
+         * Doubles as both [setVideoTrackDisabled]'s recorded value and [isVideoTrackDisabled]'s
+         * backing state -- the same single-field "pre-existing session state, also updated by
+         * later calls" pattern [volume] already uses for [setVolume]/[getVolume]. A test can seed
+         * this to `true` *before* constructing the [PlayerViewModel] to simulate Music player mode
+         * having been left enabled on the singleton controller by a previous video's ViewModel.
+         */
         var videoTrackDisabled: Boolean? = null
         var setVideoTrackDisabledCallCount = 0
 
@@ -181,6 +189,8 @@ class PlayerViewModelTest {
         override fun isIdleOrEnded(): Boolean = stubIsIdleOrEnded
 
         override fun getVolume(): Float = volume ?: 1f
+
+        override fun isVideoTrackDisabled(): Boolean = videoTrackDisabled ?: false
     }
 
     /** Simulates the real [PlayerConnection.connect] throwing, e.g. a MediaController session-connect failure. */
@@ -203,6 +213,7 @@ class PlayerViewModelTest {
         override fun currentMediaId(): String? = null
         override fun isIdleOrEnded(): Boolean = true
         override fun getVolume(): Float = 1f
+        override fun isVideoTrackDisabled(): Boolean = false
     }
 
     private class FakeFeatureGate(private val unlocked: Boolean) : FeatureGate {
@@ -646,6 +657,72 @@ class PlayerViewModelTest {
         assertEquals(1f, playerConnection.volume)
     }
 
+    // ---- Music player mode leak across reattach/fresh-open (Round 5 Task 9 fix-pass re-review,
+    // remaining Important finding) ----
+    //
+    // setVideoTrackDisabled is the same kind of player-level, singleton-controller-persisted
+    // setting setVolume is -- Music player mode enabled on one video leaks onto the next
+    // open/reattach unless init explicitly syncs (reattach) or resets (fresh) it, exactly like the
+    // isMuted/getVolume pattern above.
+
+    @Test
+    fun `init syncs isMusicPlayerMode true on reattach when the connection has the video track disabled`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "big-buck-bunny"
+            stubIsIdleOrEnded = false
+            // Simulates Music player mode enabled before backgrounding, still in effect on the
+            // singleton controller -- must be reflected in the new ViewModel's isMusicPlayerMode
+            // rather than defaulting to false and rendering a black video surface over live audio.
+            videoTrackDisabled = true
+        }
+
+        val viewModel = newViewModel(
+            videoId = "big-buck-bunny",
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertTrue(viewModel.isMusicPlayerMode.value)
+        // A sync, not a fresh call -- the reattach branch must only read the existing state, not
+        // reissue setVideoTrackDisabled.
+        assertEquals(0, playerConnection.setVideoTrackDisabledCallCount)
+    }
+
+    @Test
+    fun `init syncs isMusicPlayerMode false on reattach when the connection has the video track enabled`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "big-buck-bunny"
+            stubIsIdleOrEnded = false
+            videoTrackDisabled = false
+        }
+
+        val viewModel = newViewModel(
+            videoId = "big-buck-bunny",
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertFalse(viewModel.isMusicPlayerMode.value)
+    }
+
+    @Test
+    fun `init resets the connection's video track to enabled on a fresh open`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            // Simulates Music player mode left enabled by a previous video's ViewModel, still in
+            // effect on the singleton controller -- the exact analogue of the stale-volume bug
+            // setVolume(1f) on this same fresh path already fixes.
+            videoTrackDisabled = true
+        }
+
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertEquals(false, playerConnection.videoTrackDisabled)
+        assertFalse(viewModel.isMusicPlayerMode.value)
+    }
+
     // ---- toggleMute ----
 
     @Test
@@ -764,7 +841,10 @@ class PlayerViewModelTest {
 
         assertFalse(viewModel.isMusicPlayerMode.value)
         assertEquals(false, playerConnection.videoTrackDisabled)
-        assertEquals(2, playerConnection.setVideoTrackDisabledCallCount)
+        // 3, not 2: init's fresh-open path now also calls setVideoTrackDisabled(false) once
+        // (the Round 5 Task 9 fix-pass re-review fix, mirroring setVolume(1f)), before this test's
+        // own setMusicPlayerMode(true)/setMusicPlayerMode(false) pair adds two more.
+        assertEquals(3, playerConnection.setVideoTrackDisabledCallCount)
     }
 
     @Test
