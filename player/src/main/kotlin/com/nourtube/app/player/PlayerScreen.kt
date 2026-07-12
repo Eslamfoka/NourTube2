@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
@@ -122,6 +124,8 @@ fun PlayerScreen(
     onToggleScreenRecord: () -> Unit = {},
     queuedVideos: List<Video> = emptyList(),
     onRemoveQueued: (String) -> Unit = {},
+    onMoveQueuedUp: (String) -> Unit = {},
+    onMoveQueuedDown: (String) -> Unit = {},
     onPlaybackEnded: () -> Unit = {},
     // GreenTuber-style rich info panel (title/views/actions/channel/comments/related) -- see
     // VideoInfoPanel.kt's class doc for why these cross the :player/:app boundary as flat
@@ -585,6 +589,8 @@ fun PlayerScreen(
                             QueueSection(
                                 queuedVideos = queuedVideos,
                                 onRemoveQueued = onRemoveQueued,
+                                onMoveQueuedUp = onMoveQueuedUp,
+                                onMoveQueuedDown = onMoveQueuedDown,
                                 // Lets the top bar's queue icon scroll this section into view --
                                 // see queueBringIntoViewRequester's doc above.
                                 modifier = Modifier.bringIntoViewRequester(queueBringIntoViewRequester),
@@ -956,26 +962,57 @@ private fun SpeedChip(speed: Float, onSelect: (Float) -> Unit, modifier: Modifie
  * the current one ends is first). Queued videos come from the per-video options sheet's "Enqueue"
  * action (see `com.nourtube.app.VideoActionsViewModel`/`PlayQueue`, both in `:app`) -- `:player`
  * itself never depends on either; this section only receives the already-resolved [Video] list and
- * a plain [onRemoveQueued] callback, same as every other app-wired callback on [PlayerScreen].
+ * plain [onRemoveQueued]/[onMoveQueuedUp]/[onMoveQueuedDown] callbacks, same as every other
+ * app-wired callback on [PlayerScreen].
+ *
+ * Round 6 Task 4: [onMoveQueuedUp]/[onMoveQueuedDown] let the user reorder the queue (promote/demote
+ * a video so it plays sooner/later), each row wiring up/down arrows to
+ * `com.nourtube.app.PlayQueue.moveUp`/`.moveDown` via `PlayerLibraryBridge`. Up/down arrows were
+ * picked over drag-and-drop as the more robust option to land without a device to validate
+ * touch-drag gesture handling on -- see that class's doc for the fuller rationale. A future
+ * drag-to-reorder affordance could still be layered on top of the same [PlayQueue.move] this bridges
+ * to, without touching [PlayQueue.moveUp]/[PlayQueue.moveDown] or this call site.
  */
 @Composable
 private fun QueueSection(
     queuedVideos: List<Video>,
     onRemoveQueued: (String) -> Unit,
+    onMoveQueuedUp: (String) -> Unit,
+    onMoveQueuedDown: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(16.dp)) {
         Text(text = "Queue", style = MaterialTheme.typography.titleMedium)
         Spacer(modifier = Modifier.height(8.dp))
-        queuedVideos.forEach { video ->
-            QueueRow(video = video, onRemove = { onRemoveQueued(video.id) })
+        queuedVideos.forEachIndexed { index, video ->
+            QueueRow(
+                video = video,
+                onRemove = { onRemoveQueued(video.id) },
+                canMoveUp = index > 0,
+                onMoveUp = { onMoveQueuedUp(video.id) },
+                canMoveDown = index < queuedVideos.lastIndex,
+                onMoveDown = { onMoveQueuedDown(video.id) },
+            )
         }
     }
 }
 
-/** A single queued-video row: a small [QUEUE_THUMBNAIL_WIDTH]-wide thumbnail, a 2-line title, and a remove button. */
+/**
+ * A single queued-video row: a small [QUEUE_THUMBNAIL_WIDTH]-wide thumbnail, a 2-line title, and
+ * up/down/remove buttons. [canMoveUp]/[canMoveDown] disable the corresponding arrow at the queue's
+ * ends (see [QueueSection]'s `forEachIndexed` call) rather than hiding it outright, so the row's
+ * layout -- and every other row's horizontal alignment -- stays stable as videos move to/from an end.
+ */
 @Composable
-private fun QueueRow(video: Video, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+private fun QueueRow(
+    video: Video,
+    onRemove: () -> Unit,
+    canMoveUp: Boolean,
+    onMoveUp: () -> Unit,
+    canMoveDown: Boolean,
+    onMoveDown: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -997,6 +1034,12 @@ private fun QueueRow(video: Video, onRemove: () -> Unit, modifier: Modifier = Mo
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
+        IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up in queue")
+        }
+        IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down in queue")
+        }
         IconButton(onClick = onRemove) {
             Icon(Icons.Filled.Close, contentDescription = "Remove from queue")
         }

@@ -379,6 +379,32 @@ class PlayerLibraryBridgeTest {
     }
 
     @Test
+    fun `moveQueuedUp promotes the matching video in the play queue`() = runTest {
+        val bridge = newBridge()
+        val first = Video(id = "q1", title = "First", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        val second = Video(id = "q2", title = "Second", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        playQueue.add(first)
+        playQueue.add(second)
+
+        bridge.moveQueuedUp("q2")
+
+        assertEquals(listOf("q2", "q1"), playQueue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `moveQueuedDown demotes the matching video in the play queue`() = runTest {
+        val bridge = newBridge()
+        val first = Video(id = "q1", title = "First", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        val second = Video(id = "q2", title = "Second", channelName = "", thumbnailUrl = "", durationSeconds = 0)
+        playQueue.add(first)
+        playQueue.add(second)
+
+        bridge.moveQueuedDown("q1")
+
+        assertEquals(listOf("q2", "q1"), playQueue.items.value.map { it.id })
+    }
+
+    @Test
     fun `advanceToNext records the queued video then removes it and navigates, exactly once`() = runTest {
         val bridge = newBridge()
         val queued = Video(

@@ -45,6 +45,46 @@ class PlayQueue @Inject constructor() {
         return next
     }
 
+    /**
+     * Moves the queued video with [videoId] one position earlier (i.e. swaps it with its
+     * predecessor), letting the user promote a video so it plays sooner. A no-op if [videoId]
+     * isn't queued or is already at the front -- see [move]'s doc for the shared swap mechanics.
+     */
+    fun moveUp(videoId: String) {
+        val index = _items.value.indexOfFirst { it.id == videoId }
+        if (index <= 0) return
+        move(index, index - 1)
+    }
+
+    /**
+     * Moves the queued video with [videoId] one position later (i.e. swaps it with its successor),
+     * letting the user demote a video so it plays later. A no-op if [videoId] isn't queued or is
+     * already at the back -- see [move]'s doc for the shared swap mechanics.
+     */
+    fun moveDown(videoId: String) {
+        val items = _items.value
+        val index = items.indexOfFirst { it.id == videoId }
+        if (index < 0 || index >= items.lastIndex) return
+        move(index, index + 1)
+    }
+
+    /**
+     * Swaps the queued videos at [fromIndex] and [toIndex] (both must be valid indices into
+     * [items]; out-of-range indices are a no-op). Backs [moveUp]/[moveDown], which only ever pass
+     * adjacent indices, but implemented as a general swap rather than an adjacent-only one since
+     * that's no more code and keeps the door open for a future non-adjacent reorder (e.g.
+     * drag-and-drop) without another StateFlow-mutation method.
+     */
+    fun move(fromIndex: Int, toIndex: Int) {
+        val items = _items.value
+        if (fromIndex == toIndex) return
+        if (fromIndex !in items.indices || toIndex !in items.indices) return
+        _items.value = items.toMutableList().apply {
+            val moved = removeAt(fromIndex)
+            add(toIndex, moved)
+        }
+    }
+
     /** Empties the queue. */
     fun clear() {
         _items.value = emptyList()

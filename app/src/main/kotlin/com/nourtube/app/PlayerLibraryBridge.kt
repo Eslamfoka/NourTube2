@@ -52,10 +52,10 @@ import javax.inject.Inject
  * the player open instead of being overwritten by the stub.
  *
  * Also bridges [PlayQueue] to [com.nourtube.app.player.PlayerScreen]'s "Queue" section
- * ([queuedVideos]/[removeQueued]) and drives auto-advance ([advanceToNext], called from the
- * player route's `onPlaybackEnded`) -- grouped here rather than in a separate ViewModel since
- * it's the same "player-scoped bridge into an `:app`-only collaborator" role this class already
- * plays for watch history/likes/watch-later.
+ * ([queuedVideos]/[removeQueued]/[moveQueuedUp]/[moveQueuedDown]) and drives auto-advance
+ * ([advanceToNext], called from the player route's `onPlaybackEnded`) -- grouped here rather than
+ * in a separate ViewModel since it's the same "player-scoped bridge into an `:app`-only
+ * collaborator" role this class already plays for watch history/likes/watch-later.
  */
 @HiltViewModel
 class PlayerLibraryBridge @Inject constructor(
@@ -258,6 +258,22 @@ class PlayerLibraryBridge @Inject constructor(
     /** Removes [videoId] from the play queue -- backs each [com.nourtube.app.player.PlayerScreen] queue row's remove button. */
     fun removeQueued(videoId: String) {
         playQueue.remove(videoId)
+    }
+
+    /**
+     * Promotes [videoId] one position earlier in the play queue -- backs each
+     * [com.nourtube.app.player.PlayerScreen] queue row's up arrow (Round 6 Task 4).
+     */
+    fun moveQueuedUp(videoId: String) {
+        playQueue.moveUp(videoId)
+    }
+
+    /**
+     * Demotes [videoId] one position later in the play queue -- backs each
+     * [com.nourtube.app.player.PlayerScreen] queue row's down arrow (Round 6 Task 4).
+     */
+    fun moveQueuedDown(videoId: String) {
+        playQueue.moveDown(videoId)
     }
 
     /**

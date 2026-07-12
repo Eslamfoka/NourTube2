@@ -99,4 +99,120 @@ class PlayQueueTest {
 
         assertTrue(queue.items.value.isEmpty())
     }
+
+    @Test
+    fun `moveUp swaps a middle video with its predecessor`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+        queue.add(video("v2"))
+        queue.add(video("v3"))
+
+        queue.moveUp("v2")
+
+        assertEquals(listOf("v2", "v1", "v3"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `moveUp is a no-op for the video already at the front`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+        queue.add(video("v2"))
+
+        queue.moveUp("v1")
+
+        assertEquals(listOf("v1", "v2"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `moveUp is a no-op for a single-item queue`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+
+        queue.moveUp("v1")
+
+        assertEquals(listOf("v1"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `moveUp is a no-op when the id is not queued`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+        queue.add(video("v2"))
+
+        queue.moveUp("does-not-exist")
+
+        assertEquals(listOf("v1", "v2"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `moveDown swaps a middle video with its successor`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+        queue.add(video("v2"))
+        queue.add(video("v3"))
+
+        queue.moveDown("v2")
+
+        assertEquals(listOf("v1", "v3", "v2"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `moveDown is a no-op for the video already at the back`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+        queue.add(video("v2"))
+
+        queue.moveDown("v2")
+
+        assertEquals(listOf("v1", "v2"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `moveDown is a no-op for a single-item queue`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+
+        queue.moveDown("v1")
+
+        assertEquals(listOf("v1"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `moveDown is a no-op when the id is not queued`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+        queue.add(video("v2"))
+
+        queue.moveDown("does-not-exist")
+
+        assertEquals(listOf("v1", "v2"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `moveUp and moveDown on a two-item queue swap the pair`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+        queue.add(video("v2"))
+
+        queue.moveDown("v1")
+
+        assertEquals(listOf("v2", "v1"), queue.items.value.map { it.id })
+
+        queue.moveUp("v1")
+
+        assertEquals(listOf("v1", "v2"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `moveUp only reorders the affected pair, leaving the rest of the queue untouched`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+        queue.add(video("v2"))
+        queue.add(video("v3"))
+        queue.add(video("v4"))
+
+        queue.moveUp("v3")
+
+        assertEquals(listOf("v1", "v3", "v2", "v4"), queue.items.value.map { it.id })
+    }
 }

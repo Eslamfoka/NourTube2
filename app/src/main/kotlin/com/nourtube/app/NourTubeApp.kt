@@ -437,6 +437,8 @@ private fun NourTubeScaffold(
                     isStartingScreenRecord = isStartingScreenRecord,
                     queuedVideos = queuedVideos,
                     onRemoveQueued = libraryBridge::removeQueued,
+                    onMoveQueuedUp = libraryBridge::moveQueuedUp,
+                    onMoveQueuedDown = libraryBridge::moveQueuedDown,
                     // Round 5 Task 9's "Background" panel button: PlaybackService (:player) is a
                     // real Media3 MediaSessionService that already keeps the session + media
                     // notification running independent of this composable/PlayerViewModel's
