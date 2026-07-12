@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.AddToQueue
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.NotInterested
+import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.ThumbUp
@@ -55,6 +56,17 @@ sealed class VideoActionEvent {
     data class ShowSnackbar(val message: String) : VideoActionEvent()
     data class ShowPlaylistPicker(val video: Video) : VideoActionEvent()
     data object RequirePaywall : VideoActionEvent()
+
+    /**
+     * The options sheet's "Start playing in a popup" entry was tapped for [video] and
+     * [Feature.POPUP_PLAYER] is unlocked -- [VideoOptionsHost]'s caller (`NourTubeApp.kt`) reacts by
+     * checking/requesting the "draw over other apps" permission and, once granted, calling
+     * [VideoActionsViewModel.startPopupPlayback]. Deliberately carries no playback side effect of
+     * its own: unlike [ShowSnackbar]/[ShowPlaylistPicker], reacting to this event needs Activity-only
+     * APIs ([android.provider.Settings.canDrawOverlays], `ActivityResultLauncher`) this `:app`-level
+     * ViewModel has no business depending on -- see [VideoActionsViewModel.requestPopupPlayer]'s doc.
+     */
+    data class RequestPopupPlayer(val video: Video) : VideoActionEvent()
 }
 
 /**
@@ -91,9 +103,14 @@ sealed class VideoActionEvent {
  * the background" entry ([playInBackground]) -- both are direct app-wide `@Singleton`s the same
  * way [downloadManager]/[featureGate] are, injected here rather than reusing
  * `PlayerLibraryBridge`/`PlayerViewModel` (both back-stack-entry-scoped to a *specific open player
- * screen*, which "start playback without opening the player screen" has no such thing). [addToPlaylist]
- * needs neither: it's a thin wrapper the Player screen's "Add To" panel button shares with the
- * sheet's own "Add to playlist" entry, both just opening [VideoOptionsHost]'s picker dialog.
+ * screen*, which "start playback without opening the player screen" has no such thing). Round 5
+ * Task 11's "Start playing in a popup" entry ([requestPopupPlayer]/[startPopupPlayback]) reuses the
+ * exact same two collaborators via the shared [startPlaybackViaConnection] helper -- see
+ * [VideoActionEvent.RequestPopupPlayer]'s doc for why *starting* that playback is split into a
+ * separate, later-invoked [startPopupPlayback] rather than happening inline here the way
+ * [playInBackground] does. [addToPlaylist] needs neither: it's a thin wrapper the Player screen's
+ * "Add To" panel button shares with the sheet's own "Add to playlist" entry, both just opening
+ * [VideoOptionsHost]'s picker dialog.
  */
 @HiltViewModel
 class VideoActionsViewModel @Inject constructor(
@@ -166,6 +183,7 @@ class VideoActionsViewModel @Inject constructor(
             "download" -> download(video)
             "add_playlist" -> addToPlaylist(video)
             "background" -> playInBackground(video)
+            "play_popup" -> requestPopupPlayer(video)
             "enqueue" -> enqueue(video)
             "watch_later" -> toggleWatchLater(video)
             "like" -> toggleLike(video)
@@ -231,24 +249,83 @@ class VideoActionsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             watchHistoryRepository.record(video, System.currentTimeMillis())
-            try {
-                playerConnection.connect()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _events.emit(VideoActionEvent.ShowSnackbar("Couldn't start playback"))
-                return@launch
+            if (startPlaybackViaConnection(video)) {
+                _events.emit(VideoActionEvent.ShowSnackbar("Playing in background"))
             }
-            when (val result = streamResolver.resolveOptions(video.id)) {
-                is AppResult.Success -> {
-                    val options = result.value
-                    val defaultVariant = options.variants[options.defaultVariantIndex]
-                    playerConnection.playStream(defaultVariant.url, video.id, video.title, options.subtitles)
-                    _events.emit(VideoActionEvent.ShowSnackbar("Playing in background"))
-                }
-                is AppResult.Failure -> {
-                    _events.emit(VideoActionEvent.ShowSnackbar("Couldn't start playback"))
-                }
+        }
+    }
+
+    /**
+     * Emits [VideoActionEvent.RequestPopupPlayer] for [video] once [Feature.POPUP_PLAYER] is
+     * confirmed unlocked -- backs the options sheet's "Start playing in a popup" entry ([onOption]'s
+     * `"play_popup"` key). Unlike [playInBackground], this function deliberately does **not** itself
+     * connect/resolve/play anything: showing the popup needs the "draw over other apps" permission
+     * checked/requested *first* (an Activity-only concern this `:app`-level, non-Activity-scoped
+     * ViewModel has no dependency on), and only once that's confirmed should playback actually start
+     * -- see [startPopupPlayback], which [VideoOptionsHost]'s caller (`NourTubeApp.kt`) invokes after
+     * the permission check succeeds, exactly mirroring the two-step "check permission, then act"
+     * flow the player panel's own "Popup" button follows (there, playback is already running, so
+     * that flow only needs the permission step before starting `PopupPlayerService`).
+     */
+    private fun requestPopupPlayer(video: Video) {
+        if (!featureGate.isUnlocked(Feature.POPUP_PLAYER)) {
+            emitEvent(VideoActionEvent.RequirePaywall)
+            return
+        }
+        emitEvent(VideoActionEvent.RequestPopupPlayer(video))
+    }
+
+    /**
+     * Starts playback of [video] via the same connect/resolve/play sequence [playInBackground] uses
+     * ([startPlaybackViaConnection]), then invokes [onReady] instead of showing a snackbar -- called
+     * by `NourTubeApp.kt` once the "draw over other apps" permission has been confirmed for a
+     * [VideoActionEvent.RequestPopupPlayer] request, so it can start `PopupPlayerService` showing the
+     * now-playing video. This function never touches `WindowManager`/overlay APIs itself -- like
+     * every other collaborator here, [playerConnection]/[streamResolver] are the only "real"
+     * side-effecting dependencies this ViewModel has.
+     */
+    fun startPopupPlayback(video: Video, onReady: () -> Unit) {
+        viewModelScope.launch {
+            watchHistoryRepository.record(video, System.currentTimeMillis())
+            if (startPlaybackViaConnection(video)) {
+                onReady()
+            }
+        }
+    }
+
+    /**
+     * Connects [playerConnection] (idempotent -- a no-op if already connected) and, on success,
+     * resolves and starts [video]'s default stream variant via [streamResolver]/
+     * [PlayerConnection.playStream]. Shared by [playInBackground] and [startPopupPlayback], the two
+     * "start playback without opening the Player screen" entry points, which differ only in what
+     * happens *after* a successful start (a snackbar vs. invoking a caller-supplied [onReady]-style
+     * callback) -- both already recorded [video] into watch history before calling this, matching
+     * [recordAndPlay]'s "record first" ordering.
+     *
+     * Returns whether playback actually started, so callers can skip their own post-start step
+     * (snackbar / `onReady`) on failure -- a connect failure or [AppResult.Failure] both surface a
+     * "Couldn't start playback" snackbar from here directly (the one message both callers want on
+     * failure) and return `false`.
+     */
+    private suspend fun startPlaybackViaConnection(video: Video): Boolean {
+        try {
+            playerConnection.connect()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _events.emit(VideoActionEvent.ShowSnackbar("Couldn't start playback"))
+            return false
+        }
+        return when (val result = streamResolver.resolveOptions(video.id)) {
+            is AppResult.Success -> {
+                val options = result.value
+                val defaultVariant = options.variants[options.defaultVariantIndex]
+                playerConnection.playStream(defaultVariant.url, video.id, video.title, options.subtitles)
+                true
+            }
+            is AppResult.Failure -> {
+                _events.emit(VideoActionEvent.ShowSnackbar("Couldn't start playback"))
+                false
             }
         }
     }
@@ -343,6 +420,7 @@ class VideoActionsViewModel @Inject constructor(
             VideoOption("play", "Play", Icons.Filled.PlayArrow),
             VideoOption("download", "Download", Icons.Filled.Download),
             VideoOption("background", "Start playing in the background", Icons.Filled.Headphones),
+            VideoOption("play_popup", "Start playing in a popup", Icons.Filled.PictureInPicture),
             VideoOption("add_playlist", "Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd),
             VideoOption("enqueue", "Enqueue", Icons.Filled.AddToQueue),
             VideoOption(

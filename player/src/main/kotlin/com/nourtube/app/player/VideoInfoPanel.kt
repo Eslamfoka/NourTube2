@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
+import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
@@ -104,14 +105,16 @@ fun VideoInfoPanel(
     isCommentsLoading: Boolean,
     comments: List<CommentItem>?,
     commentsErrorMessage: String?,
-    // Round 5 Task 9's GreenTuber-style second action row (Add To / Background / Music player --
-    // "Popup" is deliberately omitted here, see SecondaryActionRow's doc). onAddToPlaylist/
-    // onBackground are plain callbacks like every other :app-wired action above; isMusicPlayerMode/
-    // onToggleMusicPlayerMode instead round-trip through PlayerViewModel directly (session-only,
-    // :player-internal state -- see PlayerViewModel.isMusicPlayerMode's doc for why it never
-    // crosses the :app boundary the way resizeMode/repeatEnabled/etc. do).
+    // Round 5 Task 9's GreenTuber-style second action row (Add To / Background / Music player),
+    // joined by Round 5 Task 11's "Popup" (see SecondaryActionRow's doc). onAddToPlaylist/
+    // onBackground/onPopup are plain callbacks like every other :app-wired action above;
+    // isMusicPlayerMode/onToggleMusicPlayerMode instead round-trip through PlayerViewModel directly
+    // (session-only, :player-internal state -- see PlayerViewModel.isMusicPlayerMode's doc for why
+    // it never crosses the :app boundary the way resizeMode/repeatEnabled/etc. do).
     isBackgroundPlaybackUnlocked: Boolean,
     onBackground: () -> Unit,
+    isPopupPlayerUnlocked: Boolean,
+    onPopup: () -> Unit,
     onAddToPlaylist: () -> Unit,
     isMusicPlayerMode: Boolean,
     onToggleMusicPlayerMode: () -> Unit,
@@ -134,6 +137,8 @@ fun VideoInfoPanel(
                 SecondaryActionRow(
                     isBackgroundPlaybackUnlocked = isBackgroundPlaybackUnlocked,
                     onBackground = onBackground,
+                    isPopupPlayerUnlocked = isPopupPlayerUnlocked,
+                    onPopup = onPopup,
                     onUpgradeClick = onUpgradeClick,
                     onAddToPlaylist = onAddToPlaylist,
                     isMusicPlayerMode = isMusicPlayerMode,
@@ -274,19 +279,19 @@ private fun ActionRow(
  * [onAddToPlaylist] is wired in `NourTubeApp.kt`'s player route to
  * `com.nourtube.app.VideoActionsViewModel.addToPlaylist`), "Background" (headphones icon --
  * [onBackground] navigates back out of the player without stopping playback; see
- * [PlayerScreen]'s own "Background" doc for why that alone is sufficient), and "Music player"
- * (toggles [isMusicPlayerMode] via [onToggleMusicPlayerMode] -- see
+ * [PlayerScreen]'s own "Background" doc for why that alone is sufficient), "Popup" (Round 5 Task
+ * 11 -- picture-in-picture icon; [onPopup] does the same "navigate back out without stopping
+ * playback" as [onBackground], then additionally starts
+ * `com.nourtube.app.popup.PopupPlayerService`; see [PlayerScreen]'s own "Popup" doc), and "Music
+ * player" (toggles [isMusicPlayerMode] via [onToggleMusicPlayerMode] -- see
  * [PlayerViewModel.setMusicPlayerMode]).
- *
- * "Popup" is intentionally **not** rendered here: it's Round 5 Task 11's floating/popup player,
- * not yet built. Showing a button with nothing behind it would violate this codebase's own
- * "never a dead button" precedent (Round 4 Task 12's final report explicitly called this pattern
- * out when the popup-player stretch task was skipped). Re-add it here once Task 11 lands.
  */
 @Composable
 private fun SecondaryActionRow(
     isBackgroundPlaybackUnlocked: Boolean,
     onBackground: () -> Unit,
+    isPopupPlayerUnlocked: Boolean,
+    onPopup: () -> Unit,
     onUpgradeClick: () -> Unit,
     onAddToPlaylist: () -> Unit,
     isMusicPlayerMode: Boolean,
@@ -304,6 +309,9 @@ private fun SecondaryActionRow(
         )
         LockedFeatureGate(unlocked = isBackgroundPlaybackUnlocked, onLockedClick = onUpgradeClick) {
             PanelActionButton(icon = Icons.Filled.Headphones, label = "Background", onClick = onBackground)
+        }
+        LockedFeatureGate(unlocked = isPopupPlayerUnlocked, onLockedClick = onUpgradeClick) {
+            PanelActionButton(icon = Icons.Filled.PictureInPicture, label = "Popup", onClick = onPopup)
         }
         PanelActionButton(
             icon = if (isMusicPlayerMode) Icons.Filled.MusicOff else Icons.Filled.MusicNote,

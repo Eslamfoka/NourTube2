@@ -142,6 +142,14 @@ fun PlayerScreen(
     // session/notification running independent of this screen's lifecycle -- see that service's
     // own class doc.
     onBackground: () -> Unit = {},
+    // Round 5 Task 11's "Popup" panel button -- same "this screen carries no playback-session code"
+    // shape as onBackground above: onPopup's caller (NourTubeApp.kt's player route) pops this
+    // back-stack entry (playback keeps running, exactly like onBackground) and starts
+    // com.nourtube.app.popup.PopupPlayerService, itself attached to the same already-running
+    // session. Gated by isPopupPlayerUnlocked, read directly off this screen's own PlayerViewModel
+    // (session-only-shaped state, like isBackgroundPlaybackUnlocked above) rather than hoisted as a
+    // param -- see PlayerViewModel.isPopupPlayerUnlocked's doc.
+    onPopup: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
     // Round 5 Task 8's settings sheet + gesture params. Every value/callback pair here is plain
     // (no :library-api types) and, except for the sheet's own visibility (owned locally below,
@@ -186,6 +194,7 @@ fun PlayerScreen(
     // consumed by any UI until now -- see its own class doc.
     val isMusicPlayerMode by viewModel.isMusicPlayerMode.collectAsStateWithLifecycle()
     val isBackgroundPlaybackUnlocked by viewModel.isBackgroundPlaybackUnlocked.collectAsStateWithLifecycle()
+    val isPopupPlayerUnlocked by viewModel.isPopupPlayerUnlocked.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -521,6 +530,8 @@ fun PlayerScreen(
                             commentsErrorMessage = commentsErrorMessage,
                             isBackgroundPlaybackUnlocked = isBackgroundPlaybackUnlocked,
                             onBackground = onBackground,
+                            isPopupPlayerUnlocked = isPopupPlayerUnlocked,
+                            onPopup = onPopup,
                             onAddToPlaylist = onAddToPlaylist,
                             isMusicPlayerMode = isMusicPlayerMode,
                             onToggleMusicPlayerMode = { viewModel.setMusicPlayerMode(!isMusicPlayerMode) },

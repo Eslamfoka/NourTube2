@@ -299,6 +299,19 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun `isPopupPlayerUnlocked reflects the feature gate`() = runTest {
+        val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val viewModel = newViewModel(
+            streamResolver = streamResolver,
+            featureGate = FakeFeatureGate(unlocked = true),
+        )
+
+        viewModel.isPopupPlayerUnlocked.test {
+            assertTrue(awaitItem())
+        }
+    }
+
+    @Test
     fun `isDownloadsUnlocked reflects the feature gate`() = runTest {
         val streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
         val viewModel = newViewModel(

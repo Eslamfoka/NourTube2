@@ -1,13 +1,18 @@
 package com.nourtube.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.nourtube.app.popup.EXTRA_EXPAND_VIDEO_ID
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -21,12 +26,40 @@ class MainActivity : ComponentActivity() {
             // can show; denied means playback still works, the notification just won't appear.
         }
 
+    /**
+     * Round 5 Task 11's popup player "Expand" button relaunches this Activity with
+     * [EXTRA_EXPAND_VIDEO_ID] set to the video id it was showing (see
+     * `com.nourtube.app.popup.PopupPlayerService.onExpandClicked`) -- read in [onCreate] (cold
+     * start) and [onNewIntent] (the common case, since the popup is only ever reachable once
+     * `MainActivity` already exists) and surfaced to [NourTubeApp] as plain Compose state, the same
+     * "cross the Activity/Compose boundary as a plain value" discipline every other Activity-only
+     * concern in this app follows (see `onSetBrightness`'s doc in `NourTubeApp.kt` for the sibling
+     * case). `NourTubeScaffold` consumes it once via a `LaunchedEffect` and reports back through
+     * `onExpandVideoIdConsumed` so it isn't re-navigated to on every recomposition.
+     */
+    private var pendingExpandVideoId by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestNotificationPermissionIfNeeded()
+        pendingExpandVideoId = intent?.getStringExtra(EXTRA_EXPAND_VIDEO_ID)
         setContent {
-            NourTubeApp()
+            NourTubeApp(
+                pendingExpandVideoId = pendingExpandVideoId,
+                onExpandVideoIdConsumed = { pendingExpandVideoId = null },
+            )
         }
+    }
+
+    /**
+     * Handles the popup player's "Expand" button when `MainActivity` is already running: its
+     * `Intent` carries `FLAG_ACTIVITY_SINGLE_TOP`, so with this Activity already on top of its own
+     * task, the system reuses the running instance and calls this instead of [onCreate].
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingExpandVideoId = intent.getStringExtra(EXTRA_EXPAND_VIDEO_ID)
     }
 
     /**

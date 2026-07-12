@@ -4,9 +4,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!--
       FOREGROUND_SERVICE itself is already declared by :player's manifest (for PlaybackService)
-      and merges into this one; not repeated here.
+      and merges into this one; not repeated here. FOREGROUND_SERVICE_MEDIA_PLAYBACK is likewise
+      already declared there for the same reason, and PopupPlayerService below reuses that type.
     -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Round 5 Task 11's popup player: Settings.canDrawOverlays/ACTION_MANAGE_OVERLAY_PERMISSION. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:name=".NourTubeApplication"
@@ -29,6 +32,16 @@
             android:name=".record.ScreenRecordService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!--
+          Round 5 Task 11's popup player. mediaPlayback (not mediaProjection) since this service
+          accompanies :player's existing PlaybackService session: it never captures the screen,
+          it just hosts a second PlayerView surface on that same already-running session.
+        -->
+        <service
+            android:name=".popup.PopupPlayerService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!--
           Remove WorkManager's default androidx-startup auto-initializer: NourTubeApplication

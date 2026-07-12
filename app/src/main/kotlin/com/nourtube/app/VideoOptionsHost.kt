@@ -33,13 +33,18 @@ import kotlinx.coroutines.launch
  *
  * [onNavigateToPlayer]/[onPaywall] delegate to the caller's `NavHostController` -- this composable
  * never touches `NavController` directly, per the plan's "callbacks, never NavController" rule for
- * new Compose screens.
+ * new Compose screens. [onRequestPopupPlayer] (Round 5 Task 11) is the same "delegate to the
+ * caller" shape for a third Activity-only concern: reacting to
+ * [VideoActionEvent.RequestPopupPlayer] needs `Settings.canDrawOverlays`/an
+ * `ActivityResultLauncher`, neither of which this composable (or [VideoActionsViewModel]) has any
+ * business depending on -- see that event's own doc.
  */
 @Composable
 fun VideoOptionsHost(
     snackbarHostState: SnackbarHostState,
     onNavigateToPlayer: (String) -> Unit,
     onPaywall: () -> Unit,
+    onRequestPopupPlayer: (Video) -> Unit,
     viewModel: VideoActionsViewModel = hiltViewModel(),
 ) {
     val activeVideo by viewModel.activeVideo.collectAsStateWithLifecycle()
@@ -57,6 +62,7 @@ fun VideoOptionsHost(
                     coroutineScope.launch { snackbarHostState.showSnackbar(event.message) }
                 is VideoActionEvent.ShowPlaylistPicker -> playlistPickerVideo = event.video
                 VideoActionEvent.RequirePaywall -> onPaywall()
+                is VideoActionEvent.RequestPopupPlayer -> onRequestPopupPlayer(event.video)
             }
         }
     }

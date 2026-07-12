@@ -304,7 +304,7 @@ class VideoActionsViewModelTest {
 
         val keys = viewModel.options.value.map { it.key }
         assertEquals(
-            listOf("play", "download", "background", "add_playlist", "enqueue", "watch_later", "like", "not_interested"),
+            listOf("play", "download", "background", "play_popup", "add_playlist", "enqueue", "watch_later", "like", "not_interested"),
             keys,
         )
     }
@@ -520,6 +520,88 @@ class VideoActionsViewModelTest {
         assertTrue(watchHistoryRepository.recordCalls.isEmpty())
         assertEquals(0, playerConnection.connectCallCount)
         assertNull(viewModel.activeVideo.value)
+    }
+
+    // ---- play_popup ----
+
+    @Test
+    fun `play_popup is offered as an option`() = runTest {
+        val viewModel = newViewModel()
+
+        viewModel.open(video())
+
+        assertTrue(viewModel.options.value.any { it.key == "play_popup" })
+        assertEquals(
+            "Start playing in a popup",
+            viewModel.options.value.first { it.key == "play_popup" }.label,
+        )
+    }
+
+    @Test
+    fun `play_popup emits RequestPopupPlayer for the active video without starting playback itself`() = runTest {
+        val target = video(id = "v50")
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(playerConnection = playerConnection)
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("play_popup")
+            assertEquals(VideoActionEvent.RequestPopupPlayer(target), awaitItem())
+        }
+        // Unlike "background", requesting the popup doesn't itself touch playback or history --
+        // that only happens once the caller confirms the overlay permission and calls
+        // startPopupPlayback (see that function's own tests below).
+        assertTrue(watchHistoryRepository.recordCalls.isEmpty())
+        assertEquals(0, playerConnection.connectCallCount)
+        assertNull(viewModel.activeVideo.value)
+    }
+
+    @Test
+    fun `play_popup emits RequirePaywall and no RequestPopupPlayer when the gate is locked`() = runTest {
+        featureGate.unlockedState.value = false
+        val target = video(id = "v51")
+        val viewModel = newViewModel()
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("play_popup")
+            assertEquals(VideoActionEvent.RequirePaywall, awaitItem())
+        }
+        assertNull(viewModel.activeVideo.value)
+    }
+
+    @Test
+    fun `startPopupPlayback records watch history, starts playback via the player connection, and invokes onReady`() = runTest {
+        val target = video(id = "v52")
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(playerConnection = playerConnection)
+        var onReadyCallCount = 0
+
+        viewModel.startPopupPlayback(target) { onReadyCallCount++ }
+
+        assertEquals(listOf(target), watchHistoryRepository.recordCalls.map { it.first })
+        assertEquals(1, playerConnection.connectCallCount)
+        assertEquals("https://example.com/video-720p.mp4", playerConnection.playedUrl)
+        assertEquals(target.id, playerConnection.playedVideoId)
+        assertEquals(1, onReadyCallCount)
+    }
+
+    @Test
+    fun `startPopupPlayback shows an error snackbar and does not invoke onReady when stream resolution fails`() = runTest {
+        val target = video(id = "v53")
+        val playerConnection = FakePlayerConnection()
+        val streamResolver = FakeStreamResolver(AppResult.Failure(AppError("no stream")))
+        val viewModel = newViewModel(playerConnection = playerConnection, streamResolver = streamResolver)
+        var onReadyCallCount = 0
+
+        viewModel.events.test {
+            viewModel.startPopupPlayback(target) { onReadyCallCount++ }
+            assertEquals(VideoActionEvent.ShowSnackbar("Couldn't start playback"), awaitItem())
+        }
+        assertNull(playerConnection.playedUrl)
+        assertEquals(0, onReadyCallCount)
+        // The history record still happens -- mirrors playInBackground's "record first" ordering.
+        assertEquals(listOf(target), watchHistoryRepository.recordCalls.map { it.first })
     }
 
     // ---- add_playlist ----

@@ -1,8 +1,11 @@
 package com.nourtube.app
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
@@ -56,6 +59,8 @@ import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.library.api.UserProfile
 import com.nourtube.app.onboarding.OnboardingScreen
 import com.nourtube.app.player.PlayerScreen
+import com.nourtube.app.popup.EXTRA_POPUP_VIDEO_ID
+import com.nourtube.app.popup.PopupPlayerService
 import com.nourtube.app.record.ACTION_START_SCREEN_RECORD
 import com.nourtube.app.record.ACTION_STOP_SCREEN_RECORD
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
@@ -96,7 +101,10 @@ private fun channelRoute(channelId: String) = "channel/" + URLEncoder.encode(cha
 private fun playlistRoute(playlistId: String) = "playlist/$playlistId"
 
 @Composable
-fun NourTubeApp() {
+fun NourTubeApp(
+    pendingExpandVideoId: String? = null,
+    onExpandVideoIdConsumed: () -> Unit = {},
+) {
     NourTubeTheme {
         val appShellViewModel: AppShellViewModel = hiltViewModel()
         val profile by appShellViewModel.profile.collectAsStateWithLifecycle()
@@ -107,14 +115,37 @@ fun NourTubeApp() {
             // so onboarding never flashes for a returning, already-signed-in user.
             !loaded -> Unit
             profile == null -> OnboardingScreen()
-            else -> NourTubeScaffold(profile = profile)
+            else -> NourTubeScaffold(
+                profile = profile,
+                pendingExpandVideoId = pendingExpandVideoId,
+                onExpandVideoIdConsumed = onExpandVideoIdConsumed,
+            )
         }
         StartupMessageDialog()
     }
 }
 
+/**
+ * Starts [PopupPlayerService] to show [videoId]'s already-playing session in a small draggable
+ * overlay window. Called only after the caller has already confirmed
+ * `Settings.canDrawOverlays(context)` (see `NourTubeScaffold`'s `requestOverlayPermission` local
+ * function) -- this never races a missing permission at the call site, though the service itself
+ * re-checks defensively too, since the permission can be revoked from Settings at any time while it
+ * runs (see [PopupPlayerService]'s own class doc).
+ */
+private fun startPopupPlayerService(context: Context, videoId: String) {
+    val intent = Intent(context, PopupPlayerService::class.java).apply {
+        putExtra(EXTRA_POPUP_VIDEO_ID, videoId)
+    }
+    ContextCompat.startForegroundService(context, intent)
+}
+
 @Composable
-private fun NourTubeScaffold(profile: UserProfile?) {
+private fun NourTubeScaffold(
+    profile: UserProfile?,
+    pendingExpandVideoId: String? = null,
+    onExpandVideoIdConsumed: () -> Unit = {},
+) {
     val navController = rememberNavController()
     var showAccountSheet by remember { mutableStateOf(false) }
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
@@ -122,6 +153,56 @@ private fun NourTubeScaffold(profile: UserProfile?) {
     val showUnseenDot by inboxViewModel.showUnseenDot.collectAsStateWithLifecycle()
     val videoActionsViewModel: VideoActionsViewModel = hiltViewModel()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scaffoldContext = LocalContext.current
+    val scaffoldCoroutineScope = rememberCoroutineScope()
+
+    // Round 5 Task 11's popup player: both entry points (this player route's "Popup" button below,
+    // and the options sheet's "Start playing in a popup" entry via onRequestPopupPlayer) must check
+    // the "draw over other apps" permission before doing anything else -- see the task's design
+    // note "Both check overlay permission first". `pendingOverlayGrantedAction` bridges the
+    // ActivityResultLauncher's async callback (Settings never returns a trustworthy result code for
+    // ACTION_MANAGE_OVERLAY_PERMISSION, so canDrawOverlays is re-checked on return instead) back to
+    // whichever caller requested it.
+    var pendingOverlayGrantedAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val onGranted = pendingOverlayGrantedAction
+        pendingOverlayGrantedAction = null
+        if (onGranted != null) {
+            if (Settings.canDrawOverlays(scaffoldContext)) {
+                onGranted()
+            } else {
+                scaffoldCoroutineScope.launch {
+                    snackbarHostState.showSnackbar("Popup player needs the \"draw over other apps\" permission")
+                }
+            }
+        }
+    }
+    fun requestOverlayPermission(onGranted: () -> Unit) {
+        if (Settings.canDrawOverlays(scaffoldContext)) {
+            onGranted()
+        } else {
+            pendingOverlayGrantedAction = onGranted
+            overlayPermissionLauncher.launch(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${scaffoldContext.packageName}")),
+            )
+            scaffoldCoroutineScope.launch {
+                snackbarHostState.showSnackbar("Allow NourTube to draw over other apps, then try Popup again")
+            }
+        }
+    }
+
+    // Consumes the popup player's "Expand" deep link (see MainActivity.pendingExpandVideoId's doc)
+    // exactly once per non-null value: navigates to that video's player route, then reports back so
+    // the Activity clears its state and this effect doesn't re-fire on the next recomposition.
+    LaunchedEffect(pendingExpandVideoId) {
+        val videoId = pendingExpandVideoId
+        if (videoId != null) {
+            navController.navigate(playerRoute(videoId))
+            onExpandVideoIdConsumed()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -350,6 +431,21 @@ private fun NourTubeScaffold(profile: UserProfile?) {
                     // route later reattaches to that same running MediaController/session rather
                     // than starting a fresh one.
                     onBackground = { navController.popBackStack() },
+                    // Round 5 Task 11's "Popup" panel button: the video is already playing through
+                    // this same open player's session, so -- unlike the options sheet's "Start
+                    // playing in a popup" entry, which has to start playback itself first -- this
+                    // only needs the overlay-permission check before popping out of the player (the
+                    // same "leave without stopping playback" as onBackground above) and starting
+                    // PopupPlayerService to show it.
+                    onPopup = {
+                        val id = videoId
+                        if (id != null) {
+                            requestOverlayPermission {
+                                navController.popBackStack()
+                                startPopupPlayerService(context, id)
+                            }
+                        }
+                    },
                     // "Add To" panel button -- shares VideoActionsViewModel's playlist-picker
                     // dialog (VideoOptionsHost, mounted once below) with the options sheet's own
                     // "Add to playlist" entry; libraryBridge.currentVideo (Round 5 Task 9) is what
@@ -488,6 +584,17 @@ private fun NourTubeScaffold(profile: UserProfile?) {
         snackbarHostState = snackbarHostState,
         onNavigateToPlayer = { videoId -> navController.navigate(playerRoute(videoId)) },
         onPaywall = { navController.navigate(ROUTE_PAYWALL) },
+        // Round 5 Task 11's "Start playing in a popup" sheet entry: check the overlay permission
+        // first (matching the player panel's "Popup" button above), then actually start playback
+        // via the T9 background-start path and finally PopupPlayerService once it's playing -- see
+        // VideoActionEvent.RequestPopupPlayer's and VideoActionsViewModel.startPopupPlayback's docs.
+        onRequestPopupPlayer = { video ->
+            requestOverlayPermission {
+                videoActionsViewModel.startPopupPlayback(video) {
+                    startPopupPlayerService(scaffoldContext, video.id)
+                }
+            }
+        },
         viewModel = videoActionsViewModel,
     )
 }

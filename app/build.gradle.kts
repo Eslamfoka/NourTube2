@@ -60,6 +60,15 @@ dependencies {
     implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.compiler)
 
+    // Round 5 Task 11's PopupPlayerService hosts a view-based androidx.media3.ui.PlayerView
+    // directly (no Compose involved -- it's a raw WindowManager overlay window) and reads
+    // PlayerConnection's androidx.media3.common.Player -- both media3-ui and media3-common need to
+    // be on :app's own compile classpath since :player declares them as `implementation`, not `api`
+    // (see the removed testImplementation comment below, which used to carry media3-common alone
+    // for test-only use before this main dependency existed).
+    implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.common)
+
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
@@ -70,10 +79,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
-    // :player declares this as `implementation`, so it isn't exposed transitively -- needed here
-    // only to implement PlayerConnection's `val player: Player?` in VideoActionsViewModelTest's
-    // fake (Round 5 Task 9).
-    testImplementation(libs.androidx.media3.common)
+    // media3-common no longer needs its own testImplementation line (Round 5 Task 9's reason for
+    // it -- VideoActionsViewModelTest's PlayerConnection.player fake -- still applies, but
+    // testImplementation already extends the main `implementation` above, which now carries it).
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }

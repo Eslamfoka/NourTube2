@@ -71,6 +71,19 @@ class PlayerViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, featureGate.isUnlocked(Feature.BACKGROUND_PLAYBACK))
 
     /**
+     * Whether the user has unlocked the popup/floating player -- gates [PlayerScreen]'s "Popup"
+     * panel button the exact same way [isBackgroundPlaybackUnlocked] gates "Background" (wrapped in
+     * a `LockedFeatureGate`), and `com.nourtube.app.VideoActionsViewModel.requestPopupPlayer` gates
+     * the options sheet's "Start playing in a popup" entry behind the same [Feature.POPUP_PLAYER]
+     * via its own `FeatureGate` -- same `:app`/`:player` split [isBackgroundPlaybackUnlocked]'s doc
+     * explains (that ViewModel lives in `:app`, so it can't share this exact [StateFlow], only the
+     * same underlying [Feature] check).
+     */
+    val isPopupPlayerUnlocked: StateFlow<Boolean> = featureGate
+        .observeUnlocked(Feature.POPUP_PLAYER)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, featureGate.isUnlocked(Feature.POPUP_PLAYER))
+
+    /**
      * Whether the user has unlocked the "downloads" capability — gates both clip export
      * ("Download segment") and the full-video download action in [PlayerScreen]. Both are the
      * same conceptual capability ("get video content onto the device") as the Downloads tab,

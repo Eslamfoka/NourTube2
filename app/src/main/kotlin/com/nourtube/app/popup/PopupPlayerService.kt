@@ -1,0 +1,307 @@
+package com.nourtube.app.popup
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Point
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.nourtube.app.MainActivity
+import com.nourtube.app.R
+import com.nourtube.app.player.PlayerConnection
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * `Intent` extra carrying the video id [PopupPlayerService] is currently showing -- purely
+ * cosmetic/for the "expand" deep link ([EXTRA_EXPAND_VIDEO_ID]), since the actual playback state
+ * always lives on the shared [PlayerConnection] session regardless of this value.
+ */
+const val EXTRA_POPUP_VIDEO_ID = "com.nourtube.app.popup.extra.VIDEO_ID"
+
+/**
+ * `Intent` extra [MainActivity] reads to navigate straight to a video's player route -- set on the
+ * [MainActivity] intent launched by [PopupPlayerService]'s "expand" button.
+ */
+const val EXTRA_EXPAND_VIDEO_ID = "com.nourtube.app.popup.extra.EXPAND_VIDEO_ID"
+
+private const val NOTIFICATION_CHANNEL_ID = "popup_player"
+private const val NOTIFICATION_ID = 4401
+
+/** The popup window's fixed width; its height is derived via [popupHeightPx] to keep a 16:9 aspect ratio. */
+private const val POPUP_WIDTH_DP = 240
+
+/**
+ * Hosts a small draggable [PlayerView] in a [WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY]
+ * window over other apps -- GreenTuber's "Popup" mode (Round 5 Task 11). Does **not** create its
+ * own player: it injects the same app-wide [PlayerConnection] singleton
+ * (`PlayerModule` binds `MediaControllerPlayerConnection` as `@Singleton`, the exact instance
+ * `VideoActionsViewModel`/`PlayerViewModel` already share) and attaches its already-connected
+ * `MediaController` straight onto the [PlayerView]. There's no second controller to the session at
+ * all -- just a second UI surface on the one this process already holds, simpler still than the
+ * "a second controller to the same session is legal" fallback this class doc anticipates in case a
+ * later change needs it. Playback is always already running by the time this service starts (both
+ * call sites -- the player panel's "Popup" button and the options sheet's "Start playing in a
+ * popup" entry, both wired in `NourTubeApp.kt` -- start/confirm playback before starting this
+ * service), so [PlayerConnection.connect] here is a defensive, idempotent no-op in the common case.
+ *
+ * Two overlay buttons, both removing the window and stopping this service:
+ * - **Close** (`✕`): also [PlayerConnection.pause]s playback -- the simplest, most honest
+ *   semantics for a button whose icon and position both say "get rid of this", rather than the
+ *   surprising alternative where closing the popup silently leaves audio playing forever with no
+ *   visible player anywhere.
+ * - **Expand** (`⛶`): leaves playback running -- it's the same session
+ *   `com.nourtube.app.player.PlaybackService` already keeps alive independent of any UI, per that
+ *   service's own class doc -- and relaunches [MainActivity] with [EXTRA_EXPAND_VIDEO_ID] set, which
+ *   navigates straight to that video's player route (see `MainActivity.pendingExpandVideoId`).
+ *
+ * Robustness:
+ * - Double-start guard: [isShowingOrStarting] is set synchronously in [onStartCommand], *before*
+ *   the suspending `connect()`/`showPopup()` work runs -- closing a race a synchronous-only guard
+ *   (like `ScreenRecordService.beginRecording`'s) wouldn't need to worry about, since here a second
+ *   `START` could otherwise land while the first is still mid-connect and never yet "showing".
+ * - Permission re-checked on every start (`Settings.canDrawOverlays` can flip from Settings while
+ *   this process is alive) via [shouldShowPopup] -- stops cleanly with no lingering notification if
+ *   it's missing, rather than crashing on [WindowManager.addView].
+ * - [WindowManager.addView] failures (e.g. permission revoked in the split second between the check
+ *   above and the actual call) are caught and torn down the same way.
+ * - [onDestroy] always removes the overlay view if one was added, so the system killing this
+ *   service (or the user swiping away its foreground notification) never leaves a dangling,
+ *   unremovable overlay window.
+ */
+@AndroidEntryPoint
+class PopupPlayerService : Service() {
+
+    @Inject
+    lateinit var playerConnection: PlayerConnection
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var windowManager: WindowManager? = null
+    private var popupView: View? = null
+    private var isShowingOrStarting = false
+    private var expandVideoId: String? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Must be called within Android's foreground-service start window regardless of whether
+        // the popup ends up actually showing -- same unconditional-first-call discipline
+        // ScreenRecordService.beginRecording documents for its own startForegroundNotification.
+        startForegroundNotification()
+
+        if (!shouldShowPopup(hasOverlayPermission = Settings.canDrawOverlays(this), alreadyShowing = isShowingOrStarting)) {
+            if (!isShowingOrStarting) {
+                // Never got as far as showing anything (permission missing) -- nothing to tear
+                // down, just stop.
+                stopSelf()
+            }
+            // Otherwise: a popup is already showing or mid-start -- double-start guard, ignore this
+            // second START and leave the existing one untouched.
+            return START_NOT_STICKY
+        }
+
+        expandVideoId = intent?.getStringExtra(EXTRA_POPUP_VIDEO_ID)
+        isShowingOrStarting = true
+        serviceScope.launch {
+            runCatching { playerConnection.connect() }
+            showPopup()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        removeOverlay()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun startForegroundNotification() {
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager.createNotificationChannel(
+            NotificationChannel(NOTIFICATION_CHANNEL_ID, "Popup player", NotificationManager.IMPORTANCE_LOW),
+        )
+        val notification: Notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setContentTitle("Playing in a popup")
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun showPopup() {
+        val player = playerConnection.player
+        if (player == null || !Settings.canDrawOverlays(this)) {
+            stopCleanly()
+            return
+        }
+
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        windowManager = wm
+
+        val density = resources.displayMetrics.density
+        val widthPx = (POPUP_WIDTH_DP * density).toInt()
+        val heightPx = popupHeightPx(widthPx)
+
+        val playerView = PlayerView(this).apply {
+            useController = false
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            this.player = player
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        val buttonRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.END
+            }
+            addView(overlayButton("⛶") { onExpandClicked() })
+            addView(overlayButton("✕") { onCloseClicked() })
+        }
+        val root = FrameLayout(this).apply {
+            addView(playerView)
+            addView(buttonRow)
+        }
+
+        val screenSize = currentScreenSize(wm)
+        val params = WindowManager.LayoutParams(
+            widthPx,
+            heightPx,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (screenSize.x - widthPx).coerceAtLeast(0)
+            y = screenSize.y / 4
+        }
+
+        root.setOnTouchListener(dragTouchListener(wm, root, params) { currentScreenSize(wm) })
+
+        try {
+            wm.addView(root, params)
+            popupView = root
+        } catch (e: Exception) {
+            stopCleanly()
+        }
+    }
+
+    /**
+     * Builds the drag `OnTouchListener`: framework glue only (reads/writes [MotionEvent]/
+     * [WindowManager.LayoutParams]), delegating the actual new-position math to the pure,
+     * unit-tested [draggedPopupPosition] in `PopupGeometry.kt`. [screenSize] is re-queried per drag
+     * start (via the passed lambda) rather than captured once, so a rotation mid-drag doesn't clamp
+     * against stale bounds.
+     */
+    private fun dragTouchListener(
+        wm: WindowManager,
+        root: View,
+        params: WindowManager.LayoutParams,
+        screenSize: () -> Point,
+    ): View.OnTouchListener {
+        var downRawX = 0f
+        var downRawY = 0f
+        var initialX = params.x
+        var initialY = params.y
+        return View.OnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    initialX = params.x
+                    initialY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val size = screenSize()
+                    val (newX, newY) = draggedPopupPosition(
+                        initialWindowX = initialX,
+                        initialWindowY = initialY,
+                        downRawX = downRawX,
+                        downRawY = downRawY,
+                        currentRawX = event.rawX,
+                        currentRawY = event.rawY,
+                        popupWidth = params.width,
+                        popupHeight = params.height,
+                        screenWidth = size.x,
+                        screenHeight = size.y,
+                    )
+                    params.x = newX
+                    params.y = newY
+                    runCatching { wm.updateViewLayout(root, params) }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun overlayButton(glyph: String, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = glyph
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.argb(160, 0, 0, 0))
+            setPadding(dpToPx(8), dpToPx(4), dpToPx(8), dpToPx(4))
+            setOnClickListener { onClick() }
+        }
+
+    private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+
+    private fun currentScreenSize(wm: WindowManager): Point {
+        val point = Point()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getSize(point)
+        return point
+    }
+
+    private fun onCloseClicked() {
+        playerConnection.pause()
+        stopCleanly()
+    }
+
+    private fun onExpandClicked() {
+        val expandIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            expandVideoId?.let { putExtra(EXTRA_EXPAND_VIDEO_ID, it) }
+        }
+        startActivity(expandIntent)
+        // Playback deliberately keeps running -- see the class doc's "Expand" bullet.
+        stopCleanly()
+    }
+
+    private fun stopCleanly() {
+        removeOverlay()
+        stopSelf()
+    }
+
+    private fun removeOverlay() {
+        popupView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        popupView = null
+        windowManager = null
+        isShowingOrStarting = false
+    }
+}
