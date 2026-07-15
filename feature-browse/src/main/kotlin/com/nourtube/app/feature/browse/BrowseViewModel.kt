@@ -7,8 +7,10 @@ import com.nourtube.app.core.model.ChannelContent
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.HiddenContentRepository
+import com.nourtube.app.library.api.SearchHistoryRepository
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
+import com.nourtube.app.library.api.WatchHistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,6 +32,9 @@ private const val MAX_SUBSCRIBED_CHANNELS = 5
  * explicit, independent limit per the task brief rather than relied upon implicitly.
  */
 private const val MAX_SUBSCRIPTIONS_SECTION_VIDEOS = 15
+
+/** Cap on how many interest keywords drive the "For you" ranking (Round 6 Task 8) -- enough to cover a user's top topics without long-tail noise. */
+private const val MAX_INTEREST_KEYWORDS = 15
 
 /**
  * Home tab's view model: a personalized, two-section feed.
@@ -62,6 +67,8 @@ class BrowseViewModel @Inject constructor(
     private val subscriptionsRepository: SubscriptionsRepository,
     private val hiddenContentRepository: HiddenContentRepository,
     private val subscriptionsFeedCache: SubscriptionsFeedCache,
+    private val watchHistoryRepository: WatchHistoryRepository,
+    private val searchHistoryRepository: SearchHistoryRepository,
 ) : ViewModel() {
 
     private val _subscriptionsVideos = MutableStateFlow<List<Video>>(emptyList())
@@ -69,6 +76,15 @@ class BrowseViewModel @Inject constructor(
 
     private val _trendingVideos = MutableStateFlow<List<Video>>(emptyList())
     val trendingVideos: StateFlow<List<Video>> = _trendingVideos.asStateFlow()
+
+    /**
+     * Whether the "Trending" section is currently being re-ranked by the user's interests (Round 6
+     * Task 8) -- `true` once there's any watch/search/subscription signal to personalize by, which
+     * [BrowseScreen] uses to relabel the section "For you" (and `false`, showing "Trending", for a
+     * brand-new user with no signals yet). See [ForYouRanking].
+     */
+    private val _isTrendingPersonalized = MutableStateFlow(false)
+    val isTrendingPersonalized: StateFlow<Boolean> = _isTrendingPersonalized.asStateFlow()
 
     /**
      * Set to a user-facing message when [ContentSource.fetchHome] fails outright (no internet,
@@ -103,24 +119,47 @@ class BrowseViewModel @Inject constructor(
         val subscriptionsFeedFlow = combine(subscriptionsRepository.subscriptions, refreshSignal) { subscriptions, _ -> subscriptions }
             .map { subscriptions -> fetchSubscriptionsFeed(subscriptions).also { subscriptionsFeedCache.recordFeed(it) } }
 
+        // The user's top interest keywords, recomputed whenever any signal source changes (a new
+        // watch, a new search, a subscribe/unsubscribe). No network -- these are all local repos --
+        // so it re-ranks reactively without a refresh. Empty for a brand-new user (no signals yet).
+        val interestKeywordsFlow = combine(
+            watchHistoryRepository.history,
+            searchHistoryRepository.history,
+            subscriptionsRepository.subscriptions,
+        ) { watchHistory, searchQueries, subscriptions ->
+            extractInterestKeywords(
+                watchTitles = watchHistory.map { it.video.title },
+                watchChannels = watchHistory.map { it.video.channelName },
+                searchQueries = searchQueries,
+                subscribedChannelNames = subscriptions.map { it.name },
+                max = MAX_INTEREST_KEYWORDS,
+            )
+        }
+
         viewModelScope.launch {
             combine(
                 homeResultFlow,
                 subscriptionsFeedFlow,
                 hiddenContentRepository.hiddenVideoIds,
                 hiddenContentRepository.hiddenChannelIds,
-            ) { homeResult, subscriptionsFeed, hiddenVideoIds, hiddenChannelIds ->
+                interestKeywordsFlow,
+            ) { homeResult, subscriptionsFeed, hiddenVideoIds, hiddenChannelIds, interestKeywords ->
                 fun isVisible(video: Video) =
                     video.id !in hiddenVideoIds && (video.channelId == null || video.channelId !in hiddenChannelIds)
 
                 _subscriptionsVideos.value = subscriptionsFeed.filter(::isVisible)
                 when (homeResult) {
                     is AppResult.Success -> {
-                        _trendingVideos.value = homeResult.value.filter(::isVisible)
+                        // Personalize (Round 6 Task 8): filter hidden content first, then float the
+                        // videos matching the user's interests to the top. rankByInterest is a no-op
+                        // when interestKeywords is empty, so a fresh user still sees plain trending.
+                        _trendingVideos.value = rankByInterest(homeResult.value.filter(::isVisible), interestKeywords)
+                        _isTrendingPersonalized.value = interestKeywords.isNotEmpty()
                         _errorMessage.value = null
                     }
                     is AppResult.Failure -> {
                         _trendingVideos.value = emptyList()
+                        _isTrendingPersonalized.value = false
                         _errorMessage.value = homeResult.error.message
                     }
                 }

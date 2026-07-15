@@ -37,6 +37,8 @@ fun BrowseScreen(
     val trendingVideos by viewModel.trendingVideos.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    // "For you" once there's any interest signal to rank by (Round 6 Task 8), else plain "Trending".
+    val isTrendingPersonalized by viewModel.isTrendingPersonalized.collectAsStateWithLifecycle()
 
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
         LazyColumn {
@@ -61,7 +63,7 @@ fun BrowseScreen(
                     )
                 }
             }
-            item { SectionHeader("Trending") }
+            item { SectionHeader(if (isTrendingPersonalized) "For you" else "Trending") }
             items(trendingVideos) { video ->
                 VideoCard(
                     video = video,

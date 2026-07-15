@@ -10,8 +10,11 @@ import com.nourtube.app.core.model.VideoDetails
 import app.cash.turbine.test
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.HiddenContentRepository
+import com.nourtube.app.library.api.HistoryEntry
+import com.nourtube.app.library.api.SearchHistoryRepository
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
+import com.nourtube.app.library.api.WatchHistoryRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -89,6 +92,26 @@ class BrowseViewModelTest {
             throw UnsupportedOperationException("not used by BrowseViewModel; kept unimplemented so an accidental future call fails loudly")
     }
 
+    private class FakeWatchHistoryRepository(initial: List<HistoryEntry> = emptyList()) : WatchHistoryRepository {
+        private val state = MutableStateFlow(initial)
+        override val history: Flow<List<HistoryEntry>> = state.asStateFlow()
+        override suspend fun record(video: Video, watchedAtMillis: Long) =
+            throw UnsupportedOperationException("not used by BrowseViewModel; kept unimplemented so an accidental future call fails loudly")
+        override suspend fun clear() {
+            state.value = emptyList()
+        }
+    }
+
+    private class FakeSearchHistoryRepository(initial: List<String> = emptyList()) : SearchHistoryRepository {
+        private val state = MutableStateFlow(initial)
+        override val history: Flow<List<String>> = state.asStateFlow()
+        override suspend fun record(query: String) =
+            throw UnsupportedOperationException("not used by BrowseViewModel; kept unimplemented so an accidental future call fails loudly")
+        override suspend fun clear() {
+            state.value = emptyList()
+        }
+    }
+
     private class FakeHiddenContentRepository(
         hiddenVideoIds: Set<String> = emptySet(),
         hiddenChannelIds: Set<String> = emptySet(),
@@ -119,10 +142,12 @@ class BrowseViewModelTest {
         id: String,
         channelId: String? = null,
         uploadedAtMillis: Long? = null,
+        title: String = "Video $id",
+        channelName: String = "Channel",
     ) = Video(
         id = id,
-        title = "Video $id",
-        channelName = "Channel",
+        title = title,
+        channelName = channelName,
         thumbnailUrl = "",
         durationSeconds = 100,
         channelId = channelId,
@@ -139,6 +164,8 @@ class BrowseViewModelTest {
         hiddenVideoIds: Set<String> = emptySet(),
         hiddenChannelIds: Set<String> = emptySet(),
         subscriptionsFeedCache: SubscriptionsFeedCache = SubscriptionsFeedCache(),
+        watchHistory: List<HistoryEntry> = emptyList(),
+        searchHistory: List<String> = emptyList(),
     ): Pair<BrowseViewModel, FakeContentSource> {
         val contentSource = FakeContentSource(homeResult, channelResults)
         val viewModel = BrowseViewModel(
@@ -146,6 +173,8 @@ class BrowseViewModelTest {
             subscriptionsRepository = FakeSubscriptionsRepository(subscriptions),
             hiddenContentRepository = FakeHiddenContentRepository(hiddenVideoIds, hiddenChannelIds),
             subscriptionsFeedCache = subscriptionsFeedCache,
+            watchHistoryRepository = FakeWatchHistoryRepository(watchHistory),
+            searchHistoryRepository = FakeSearchHistoryRepository(searchHistory),
         )
         return viewModel to contentSource
     }
@@ -157,6 +186,46 @@ class BrowseViewModelTest {
 
         assertEquals(sample, viewModel.trendingVideos.value)
         assertNull(viewModel.errorMessage.value)
+    }
+
+    @Test
+    fun `trending is re-ranked so interest matches float up and the section is marked For you`() = runTest {
+        val cooking = video("cook", title = "Amazing Pasta Cooking Tutorial", channelName = "")
+        val random = video("rand", title = "Random Unrelated Clip", channelName = "")
+        val moreCooking = video("cook2", title = "Cooking Steak Perfectly", channelName = "")
+        val (viewModel, _) = buildViewModel(
+            homeResult = AppResult.Success(listOf(random, cooking, moreCooking)),
+            watchHistory = listOf(HistoryEntry(video("h", title = "Best Cooking Recipes", channelName = ""), 1L)),
+        )
+
+        // "cooking" is the interest signal; both cooking videos (original indices 1 and 2) outrank
+        // the unrelated one (index 0), and the two equal-score matches keep their original relative
+        // order (stable sort).
+        assertEquals(listOf(cooking, moreCooking, random), viewModel.trendingVideos.value)
+        assertTrue(viewModel.isTrendingPersonalized.value)
+    }
+
+    @Test
+    fun `search history drives the For you ranking too`() = runTest {
+        val cats = video("c", title = "Funny Cats", channelName = "")
+        val guitar = video("g", title = "Electric Guitar Solo", channelName = "")
+        val (viewModel, _) = buildViewModel(
+            homeResult = AppResult.Success(listOf(cats, guitar)),
+            searchHistory = listOf("guitar tutorials"),
+        )
+
+        assertEquals(listOf(guitar, cats), viewModel.trendingVideos.value)
+        assertTrue(viewModel.isTrendingPersonalized.value)
+    }
+
+    @Test
+    fun `with no interest signals the trending order is unchanged and the section stays Trending`() = runTest {
+        val a = video("a", title = "Alpha", channelName = "")
+        val b = video("b", title = "Beta", channelName = "")
+        val (viewModel, _) = buildViewModel(homeResult = AppResult.Success(listOf(a, b)))
+
+        assertEquals(listOf(a, b), viewModel.trendingVideos.value)
+        assertFalse(viewModel.isTrendingPersonalized.value)
     }
 
     @Test
@@ -349,6 +418,8 @@ class BrowseViewModelTest {
             subscriptionsRepository = FakeSubscriptionsRepository(),
             hiddenContentRepository = FakeHiddenContentRepository(),
             subscriptionsFeedCache = cache,
+            watchHistoryRepository = FakeWatchHistoryRepository(),
+            searchHistoryRepository = FakeSearchHistoryRepository(),
         )
         assertEquals(listOf(video("stale")), viewModel.trendingVideos.value)
 

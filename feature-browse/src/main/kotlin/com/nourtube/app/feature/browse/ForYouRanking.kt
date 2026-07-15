@@ -1,0 +1,81 @@
+package com.nourtube.app.feature.browse
+
+import com.nourtube.app.core.model.Video
+
+/**
+ * Local "For you" personalization for the Home feed (Round 6 Task 8): derive interest keywords from
+ * what the user has watched, searched, and subscribed to, then reorder the already-fetched trending
+ * feed so videos matching those interests float to the top. Purely local -- no network, no new data
+ * source -- and a no-op (original order preserved) for a brand-new user with no signals yet, which
+ * is what lets the Home screen keep calling the section "Trending" until there's something to
+ * personalize by.
+ *
+ * Everything here is pure and unit-tested; [BrowseViewModel] just feeds it the repository data.
+ */
+
+/** Interest keywords must be at least this long -- shorter tokens ("hi", "ok") are too generic to signal a real interest. */
+private const val MIN_KEYWORD_LENGTH = 3
+
+/**
+ * Common filler words (already 3+ chars, so not caught by [MIN_KEYWORD_LENGTH]) plus a few
+ * video-title boilerplate words ("official", "video", "full", ...) that would otherwise dominate the
+ * keyword counts without indicating any real topic interest.
+ */
+private val STOPWORDS = setOf(
+    "the", "and", "for", "you", "your", "with", "this", "that", "from", "are", "was", "how", "why",
+    "what", "when", "who", "not", "but", "all", "get", "can", "has", "had", "out", "now", "one",
+    "official", "video", "full", "feat", "part", "episode", "season", "live", "new", "com", "www",
+)
+
+/** Splits on any run of non-letter/non-digit characters, so `"hip-hop mix!"` -> `["hip", "hop", "mix"]`. */
+private val TOKEN_DELIMITER = Regex("[^\\p{L}\\p{N}]+")
+
+/**
+ * Lowercases [text] and splits it into interest-worthy tokens: at least [MIN_KEYWORD_LENGTH] chars,
+ * not a [STOPWORDS] entry, and not purely numeric (a bare year/number isn't a topic).
+ */
+private fun tokenize(text: String): List<String> =
+    text.lowercase()
+        .split(TOKEN_DELIMITER)
+        .filter { it.length >= MIN_KEYWORD_LENGTH && it !in STOPWORDS && !it.all(Char::isDigit) }
+
+/**
+ * The user's top interest keywords, most frequent first, from every signal source combined:
+ * watch-history video titles + their channel names, recent search queries, and subscribed channel
+ * names. Ties (equal frequency) break alphabetically so the result is deterministic. Empty when
+ * there are no signals at all (a fresh user), which callers use to decide whether to personalize.
+ */
+internal fun extractInterestKeywords(
+    watchTitles: List<String>,
+    watchChannels: List<String>,
+    searchQueries: List<String>,
+    subscribedChannelNames: List<String>,
+    max: Int,
+): List<String> {
+    val counts = HashMap<String, Int>()
+    for (text in watchTitles + watchChannels + searchQueries + subscribedChannelNames) {
+        for (token in tokenize(text)) {
+            counts[token] = (counts[token] ?: 0) + 1
+        }
+    }
+    return counts.entries
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .take(max)
+        .map { it.key }
+}
+
+/**
+ * Reorders [videos] so those matching more of the user's [keywords] come first, scoring each by how
+ * many distinct keywords appear (as whole tokens) in its title or channel name. The sort is
+ * **stable**, so videos with equal scores keep their original relative order -- the trending feed's
+ * own ranking is preserved as the tiebreak, and an empty [keywords] list returns [videos]
+ * untouched.
+ */
+internal fun rankByInterest(videos: List<Video>, keywords: List<String>): List<Video> {
+    if (keywords.isEmpty()) return videos
+    val keywordSet = keywords.toSet()
+    return videos.sortedByDescending { video ->
+        val tokens = (tokenize(video.title) + tokenize(video.channelName)).toSet()
+        keywordSet.count { it in tokens }
+    }
+}
