@@ -75,7 +75,7 @@ import com.nourtube.app.record.ACTION_STOP_SCREEN_RECORD
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_RESULT_CODE
 import com.nourtube.app.record.ScreenRecordService
-import com.nourtube.app.startup.StartupMessageDialog
+import com.nourtube.app.startup.StartupWebsiteLauncher
 import com.nourtube.app.vip.ui.VipPaywallScreen
 import com.nourtube.app.vip.ui.VipSettingsScreen
 import java.net.URLEncoder
@@ -130,7 +130,10 @@ fun NourTubeApp(
                 onExpandVideoIdConsumed = onExpandVideoIdConsumed,
             )
         }
-        StartupMessageDialog()
+        // Auto-opens the configured website in the browser on app start (see StartupWebsiteLauncher /
+        // CURRENT_STARTUP_POLICY). Rendered here, alongside the shell, so it runs on every launch
+        // regardless of onboarding/loading state.
+        StartupWebsiteLauncher()
     }
 }
 

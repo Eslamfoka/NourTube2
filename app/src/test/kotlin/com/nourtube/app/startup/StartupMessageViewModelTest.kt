@@ -41,26 +41,30 @@ class StartupMessageViewModelTest {
     }
 
     @Test
-    fun `shouldShow starts true and becomes false after dismiss under ONCE policy`() = runTest {
+    fun `shouldOpenWebsite resolves null then true, then false after markOpened under ONCE policy`() = runTest {
         val viewModel = newViewModel(StartupMessagePolicy.ONCE)
 
-        viewModel.shouldShow.test {
+        viewModel.shouldOpenWebsite.test {
+            // null seed first (unresolved -- the launcher must not open on this), then the real value.
+            assertEquals(null, awaitItem())
             assertEquals(true, awaitItem())
 
-            viewModel.dismiss()
+            viewModel.markOpened()
 
             assertEquals(false, awaitItem())
         }
     }
 
     @Test
-    fun `shouldShow stays true after dismiss under ALWAYS policy`() = runTest {
+    fun `shouldOpenWebsite stays true after markOpened under ALWAYS policy`() = runTest {
         val viewModel = newViewModel(StartupMessagePolicy.ALWAYS)
 
-        viewModel.shouldShow.test {
+        viewModel.shouldOpenWebsite.test {
+            assertEquals(null, awaitItem())
             assertEquals(true, awaitItem())
 
-            viewModel.dismiss()
+            // markOpened is a no-op under ALWAYS: it never persists, so nothing changes.
+            viewModel.markOpened()
 
             expectNoEvents()
         }
