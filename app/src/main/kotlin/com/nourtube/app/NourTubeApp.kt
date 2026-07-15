@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
@@ -48,6 +49,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.nourtube.app.browser.BrowserScreen
 import com.nourtube.app.core.ui.components.MiniPlayerBar
 import com.nourtube.app.core.ui.components.NourTubeTopBar
 import com.nourtube.app.core.ui.theme.NourTubeTheme
@@ -85,6 +87,7 @@ private const val ROUTE_HOME = "home"
 private const val ROUTE_MUSIC = "music"
 private const val ROUTE_SUBSCRIPTIONS = "subscriptions"
 private const val ROUTE_LIBRARY = "library"
+private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_SEARCH = "search"
 private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_DOWNLOADS = "downloads"
@@ -364,6 +367,13 @@ private fun NourTubeScaffold(
                     onPlaylistsClick = { navController.navigate(ROUTE_PLAYLISTS) },
                     onPlaylistClick = { playlistId -> navController.navigate(playlistRoute(playlistId)) },
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                )
+            }
+            composable(ROUTE_BROWSER) {
+                // External Browser / "Mrowser" tab (Part B): browse any site, and open a detected
+                // video into NourTube's real player (full download/clip/screenshot/queue features).
+                BrowserScreen(
+                    onOpenVideo = { videoId -> navController.navigate(playerRoute(videoId)) },
                 )
             }
             composable(ROUTE_HISTORY) {
@@ -762,6 +772,12 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
             onClick = { navigateToTab(ROUTE_LIBRARY) },
             icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = "Library") },
             label = { Text("Library") },
+        )
+        NavigationBarItem(
+            selected = currentRoute == ROUTE_BROWSER,
+            onClick = { navigateToTab(ROUTE_BROWSER) },
+            icon = { Icon(Icons.Filled.Public, contentDescription = "Browser") },
+            label = { Text("Browser") },
         )
     }
 }

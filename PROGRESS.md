@@ -60,7 +60,7 @@ Read this file top-to-bottom. Each task shows **status**, **commit**, and **note
   immediately (showClipEditor=true), no longer only reachable via the Download chooser's "Download
   part". Same isDownloadsUnlocked gate. Clip export → Movies/NourTubeClips (existing, functional).
 
-- **A5a — Repeated watches/downloads as interest signals** — DONE (commit __A5__)
+- **A5a — Repeated watches/downloads as interest signals** — DONE (commit cbd9fddbd)
   extractInterestKeywords now weights watch history by recency (watchRecencyWeight: newest 5 = x3,
   next 10 = x2, rest = x1). Re-watching a video moves its history entry to the front, so it gets the
   top weight — repeated/recent watches dominate the interest keywords and visibly shift the feed.
@@ -80,9 +80,28 @@ Read this file top-to-bottom. Each task shows **status**, **commit**, and **note
 
 ### Part B — External Browser / Mrowser tab
 
-- **B1 — New "External Browser" tab** — TODO — URL bar + in-app WebView, added to the bottom nav.
-- **B2 — External video URL detection + "Use in NourTube"** — TODO — pluggable resolver; YouTube wired.
-- **B3 — Integrate external videos with player/download/clip/queue** — TODO — build MediaItem, reuse features + VIP gates.
+- **B1 — New "External Browser" tab** — DONE (commit __B12__)
+  New `com.nourtube.app.browser` package in :app (kept in :app, not a new module, so B3 can reuse the
+  existing player/download/queue). BrowserScreen = address bar (OutlinedTextField, ImeAction.Go) +
+  in-app WebView (JS + DOM storage on) + Android-back walks WebView history first. Added a 5th bottom-
+  nav tab "Browser" (Public icon) → composable(ROUTE_BROWSER). WebView only reloads on an explicit
+  address submit (urlToLoad vs lastLoaded), never on its own link navigation (no reload loop).
+
+- **B2 — External video URL detection + "Use in NourTube"** — DONE (commit __B12__)
+  Pure, tested `ExternalVideoUrl.kt`: detectVideo(url) → DetectedVideo.YouTube(id) / DirectMedia(url) /
+  UnsupportedSite(name) / null. youtubeVideoIdOrNull handles watch/youtu.be/shorts/embed/live/music
+  (11-char id validation). normalizeBrowserInput adds scheme or turns plain text into a Google search.
+  A "Video detected → Open in NourTube" bar appears on recognized pages; FB/IG/TikTok/X are detected
+  and honestly labeled "can't be imported yet". 4 unit tests.
+
+- **B3 — Integrate external videos with player/download/clip/queue** — DONE for YouTube (commit __B12__)
+  A detected YouTube video's "Open in NourTube" routes through the SAME player route as everything else
+  (navController.navigate(playerRoute(videoId))), so it gets the full existing feature set for free:
+  playback, full/audio download, partial clip/segment (clip editor), screenshot, enqueue, and VIP/
+  FeatureGate rules — no new plumbing needed. DEFERRED (documented, foundation in place): DirectMedia
+  raw-URL playback needs a stream-URL player path (player is currently videoId→StreamResolver based);
+  FB/IG/TikTok need per-site extractors slotted into DetectedVideo. Both are clean extension points.
+
 - **B4 — Built-in VPN scaffold for the browser tab** — TODO — VpnManager/VpnService + country selector, plug-in points, off by default.
 
 ### Part C — wrap-up
