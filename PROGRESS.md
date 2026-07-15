@@ -80,21 +80,21 @@ Read this file top-to-bottom. Each task shows **status**, **commit**, and **note
 
 ### Part B — External Browser / Mrowser tab
 
-- **B1 — New "External Browser" tab** — DONE (commit __B12__)
+- **B1 — New "External Browser" tab** — DONE (commit 5a5efeabc)
   New `com.nourtube.app.browser` package in :app (kept in :app, not a new module, so B3 can reuse the
   existing player/download/queue). BrowserScreen = address bar (OutlinedTextField, ImeAction.Go) +
   in-app WebView (JS + DOM storage on) + Android-back walks WebView history first. Added a 5th bottom-
   nav tab "Browser" (Public icon) → composable(ROUTE_BROWSER). WebView only reloads on an explicit
   address submit (urlToLoad vs lastLoaded), never on its own link navigation (no reload loop).
 
-- **B2 — External video URL detection + "Use in NourTube"** — DONE (commit __B12__)
+- **B2 — External video URL detection + "Use in NourTube"** — DONE (commit 5a5efeabc)
   Pure, tested `ExternalVideoUrl.kt`: detectVideo(url) → DetectedVideo.YouTube(id) / DirectMedia(url) /
   UnsupportedSite(name) / null. youtubeVideoIdOrNull handles watch/youtu.be/shorts/embed/live/music
   (11-char id validation). normalizeBrowserInput adds scheme or turns plain text into a Google search.
   A "Video detected → Open in NourTube" bar appears on recognized pages; FB/IG/TikTok/X are detected
   and honestly labeled "can't be imported yet". 4 unit tests.
 
-- **B3 — Integrate external videos with player/download/clip/queue** — DONE for YouTube (commit __B12__)
+- **B3 — Integrate external videos with player/download/clip/queue** — DONE for YouTube (commit 5a5efeabc)
   A detected YouTube video's "Open in NourTube" routes through the SAME player route as everything else
   (navController.navigate(playerRoute(videoId))), so it gets the full existing feature set for free:
   playback, full/audio download, partial clip/segment (clip editor), screenshot, enqueue, and VIP/
@@ -102,7 +102,18 @@ Read this file top-to-bottom. Each task shows **status**, **commit**, and **note
   raw-URL playback needs a stream-URL player path (player is currently videoId→StreamResolver based);
   FB/IG/TikTok need per-site extractors slotted into DetectedVideo. Both are clean extension points.
 
-- **B4 — Built-in VPN scaffold for the browser tab** — TODO — VpnManager/VpnService + country selector, plug-in points, off by default.
+- **B4 — Built-in VPN scaffold for the browser tab** — DONE (commit __B4__)
+  com.nourtube.app.vpn: VpnRegion + VpnCountry catalog (VPN_COUNTRIES, Egypt-first, ~37 countries
+  across Arab/Africa/Asia/Europe/N.America/S.America; VPN_COUNTRIES_BY_REGION for the sectioned
+  picker). @Singleton VpnManager holds VpnStatus (enabled + country) with connect/disconnect; the
+  single real-endpoint plug-in point is VpnManager.endpointFor (returns null today) +
+  NourTubeVpnService.onStartCommand. NourTubeVpnService : android.net.VpnService is registered in the
+  manifest (BIND_VPN_SERVICE) but establishes NO tunnel without an endpoint (safe no-op: a tunnel
+  with no upstream would black-hole all traffic) — the deliberate, documented scaffold. UI: a
+  VpnControlBar in BrowserScreen (on/off Switch + region-grouped country dropdown + an honest
+  "scaffold — no live server" note). Off by default. Tests: VpnManager connect/disconnect/endpoint +
+  catalog coverage. NOTE: real country routing requires provisioning per-country servers and filling
+  the two plug-in points — cannot be done here (no endpoints).
 
 ### Part C — wrap-up
 - **C1 — Final debug APK + summary** — TODO — build APK, report path, finalize this file.

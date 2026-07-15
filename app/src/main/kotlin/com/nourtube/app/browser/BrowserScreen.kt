@@ -5,20 +5,29 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nourtube.app.vpn.VPN_COUNTRIES_BY_REGION
+import com.nourtube.app.vpn.VpnCountry
 
 /**
  * The External Browser tab (Part B): an address bar + in-app [WebView], plus an "Open in NourTube"
@@ -50,6 +61,8 @@ fun BrowserScreen(
     val urlToLoad by viewModel.urlToLoad.collectAsStateWithLifecycle()
     val addressText by viewModel.addressText.collectAsStateWithLifecycle()
     val detected by viewModel.detectedVideo.collectAsStateWithLifecycle()
+    val vpnStatus by viewModel.vpnStatus.collectAsStateWithLifecycle()
+    val selectedVpnCountry by viewModel.selectedVpnCountry.collectAsStateWithLifecycle()
 
     var webView by remember { mutableStateOf<WebView?>(null) }
     var lastLoaded by remember { mutableStateOf<String?>(null) }
@@ -77,6 +90,13 @@ fun BrowserScreen(
             }
         }
 
+        VpnControlBar(
+            enabled = vpnStatus.enabled,
+            country = selectedVpnCountry,
+            onEnabledChange = viewModel::onVpnEnabledChanged,
+            onCountrySelected = viewModel::onVpnCountrySelected,
+        )
+
         detected?.let { DetectedVideoBar(detected = it, onOpenVideo = onOpenVideo) }
 
         AndroidView(
@@ -103,6 +123,63 @@ fun BrowserScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
+    }
+}
+
+/**
+ * The External Browser's VPN control (B4): an on/off switch plus a region-grouped country picker.
+ * Scaffold — flipping it on records the selected country via `VpnManager` but establishes no real
+ * tunnel (see that class / `NourTubeVpnService`); the "scaffold, no live server" note keeps that
+ * honest in the UI rather than implying traffic is actually being routed.
+ */
+@Composable
+private fun VpnControlBar(
+    enabled: Boolean,
+    country: VpnCountry,
+    onEnabledChange: (Boolean) -> Unit,
+    onCountrySelected: (VpnCountry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.VpnKey, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("VPN", style = MaterialTheme.typography.labelLarge)
+        Switch(checked = enabled, onCheckedChange = onEnabledChange, modifier = Modifier.padding(start = 4.dp))
+        TextButton(onClick = { expanded = true }) {
+            Text(country.name)
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose country")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            VPN_COUNTRIES_BY_REGION.forEach { (region, countries) ->
+                Text(
+                    text = region.displayName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+                countries.forEach { c ->
+                    DropdownMenuItem(
+                        text = { Text(c.name) },
+                        onClick = {
+                            onCountrySelected(c)
+                            expanded = false
+                        },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        if (enabled) {
+            Text(
+                "scaffold — no live server",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
