@@ -64,18 +64,38 @@ internal fun extractInterestKeywords(
         .map { it.key }
 }
 
+/** A subscribed-channel match outweighs any possible number of keyword matches, so subscribed content always ranks ahead of non-subscribed at equal-or-lower interest. */
+private const val SUBSCRIBED_BOOST = 1000
+
 /**
- * Reorders [videos] so those matching more of the user's [keywords] come first, scoring each by how
- * many distinct keywords appear (as whole tokens) in its title or channel name. The sort is
- * **stable**, so videos with equal scores keep their original relative order -- the trending feed's
- * own ranking is preserved as the tiebreak, and an empty [keywords] list returns [videos]
- * untouched.
+ * The inputs that drive the Home "For you" ranking, bundled so [BrowseViewModel] can carry them
+ * through a single combined flow: the interest [keywords] (from watch/search/subscription text) and
+ * the set of [subscribedChannelIds] (canonical channel URLs) used to prioritize subscribed content.
  */
-internal fun rankByInterest(videos: List<Video>, keywords: List<String>): List<Video> {
-    if (keywords.isEmpty()) return videos
+internal data class ForYouSignals(
+    val keywords: List<String>,
+    val subscribedChannelIds: Set<String>,
+)
+
+/**
+ * Reorders [videos] for the "For you" feed (Round 6 Task 8 + A1): each video is scored by a large
+ * [SUBSCRIBED_BOOST] if its channel is in [subscribedChannelIds] (subscriptions get priority), plus
+ * one point per distinct interest [keyword] appearing (as a whole token) in its title or channel
+ * name. The sort is **stable**, so equal-scored videos keep their original relative order (the
+ * trending feed's own ranking is the tiebreak). With no signals at all (no keywords and no
+ * subscriptions) [videos] is returned untouched.
+ */
+internal fun rankByInterest(
+    videos: List<Video>,
+    keywords: List<String>,
+    subscribedChannelIds: Set<String> = emptySet(),
+): List<Video> {
+    if (keywords.isEmpty() && subscribedChannelIds.isEmpty()) return videos
     val keywordSet = keywords.toSet()
     return videos.sortedByDescending { video ->
         val tokens = (tokenize(video.title) + tokenize(video.channelName)).toSet()
-        keywordSet.count { it in tokens }
+        val keywordScore = keywordSet.count { it in tokens }
+        val subscribedScore = if (video.channelId != null && video.channelId in subscribedChannelIds) SUBSCRIBED_BOOST else 0
+        subscribedScore + keywordScore
     }
 }

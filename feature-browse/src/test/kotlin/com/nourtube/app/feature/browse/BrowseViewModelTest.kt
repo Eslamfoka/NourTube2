@@ -219,6 +219,26 @@ class BrowseViewModelTest {
     }
 
     @Test
+    fun `subscribed videos are prioritized in For you and deduped from the subscriptions block`() = runTest {
+        // ch1 is subscribed. Its recent upload u1 appears in the subscriptions block AND in trending;
+        // an older ch1 upload u2 is only in trending (not in the channel's recent-fetch). Expect:
+        // u1 shown once (subscriptions block, deduped out of For you), u2 (subscribed) boosted above
+        // the unrelated video in the For-you feed.
+        val u1 = video("u1", channelId = "ch1", uploadedAtMillis = 100)
+        val u2 = video("u2", channelId = "ch1", uploadedAtMillis = 50)
+        val other = video("other", channelId = "chOther")
+        val (viewModel, _) = buildViewModel(
+            homeResult = AppResult.Success(listOf(other, u1, u2)),
+            channelResults = mapOf("ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(u1)))),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+        )
+
+        assertEquals(listOf(u1), viewModel.subscriptionsVideos.value)
+        assertEquals(listOf(u2, other), viewModel.trendingVideos.value)
+        assertTrue(viewModel.isTrendingPersonalized.value)
+    }
+
+    @Test
     fun `with no interest signals the trending order is unchanged and the section stays Trending`() = runTest {
         val a = video("a", title = "Alpha", channelName = "")
         val b = video("b", title = "Beta", channelName = "")

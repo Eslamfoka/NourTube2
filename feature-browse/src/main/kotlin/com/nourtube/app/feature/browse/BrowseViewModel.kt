@@ -119,20 +119,23 @@ class BrowseViewModel @Inject constructor(
         val subscriptionsFeedFlow = combine(subscriptionsRepository.subscriptions, refreshSignal) { subscriptions, _ -> subscriptions }
             .map { subscriptions -> fetchSubscriptionsFeed(subscriptions).also { subscriptionsFeedCache.recordFeed(it) } }
 
-        // The user's top interest keywords, recomputed whenever any signal source changes (a new
-        // watch, a new search, a subscribe/unsubscribe). No network -- these are all local repos --
-        // so it re-ranks reactively without a refresh. Empty for a brand-new user (no signals yet).
-        val interestKeywordsFlow = combine(
+        // The "For you" signals (interest keywords + subscribed-channel ids), recomputed whenever any
+        // signal source changes (a new watch, a new search, a subscribe/unsubscribe). No network --
+        // all local repos -- so it re-ranks reactively without a refresh. Empty for a brand-new user.
+        val forYouSignalsFlow = combine(
             watchHistoryRepository.history,
             searchHistoryRepository.history,
             subscriptionsRepository.subscriptions,
         ) { watchHistory, searchQueries, subscriptions ->
-            extractInterestKeywords(
-                watchTitles = watchHistory.map { it.video.title },
-                watchChannels = watchHistory.map { it.video.channelName },
-                searchQueries = searchQueries,
-                subscribedChannelNames = subscriptions.map { it.name },
-                max = MAX_INTEREST_KEYWORDS,
+            ForYouSignals(
+                keywords = extractInterestKeywords(
+                    watchTitles = watchHistory.map { it.video.title },
+                    watchChannels = watchHistory.map { it.video.channelName },
+                    searchQueries = searchQueries,
+                    subscribedChannelNames = subscriptions.map { it.name },
+                    max = MAX_INTEREST_KEYWORDS,
+                ),
+                subscribedChannelIds = subscriptions.map { it.channelId }.toSet(),
             )
         }
 
@@ -142,19 +145,26 @@ class BrowseViewModel @Inject constructor(
                 subscriptionsFeedFlow,
                 hiddenContentRepository.hiddenVideoIds,
                 hiddenContentRepository.hiddenChannelIds,
-                interestKeywordsFlow,
-            ) { homeResult, subscriptionsFeed, hiddenVideoIds, hiddenChannelIds, interestKeywords ->
+                forYouSignalsFlow,
+            ) { homeResult, subscriptionsFeed, hiddenVideoIds, hiddenChannelIds, signals ->
                 fun isVisible(video: Video) =
                     video.id !in hiddenVideoIds && (video.channelId == null || video.channelId !in hiddenChannelIds)
 
-                _subscriptionsVideos.value = subscriptionsFeed.filter(::isVisible)
+                // Top block: newest uploads from subscribed channels (A1) -- already newest-first.
+                val subscriptionsVideos = subscriptionsFeed.filter(::isVisible)
+                _subscriptionsVideos.value = subscriptionsVideos
+                val subscriptionsFeedIds = subscriptionsVideos.mapTo(HashSet()) { it.id }
                 when (homeResult) {
                     is AppResult.Success -> {
-                        // Personalize (Round 6 Task 8): filter hidden content first, then float the
-                        // videos matching the user's interests to the top. rankByInterest is a no-op
-                        // when interestKeywords is empty, so a fresh user still sees plain trending.
-                        _trendingVideos.value = rankByInterest(homeResult.value.filter(::isVisible), interestKeywords)
-                        _isTrendingPersonalized.value = interestKeywords.isNotEmpty()
+                        // "For you" (A1 + Round 6 Task 8): drop hidden content and anything already
+                        // shown in the subscriptions block above (no duplicates), then rank with
+                        // subscribed channels prioritized and interest keywords floating matches up.
+                        // A no-op when there are no signals, so a fresh user still sees plain trending.
+                        val forYouCandidates = homeResult.value
+                            .filter(::isVisible)
+                            .filter { it.id !in subscriptionsFeedIds }
+                        _trendingVideos.value = rankByInterest(forYouCandidates, signals.keywords, signals.subscribedChannelIds)
+                        _isTrendingPersonalized.value = signals.keywords.isNotEmpty() || signals.subscribedChannelIds.isNotEmpty()
                         _errorMessage.value = null
                     }
                     is AppResult.Failure -> {

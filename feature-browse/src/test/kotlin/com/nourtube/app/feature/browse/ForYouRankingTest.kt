@@ -81,4 +81,20 @@ class ForYouRankingTest {
         val b = video("b", "Other Title", channelName = "Random")
         assertEquals(listOf(a, b), rankByInterest(listOf(b, a), listOf("veritasium")))
     }
+
+    @Test
+    fun `rankByInterest prioritizes subscribed-channel videos over keyword matches`() {
+        val subscribed = video("s", "Totally Unrelated").copy(channelId = "chSub")
+        val keyworded = video("k", "Cooking Show")
+        // "cooking" matches `keyworded`, but the subscribed channel outranks any keyword score.
+        val ranked = rankByInterest(listOf(keyworded, subscribed), listOf("cooking"), setOf("chSub"))
+        assertEquals(listOf(subscribed, keyworded), ranked)
+    }
+
+    @Test
+    fun `rankByInterest with only subscriptions (no keywords) still floats subscribed videos up`() {
+        val sub = video("s", "Anything").copy(channelId = "chSub")
+        val other = video("o", "Whatever").copy(channelId = "chOther")
+        assertEquals(listOf(sub, other), rankByInterest(listOf(other, sub), emptyList(), setOf("chSub")))
+    }
 }
