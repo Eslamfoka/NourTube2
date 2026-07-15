@@ -45,7 +45,7 @@ Read this file top-to-bottom. Each task shows **status**, **commit**, and **note
   cosmetic) by existing tests `refresh re-fetches the feed...` and `refresh picks up content that
   changed...`. A1 makes the reload visibly meaningful (newest subscribed uploads jump to the top).
 
-- **A3 — Mini-player → full player fast transition** — DONE (commit __A3__)
+- **A3 — Mini-player → full player fast transition** — DONE (commit 3b472961)
   PlayerViewModel.init now checks reattach BEFORE resolveOptions: on a live reattach (mini-player tap,
   return from background) it syncs session state (mute/music-mode/speed) and goes Ready *immediately*,
   then fills quality/caption selectors via loadStreamOptionsInBackground — no network wait, no video

@@ -482,6 +482,16 @@ fun PlayerScreen(
                                     }
                                 }
 
+                                // Round 6 A4: a direct "clip a segment" button opening the clip/segment
+                                // editor immediately, rather than only via the Download chooser's
+                                // "Download part" (T3). Same isDownloadsUnlocked gate as the clip export
+                                // it leads to (the screenshot button above is always available).
+                                LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
+                                    IconButton(onClick = { showClipEditor = true }) {
+                                        Icon(Icons.Filled.ContentCut, contentDescription = "Clip a segment")
+                                    }
+                                }
+
                                 IconButton(onClick = onToggleLike) {
                                     Icon(
                                         if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
