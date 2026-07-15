@@ -3,9 +3,11 @@ package com.nourtube.app
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -143,6 +149,31 @@ private fun startPopupPlayerService(context: Context, videoId: String) {
     ContextCompat.startForegroundService(context, intent)
 }
 
+/**
+ * Applies (or clears) the player's fullscreen mode on the hosting Activity (Round 6 Task 7): rotate
+ * to sensor landscape and hide the system bars (swipe-to-reveal transient) when [fullscreen], or
+ * restore the default orientation and show them again when not. Lives in `:app` because `:player`
+ * has no Activity dependency at all (the same reason brightness is a hoisted callback) -- see
+ * `PlayerScreen`'s `isFullscreen`/`onToggleFullscreen` params.
+ *
+ * `MainActivity` declares `configChanges` for orientation/screenSize so this rotation doesn't
+ * recreate the Activity (which would drop the Compose fullscreen state and snap straight back out).
+ */
+private fun Activity.applyPlayerFullscreen(fullscreen: Boolean) {
+    requestedOrientation = if (fullscreen) {
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    } else {
+        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+    if (fullscreen) {
+        insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insetsController.hide(WindowInsetsCompat.Type.systemBars())
+    } else {
+        insetsController.show(WindowInsetsCompat.Type.systemBars())
+    }
+}
+
 @Composable
 private fun NourTubeScaffold(
     profile: UserProfile?,
@@ -162,6 +193,29 @@ private fun NourTubeScaffold(
     val snackbarHostState = remember { SnackbarHostState() }
     val scaffoldContext = LocalContext.current
     val scaffoldCoroutineScope = rememberCoroutineScope()
+
+    // Round 6 Task 7's player fullscreen (landscape) mode. Owned here, above the Scaffold, rather
+    // than inside the player route composable, because it has to hide the app's bottom nav +
+    // mini-player and drive the hosting Activity's orientation/system bars -- none of which the
+    // route composable (or :player) can reach. PlayerScreen just gets isFullscreen (for its layout)
+    // and onToggleFullscreen (its fullscreen button); everything Activity-level happens here.
+    var isPlayerFullscreen by remember { mutableStateOf(false) }
+    val activity = scaffoldContext as? Activity
+    // Leaving the player screen (back to a tab, auto-advance, popup expand, etc.) always exits
+    // fullscreen so no other screen is ever stuck landscape with the bars hidden.
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != ROUTE_PLAYER) isPlayerFullscreen = false
+    }
+    DisposableEffect(isPlayerFullscreen) {
+        activity?.applyPlayerFullscreen(isPlayerFullscreen)
+        onDispose { }
+    }
+    // Safety net: if the whole shell leaves composition while still fullscreen, restore the window.
+    DisposableEffect(Unit) {
+        onDispose { activity?.applyPlayerFullscreen(false) }
+    }
+    // In fullscreen, the system back gesture exits fullscreen instead of popping the player.
+    BackHandler(enabled = isPlayerFullscreen) { isPlayerFullscreen = false }
 
     // Round 5 Task 11's popup player: both entry points (this player route's "Popup" button below,
     // and the options sheet's "Start playing in a popup" entry via onRequestPopupPlayer) must check
@@ -238,23 +292,27 @@ private fun NourTubeScaffold(
             }
         },
         bottomBar = {
-            Column {
-                // Hidden on the full player screen itself (you're already watching it there) and
-                // whenever nothing is playing (null state). Tap reopens the player -- a reattach,
-                // since the session keeps running (see PlayerViewModel.init's reattach path).
-                val miniState = miniPlayerState
-                if (miniState != null && currentRoute != ROUTE_PLAYER) {
-                    MiniPlayerBar(
-                        title = miniState.title,
-                        channelName = miniState.channelName,
-                        thumbnailUrl = miniState.thumbnailUrl,
-                        isPlaying = miniState.isPlaying,
-                        onClick = { navController.navigate(playerRoute(miniState.videoId)) },
-                        onPlayPause = miniPlayerViewModel::onPlayPause,
-                        onClose = miniPlayerViewModel::onClose,
-                    )
+            // Fullscreen (Round 6 Task 7) hides the whole bottom area -- nav bar and mini-player
+            // both -- so the landscape video is truly edge-to-edge.
+            if (!isPlayerFullscreen) {
+                Column {
+                    // Hidden on the full player screen itself (you're already watching it there) and
+                    // whenever nothing is playing (null state). Tap reopens the player -- a reattach,
+                    // since the session keeps running (see PlayerViewModel.init's reattach path).
+                    val miniState = miniPlayerState
+                    if (miniState != null && currentRoute != ROUTE_PLAYER) {
+                        MiniPlayerBar(
+                            title = miniState.title,
+                            channelName = miniState.channelName,
+                            thumbnailUrl = miniState.thumbnailUrl,
+                            isPlaying = miniState.isPlaying,
+                            onClick = { navController.navigate(playerRoute(miniState.videoId)) },
+                            onPlayPause = miniPlayerViewModel::onPlayPause,
+                            onClose = miniPlayerViewModel::onClose,
+                        )
+                    }
+                    NourTubeBottomBar(navController, currentRoute)
                 }
-                NourTubeBottomBar(navController, currentRoute)
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -451,6 +509,8 @@ private fun NourTubeScaffold(
                 }
 
                 PlayerScreen(
+                    isFullscreen = isPlayerFullscreen,
+                    onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
                     isDownloadingFullVideo = isDownloadingFullVideo,
                     onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },
                     onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) },

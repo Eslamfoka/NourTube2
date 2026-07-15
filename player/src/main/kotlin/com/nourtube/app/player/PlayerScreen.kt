@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
@@ -108,10 +110,19 @@ private val QUEUE_THUMBNAIL_WIDTH = 100.dp
 /** Background behind [PlayerControlsTopBar] so its white icons/text stay legible over any video frame. */
 private val TOP_BAR_SCRIM = Color.Black.copy(alpha = 0.35f)
 
+/** How far a double-tap on the right (forward) / left (rewind) half of the video seeks (Round 6 Task 7). */
+private const val SEEK_INCREMENT_MS = 10_000L
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
+    // Round 6 Task 7's fullscreen (landscape) mode. Owned by :app's NourTubeScaffold (which drives
+    // the Activity orientation/system bars and hides the app nav) -- this screen only reflects it in
+    // its own layout (video fills the screen, info/queue/related panels hidden) and offers the
+    // toggle button; see NourTubeApp.kt's applyPlayerFullscreen for the Activity-level half.
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
     isDownloadingFullVideo: Boolean = false,
     onDownloadFullVideo: () -> Unit = {},
     onUpgradeClick: () -> Unit = {},
@@ -315,11 +326,23 @@ fun PlayerScreen(
                     // content below" shape Round 5's later rich-player-page task extends with
                     // title/description/related videos.
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
+                        // Fullscreen (Round 6 Task 7): the video Box fills the whole screen and the
+                        // scrolling info/queue/related content below is dropped entirely, so
+                        // Fit/Fill/Zoom (and pinch) finally have a non-16:9 area to act on. Inline,
+                        // the original 16:9-video-on-top, scroll-below layout is unchanged.
+                        modifier = if (isFullscreen) {
+                            Modifier.fillMaxSize().background(Color.Black)
+                        } else {
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        },
                     ) {
-                        Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                        Box(
+                            modifier = if (isFullscreen) {
+                                Modifier.fillMaxSize()
+                            } else {
+                                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                            },
+                        ) {
                             // Round 5 Task 9's "Music player" (audio-only) mode: the video surface
                             // is fully out of composition (not just hidden) while active -- see
                             // MusicPlayerCard's own doc and PlayerViewModel.setMusicPlayerMode's
@@ -355,6 +378,15 @@ fun PlayerScreen(
                                             // Task 8).
                                             onHoldSpeedStart = viewModel::beginHoldSpeedGesture,
                                             onHoldSpeedEnd = viewModel::endHoldSpeedGesture,
+                                            // Double-tap right = +10s, left = -10s. Reads the live
+                                            // player each time (not a captured position) and clamps
+                                            // to [0, duration] via the tested seekTargetMs helper.
+                                            onDoubleTapSeek = { forward ->
+                                                viewModel.playerConnection.player?.let { player ->
+                                                    val delta = if (forward) SEEK_INCREMENT_MS else -SEEK_INCREMENT_MS
+                                                    player.seekTo(seekTargetMs(player.currentPosition, delta, player.duration))
+                                                }
+                                            },
                                         ),
                                     factory = { androidContext ->
                                         PlayerView(androidContext).apply {
@@ -396,6 +428,8 @@ fun PlayerScreen(
                                     coroutineScope.launch { queueBringIntoViewRequester.bringIntoView() }
                                 },
                                 onOpenSettings = { showSettingsSheet = true },
+                                isFullscreen = isFullscreen,
+                                onToggleFullscreen = onToggleFullscreen,
                                 modifier = Modifier.align(Alignment.TopStart),
                             )
 
@@ -555,37 +589,41 @@ fun PlayerScreen(
                             }
                         }
 
-                        VideoInfoPanel(
-                            videoDetails = videoDetails,
-                            isDetailsLoading = isDetailsLoading,
-                            detailsErrorMessage = detailsErrorMessage,
-                            isLiked = isLiked,
-                            onToggleLike = onToggleLike,
-                            isDownloadsUnlocked = isDownloadsUnlocked,
-                            isDownloadingFullVideo = isDownloadingFullVideo,
-                            // Round 6 Task 3: this info-panel icon now opens the same download
-                            // chooser as the video overlay's own Download icon above, instead of
-                            // downloading the full video directly -- see showDownloadChooser's doc.
-                            onDownloadFullVideo = { showDownloadChooser = true },
-                            onUpgradeClick = onUpgradeClick,
-                            onShare = onShare,
-                            isSubscribed = isSubscribed,
-                            onToggleSubscribe = onToggleSubscribe,
-                            isCommentsExpanded = isCommentsExpanded,
-                            onToggleComments = onToggleComments,
-                            isCommentsLoading = isCommentsLoading,
-                            comments = comments,
-                            commentsErrorMessage = commentsErrorMessage,
-                            isBackgroundPlaybackUnlocked = isBackgroundPlaybackUnlocked,
-                            onBackground = onBackground,
-                            isPopupPlayerUnlocked = isPopupPlayerUnlocked,
-                            onPopup = onPopup,
-                            onAddToPlaylist = onAddToPlaylist,
-                            isMusicPlayerMode = isMusicPlayerMode,
-                            onToggleMusicPlayerMode = { viewModel.setMusicPlayerMode(!isMusicPlayerMode) },
-                        )
+                        // Fullscreen (Round 6 Task 7) drops all below-video content -- the video
+                        // Box above fills the screen, so there's nothing to scroll to anyway.
+                        if (!isFullscreen) {
+                            VideoInfoPanel(
+                                videoDetails = videoDetails,
+                                isDetailsLoading = isDetailsLoading,
+                                detailsErrorMessage = detailsErrorMessage,
+                                isLiked = isLiked,
+                                onToggleLike = onToggleLike,
+                                isDownloadsUnlocked = isDownloadsUnlocked,
+                                isDownloadingFullVideo = isDownloadingFullVideo,
+                                // Round 6 Task 3: this info-panel icon now opens the same download
+                                // chooser as the video overlay's own Download icon above, instead of
+                                // downloading the full video directly -- see showDownloadChooser's doc.
+                                onDownloadFullVideo = { showDownloadChooser = true },
+                                onUpgradeClick = onUpgradeClick,
+                                onShare = onShare,
+                                isSubscribed = isSubscribed,
+                                onToggleSubscribe = onToggleSubscribe,
+                                isCommentsExpanded = isCommentsExpanded,
+                                onToggleComments = onToggleComments,
+                                isCommentsLoading = isCommentsLoading,
+                                comments = comments,
+                                commentsErrorMessage = commentsErrorMessage,
+                                isBackgroundPlaybackUnlocked = isBackgroundPlaybackUnlocked,
+                                onBackground = onBackground,
+                                isPopupPlayerUnlocked = isPopupPlayerUnlocked,
+                                onPopup = onPopup,
+                                onAddToPlaylist = onAddToPlaylist,
+                                isMusicPlayerMode = isMusicPlayerMode,
+                                onToggleMusicPlayerMode = { viewModel.setMusicPlayerMode(!isMusicPlayerMode) },
+                            )
+                        }
 
-                        if (queuedVideos.isNotEmpty()) {
+                        if (!isFullscreen && queuedVideos.isNotEmpty()) {
                             QueueSection(
                                 queuedVideos = queuedVideos,
                                 onRemoveQueued = onRemoveQueued,
@@ -598,7 +636,7 @@ fun PlayerScreen(
                         }
 
                         val relatedVideos = videoDetails?.relatedVideos.orEmpty()
-                        if (relatedVideos.isNotEmpty()) {
+                        if (!isFullscreen && relatedVideos.isNotEmpty()) {
                             RelatedVideosSection(
                                 relatedVideos = relatedVideos,
                                 onVideoClick = onRelatedVideoClick,
@@ -780,6 +818,8 @@ private fun PlayerControlsTopBar(
     hasQueue: Boolean,
     onQueueClick: () -> Unit,
     onOpenSettings: () -> Unit,
+    isFullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -822,6 +862,13 @@ private fun PlayerControlsTopBar(
         }
         IconButton(onClick = onOpenSettings) {
             Icon(Icons.Filled.Settings, contentDescription = "Player settings", tint = Color.White)
+        }
+        IconButton(onClick = onToggleFullscreen) {
+            Icon(
+                if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                contentDescription = if (isFullscreen) "Exit fullscreen" else "Enter fullscreen",
+                tint = Color.White,
+            )
         }
     }
 }
@@ -1083,6 +1130,26 @@ internal fun shouldStartPinch(
 ): Boolean = zoomGestureEnabled && pointerCount >= 2 && currentMode != VideoGestureMode.HOLD_SPEED
 
 /**
+ * Where playback should jump after a double-tap seek: [currentMs] plus [deltaMs] (negative =
+ * rewind), clamped to `[0, durationMs]`. A non-positive [durationMs] (duration not known yet) means
+ * only the lower bound applies. Pure/internal so [videoSurfaceGestures]' double-tap wiring stays
+ * unit-testable without a Compose UI harness (Round 6 Task 7).
+ */
+internal fun seekTargetMs(currentMs: Long, deltaMs: Long, durationMs: Long): Long {
+    val upperBound = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+    return (currentMs + deltaMs).coerceIn(0L, upperBound)
+}
+
+/**
+ * Whether a tap whose pointer went down at [thisDownUptimeMs] falls within the double-tap window of
+ * a previous tap recorded at [lastTapUptimeMs] (`0L` = no prior tap). The same-half (left/right)
+ * check is applied separately at the call site, since the two together are what make a double-tap
+ * *seek* (as opposed to two unrelated taps). Pure/internal for unit testing.
+ */
+internal fun isWithinDoubleTapWindow(lastTapUptimeMs: Long, thisDownUptimeMs: Long, doubleTapTimeoutMs: Long): Boolean =
+    lastTapUptimeMs != 0L && (thisDownUptimeMs - lastTapUptimeMs) <= doubleTapTimeoutMs
+
+/**
  * GreenTuber-style gestures over the video surface (Round 5 Task 8): a left-half vertical drag
  * adjusts screen brightness via the hoisted [onSetBrightness] (`:player` never touches the
  * Activity window directly -- see [PlayerScreen]'s own `onSetBrightness` param doc and
@@ -1096,16 +1163,22 @@ internal fun shouldStartPinch(
  * see [shouldStartPinch]'s doc for why, and [PlayerViewModel.endHoldSpeedGesture]'s doc for the
  * matching rule on the speed-restore side.
  *
+ * Round 6 Task 7 adds a fourth gesture: a **double-tap** on the right half seeks forward, on the
+ * left half rewinds ([onDoubleTapSeek]`(forward)`). It's detected across gesture iterations via the
+ * persistent `lastTap*` state below -- the *first* tap of a pair is left un-consumed (so it still
+ * reaches [PlayerView]'s native tap-to-show-controls, per the "never swallow plain taps" contract
+ * below), and only the confirmed *second* tap is consumed and turned into a seek.
+ *
  * Hand-rolled (one manual [awaitEachGesture] loop) rather than composed from
  * `detectDragGestures`/`detectTapGestures`/`detectTransformGestures`: all three unconditionally
  * consume the initial pointer down as part of claiming the gesture (e.g. `detectTapGestures` calls
  * `down.consume()` immediately after `awaitFirstDown()`), which would swallow every plain tap
  * before it ever reaches [PlayerView]'s own native tap-to-show/hide-controls handling on this same
  * surface. This detector instead only calls `consume()` once a touch is actually recognized as one
- * of the three gestures above -- movement past [ViewConfiguration.touchSlop][androidx.compose.ui.platform.ViewConfiguration.touchSlop]
+ * of the gestures above -- movement past [ViewConfiguration.touchSlop][androidx.compose.ui.platform.ViewConfiguration.touchSlop]
  * for the drag/pinch, elapsed [ViewConfiguration.longPressTimeoutMillis][androidx.compose.ui.platform.ViewConfiguration.longPressTimeoutMillis]
- * for the long-press -- so an ordinary short tap is never touched by it and falls through
- * untouched.
+ * for the long-press, or a confirmed second tap for the double-tap seek -- so an ordinary single
+ * tap is never touched by it and falls through untouched.
  */
 private fun Modifier.videoSurfaceGestures(
     brightnessGestureEnabled: Boolean,
@@ -1116,6 +1189,7 @@ private fun Modifier.videoSurfaceGestures(
     isPlaying: () -> Boolean,
     onHoldSpeedStart: (multiplier: Float) -> Unit,
     onHoldSpeedEnd: () -> Unit,
+    onDoubleTapSeek: (forward: Boolean) -> Unit,
 ): Modifier = pointerInput(brightnessGestureEnabled, zoomGestureEnabled, holdSpeedMultiplier) {
     // Persists across gestures within this same pointerInput instance (reset only when one of the
     // keys above changes) so a second drag continues from where the first left off, rather than
@@ -1123,6 +1197,13 @@ private fun Modifier.videoSurfaceGestures(
     // value to seed this from: onSetBrightness has no matching getter -- :player never reads the
     // Activity's actual current brightness, by design (see the class doc).
     var brightnessLevel = 0.5f
+
+    // Persist the last plain tap across gestures (within this same pointerInput instance) so the
+    // next gesture can tell whether it's the second tap of a double-tap. `0L` = no pending first
+    // tap. `lastTapForward` records which half that first tap hit, so a left-then-right pair isn't
+    // treated as a double-tap seek (Round 6 Task 7).
+    var lastTapUptimeMs = 0L
+    var lastTapForward = false
 
     // Wraps awaitEachGesture (rather than nesting inside it) because AwaitPointerEventScope --
     // awaitEachGesture's block receiver -- is a restricted-suspension scope: only its own
@@ -1134,7 +1215,32 @@ private fun Modifier.videoSurfaceGestures(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val isLeftHalf = down.position.x < size.width / 2f
+            val downForward = !isLeftHalf
+
+            // Fast path: this down lands within the double-tap window of a prior same-half tap, so
+            // it's the second tap of a double-tap. Seek, consume this whole gesture (so PlayerView's
+            // native controller doesn't also toggle on it), and reset so a third quick tap starts a
+            // fresh pair rather than chaining another seek off this one.
+            if (isWithinDoubleTapWindow(lastTapUptimeMs, down.uptimeMillis, viewConfiguration.doubleTapTimeoutMillis) &&
+                downForward == lastTapForward
+            ) {
+                lastTapUptimeMs = 0L
+                onDoubleTapSeek(downForward)
+                down.consume()
+                while (true) {
+                    val event = awaitPointerEvent()
+                    event.changes.forEach { it.consume() }
+                    if (event.changes.all { !it.pressed }) break
+                }
+                return@awaitEachGesture
+            }
+
             var mode = VideoGestureMode.NONE
+            // Whether this gesture drifted past touch slop or ever had a second pointer -- either
+            // disqualifies it from being recorded as a plain tap (so a right-half swipe, which never
+            // sets `mode` since only the left half has a brightness drag, isn't mistaken for one).
+            var movedBeyondSlop = false
+            var wasMultiPointer = false
             // Tracks "a hold-speed gesture is currently active" independently of `mode`, so the
             // `finally` block below never depends on `mode` still reading HOLD_SPEED by the time
             // the loop exits. [shouldStartPinch] already stops the pinch branch from reassigning
@@ -1165,6 +1271,11 @@ private fun Modifier.videoSurfaceGestures(
                 while (true) {
                     val event = awaitPointerEvent()
                     val changes = event.changes
+                    if (changes.size >= 2) wasMultiPointer = true
+                    val primary = changes.firstOrNull { it.id == down.id }
+                    if (primary != null && (primary.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                        movedBeyondSlop = true
+                    }
                     if (changes.all { !it.pressed }) break
 
                     when {
@@ -1209,6 +1320,13 @@ private fun Modifier.videoSurfaceGestures(
                             }
                         }
                     }
+                }
+                // The gesture ended without committing to brightness/pinch/hold and without
+                // drifting or a second finger -- i.e. a plain tap. Record it as the potential first
+                // tap of a double-tap (the second tap is caught by the fast path at the next down).
+                if (mode == VideoGestureMode.NONE && !holdActive && !movedBeyondSlop && !wasMultiPointer) {
+                    lastTapUptimeMs = down.uptimeMillis
+                    lastTapForward = downForward
                 }
             } finally {
                 longPressJob?.cancel()
