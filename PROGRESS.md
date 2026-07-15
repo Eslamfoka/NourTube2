@@ -102,7 +102,7 @@ Read this file top-to-bottom. Each task shows **status**, **commit**, and **note
   raw-URL playback needs a stream-URL player path (player is currently videoId→StreamResolver based);
   FB/IG/TikTok need per-site extractors slotted into DetectedVideo. Both are clean extension points.
 
-- **B4 — Built-in VPN scaffold for the browser tab** — DONE (commit __B4__)
+- **B4 — Built-in VPN scaffold for the browser tab** — DONE (commit ccf0310fc)
   com.nourtube.app.vpn: VpnRegion + VpnCountry catalog (VPN_COUNTRIES, Egypt-first, ~37 countries
   across Arab/Africa/Asia/Europe/N.America/S.America; VPN_COUNTRIES_BY_REGION for the sectioned
   picker). @Singleton VpnManager holds VpnStatus (enabled + country) with connect/disconnect; the
@@ -116,9 +116,28 @@ Read this file top-to-bottom. Each task shows **status**, **commit**, and **note
   the two plug-in points — cannot be done here (no endpoints).
 
 ### Part C — wrap-up
-- **C1 — Final debug APK + summary** — TODO — build APK, report path, finalize this file.
+- **C1 — Final debug APK + summary** — DONE
+  Definitive build `gradlew.bat testDebugUnitTest assembleDebug --no-daemon`: BUILD SUCCESSFUL,
+  553 unit tests / 0 failures / 0 errors. Final debug APK:
+  `E:\cloud\nourtube\app\build\outputs\apk\debug\app-debug.apk` (30,062,551 bytes / ~28.7 MB).
+  All tasks complete; branch pushed to origin/master.
+
+## ALL TASKS COMPLETE (2026-07-16)
+Commits this run (baseline e546f860 → ccf0310f):
+- A1/A2 ab877156 — subscriptions-first Home ranking + real pull-to-refresh
+- A3 3b472961 — instant mini-player reattach (reuse session, no reload)
+- A4 7640c4da — direct clip-segment button (screenshot button already existed)
+- A5 cbd9fddb — recency-weighted watch history in For-you; enqueue verified
+- B1/B2/B3 5a5efeab — External Browser tab + YouTube "Open in NourTube" (full features)
+- B4 ccf0310f — VPN scaffold (UI + manager + service + country catalog, off by default)
+
+Honest limits (see Feasibility notes): FB/IG/TikTok extraction needs per-site extractors;
+VPN country routing needs real server endpoints. Both have clean, documented plug-in points.
+Device verification still pending (no emulator here) — install the APK and check the new tab,
+Home ordering, mini-player speed, clip button, and VPN control.
 
 ---
 
 ## Log
 - 2026-07-16 01:05 — Spec received. Baseline `e546f860`. Reminders set. Starting A1.
+- 2026-07-16 ~02:00 — All tasks A1–B4 + C1 complete. Final APK built, 553 tests green. Pushing + retiring crons.
