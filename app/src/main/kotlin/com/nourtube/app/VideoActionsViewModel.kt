@@ -338,7 +338,7 @@ class VideoActionsViewModel @Inject constructor(
             is AppResult.Success -> {
                 val options = result.value
                 val defaultVariant = options.variants[options.defaultVariantIndex]
-                playerConnection.playStream(defaultVariant.url, video.id, video.title, options.subtitles)
+                playerConnection.playStream(defaultVariant.url, video.id, video.title, video.channelName, options.subtitles)
                 true
             }
             is AppResult.Failure -> {

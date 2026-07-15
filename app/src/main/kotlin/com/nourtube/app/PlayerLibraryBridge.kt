@@ -174,12 +174,14 @@ class PlayerLibraryBridge @Inject constructor(
      * every player open -- direct `VideoCard` taps and the options-sheet "Play" action alike, since
      * both land here regardless of which path navigated to the player.
      *
-     * [title] is `null` in every real call site today: the player's own data path
-     * ([com.nourtube.app.player.PlayerViewModel]/`StreamResolver`/`Stream`) never resolves a video
-     * title -- `PlayerConnection.playStream` is itself called with `videoId` standing in for the
-     * title, the same honest placeholder [com.nourtube.app.player.ScreenshotSaver]'s filename and
-     * `PlayerDownloadBridge`'s enqueue call already use. When [title] is `null`, [bestKnownVideo]
-     * is consulted: if history already holds a real (non-stub) entry for [videoId] -- e.g. one
+     * [title] is `null` in every real call site today: this `:app`-level bridge is called from
+     * `NourTubeApp.kt`'s player route, which has only the `videoId` nav argument, not a resolved
+     * title. (The real title *is* resolved deeper in the player, inside
+     * [com.nourtube.app.player.PlayerViewModel]'s `StreamResolver.resolveOptions` call, and stamped
+     * onto the Media3 session metadata via `PlayerConnection.playStream` as of Round 6 Task 5 -- but
+     * that lives in `:player` and isn't surfaced back up to this history call.) When [title] is
+     * `null`, [bestKnownVideo] is consulted: if history already holds a real (non-stub) entry for
+     * [videoId] -- e.g. one
      * `VideoActionsViewModel.recordAndPlay` just recorded via the options sheet -- that entry's
      * title/thumbnail/channel are preserved and simply moved to the front; otherwise the history
      * entry is recorded with `title = videoId`, same as before.

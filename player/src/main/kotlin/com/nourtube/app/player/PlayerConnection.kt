@@ -39,8 +39,11 @@ interface PlayerConnection {
     suspend fun connect()
 
     /**
-     * Sets and starts playback of [streamUrl] for [videoId], with [title] as media metadata.
-     * [videoId] is stamped onto the underlying media item as its media ID (see
+     * Sets and starts playback of [streamUrl] for [videoId], with [title] and [channelName] as
+     * media metadata ([title] -> [androidx.media3.common.MediaMetadata.title], [channelName] ->
+     * [androidx.media3.common.MediaMetadata.artist]) -- this is what the Media3 media-session
+     * notification renders as its title and subtitle line, instead of the raw [videoId] (Round 6
+     * Task 5). [videoId] is stamped onto the underlying media item as its media ID (see
      * [MediaControllerPlayerConnection]'s `buildMediaItem`) so a later caller can ask
      * [currentMediaId] "is this same video already loaded?" -- the reattach check
      * [PlayerViewModel.init] uses to tell "leave and come back to the same video" apart from "open
@@ -49,7 +52,13 @@ interface PlayerConnection {
      * non-empty, are attached to the media item as selectable text tracks (off by default) -- see
      * [selectSubtitle] to turn one on.
      */
-    fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack> = emptyList())
+    fun playStream(
+        streamUrl: String,
+        videoId: String,
+        title: String,
+        channelName: String = "",
+        subtitles: List<SubtitleTrack> = emptyList(),
+    )
 
     /**
      * Switches the currently playing media to [streamUrl] (a different quality of the same video)

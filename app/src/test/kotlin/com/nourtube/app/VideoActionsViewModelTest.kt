@@ -193,6 +193,7 @@ class VideoActionsViewModelTest {
         var playedUrl: String? = null
         var playedVideoId: String? = null
         var playedTitle: String? = null
+        var playedChannelName: String? = null
         var playedSubtitles: List<SubtitleTrack> = emptyList()
         var playCallCount = 0
 
@@ -217,10 +218,11 @@ class VideoActionsViewModelTest {
             connectCallCount++
         }
 
-        override fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>) {
+        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) {
             playedUrl = streamUrl
             playedVideoId = videoId
             playedTitle = title
+            playedChannelName = channelName
             playedSubtitles = subtitles
         }
 
@@ -494,6 +496,8 @@ class VideoActionsViewModelTest {
         assertEquals("https://example.com/video-720p.mp4", playerConnection.playedUrl)
         assertEquals(target.id, playerConnection.playedVideoId)
         assertEquals(target.title, playerConnection.playedTitle)
+        // Round 6 Task 5: the channel travels with the title into media metadata (notification subtitle).
+        assertEquals(target.channelName, playerConnection.playedChannelName)
         assertNull(viewModel.activeVideo.value)
     }
 

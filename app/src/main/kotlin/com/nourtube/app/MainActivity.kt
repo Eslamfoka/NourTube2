@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.nourtube.app.player.EXTRA_OPEN_VIDEO_ID
 import com.nourtube.app.popup.EXTRA_EXPAND_VIDEO_ID
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -27,22 +28,27 @@ class MainActivity : ComponentActivity() {
         }
 
     /**
-     * Round 5 Task 11's popup player "Expand" button relaunches this Activity with
-     * [EXTRA_EXPAND_VIDEO_ID] set to the video id it was showing (see
-     * `com.nourtube.app.popup.PopupPlayerService.onExpandClicked`) -- read in [onCreate] (cold
-     * start) and [onNewIntent] (the common case, since the popup is only ever reachable once
-     * `MainActivity` already exists) and surfaced to [NourTubeApp] as plain Compose state, the same
-     * "cross the Activity/Compose boundary as a plain value" discipline every other Activity-only
-     * concern in this app follows (see `onSetBrightness`'s doc in `NourTubeApp.kt` for the sibling
-     * case). `NourTubeScaffold` consumes it once via a `LaunchedEffect` and reports back through
-     * `onExpandVideoIdConsumed` so it isn't re-navigated to on every recomposition.
+     * The video id whose player screen should be opened on next composition, from one of two
+     * deep-link sources that mean the same thing ("show this video's player now"):
+     * - Round 5 Task 11's popup player "Expand" button ([EXTRA_EXPAND_VIDEO_ID], see
+     *   `com.nourtube.app.popup.PopupPlayerService.onExpandClicked`).
+     * - Round 6 Task 5's media-notification tap ([EXTRA_OPEN_VIDEO_ID], set on the [MediaSession]'s
+     *   session activity by `com.nourtube.app.player.PlaybackService`).
+     *
+     * Read in [onCreate] (cold start) and [onNewIntent] (the common case, since both sources are
+     * only reachable once `MainActivity` already exists) and surfaced to [NourTubeApp] as plain
+     * Compose state, the same "cross the Activity/Compose boundary as a plain value" discipline
+     * every other Activity-only concern in this app follows (see `onSetBrightness`'s doc in
+     * `NourTubeApp.kt` for the sibling case). `NourTubeScaffold` consumes it once via a
+     * `LaunchedEffect` and reports back through `onExpandVideoIdConsumed` so it isn't re-navigated
+     * to on every recomposition.
      */
     private var pendingExpandVideoId by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestNotificationPermissionIfNeeded()
-        pendingExpandVideoId = intent?.getStringExtra(EXTRA_EXPAND_VIDEO_ID)
+        pendingExpandVideoId = intent?.openOrExpandVideoId()
         setContent {
             NourTubeApp(
                 pendingExpandVideoId = pendingExpandVideoId,
@@ -59,8 +65,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingExpandVideoId = intent.getStringExtra(EXTRA_EXPAND_VIDEO_ID)
+        pendingExpandVideoId = intent.openOrExpandVideoId()
     }
+
+    /**
+     * The video id to open, from either deep-link extra (see [pendingExpandVideoId]'s doc). The
+     * notification tap ([EXTRA_OPEN_VIDEO_ID]) and the popup "Expand" ([EXTRA_EXPAND_VIDEO_ID]) can
+     * never both be present on one intent, so either-order coalescing is fine.
+     */
+    private fun Intent.openOrExpandVideoId(): String? =
+        getStringExtra(EXTRA_OPEN_VIDEO_ID) ?: getStringExtra(EXTRA_EXPAND_VIDEO_ID)
 
     /**
      * `:player`'s manifest declares `POST_NOTIFICATIONS` for [PlaybackService][com.nourtube.app.player.PlaybackService]'s

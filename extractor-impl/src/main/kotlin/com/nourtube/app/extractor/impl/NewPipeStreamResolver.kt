@@ -105,7 +105,19 @@ class NewPipeStreamResolver @Inject constructor(
             AppResult.Failure(AppError("No usable progressive (muxed) video stream for videoId=$videoId"))
         } else {
             val subtitles = toSubtitleTracks(streamInfo.subtitles ?: emptyList())
-            AppResult.Success(StreamOptions(variants, subtitles, defaultVariantIndex(variants)))
+            AppResult.Success(
+                StreamOptions(
+                    variants = variants,
+                    subtitles = subtitles,
+                    defaultVariantIndex = defaultVariantIndex(variants),
+                    // StreamInfo.getName()/getUploaderName() are Java platform types (nullable) --
+                    // orEmpty() keeps a null out of the non-null model fields, mirroring the same
+                    // guard toVideo()/streamFromInfo already apply to uploaderName elsewhere. The
+                    // player falls back to the videoId when title is blank (see PlayerViewModel.init).
+                    title = streamInfo.name.orEmpty(),
+                    channelName = streamInfo.uploaderName.orEmpty(),
+                ),
+            )
         }
     }
 

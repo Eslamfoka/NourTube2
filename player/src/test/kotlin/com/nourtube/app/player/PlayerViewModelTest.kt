@@ -62,6 +62,8 @@ class PlayerViewModelTest {
         ),
         subtitles = listOf(sampleSubtitle),
         defaultVariantIndex = 0,
+        title = "Big Buck Bunny",
+        channelName = "Blender Foundation",
     )
 
     /** Resolves only once [complete] is called, so tests can observe the Loading state deterministically. */
@@ -98,6 +100,7 @@ class PlayerViewModelTest {
         var playedUrl: String? = null
         var playedVideoId: String? = null
         var playedTitle: String? = null
+        var playedChannelName: String? = null
         var playedSubtitles: List<SubtitleTrack> = emptyList()
         var playStreamCallCount = 0
         var switchedUrl: String? = null
@@ -146,11 +149,12 @@ class PlayerViewModelTest {
             connectCalled = true
         }
 
-        override fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>) {
+        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) {
             playStreamCallCount++
             playedUrl = streamUrl
             playedVideoId = videoId
             playedTitle = title
+            playedChannelName = channelName
             playedSubtitles = subtitles
         }
 
@@ -213,7 +217,7 @@ class PlayerViewModelTest {
             throw SecurityException("session connect failed")
         }
 
-        override fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>) = Unit
+        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) = Unit
         override fun switchVariant(streamUrl: String, subtitles: List<SubtitleTrack>) = Unit
         override fun setPlaybackSpeed(speed: Float) = Unit
         override fun selectSubtitle(languageCode: String?) = Unit
@@ -265,8 +269,31 @@ class PlayerViewModelTest {
         assertEquals(1, playerConnection.playStreamCallCount)
         assertEquals(sampleVariant.url, playerConnection.playedUrl)
         assertEquals("big-buck-bunny", playerConnection.playedVideoId)
-        assertEquals("big-buck-bunny", playerConnection.playedTitle)
+        // Round 6 Task 5: the real resolved title/channel are stamped as media metadata (what the
+        // notification renders), not the raw videoId that used to be passed here.
+        assertEquals("Big Buck Bunny", playerConnection.playedTitle)
+        assertEquals("Blender Foundation", playerConnection.playedChannelName)
         assertEquals(sampleOptions.subtitles, playerConnection.playedSubtitles)
+    }
+
+    @Test
+    fun `playStream falls back to the videoId when the resolved title is blank`() = runTest {
+        // A video whose extractor returned no name (blank title) must not produce an empty
+        // notification -- init falls back to the videoId so there's always something to show.
+        val blankTitleOptions = sampleOptions.copy(title = "", channelName = "")
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            videoId = "no-title-vid",
+            streamResolver = ImmediateStreamResolver(AppResult.Success(blankTitleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        viewModel.uiState.test {
+            assertEquals(PlayerUiState.Ready, awaitItem())
+        }
+
+        assertEquals("no-title-vid", playerConnection.playedTitle)
+        assertEquals("", playerConnection.playedChannelName)
     }
 
     @Test
@@ -955,6 +982,6 @@ class PlayerViewModelTest {
         assertEquals(0, playerConnection.pauseCallCount)
         // playedUrl/playedTitle only ever get set by PlayerViewModel.init's own playStream call
         // (asserted elsewhere) -- setMusicPlayerMode must not issue a second one.
-        assertEquals("big-buck-bunny", playerConnection.playedTitle)
+        assertEquals("Big Buck Bunny", playerConnection.playedTitle)
     }
 }

@@ -235,7 +235,18 @@ class PlayerViewModel @Inject constructor(
                         // same way _isMuted/_isMusicPlayerMode already do for their settings.
                         _controlsUiState.value = _controlsUiState.value.copy(speed = playerConnection.getPlaybackSpeed())
                     } else {
-                        playerConnection.playStream(defaultVariant.url, videoId, videoId, options.subtitles)
+                        // Round 6 Task 5: pass the real resolved title + channel (from the same
+                        // resolveOptions call above) as media metadata, so the Media3 notification
+                        // shows the video's title/channel instead of the raw videoId. Fall back to
+                        // the videoId only if the extractor returned a blank title, so the
+                        // notification is never empty.
+                        playerConnection.playStream(
+                            defaultVariant.url,
+                            videoId,
+                            options.title.ifBlank { videoId },
+                            options.channelName,
+                            options.subtitles,
+                        )
                         // Review finding 3 (Round 5 Task 8): MediaControllerPlayerConnection's real
                         // `controller` is a `@Singleton` `MediaController` that outlives any single
                         // PlayerViewModel/video -- toggleMute's setVolume(0f) from a *previous* video

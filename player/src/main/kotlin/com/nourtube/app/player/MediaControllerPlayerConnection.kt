@@ -36,6 +36,13 @@ class MediaControllerPlayerConnection @Inject constructor(
     private var currentTitle: String = ""
 
     /**
+     * The channel/uploader name of the media item currently playing, cached here for the same
+     * reason [currentTitle] is: [switchVariant] rebuilds the [MediaItem] from scratch and would
+     * otherwise drop the artist metadata (the notification's subtitle line) on a quality switch.
+     */
+    private var currentChannelName: String = ""
+
+    /**
      * The video ID of the media item currently playing, cached here for the same reason
      * [currentTitle] is: [switchVariant] rebuilds the [MediaItem] from scratch (a fresh
      * [MediaItem.Builder]) and would otherwise drop the media ID [playStream] stamped on it,
@@ -82,11 +89,12 @@ class MediaControllerPlayerConnection @Inject constructor(
         _isConnected.value = true
     }
 
-    override fun playStream(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>) {
+    override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) {
         val activeController = controller ?: return
         currentTitle = title
+        currentChannelName = channelName
         currentVideoId = videoId
-        activeController.setMediaItem(buildMediaItem(streamUrl, videoId, title, subtitles))
+        activeController.setMediaItem(buildMediaItem(streamUrl, videoId, title, channelName, subtitles))
         activeController.prepare()
         activeController.play()
     }
@@ -109,7 +117,7 @@ class MediaControllerPlayerConnection @Inject constructor(
         val positionMs = activeController.currentPosition
         val wasPlaying = activeController.isPlaying
         activeController.setMediaItem(
-            buildMediaItem(streamUrl, currentVideoId.orEmpty(), currentTitle, subtitles),
+            buildMediaItem(streamUrl, currentVideoId.orEmpty(), currentTitle, currentChannelName, subtitles),
             positionMs,
         )
         activeController.prepare()
@@ -178,11 +186,16 @@ class MediaControllerPlayerConnection @Inject constructor(
 
     override fun getPlaybackSpeed(): Float = controller?.playbackParameters?.speed ?: 1f
 
-    private fun buildMediaItem(streamUrl: String, videoId: String, title: String, subtitles: List<SubtitleTrack>): MediaItem {
+    private fun buildMediaItem(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>): MediaItem {
         val builder = MediaItem.Builder()
             .setMediaId(videoId)
             .setUri(streamUrl)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(channelName)
+                    .build(),
+            )
         if (subtitles.isNotEmpty()) {
             builder.setSubtitleConfigurations(subtitles.map(::toSubtitleConfiguration))
         }

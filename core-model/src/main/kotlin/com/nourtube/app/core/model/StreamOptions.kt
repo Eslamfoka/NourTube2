@@ -38,9 +38,19 @@ data class SubtitleTrack(
  * start on. A successfully resolved [StreamOptions] always has a non-empty [variants] list -- a
  * video with zero usable progressive streams is a resolution failure
  * ([com.nourtube.app.core.common.AppResult.Failure]), not an empty [variants] list here.
+ *
+ * [title] and [channelName] carry the video's human-readable title and uploader/channel name,
+ * resolved from the very same extraction call [variants]/[subtitles] come from (no extra network
+ * fetch). They exist so the player can stamp real metadata onto the Media3 session/notification
+ * (title as the notification's title, channel as its subtitle/artist) instead of the raw videoId --
+ * see `MediaControllerPlayerConnection.buildMediaItem`. Both default to `""` for the (test/fake)
+ * paths that don't supply them; a genuinely blank [title] should fall back to the videoId at the
+ * call site so the notification is never empty.
  */
 data class StreamOptions(
     val variants: List<StreamVariant>,
     val subtitles: List<SubtitleTrack>,
     val defaultVariantIndex: Int,
+    val title: String = "",
+    val channelName: String = "",
 )
