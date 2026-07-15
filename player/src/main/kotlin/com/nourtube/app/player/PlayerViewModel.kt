@@ -175,11 +175,39 @@ class PlayerViewModel @Inject constructor(
                 _uiState.value = PlayerUiState.Error("Couldn't connect to the player")
                 return@launch
             }
-            // resolveOptions (not resolveStream) so the quality/caption selectors have every
-            // available option from the very same resolution call that picks what actually starts
-            // playing -- see NewPipeStreamResolver's class doc for why this doesn't add a further
-            // "double fetch" on top of the one already documented between this and
-            // PlayerDetailsViewModel's (`:app`) independent details fetch.
+
+            // Reattach check (Round 5 Task 9 review, Critical finding): init runs on *every*
+            // PlayerViewModel construction, including re-navigating to a video already playing on
+            // the connected session -- backgrounding and returning, tapping the mini-player, or
+            // opening a video started via "Start playing in the background". A true reattach must
+            // NOT restart playback (playStream's setMediaItem resets position to 0).
+            val isReattach = playerConnection.currentMediaId() == videoId && !playerConnection.isIdleOrEnded()
+            if (isReattach) {
+                // Round 6 A3: the video is already playing on the session, so show the player
+                // *immediately* and adopt the session's live state -- do NOT block Ready on a
+                // network resolveOptions call (that was the noticeable delay reopening from the
+                // mini-player). The quality/caption selectors are filled in afterwards by
+                // loadStreamOptionsInBackground. This also fixes a latent bug: a resolveOptions
+                // failure used to drop an Error screen over an already-playing video.
+                //
+                // Sync the player-level settings that persist on the singleton session player across
+                // this ViewModel's lifetime -- isMuted from actual volume, Music-player mode from the
+                // actual video-track state, speed from the actual playback speed -- rather than
+                // assuming the fresh-open defaults (Round 5 Task 8/9 + final-review findings). The
+                // reattach branch only *reads* this state; it never resets it (that's reserved for a
+                // genuinely fresh open below), so a mute / music-mode / speed set before leaving
+                // survives untouched.
+                _isMuted.value = playerConnection.getVolume() == 0f
+                _isMusicPlayerMode.value = playerConnection.isVideoTrackDisabled()
+                _controlsUiState.value = _controlsUiState.value.copy(speed = playerConnection.getPlaybackSpeed())
+                _uiState.value = PlayerUiState.Ready
+                loadStreamOptionsInBackground()
+                return@launch
+            }
+
+            // Fresh open: resolveOptions (not resolveStream) so the quality/caption selectors have
+            // every available option from the very same call that picks what actually starts playing
+            // -- see NewPipeStreamResolver's class doc for why this isn't a further "double fetch".
             when (val result = streamResolver.resolveOptions(videoId)) {
                 is AppResult.Success -> {
                     val options = result.value
@@ -192,105 +220,52 @@ class PlayerViewModel @Inject constructor(
                         selectedSubtitleTrack = null,
                         speed = 1f,
                     )
-                    // Round 5 Task 9 review, Critical finding: this init block runs on *every*
-                    // PlayerViewModel construction, including re-navigating to a video that's
-                    // already playing on the connected (possibly reattached, per connect()'s
-                    // idempotent early-return) session -- backgrounding and returning, or opening
-                    // the Player screen for a video started via "Start playing in the background".
-                    // Unconditionally calling playStream below used to blow that away every time:
-                    // Player.setMediaItem's single-arg overload (which playStream uses) resets
-                    // position to 0, so "reattach" actually meant "restart from zero". Checking
-                    // "is this the same video, and is the session actually still alive (not
-                    // idle/ended)?" first lets a true reattach skip setMediaItem/prepare/play
-                    // entirely and just adopt the session's existing position/play-state as-is --
-                    // the same "don't restart, preserve position" idea switchVariant already uses
-                    // for a quality switch, applied to "re-entering the same video" instead.
-                    val isReattach = playerConnection.currentMediaId() == videoId && !playerConnection.isIdleOrEnded()
-                    if (isReattach) {
-                        // Sync isMuted from the connection's *actual* current volume rather than
-                        // assuming unmuted: this is a reattach, so the Round 5 Task 8 volume reset
-                        // below (setVolume(1f)) intentionally does NOT run -- it must stay reserved
-                        // for a genuinely fresh video, or it would silently discard a mute the user
-                        // set before backgrounding (Round 5 Task 9 review, Important finding).
-                        _isMuted.value = playerConnection.getVolume() == 0f
-                        // Same idea, same bug family, for Music player mode (Round 5 Task 9
-                        // fix-pass re-review, remaining Important finding): setVideoTrackDisabled
-                        // is another player-level setting on the singleton session player that
-                        // outlives this ViewModel. _isMusicPlayerMode's declaration-site default of
-                        // false is correct for a fresh video, but wrong here -- without this sync,
-                        // reattaching to a session left in Music player mode would render the video
-                        // AndroidView (isMusicPlayerMode == false) over a session whose video track
-                        // is actually still disabled: a black surface with audio playing, while the
-                        // UI claims video mode.
-                        _isMusicPlayerMode.value = playerConnection.isVideoTrackDisabled()
-                        // Same idea, same bug family, for playback speed (final-review Critical
-                        // finding): PlaybackParameters.speed is another player-level setting on
-                        // the singleton session player that outlives this ViewModel -- T9's
-                        // reset/sync pass covered volume and video-track-disabled but never
-                        // revisited speed, so a speed set via the T7 chip or a T8 hold-speed
-                        // gesture before backgrounding used to keep playing at that speed on
-                        // reattach while the top-bar chip and settings sheet both silently
-                        // reverted to claiming "1x" (the _controlsUiState default set above).
-                        // Syncing from the connection's actual speed here closes that gap the
-                        // same way _isMuted/_isMusicPlayerMode already do for their settings.
-                        _controlsUiState.value = _controlsUiState.value.copy(speed = playerConnection.getPlaybackSpeed())
-                    } else {
-                        // Round 6 Task 5: pass the real resolved title + channel (from the same
-                        // resolveOptions call above) as media metadata, so the Media3 notification
-                        // shows the video's title/channel instead of the raw videoId. Fall back to
-                        // the videoId only if the extractor returned a blank title, so the
-                        // notification is never empty.
-                        playerConnection.playStream(
-                            defaultVariant.url,
-                            videoId,
-                            options.title.ifBlank { videoId },
-                            options.channelName,
-                            options.subtitles,
-                        )
-                        // Review finding 3 (Round 5 Task 8): MediaControllerPlayerConnection's real
-                        // `controller` is a `@Singleton` `MediaController` that outlives any single
-                        // PlayerViewModel/video -- toggleMute's setVolume(0f) from a *previous* video
-                        // would otherwise still be in effect on the shared controller here, playing
-                        // this fresh video silently even though _isMuted (declared above) correctly
-                        // defaults to false/"unmuted" for this new instance. PlayerPrefs' mute-is-
-                        // session-only design (see isMuted's class doc) depends on this reset actually
-                        // happening on every new video open, not just on an explicit un-mute tap -- this
-                        // branch is the one place every *fresh* video open passes through exactly once
-                        // (see the reattach branch above for why it must NOT also run there), so it's
-                        // the single authoritative point for it (as opposed to
-                        // MediaControllerPlayerConnection.playStream itself, which isn't unit-testable
-                        // and duplicates knowledge of "1f = unmuted" that already lives in toggleMute).
-                        playerConnection.setVolume(1f)
-                        // Same fix, same reason, for the video track (Round 5 Task 9 fix-pass
-                        // re-review, remaining Important finding): if the *previous* video left
-                        // Music player mode on, setTrackTypeDisabled(TRACK_TYPE_VIDEO, true) is
-                        // still in effect on this singleton controller even though
-                        // _isMusicPlayerMode (declared above) correctly defaults to false/"video
-                        // mode" for this new instance -- without this reset, a fresh video would
-                        // play audio-only on a black surface despite the UI showing the video
-                        // AndroidView. Only runs on the fresh path, mirroring setVolume(1f) above:
-                        // the reattach branch must leave the session's actual track state alone
-                        // (it just synced isMusicPlayerMode from it instead).
-                        playerConnection.setVideoTrackDisabled(false)
-                        // Same fix, same reason, for playback speed (final-review Critical
-                        // finding, the actual bug this review promoted from T9's deferred
-                        // "reattach chip desync" note): if the *previous* video left speed at,
-                        // say, 2x (via the T7 speed chip or a T8 hold-speed gesture), that setting
-                        // is still in effect on this singleton controller even though
-                        // _controlsUiState above already defaults speed to 1f for this new
-                        // instance -- without this reset, a fresh video would silently *start
-                        // playing at 2x* while both the top-bar speed chip and the settings sheet
-                        // show "1x". Unlike the reattach branch above (which only syncs the UI
-                        // from the session's actual speed), a fresh open must also change the
-                        // session's actual speed, exactly mirroring setVolume(1f)/
-                        // setVideoTrackDisabled(false) immediately above.
-                        playerConnection.setPlaybackSpeed(1f)
-                    }
+                    // Round 6 Task 5: pass the real resolved title + channel as media metadata, so the
+                    // Media3 notification shows the video's title/channel instead of the raw videoId
+                    // (videoId fallback only when the extractor returned a blank title).
+                    playerConnection.playStream(
+                        defaultVariant.url,
+                        videoId,
+                        options.title.ifBlank { videoId },
+                        options.channelName,
+                        options.subtitles,
+                    )
+                    // Reset the player-level settings a *previous* video may have left on the singleton
+                    // controller (mute, Music-player video-track-disable, speed), so a fresh video never
+                    // silently inherits them -- the single authoritative reset point (Round 5 Task 8/9 +
+                    // final-review). Only on the fresh path; the reattach branch above syncs from them.
+                    playerConnection.setVolume(1f)
+                    playerConnection.setVideoTrackDisabled(false)
+                    playerConnection.setPlaybackSpeed(1f)
                     _uiState.value = PlayerUiState.Ready
                 }
                 is AppResult.Failure -> {
                     _uiState.value = PlayerUiState.Error(result.error.message)
                 }
+            }
+        }
+    }
+
+    /**
+     * Resolves the stream's quality/caption options *after* an instant reattach (Round 6 A3), filling
+     * in [controlsUiState] (variants/subtitles) and [currentStreamUrl] (for clip export) without
+     * blocking the player from showing. Non-fatal on failure: the video is already playing, so the
+     * selectors just stay empty (quality/caption/clip simply aren't available until a successful
+     * resolve). Preserves the speed already synced from the live session.
+     */
+    private fun loadStreamOptionsInBackground() {
+        viewModelScope.launch {
+            when (val result = streamResolver.resolveOptions(videoId)) {
+                is AppResult.Success -> {
+                    val options = result.value
+                    currentStreamUrl = options.variants[options.defaultVariantIndex].url
+                    _controlsUiState.value = _controlsUiState.value.copy(
+                        variants = options.variants,
+                        selectedVariantIndex = options.defaultVariantIndex,
+                        subtitles = options.subtitles,
+                    )
+                }
+                is AppResult.Failure -> Unit
             }
         }
     }

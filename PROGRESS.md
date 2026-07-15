@@ -30,7 +30,7 @@ Read this file top-to-bottom. Each task shows **status**, **commit**, and **note
 
 ### Part A — fixes/improvements
 
-- **A1 — Subscriptions-first Home ranking** — DONE (commit __A1__)
+- **A1 — Subscriptions-first Home ranking** — DONE (commit ab877156)
   ForYouRanking gained `ForYouSignals(keywords, subscribedChannelIds)` + `rankByInterest(..., subscribedChannelIds)`
   with a large SUBSCRIBED_BOOST so subscribed content always outranks keyword-only matches (stable
   tiebreak). BrowseViewModel: top block = subscribed-channel newest uploads (newest-first, existing);
@@ -45,13 +45,20 @@ Read this file top-to-bottom. Each task shows **status**, **commit**, and **note
   cosmetic) by existing tests `refresh re-fetches the feed...` and `refresh picks up content that
   changed...`. A1 makes the reload visibly meaningful (newest subscribed uploads jump to the top).
 
-- **A3 — Mini-player → full player fast transition** — TODO
-  Reuse the existing MediaSession/Service instance; tapping the mini-player reopens the full player
-  quickly with no unnecessary video reload (reattach path).
+- **A3 — Mini-player → full player fast transition** — DONE (commit __A3__)
+  PlayerViewModel.init now checks reattach BEFORE resolveOptions: on a live reattach (mini-player tap,
+  return from background) it syncs session state (mute/music-mode/speed) and goes Ready *immediately*,
+  then fills quality/caption selectors via loadStreamOptionsInBackground — no network wait, no video
+  reload (reuses the MediaSession/Service instance). Also fixes a latent bug where a resolveOptions
+  failure dropped an Error over an already-playing video. Test: reattach is Ready even while
+  resolveOptions never completes. Fresh-open path unchanged (still resolves-then-plays + resets).
 
-- **A4 — Visible Screenshot + Clip buttons in player** — TODO
-  Ensure a visible Screenshot button (Media3 frame capture → Pictures/NourTube) and a visible direct
-  Clip/segment button (opens the clip editor without going through the Download chooser).
+- **A4 — Visible Screenshot + Clip buttons in player** — DONE (commit __A4__)
+  Screenshot button already existed (CameraAlt overlay → Media3 SurfaceView frame capture via
+  FrameCapture/ScreenshotSaver → Pictures/NourTube; NOT device screen capture) — confirmed. Added a
+  direct "Clip a segment" button (ContentCut) to the player overlay that opens the clip/segment editor
+  immediately (showClipEditor=true), no longer only reachable via the Download chooser's "Download
+  part". Same isDownloadsUnlocked gate. Clip export → Movies/NourTubeClips (existing, functional).
 
 - **A5a — Repeated watches/downloads as interest signals** — TODO
   Make interest scoring visibly reflect what's watched/downloaded (define + implement how

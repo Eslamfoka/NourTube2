@@ -646,6 +646,27 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun `reattach becomes Ready immediately without waiting for stream options to resolve`() = runTest {
+        // Round 6 A3: reopening a live video (e.g. tapping the mini-player) must show the player
+        // instantly, not block on a network resolveOptions call. Here resolveOptions never completes,
+        // yet the reattach must still be Ready right away.
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentMediaId = "big-buck-bunny"
+            stubIsIdleOrEnded = false
+        }
+        val streamResolver = DeferredStreamResolver()
+
+        val viewModel = newViewModel(
+            videoId = "big-buck-bunny",
+            streamResolver = streamResolver,
+            playerConnection = playerConnection,
+        )
+
+        assertEquals(PlayerUiState.Ready, viewModel.uiState.value)
+        assertEquals(0, playerConnection.playStreamCallCount)
+    }
+
+    @Test
     fun `init still resolves stream options and syncs isMuted from the connection on reattach`() = runTest {
         val playerConnection = FakePlayerConnection().apply {
             stubCurrentMediaId = "big-buck-bunny"
