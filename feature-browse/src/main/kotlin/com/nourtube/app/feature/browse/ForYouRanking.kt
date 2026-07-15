@@ -40,10 +40,23 @@ private fun tokenize(text: String): List<String> =
         .filter { it.length >= MIN_KEYWORD_LENGTH && it !in STOPWORDS && !it.all(Char::isDigit) }
 
 /**
- * The user's top interest keywords, most frequent first, from every signal source combined:
- * watch-history video titles + their channel names, recent search queries, and subscribed channel
- * names. Ties (equal frequency) break alphabetically so the result is deterministic. Empty when
- * there are no signals at all (a fresh user), which callers use to decide whether to personalize.
+ * Watch-history recency weight (A5a): the newest watches -- and anything **re-watched**, which the
+ * repository moves back to the front of history -- count more, so the interest keywords (and the
+ * feed that follows) shift toward what the user has actually been watching lately. Index 0 is the
+ * newest entry.
+ */
+private fun watchRecencyWeight(index: Int): Int = when {
+    index < 5 -> 3
+    index < 15 -> 2
+    else -> 1
+}
+
+/**
+ * The user's top interest keywords, most heavily-weighted first, from every signal source combined:
+ * watch-history video titles + their channel names (weighted by recency via [watchRecencyWeight], so
+ * recent and re-watched topics dominate -- A5a), recent search queries, and subscribed channel names.
+ * Ties break alphabetically so the result is deterministic. Empty when there are no signals at all (a
+ * fresh user), which callers use to decide whether to personalize.
  */
 internal fun extractInterestKeywords(
     watchTitles: List<String>,
@@ -53,11 +66,16 @@ internal fun extractInterestKeywords(
     max: Int,
 ): List<String> {
     val counts = HashMap<String, Int>()
-    for (text in watchTitles + watchChannels + searchQueries + subscribedChannelNames) {
+    fun add(text: String, weight: Int) {
         for (token in tokenize(text)) {
-            counts[token] = (counts[token] ?: 0) + 1
+            counts[token] = (counts[token] ?: 0) + weight
         }
     }
+    // Watch history is newest-first; recent (and re-watched, moved to the front) entries weigh more.
+    watchTitles.forEachIndexed { index, title -> add(title, watchRecencyWeight(index)) }
+    watchChannels.forEachIndexed { index, channel -> add(channel, watchRecencyWeight(index)) }
+    searchQueries.forEach { add(it, 1) }
+    subscribedChannelNames.forEach { add(it, 1) }
     return counts.entries
         .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
         .take(max)

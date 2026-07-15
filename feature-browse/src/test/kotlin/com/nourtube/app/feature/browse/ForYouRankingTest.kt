@@ -47,6 +47,19 @@ class ForYouRankingTest {
     }
 
     @Test
+    fun `extractInterestKeywords weights recent watches above merely-frequent older ones`() {
+        val watchTitles = buildList {
+            add("alpha")                    // index 0 -> weight 3 (most recent)
+            repeat(15) { add("filler$it") } // push later entries into the low-weight tier
+            add("beta")                     // index 16 -> weight 1
+            add("beta")                     // index 17 -> weight 1
+        }
+        val keywords = extractInterestKeywords(watchTitles, emptyList(), emptyList(), emptyList(), max = 40)
+        // "alpha" (one recent watch, weight 3) outranks "beta" (two old watches, weight 1 each = 2).
+        assertTrue(keywords.indexOf("alpha") < keywords.indexOf("beta"))
+    }
+
+    @Test
     fun `extractInterestKeywords caps at max, keeping the most frequent`() {
         val keywords = extractInterestKeywords(
             watchTitles = listOf("apple apple apple", "banana banana", "cherry"),

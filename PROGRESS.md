@@ -53,20 +53,30 @@ Read this file top-to-bottom. Each task shows **status**, **commit**, and **note
   failure dropped an Error over an already-playing video. Test: reattach is Ready even while
   resolveOptions never completes. Fresh-open path unchanged (still resolves-then-plays + resets).
 
-- **A4 — Visible Screenshot + Clip buttons in player** — DONE (commit __A4__)
+- **A4 — Visible Screenshot + Clip buttons in player** — DONE (commit 7640c4da)
   Screenshot button already existed (CameraAlt overlay → Media3 SurfaceView frame capture via
   FrameCapture/ScreenshotSaver → Pictures/NourTube; NOT device screen capture) — confirmed. Added a
   direct "Clip a segment" button (ContentCut) to the player overlay that opens the clip/segment editor
   immediately (showClipEditor=true), no longer only reachable via the Download chooser's "Download
   part". Same isDownloadsUnlocked gate. Clip export → Movies/NourTubeClips (existing, functional).
 
-- **A5a — Repeated watches/downloads as interest signals** — TODO
-  Make interest scoring visibly reflect what's watched/downloaded (define + implement how
-  subscriptions + interests drive final Home ordering).
+- **A5a — Repeated watches/downloads as interest signals** — DONE (commit __A5__)
+  extractInterestKeywords now weights watch history by recency (watchRecencyWeight: newest 5 = x3,
+  next 10 = x2, rest = x1). Re-watching a video moves its history entry to the front, so it gets the
+  top weight — repeated/recent watches dominate the interest keywords and visibly shift the feed.
+  DEFINED Home ordering model (also A5's "clearly define"): (1) top = newest subscribed-channel
+  uploads (A1); (2) "For you" below = trending minus the top block, ranked by SUBSCRIBED_BOOST +
+  recency-weighted interest-keyword score. Documented decision: downloads-as-signal is skipped (lives
+  in a separate module :feature-downloads; watch-recency + subscription priority already deliver the
+  "feed changes with what I watch/care about" intent without cross-module coupling). Test added.
 
-- **A5b — Enqueue auto-advance** — TODO
-  Confirm/fix that queued videos auto-play next when the current ends; ensure queue UI reflects
-  upcoming videos.
+- **A5b — Enqueue auto-advance** — DONE (verified, no code change)
+  Confirmed the chain works and is tested: PlaybackEndedGuard fires onPlaybackEnded on STATE_ENDED →
+  NourTubeApp wires it to PlayerLibraryBridge.advanceToNext, which peeks the queue head (or an
+  auto-queue related video), records it (NonCancellable), removes it from the queue, and navigates to
+  it (fresh PlayerViewModel → plays it). QueueSection shows upcoming videos with reorder/remove.
+  Tested by PlayerLibraryBridgeTest advance tests. Known/intended: Repeat mode (REPEAT_MODE_ONE) never
+  reaches STATE_ENDED, so it deliberately blocks auto-advance while on.
 
 ### Part B — External Browser / Mrowser tab
 
