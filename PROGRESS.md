@@ -141,3 +141,6 @@ Home ordering, mini-player speed, clip button, and VPN control.
 ## Log
 - 2026-07-16 01:05 — Spec received. Baseline `e546f860`. Reminders set. Starting A1.
 - 2026-07-16 ~02:00 — All tasks A1–B4 + C1 complete. Final APK built, 553 tests green. Pushing + retiring crons.
+- 2026-07-16 ~02:05 — App launcher icon replaced with the NourTube logo (brand-red #F91C23 adaptive
+  background + white "n" foreground extracted from the provided logo; foreground PNGs mdpi..xxxhdpi;
+  old N+Y placeholder vector removed). minSdk 26 → adaptive-only, no legacy PNGs needed.
