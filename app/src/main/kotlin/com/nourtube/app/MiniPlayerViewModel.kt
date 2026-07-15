@@ -1,0 +1,74 @@
+package com.nourtube.app
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nourtube.app.player.PlayerConnection
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import javax.inject.Inject
+
+/**
+ * What the in-app mini-player bar (Round 6 Task 6) renders. A `null` [MiniPlayerViewModel.uiState]
+ * means "nothing playing -- hide the bar"; a non-null value carries everything the bar shows plus
+ * the [videoId] it reopens on tap.
+ */
+data class MiniPlayerUiState(
+    val videoId: String,
+    val title: String,
+    val channelName: String,
+    val thumbnailUrl: String,
+    val isPlaying: Boolean,
+)
+
+/**
+ * YouTube's stable still-thumbnail URL for [videoId]. `hqdefault` (480x360) is the largest size
+ * guaranteed to exist for every video (unlike `maxresdefault`, which 404s for many), which is why
+ * the mini-player derives its thumbnail from the id this way rather than plumbing a real thumbnail
+ * URL through the player session -- the session metadata (Round 6 Task 5) only carries title/channel.
+ */
+fun youtubeThumbnailUrl(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
+/**
+ * Drives the in-app mini-player bar shown above the bottom nav on every screen except the full
+ * player, whenever the shared [PlayerConnection] session has a live video. Reads only the
+ * connection's reactive [PlayerConnection.nowPlaying]/[PlayerConnection.isPlaying] -- it never
+ * starts playback itself, so it stays a thin projection of whatever the session is already doing
+ * (started from the player screen, an options-sheet "background"/"popup" action, or auto-advance).
+ *
+ * [uiState] uses [SharingStarted.Eagerly] for the same reason [AppShellViewModel] does: this
+ * ViewModel is constructed once at the scaffold level and is the sole, permanent consumer for the
+ * whole process lifetime, so eager collection is simpler and more predictable than `WhileSubscribed`
+ * (which would only start collecting once the bar first subscribes and stop again 5s after it's
+ * hidden -- needless churn for a value the shell always wants current).
+ */
+@HiltViewModel
+class MiniPlayerViewModel @Inject constructor(
+    private val playerConnection: PlayerConnection,
+) : ViewModel() {
+
+    val uiState: StateFlow<MiniPlayerUiState?> =
+        combine(playerConnection.nowPlaying, playerConnection.isPlaying) { nowPlaying, isPlaying ->
+            nowPlaying?.let {
+                MiniPlayerUiState(
+                    videoId = it.videoId,
+                    title = it.title,
+                    channelName = it.channelName,
+                    thumbnailUrl = youtubeThumbnailUrl(it.videoId),
+                    isPlaying = isPlaying,
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The bar's play/pause button: toggles against the session's actual current play state. */
+    fun onPlayPause() {
+        if (playerConnection.isPlaying.value) playerConnection.pause() else playerConnection.play()
+    }
+
+    /** The bar's close (✕) button: stops playback and clears the session, so the bar (and the media notification) go away. */
+    fun onClose() {
+        playerConnection.stop()
+    }
+}

@@ -22,6 +22,7 @@ import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.library.api.WatchLaterRepository
+import com.nourtube.app.player.NowPlaying
 import com.nourtube.app.player.PlayerConnection
 import com.nourtube.app.vip.api.FeatureGate
 import kotlinx.coroutines.Dispatchers
@@ -188,6 +189,7 @@ class VideoActionsViewModelTest {
     private class FakePlayerConnection : PlayerConnection {
         override val isPlaying = MutableStateFlow(false)
         override val isConnected = MutableStateFlow(false)
+        override val nowPlaying = MutableStateFlow<NowPlaying?>(null)
         override val player: Player? = null
         var connectCallCount = 0
         var playedUrl: String? = null
@@ -233,6 +235,7 @@ class VideoActionsViewModelTest {
         override fun play() {
             playCallCount++
         }
+        override fun stop() = Unit
         override fun setRepeatMode(enabled: Boolean) = Unit
         override fun setVolume(volume: Float) = Unit
         override fun setVideoTrackDisabled(disabled: Boolean) = Unit

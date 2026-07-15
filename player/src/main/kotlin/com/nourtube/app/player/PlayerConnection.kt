@@ -32,6 +32,17 @@ interface PlayerConnection {
      */
     val isConnected: StateFlow<Boolean>
 
+    /**
+     * What the session is currently playing, or `null` when nothing is loaded/live (never
+     * connected, stopped via [stop], or the current item has run to [Player.STATE_ENDED]/reset to
+     * [Player.STATE_IDLE]). Reactive so app-level UI can appear/disappear as playback starts and
+     * stops -- Round 6 Task 6's in-app mini-player is the consumer: it shows this video's
+     * thumbnail/title/channel above the nav bar whenever the user is off the full player screen but
+     * something is still playing, and reopens the player on tap (a reattach, since the session
+     * keeps running). Driven off the same [MediaController] listeners that back [isPlaying].
+     */
+    val nowPlaying: StateFlow<NowPlaying?>
+
     /** The connected [Player] instance, or `null` until [connect] has completed. */
     val player: Player?
 
@@ -84,6 +95,15 @@ interface PlayerConnection {
 
     /** Pauses playback. */
     fun pause()
+
+    /**
+     * Stops playback and clears the loaded media item entirely, so the session becomes empty:
+     * [nowPlaying] flips to `null` and the Media3 media notification is dismissed. Backs Round 6
+     * Task 6's mini-player "close" (✕) button -- unlike [pause] (which leaves the video loaded and
+     * resumable, mini-player still showing), this is the honest "get rid of it" action, mirroring
+     * [com.nourtube.app.popup.PopupPlayerService]'s Close button semantics for the popup.
+     */
+    fun stop()
 
     /**
      * Resumes playback if paused -- the counterpart to [pause]. Exists for

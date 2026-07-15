@@ -56,6 +56,9 @@ class MediaControllerPlayerConnection @Inject constructor(
     private val _isConnected = MutableStateFlow(false)
     override val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
 
+    private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
+    override val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying.asStateFlow()
+
     override val player: Player?
         get() = controller
 
@@ -84,9 +87,44 @@ class MediaControllerPlayerConnection @Inject constructor(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
             }
+
+            // Keep nowPlaying in sync with the session for the mini-player (Round 6 Task 6): a new
+            // video (or a switchVariant rebuild) fires onMediaItemTransition; running off the end
+            // (STATE_ENDED) or a stop()/reset (STATE_IDLE) fires onPlaybackStateChanged. Both just
+            // recompute from the controller's current item + state via refreshNowPlaying().
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                refreshNowPlaying()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                refreshNowPlaying()
+            }
         })
         controller = newController
         _isConnected.value = true
+        refreshNowPlaying()
+    }
+
+    /**
+     * Recomputes [nowPlaying] from the connected [controller]'s current media item and playback
+     * state: a loaded item that isn't idle/ended becomes a [NowPlaying] snapshot (id + the T5
+     * title/channel metadata); anything else (no controller, no item, idle, or ended) becomes
+     * `null` so the mini-player hides. The single source of truth for the flow, called from the
+     * listeners above and after [connect]/[stop].
+     */
+    private fun refreshNowPlaying() {
+        val activeController = controller
+        val item = activeController?.currentMediaItem
+        val state = activeController?.playbackState
+        _nowPlaying.value = if (item != null && state != Player.STATE_IDLE && state != Player.STATE_ENDED) {
+            NowPlaying(
+                videoId = item.mediaId,
+                title = item.mediaMetadata.title?.toString().orEmpty(),
+                channelName = item.mediaMetadata.artist?.toString().orEmpty(),
+            )
+        } else {
+            null
+        }
     }
 
     override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) {
@@ -97,6 +135,9 @@ class MediaControllerPlayerConnection @Inject constructor(
         activeController.setMediaItem(buildMediaItem(streamUrl, videoId, title, channelName, subtitles))
         activeController.prepare()
         activeController.play()
+        // Set eagerly (rather than waiting for onMediaItemTransition) so the mini-player reflects
+        // the new video immediately; the listener keeps it correct through later transitions/ends.
+        _nowPlaying.value = NowPlaying(videoId, title, channelName)
     }
 
     /**
@@ -153,6 +194,16 @@ class MediaControllerPlayerConnection @Inject constructor(
 
     override fun play() {
         controller?.play()
+    }
+
+    override fun stop() {
+        val activeController = controller ?: return
+        activeController.stop()
+        activeController.clearMediaItems()
+        // clearMediaItems() leaves no current item, so refreshNowPlaying() would null it anyway --
+        // set it explicitly too so the mini-player hides synchronously with the tap, not only once
+        // the listener callback lands.
+        _nowPlaying.value = null
     }
 
     override fun setRepeatMode(enabled: Boolean) {

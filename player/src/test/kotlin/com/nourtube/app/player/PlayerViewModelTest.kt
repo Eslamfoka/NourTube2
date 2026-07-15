@@ -95,8 +95,10 @@ class PlayerViewModelTest {
     private class FakePlayerConnection : PlayerConnection {
         override val isPlaying = MutableStateFlow(false)
         override val isConnected = MutableStateFlow(false)
+        override val nowPlaying = MutableStateFlow<NowPlaying?>(null)
         override val player: Player? = null
         var connectCalled = false
+        var stopCallCount = 0
         var playedUrl: String? = null
         var playedVideoId: String? = null
         var playedTitle: String? = null
@@ -182,6 +184,11 @@ class PlayerViewModelTest {
             playCallCount++
         }
 
+        override fun stop() {
+            stopCallCount++
+            nowPlaying.value = null
+        }
+
         override fun setRepeatMode(enabled: Boolean) {
             repeatModeEnabled = enabled
             repeatModeCallCount++
@@ -211,6 +218,7 @@ class PlayerViewModelTest {
     private class ThrowingConnectPlayerConnection : PlayerConnection {
         override val isPlaying = MutableStateFlow(false)
         override val isConnected = MutableStateFlow(false)
+        override val nowPlaying = MutableStateFlow<NowPlaying?>(null)
         override val player: Player? = null
 
         override suspend fun connect() {
@@ -223,6 +231,7 @@ class PlayerViewModelTest {
         override fun selectSubtitle(languageCode: String?) = Unit
         override fun pause() = Unit
         override fun play() = Unit
+        override fun stop() = Unit
         override fun setRepeatMode(enabled: Boolean) = Unit
         override fun setVolume(volume: Float) = Unit
         override fun setVideoTrackDisabled(disabled: Boolean) = Unit

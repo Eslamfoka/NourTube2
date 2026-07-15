@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -41,6 +42,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.nourtube.app.core.ui.components.MiniPlayerBar
 import com.nourtube.app.core.ui.components.NourTubeTopBar
 import com.nourtube.app.core.ui.theme.NourTubeTheme
 import com.nourtube.app.feature.browse.BrowseScreen
@@ -153,6 +155,10 @@ private fun NourTubeScaffold(
     val inboxViewModel: InboxViewModel = hiltViewModel()
     val showUnseenDot by inboxViewModel.showUnseenDot.collectAsStateWithLifecycle()
     val videoActionsViewModel: VideoActionsViewModel = hiltViewModel()
+    // Round 6 Task 6's in-app mini-player: a thin projection of the shared PlayerConnection session,
+    // shown above the nav bar on every screen except the full player while something is playing.
+    val miniPlayerViewModel: MiniPlayerViewModel = hiltViewModel()
+    val miniPlayerState by miniPlayerViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scaffoldContext = LocalContext.current
     val scaffoldCoroutineScope = rememberCoroutineScope()
@@ -231,7 +237,26 @@ private fun NourTubeScaffold(
                 )
             }
         },
-        bottomBar = { NourTubeBottomBar(navController, currentRoute) },
+        bottomBar = {
+            Column {
+                // Hidden on the full player screen itself (you're already watching it there) and
+                // whenever nothing is playing (null state). Tap reopens the player -- a reattach,
+                // since the session keeps running (see PlayerViewModel.init's reattach path).
+                val miniState = miniPlayerState
+                if (miniState != null && currentRoute != ROUTE_PLAYER) {
+                    MiniPlayerBar(
+                        title = miniState.title,
+                        channelName = miniState.channelName,
+                        thumbnailUrl = miniState.thumbnailUrl,
+                        isPlaying = miniState.isPlaying,
+                        onClick = { navController.navigate(playerRoute(miniState.videoId)) },
+                        onPlayPause = miniPlayerViewModel::onPlayPause,
+                        onClose = miniPlayerViewModel::onClose,
+                    )
+                }
+                NourTubeBottomBar(navController, currentRoute)
+            }
+        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         NavHost(
