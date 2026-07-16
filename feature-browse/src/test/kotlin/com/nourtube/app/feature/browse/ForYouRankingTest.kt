@@ -110,4 +110,32 @@ class ForYouRankingTest {
         val other = video("o", "Whatever").copy(channelId = "chOther")
         assertEquals(listOf(sub, other), rankByInterest(listOf(other, sub), emptyList(), setOf("chSub")))
     }
+
+    @Test
+    fun `rankByInterest sinks already-watched videos below unwatched ones`() {
+        val watched = video("w", "Cooking Pasta")   // matches keyword but already seen
+        val fresh = video("f", "Random Clip")        // no keyword match, but unwatched
+        // Even though `watched` matches the "cooking" interest, it's been seen, so the unwatched
+        // `fresh` video ranks first -- Home surfaces new content instead of replaying watched videos.
+        val ranked = rankByInterest(
+            listOf(watched, fresh),
+            keywords = listOf("cooking"),
+            subscribedChannelIds = emptySet(),
+            watchedVideoIds = setOf("w"),
+        )
+        assertEquals(listOf(fresh, watched), ranked)
+    }
+
+    @Test
+    fun `rankByInterest sinks a watched video even from a subscribed channel below unwatched content`() {
+        val watchedSubscribed = video("ws", "Anything").copy(channelId = "chSub") // subscribed but seen
+        val freshOther = video("fo", "Whatever").copy(channelId = "chOther")      // not subscribed, unseen
+        val ranked = rankByInterest(
+            listOf(watchedSubscribed, freshOther),
+            keywords = emptyList(),
+            subscribedChannelIds = setOf("chSub"),
+            watchedVideoIds = setOf("ws"),
+        )
+        assertEquals(listOf(freshOther, watchedSubscribed), ranked)
+    }
 }

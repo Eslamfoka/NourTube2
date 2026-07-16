@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** Max number of most-recently-subscribed channels whose uploads feed the "From your subscriptions" section. */
-private const val MAX_SUBSCRIBED_CHANNELS = 5
+private const val MAX_SUBSCRIBED_CHANNELS = 8
 
 /**
  * Overall cap on the "From your subscriptions" section. With the caps above this can never
@@ -136,6 +136,9 @@ class BrowseViewModel @Inject constructor(
                     max = MAX_INTEREST_KEYWORDS,
                 ),
                 subscribedChannelIds = subscriptions.map { it.channelId }.toSet(),
+                // Already-watched videos are sunk to the bottom of "For you" (A1/A5) so Home stops
+                // replaying videos the user has already seen many times.
+                watchedVideoIds = watchHistory.map { it.video.id }.toSet(),
             )
         }
 
@@ -163,7 +166,7 @@ class BrowseViewModel @Inject constructor(
                         val forYouCandidates = homeResult.value
                             .filter(::isVisible)
                             .filter { it.id !in subscriptionsFeedIds }
-                        _trendingVideos.value = rankByInterest(forYouCandidates, signals.keywords, signals.subscribedChannelIds)
+                        _trendingVideos.value = rankByInterest(forYouCandidates, signals.keywords, signals.subscribedChannelIds, signals.watchedVideoIds)
                         _isTrendingPersonalized.value = signals.keywords.isNotEmpty() || signals.subscribedChannelIds.isNotEmpty()
                         _errorMessage.value = null
                     }

@@ -300,10 +300,11 @@ class BrowseViewModelTest {
     }
 
     @Test
-    fun `subscriptions section takes only the 5 newest subscriptions`() = runTest {
-        // 6 subscribed channels, newest-subscribed first per the repository's documented ordering.
-        // Only the first 5 (by that ordering) should ever be fetched.
-        val subscriptions = (1..6).map { subscribedChannel("ch$it", subscribedAtMillis = (100 - it).toLong()) }
+    fun `subscriptions section takes only the 8 newest subscriptions`() = runTest {
+        // 9 subscribed channels, newest-subscribed first per the repository's documented ordering.
+        // Only the first 8 (by that ordering) should ever be fetched (A1 widened the cap from 5 to
+        // 8 so more subscribed channels surface on Home).
+        val subscriptions = (1..9).map { subscribedChannel("ch$it", subscribedAtMillis = (100 - it).toLong()) }
         val channelResults = subscriptions.associate { sub ->
             sub.channelId to AppResult.Success(
                 ChannelContent(Channel(sub.channelId, sub.name, ""), listOf(video("v-${sub.channelId}", channelId = sub.channelId, uploadedAtMillis = 1))),
@@ -311,10 +312,10 @@ class BrowseViewModelTest {
         }
         val (viewModel, contentSource) = buildViewModel(channelResults = channelResults, subscriptions = subscriptions)
 
-        assertEquals(5, contentSource.fetchedChannelIds.size)
-        assertTrue(contentSource.fetchedChannelIds.containsAll(listOf("ch1", "ch2", "ch3", "ch4", "ch5")))
-        assertTrue("ch6" !in contentSource.fetchedChannelIds)
-        assertEquals(5, viewModel.subscriptionsVideos.value.size)
+        assertEquals(8, contentSource.fetchedChannelIds.size)
+        assertTrue(contentSource.fetchedChannelIds.containsAll(listOf("ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "ch8")))
+        assertTrue("ch9" !in contentSource.fetchedChannelIds)
+        assertEquals(8, viewModel.subscriptionsVideos.value.size)
     }
 
     @Test

@@ -86,34 +86,50 @@ internal fun extractInterestKeywords(
 private const val SUBSCRIBED_BOOST = 1000
 
 /**
+ * Penalty for a video the user has already watched (A1/A5). Larger than any achievable positive
+ * score ([SUBSCRIBED_BOOST] + at most a handful of keyword points), so **every** already-watched
+ * video sorts below **every** unwatched one — that's what stops Home from re-surfacing videos the
+ * user has already seen many times. It's a down-rank, not a hard filter, so a feed made entirely of
+ * already-watched trending still renders (watched items just sink to the bottom, still ordered among
+ * themselves by subscription/interest).
+ */
+private const val WATCHED_PENALTY = 1_000_000
+
+/**
  * The inputs that drive the Home "For you" ranking, bundled so [BrowseViewModel] can carry them
- * through a single combined flow: the interest [keywords] (from watch/search/subscription text) and
- * the set of [subscribedChannelIds] (canonical channel URLs) used to prioritize subscribed content.
+ * through a single combined flow: the interest [keywords] (from watch/search/subscription text), the
+ * set of [subscribedChannelIds] (canonical channel URLs) used to prioritize subscribed content, and
+ * the set of [watchedVideoIds] used to sink already-seen videos to the bottom.
  */
 internal data class ForYouSignals(
     val keywords: List<String>,
     val subscribedChannelIds: Set<String>,
+    val watchedVideoIds: Set<String>,
 )
 
 /**
  * Reorders [videos] for the "For you" feed (Round 6 Task 8 + A1): each video is scored by a large
  * [SUBSCRIBED_BOOST] if its channel is in [subscribedChannelIds] (subscriptions get priority), plus
  * one point per distinct interest [keyword] appearing (as a whole token) in its title or channel
- * name. The sort is **stable**, so equal-scored videos keep their original relative order (the
- * trending feed's own ranking is the tiebreak). With no signals at all (no keywords and no
- * subscriptions) [videos] is returned untouched.
+ * name, minus a dominating [WATCHED_PENALTY] if its id is in [watchedVideoIds] (already-watched
+ * videos sink below everything unwatched, so Home surfaces new content instead of replaying what the
+ * user has already seen). The sort is **stable**, so equal-scored videos keep their original relative
+ * order (the trending feed's own ranking is the tiebreak). With no signals at all (no keywords, no
+ * subscriptions, no watch history) [videos] is returned untouched.
  */
 internal fun rankByInterest(
     videos: List<Video>,
     keywords: List<String>,
     subscribedChannelIds: Set<String> = emptySet(),
+    watchedVideoIds: Set<String> = emptySet(),
 ): List<Video> {
-    if (keywords.isEmpty() && subscribedChannelIds.isEmpty()) return videos
+    if (keywords.isEmpty() && subscribedChannelIds.isEmpty() && watchedVideoIds.isEmpty()) return videos
     val keywordSet = keywords.toSet()
     return videos.sortedByDescending { video ->
         val tokens = (tokenize(video.title) + tokenize(video.channelName)).toSet()
         val keywordScore = keywordSet.count { it in tokens }
         val subscribedScore = if (video.channelId != null && video.channelId in subscribedChannelIds) SUBSCRIBED_BOOST else 0
-        subscribedScore + keywordScore
+        val watchedPenalty = if (video.id in watchedVideoIds) WATCHED_PENALTY else 0
+        subscribedScore + keywordScore - watchedPenalty
     }
 }
