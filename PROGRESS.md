@@ -196,7 +196,7 @@ Resume cron `db4171a2` set for ~03:53 (5h). Build check: `./gradlew.bat testDebu
   sinks any watched video below every unwatched one (dominating WATCHED_PENALTY, a down-rank not a
   filter). MAX_SUBSCRIBED_CHANNELS 5→8 so more subscribed channels surface. Newest subscribed uploads
   stay at the very top. +2 ranking tests; subscriptions-cap test updated to 8.
-- **A6 — Channel row → channel page** — DONE (commit pending). ChannelScreen/ChannelViewModel + channel
+- **A6 — Channel row → channel page** — DONE (commit 2219dd40c). ChannelScreen/ChannelViewModel + channel
   route already existed (used by Subscriptions). Wired the player's channel row (avatar/name/subs) to
   open it: onOpenChannel(details.channel.id) through PlayerScreen→VideoInfoPanel→ChannelRow, navigated
   in NourTubeApp via the existing channelRoute. Subscribe button keeps its own separate click.
@@ -208,7 +208,7 @@ Resume cron `db4171a2` set for ~03:53 (5h). Build check: `./gradlew.bat testDebu
   when already granted). Manifest: RECORD_AUDIO + FOREGROUND_SERVICE_MICROPHONE, FGS type
   mediaProjection|microphone. Full-screen capture unchanged (fullscreen playback = video-only frame).
   Device verification pending (codec/muxer path can't be exercised here).
-- **B6 — Real OpenVPN integration** — DONE as honest infrastructure (commit pending). A live OpenVPN
+- **B6 — Real OpenVPN integration** — DONE as honest infrastructure (commit b1de675e0). A live OpenVPN
   tunnel needs the ics-openvpn NATIVE engine (no pure-Kotlin OpenVPN; the reference Flutter app's
   openvpn_flutter wraps that same engine) — can't be added + verified blind here. Per the spec ("the
   VPN UI must not pretend to be active if no real endpoints are configured"), built the real,
@@ -220,6 +220,20 @@ Resume cron `db4171a2` set for ~03:53 (5h). Build check: `./gradlew.bat testDebu
   server surfaces the honest reason instead of a fake tunnel. THE remaining step to go live: implement
   an ics-openvpn-backed OpenVpnEngine and bind it in VpnModule — everything else already works against
   the interface. +5 parseVpnServers tests.
+
+### Definitive-spec run summary (baseline 5e7c7a71f)
+Commits this run:
+- B4/B5 `094481d8` — WebView Back navigation + pull every external video
+- A1/A5 `52cd0ae1` — stop replaying watched videos + wider subscriptions
+- A6 `2219dd40` — player channel row opens the channel page
+- B7 `7e6241fa` — record screen with the video's own audio
+- B6 `b1de675e` — browser VPN: real server fetch + picker + honest engine seam
+
+Most of Part A + B1–B4 shipped in the earlier runs above; verified still in place.
+Honest limits carried forward: FB/IG/TikTok blob:/DRM streams still can't be extracted (screen record
+is the fallback — now WITH audio); a live OpenVPN tunnel needs the ics-openvpn native engine added +
+device testing (real servers/UI/state are in place behind a one-line binding). Device verification of
+B7's codec/audio path and the on-device feel of A1/A6/B4/B5 is still pending (no emulator here).
 
 ## Log
 - 2026-07-16 01:05 — Spec received. Baseline `e546f860`. Reminders set. Starting A1.
