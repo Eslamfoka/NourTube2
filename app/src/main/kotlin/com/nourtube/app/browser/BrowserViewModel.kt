@@ -84,6 +84,14 @@ class BrowserViewModel @Inject constructor(
     private val _detectedVideo = MutableStateFlow<DetectedVideo?>(detectVideo(BROWSER_HOME_URL))
     val detectedVideo: StateFlow<DetectedVideo?> = _detectedVideo.asStateFlow()
 
+    private val _isPrivate = MutableStateFlow(false)
+    /** Private/incognito browsing: visited pages aren't saved to history and the WebView doesn't cache. */
+    val isPrivate: StateFlow<Boolean> = _isPrivate.asStateFlow()
+
+    fun togglePrivate() {
+        _isPrivate.value = !_isPrivate.value
+    }
+
     /** The user is typing in the address field (not yet submitted). */
     fun onAddressChanged(text: String) {
         _addressText.value = text
@@ -115,9 +123,9 @@ class BrowserViewModel @Inject constructor(
         _detectedVideo.value = detectVideo(url)
     }
 
-    /** A page finished loading with [title] -- record it in browsing history. */
+    /** A page finished loading with [title] -- record it in browsing history (skipped in private mode). */
     fun onPageFinished(url: String, title: String) {
-        if (url.isBlank()) return
+        if (url.isBlank() || _isPrivate.value) return
         viewModelScope.launch { historyStore.record(url, title) }
     }
 

@@ -182,3 +182,14 @@ Home ordering, mini-player speed, clip button, and VPN control.
   via a LaunchedEffect keyed on the WebView, cancelled when the tab leaves composition) sets
   pageHasPullableVideo; canPlay = YouTube-page OR pullable-source → the button shows a Material Badge
   (dot) and the label reads "Video found on this page". UI-only.
+- 2026-07-16 ~03:20 — User feedback batch: (1) ICON: repo resources were already correct (adaptive red
+  bg + white "n" PNGs); the old N+Y showing = launcher cache of the old install. Bumped versionCode
+  1→2 / versionName 0.2.0 to force an update + icon refresh; user must UNINSTALL then reinstall to
+  clear the launcher icon cache. (2) PRIVATE BROWSER: isPrivate toggle (in the history dropdown) —
+  skips history recording + WebView cacheMode=NO_CACHE + a "Private browsing" indicator strip; plus a
+  "Clear cookies & cache" action. (3) NOTIFICATION progress/timer: Media3 already shows a seekbar +
+  elapsed/total in the SYSTEM media controls for known-duration videos (no code change; documented —
+  a custom in-notification progress bar would duplicate the system one). (4) VPN "not working":
+  re-confirmed it's a scaffold with NO real servers — selecting a country can't route traffic without
+  provisioning per-country VPN/proxy endpoints (impossible here). Left honest ("scaffold — no live
+  server"); real routing needs the documented endpoint plug-in points filled, or a user-supplied proxy.

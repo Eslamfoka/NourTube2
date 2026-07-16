@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.widget.Toast
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -30,8 +32,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Badge
@@ -104,6 +109,7 @@ fun BrowserScreen(
     val selectedVpnCountry by viewModel.selectedVpnCountry.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val isScreenRecording by viewModel.isScreenRecording.collectAsStateWithLifecycle()
+    val isPrivate by viewModel.isPrivate.collectAsStateWithLifecycle()
 
     var webView by remember { mutableStateOf<WebView?>(null) }
     var lastLoaded by remember { mutableStateOf<String?>(null) }
@@ -196,10 +202,29 @@ fun BrowserScreen(
                     Icon(Icons.Filled.History, contentDescription = "History")
                 }
                 DropdownMenu(expanded = historyExpanded, onDismissRequest = { historyExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (isPrivate) "Private browsing: On" else "Private browsing: Off") },
+                        leadingIcon = { Icon(if (isPrivate) Icons.Filled.Lock else Icons.Filled.LockOpen, contentDescription = null) },
+                        onClick = {
+                            historyExpanded = false
+                            viewModel.togglePrivate()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Clear cookies & cache") },
+                        leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
+                        onClick = {
+                            historyExpanded = false
+                            CookieManager.getInstance().removeAllCookies(null)
+                            CookieManager.getInstance().flush()
+                            webView?.clearCache(true)
+                        },
+                    )
+                    HorizontalDivider()
                     if (history.isEmpty()) {
                         DropdownMenuItem(text = { Text("No history yet") }, onClick = { historyExpanded = false }, enabled = false)
                     } else {
-                        history.take(30).forEach { entry ->
+                        history.take(20).forEach { entry ->
                             DropdownMenuItem(
                                 text = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 onClick = {
@@ -246,6 +271,21 @@ fun BrowserScreen(
             }
         }
 
+        if (isPrivate) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Private browsing — pages aren't saved to history, no cache",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
         BrowserShortcutsRow(onOpen = viewModel::loadUrl)
 
         VpnControlBar(
@@ -289,6 +329,7 @@ fun BrowserScreen(
             },
             update = { view ->
                 webView = view
+                view.settings.cacheMode = if (isPrivate) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
                 // Load only when the *target* URL changed (an address submit), never on the WebView's
                 // own navigation -- otherwise every link tap would snap back to the submitted URL.
                 if (urlToLoad != lastLoaded) {
