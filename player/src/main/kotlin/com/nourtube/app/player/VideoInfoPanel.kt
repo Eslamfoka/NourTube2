@@ -100,6 +100,7 @@ fun VideoInfoPanel(
     onShare: () -> Unit,
     isSubscribed: Boolean,
     onToggleSubscribe: () -> Unit,
+    onOpenChannel: (channelId: String) -> Unit,
     isCommentsExpanded: Boolean,
     onToggleComments: () -> Unit,
     isCommentsLoading: Boolean,
@@ -148,6 +149,7 @@ fun VideoInfoPanel(
                     details = videoDetails,
                     isSubscribed = isSubscribed,
                     onToggleSubscribe = onToggleSubscribe,
+                    onOpenChannel = onOpenChannel,
                 )
                 CommentsSection(
                     isExpanded = isCommentsExpanded,
@@ -345,36 +347,51 @@ private fun PanelActionButton(
     }
 }
 
-/** The channel row: 40dp avatar, name, "N subscribers", and a green Subscribe/Subscribed toggle. */
+/**
+ * The channel row: 40dp avatar, name, "N subscribers", and a green Subscribe/Subscribed toggle.
+ * Tapping the avatar/name area opens the channel's own page (A6) via [onOpenChannel], carrying the
+ * video's channel id (the canonical channel URL the channel route expects); it's only clickable when
+ * that id is present. The Subscribe button keeps its own separate click so tapping it never also
+ * navigates away.
+ */
 @Composable
 private fun ChannelRow(
     details: VideoDetails,
     isSubscribed: Boolean,
     onToggleSubscribe: () -> Unit,
+    onOpenChannel: (channelId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val channelId = details.channel.id
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = details.channel.avatarUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(40.dp).clip(CircleShape),
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = details.channel.name, style = MaterialTheme.typography.titleSmall)
-            // Local val for the same cross-module smart-cast reason as TitleAndMetaSection's
-            // `description` above.
-            val subscriberCount = details.channelSubscriberCount
-            if (subscriberCount != null) {
-                Text(
-                    text = "${formatViewCount(subscriberCount)} subscribers",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(enabled = channelId.isNotBlank()) { onOpenChannel(channelId) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AsyncImage(
+                model = details.channel.avatarUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(40.dp).clip(CircleShape),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = details.channel.name, style = MaterialTheme.typography.titleSmall)
+                // Local val for the same cross-module smart-cast reason as TitleAndMetaSection's
+                // `description` above.
+                val subscriberCount = details.channelSubscriberCount
+                if (subscriberCount != null) {
+                    Text(
+                        text = "${formatViewCount(subscriberCount)} subscribers",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.width(12.dp))

@@ -176,6 +176,35 @@ Home ordering, mini-player speed, clip button, and VPN control.
   ScreenRecordService (MediaProjection) → captures the playing video incl. live streams → Movies/NourTube.
   No code change needed.
 
+## Definitive spec (2026-07-16 22:56, owner asleep — full autonomous run)
+Re-statement of the whole spec; most of Part A + B1–B4 were already delivered in the runs above.
+This section tracks the genuinely-new / re-reported items. Baseline at start: `5e7c7a71f`.
+Resume cron `db4171a2` set for ~03:53 (5h). Build check: `./gradlew.bat testDebugUnitTest assembleDebug --no-daemon`.
+
+- **B4 — WebView Back navigation** — DONE (commit 094481d8). BackHandler read webView.canGoBack()
+  directly in composition (never recomposed), so after the first in-page nav Back jumped out to
+  Home/Music. Added an observable canGoBack StateFlow in BrowserViewModel, synced on every nav via
+  doUpdateVisitedHistory + a goBack(); the BackHandler now re-arms and only leaves the tab when
+  there's no page history. Wiring fix (WebView = Android; verified by compile, device-check pending).
+- **B5 — Pull every external video, not just the first** — DONE (commit 094481d8). GRAB_VIDEO_JS
+  grabbed the first <video> in the DOM (often a stale/off-screen element on feed sites). Now scans
+  all <video>s and prefers the currently-playing one (largest if several), else the largest with a
+  source — so each newly-opened video is detected/pullable. blob:/DRM sources still fall back to
+  screen record (unchanged honest limit).
+- **A1/A5 — stop replaying watched videos + wider subscriptions** — DONE (commit 52cd0ae1). "For you"
+  was boosting already-watched videos (its keywords come from watch history). rankByInterest now
+  sinks any watched video below every unwatched one (dominating WATCHED_PENALTY, a down-rank not a
+  filter). MAX_SUBSCRIBED_CHANNELS 5→8 so more subscribed channels surface. Newest subscribed uploads
+  stay at the very top. +2 ranking tests; subscriptions-cap test updated to 8.
+- **A6 — Channel row → channel page** — DONE (commit pending). ChannelScreen/ChannelViewModel + channel
+  route already existed (used by Subscriptions). Wired the player's channel row (avatar/name/subs) to
+  open it: onOpenChannel(details.channel.id) through PlayerScreen→VideoInfoPanel→ChannelRow, navigated
+  in NourTubeApp via the existing channelRoute. Subscribe button keeps its own separate click.
+- **B7 — Record video with audio** — TODO. Current ScreenRecordService is video-only + whole-screen.
+  Add internal audio (AudioPlaybackCapture, API 29+) to the recording.
+- **B6 — Real OpenVPN integration** — TODO. Prior VPN scaffold was removed (N0). Needs a functional
+  VpnService fed by real servers + a country/server picker in the browser tab.
+
 ## Log
 - 2026-07-16 01:05 — Spec received. Baseline `e546f860`. Reminders set. Starting A1.
 - 2026-07-16 ~02:00 — All tasks A1–B4 + C1 complete. Final APK built, 553 tests green. Pushing + retiring crons.

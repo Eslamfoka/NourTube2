@@ -154,6 +154,9 @@ fun PlayerScreen(
     detailsErrorMessage: String? = null,
     isSubscribed: Boolean = false,
     onToggleSubscribe: () -> Unit = {},
+    // A6: tapping the channel row (avatar/name/subs) under the title opens that channel's page. The
+    // channel id is the video's own channel id, resolved app-side to the existing channel route.
+    onOpenChannel: (channelId: String) -> Unit = {},
     onShare: () -> Unit = {},
     isCommentsExpanded: Boolean = false,
     onToggleComments: () -> Unit = {},
@@ -684,6 +687,7 @@ fun PlayerScreen(
                                 onShare = onShare,
                                 isSubscribed = isSubscribed,
                                 onToggleSubscribe = onToggleSubscribe,
+                                onOpenChannel = onOpenChannel,
                                 isCommentsExpanded = isCommentsExpanded,
                                 onToggleComments = onToggleComments,
                                 isCommentsLoading = isCommentsLoading,

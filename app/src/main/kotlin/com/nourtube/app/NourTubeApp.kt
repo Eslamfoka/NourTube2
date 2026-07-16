@@ -620,6 +620,9 @@ private fun NourTubeScaffold(
                     detailsErrorMessage = detailsErrorMessage,
                     isSubscribed = isSubscribedToChannel,
                     onToggleSubscribe = detailsViewModel::toggleSubscribe,
+                    // A6: tapping the player's channel row opens that channel's page (the same
+                    // ChannelScreen the Subscriptions tab uses), reusing the existing channel route.
+                    onOpenChannel = { channelId -> navController.navigate(channelRoute(channelId)) },
                     onShare = {
                         videoId?.let { id ->
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
