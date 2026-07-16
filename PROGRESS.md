@@ -138,6 +138,27 @@ Home ordering, mini-player speed, clip button, and VPN control.
 
 ---
 
+## Feedback batch 2 (2026-07-16) — browser perf + Home + clip + downloads + player record
+- **N0 — Remove VPN control** — DONE (user chose "remove"). Deleted the browser VPN UI +
+  BrowserViewModel wiring + the whole com.nourtube.app.vpn package + manifest service. Reason: can't
+  route without real per-country servers; removed rather than leave a misleading non-functional control.
+- **N1 — Slow app↔browser tab transition** — TODO. Likely: the WebView is recreated (and reloads) on
+  every tab entry. Fix: persist the WebView across tab switches (hold in ViewModel / app-context).
+- **N2 — Shortcut icons unresponsive/slow** — TODO. Make tapping a shortcut reliably load fast (tied to
+  N1's WebView recreation; ensure loadUrl always fires).
+- **N3 — Mobile/Desktop mode toggle** — TODO. Toggle in the browser that swaps the WebView user-agent
+  + useWideViewPort/loadWithOverviewMode and reloads so sites render desktop layout.
+- **N4 — Home force-refresh on every entry** — TODO. Re-fetch + re-rank on pull-to-refresh (works),
+  app resume, and returning to Home from another tab (LifecycleEventEffect ON_RESUME → refresh()).
+- **N5 — Clip start syncs to playback + numeric min:sec fields** — TODO. Clip start defaults to current
+  position (+ "set start to now"); add editable start/end min:sec fields; end stays manual.
+- **N6 — More download qualities + audio-only** — TODO. Download chooser offers the available muxed
+  qualities (360p/720p; 1080p is DASH-only, out of scope) + an audio-only download (resolveStream
+  audioOnly=true).
+- **N7 — Record inside the player (live streams)** — TODO/VERIFY. The player already has a screen-record
+  button (ScreenRecordService, VIP-unlocked by default) saving to Movies/NourTube — verify it's visible
+  + works for live; surface it better if needed.
+
 ## Log
 - 2026-07-16 01:05 — Spec received. Baseline `e546f860`. Reminders set. Starting A1.
 - 2026-07-16 ~02:00 — All tasks A1–B4 + C1 complete. Final APK built, 553 tests green. Pushing + retiring crons.

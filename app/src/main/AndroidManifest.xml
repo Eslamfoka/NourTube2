@@ -45,20 +45,6 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <!--
-          External Browser VPN scaffold (B4). Registered so the class exists as the plug-in point for
-          a real tunnel, but establishes nothing without a configured endpoint (see
-          NourTubeVpnService). BIND_VPN_SERVICE is the system-required permission for a VpnService.
-        -->
-        <service
-            android:name=".vpn.NourTubeVpnService"
-            android:exported="false"
-            android:permission="android.permission.BIND_VPN_SERVICE">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-        </service>
-
-        <!--
           Remove WorkManager's default androidx-startup auto-initializer: NourTubeApplication
           provides its own Configuration (with a Hilt-aware WorkerFactory) via
           Configuration.Provider, and the default initializer would otherwise race it — see the

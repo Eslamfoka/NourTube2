@@ -30,7 +30,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FiberManualRecord
@@ -38,7 +37,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -50,9 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,8 +74,6 @@ import com.nourtube.app.record.ACTION_STOP_SCREEN_RECORD
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_RESULT_CODE
 import com.nourtube.app.record.ScreenRecordService
-import com.nourtube.app.vpn.VPN_COUNTRIES_BY_REGION
-import com.nourtube.app.vpn.VpnCountry
 
 /** JS that returns the current page's first `<video>` element's playable source (or "" if none). */
 private const val GRAB_VIDEO_JS =
@@ -105,8 +99,6 @@ fun BrowserScreen(
     val urlToLoad by viewModel.urlToLoad.collectAsStateWithLifecycle()
     val addressText by viewModel.addressText.collectAsStateWithLifecycle()
     val detected by viewModel.detectedVideo.collectAsStateWithLifecycle()
-    val vpnStatus by viewModel.vpnStatus.collectAsStateWithLifecycle()
-    val selectedVpnCountry by viewModel.selectedVpnCountry.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val isScreenRecording by viewModel.isScreenRecording.collectAsStateWithLifecycle()
     val isPrivate by viewModel.isPrivate.collectAsStateWithLifecycle()
@@ -288,13 +280,6 @@ fun BrowserScreen(
 
         BrowserShortcutsRow(onOpen = viewModel::loadUrl)
 
-        VpnControlBar(
-            enabled = vpnStatus.enabled,
-            country = selectedVpnCountry,
-            onEnabledChange = viewModel::onVpnEnabledChanged,
-            onCountrySelected = viewModel::onVpnCountrySelected,
-        )
-
         PlayInNourTubeBar(detected = detected, canPlay = canPlayVideo, onPlay = { playInNourTube() })
 
         AndroidView(
@@ -373,63 +358,6 @@ private fun BrowserShortcutsRow(onOpen: (String) -> Unit, modifier: Modifier = M
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-    }
-}
-
-/**
- * The External Browser's VPN control (B4): an on/off switch plus a region-grouped country picker.
- * Scaffold — flipping it on records the selected country via `VpnManager` but establishes no real
- * tunnel (see that class / `NourTubeVpnService`); the "scaffold, no live server" note keeps that
- * honest in the UI rather than implying traffic is actually being routed.
- */
-@Composable
-private fun VpnControlBar(
-    enabled: Boolean,
-    country: VpnCountry,
-    onEnabledChange: (Boolean) -> Unit,
-    onCountrySelected: (VpnCountry) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Filled.VpnKey, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("VPN", style = MaterialTheme.typography.labelLarge)
-        Switch(checked = enabled, onCheckedChange = onEnabledChange, modifier = Modifier.padding(start = 4.dp))
-        TextButton(onClick = { expanded = true }) {
-            Text(country.name)
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose country")
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            VPN_COUNTRIES_BY_REGION.forEach { (region, countries) ->
-                Text(
-                    text = region.displayName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-                countries.forEach { c ->
-                    DropdownMenuItem(
-                        text = { Text(c.name) },
-                        onClick = {
-                            onCountrySelected(c)
-                            expanded = false
-                        },
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        if (enabled) {
-            Text(
-                "scaffold — no live server",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
