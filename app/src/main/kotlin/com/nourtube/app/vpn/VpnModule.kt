@@ -6,15 +6,14 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 
 /**
- * Binds the VPN engine (B6). Today it resolves to [UnavailableOpenVpnEngine] (honest no-op). To make
- * the VPN functional, implement an ics-openvpn-backed [OpenVpnEngine] and bind that here instead --
- * every other piece ([VpnManager], the browser UI, the server fetch) already works against the
- * interface, so this binding is the only wiring that changes.
+ * Binds the VPN engine (B6) to the real ics-openvpn-backed [IcsOpenVpnEngine]. Swap this to
+ * [UnavailableOpenVpnEngine] to fall back to the honest no-op (e.g. if the native engine is removed);
+ * every other piece ([VpnManager], the browser UI, the server fetch) works against the interface.
  */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class VpnModule {
 
     @Binds
-    abstract fun bindOpenVpnEngine(engine: UnavailableOpenVpnEngine): OpenVpnEngine
+    abstract fun bindOpenVpnEngine(engine: IcsOpenVpnEngine): OpenVpnEngine
 }

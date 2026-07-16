@@ -1,9 +1,13 @@
 package com.nourtube.app
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
+import de.blinkt.openvpn.core.OpenVPNService
 import javax.inject.Inject
 
 /**
@@ -30,4 +34,34 @@ class NourTubeApplication : Application(), Configuration.Provider {
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
             .build()
+
+    override fun onCreate() {
+        super.onCreate()
+        initOpenVpn()
+    }
+
+    /**
+     * ics-openvpn's own Application class isn't used (NourTube has its own), so replicate the pieces
+     * of its startup that `OpenVPNService` needs at runtime (B6): the three notification channels it
+     * posts its foreground/status notifications on -- without them, `startForeground` crashes on
+     * Android O+. Connection status is read in-process via `VpnStatus`'s static listeners (see
+     * `IcsOpenVpnEngine`), so the library's cross-process status listener isn't needed here. Wrapped
+     * so a change in the library can never break app startup.
+     */
+    private fun initOpenVpn() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val notificationManager = getSystemService(NotificationManager::class.java)
+                notificationManager.createNotificationChannel(
+                    NotificationChannel(OpenVPNService.NOTIFICATION_CHANNEL_BG_ID, "VPN (background)", NotificationManager.IMPORTANCE_MIN),
+                )
+                notificationManager.createNotificationChannel(
+                    NotificationChannel(OpenVPNService.NOTIFICATION_CHANNEL_NEWSTATUS_ID, "VPN status", NotificationManager.IMPORTANCE_LOW),
+                )
+                notificationManager.createNotificationChannel(
+                    NotificationChannel(OpenVPNService.NOTIFICATION_CHANNEL_USERREQ_ID, "VPN action needed", NotificationManager.IMPORTANCE_HIGH),
+                )
+            }
+        }
+    }
 }

@@ -14,6 +14,10 @@
          if the permission isn't granted the recording silently falls back to video-only. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- B6: ics-openvpn's OpenVPNService runs as a foreground service; Android 14 needs a typed
+         permission. There's no dedicated VPN FGS type, so it uses specialUse (see the manifest merge
+         below that assigns the type). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Round 5 Task 11's popup player: Settings.canDrawOverlays/ACTION_MANAGE_OVERLAY_PERMISSION. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -39,6 +43,28 @@
             android:name=".record.ScreenRecordService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" />
+
+        <!--
+          B6: the ics-openvpn library (com.github.appstacks0:openvpn) ships an older manifest whose
+          intent-filtered components omit android:exported, which AGP rejects at targetSdk 31+. Merge
+          an explicit android:exported onto each. All are set false: NourTube starts the VPN in-process
+          (LaunchVPN + OpenVPNService by class) and does not use ics-openvpn's external AIDL API or its
+          boot-reconnect receiver, so none need to be exported.
+        -->
+        <service
+            android:name="de.blinkt.openvpn.core.OpenVPNService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            tools:node="merge">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="vpn" />
+        </service>
+        <service android:name="de.blinkt.openvpn.api.ExternalOpenVPNService" android:exported="false" tools:node="merge" />
+        <activity android:name="de.blinkt.openvpn.LaunchVPN" android:exported="false" tools:node="merge" />
+        <activity android:name="de.blinkt.openvpn.api.ConfirmDialog" android:exported="false" tools:node="merge" />
+        <activity android:name="de.blinkt.openvpn.api.GrantPermissionsActivity" android:exported="false" tools:node="merge" />
+        <receiver android:name="de.blinkt.openvpn.OnBootReceiver" android:exported="false" tools:node="merge" />
 
         <!--
           Round 5 Task 11's popup player. mediaPlayback (not mediaProjection) since this service

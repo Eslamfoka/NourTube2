@@ -1,5 +1,8 @@
 package com.nourtube.app.vpn
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -7,37 +10,36 @@ import javax.inject.Singleton
 enum class VpnConnectionState { Disconnected, Connecting, Connected, Failed }
 
 /**
- * The pluggable OpenVPN engine (B6). NourTube's [VpnManager] talks only to this interface, so a real
- * OpenVPN implementation can be dropped in without touching the manager or UI.
- *
- * A real tunnel over the servers the API returns requires the **ics-openvpn** native engine (the
- * same engine the reference Flutter app's `openvpn_flutter` plugin wraps) -- there is no pure-Kotlin
- * OpenVPN. To make the VPN live: add ics-openvpn (its `OpenVPNService`/`VpnProfile`/`ConfigParser`),
- * implement this interface to feed [VpnServerConfig.ovpnConfig] into it and report real progress via
- * callbacks, and bind that implementation in [VpnModule] in place of [UnavailableOpenVpnEngine].
+ * The pluggable OpenVPN engine (B6). NourTube's [VpnManager] talks only to this interface, so the
+ * real ics-openvpn implementation ([IcsOpenVpnEngine]) and the no-op fallback are interchangeable.
  */
 interface OpenVpnEngine {
     /**
      * A human-readable reason the engine can't establish a tunnel, or `null` when it can. Non-null
-     * keeps the UI honest -- it shows why the VPN isn't active instead of pretending to connect
-     * (per the spec: the VPN UI must not pretend to be active with no real endpoints configured).
+     * keeps the UI honest -- it shows why the VPN isn't active instead of pretending to connect.
+     * `null` for [IcsOpenVpnEngine] (a real engine is present).
      */
     val unavailableReason: String?
+
+    /** The live connection state the engine drives (stays Disconnected for the no-op engine). */
+    val connectionState: StateFlow<VpnConnectionState>
 
     fun connect(config: VpnServerConfig)
     fun disconnect()
 }
 
 /**
- * The engine NourTube ships with today: no native OpenVPN engine is bundled, so it can't tunnel and
- * says so plainly rather than faking a connection. Swapping in a real ics-openvpn-backed engine is
- * the single remaining step to make the VPN functional (see [OpenVpnEngine]).
+ * Fallback engine used only if a real OpenVPN engine isn't wired: it can't tunnel and says so plainly
+ * rather than faking a connection. [IcsOpenVpnEngine] replaces it via [VpnModule]; this is kept as a
+ * reference/degradation target.
  */
 @Singleton
 class UnavailableOpenVpnEngine @Inject constructor() : OpenVpnEngine {
     override val unavailableReason: String =
-        "OpenVPN engine not integrated yet — servers load, but enabling the tunnel needs the " +
-            "ics-openvpn native engine added to the app."
+        "OpenVPN engine not integrated — servers load, but the tunnel needs the native engine bound."
+
+    override val connectionState: StateFlow<VpnConnectionState> =
+        MutableStateFlow(VpnConnectionState.Disconnected).asStateFlow()
 
     override fun connect(config: VpnServerConfig) = Unit
     override fun disconnect() = Unit

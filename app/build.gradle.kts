@@ -56,6 +56,9 @@ dependencies {
     // B6: parsing the VPN server API's JSON (pure, unit-tested parseVpnServers). Only the runtime is
     // needed -- JsonElement navigation, no @Serializable codegen -- so no serialization plugin.
     implementation(libs.kotlinx.serialization.json)
+    // B6: ics-openvpn native OpenVPN engine (de.blinkt.openvpn), repackaged as a consumable library
+    // AAR with prebuilt .so for all 4 ABIs, for the real VPN tunnel.
+    implementation("com.github.appstacks0:openvpn:1.0.9")
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.hilt.work)

@@ -1,8 +1,13 @@
 package com.nourtube.app.vpn
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,6 +25,9 @@ import javax.inject.Singleton
 class VpnManager @Inject constructor(
     private val engine: OpenVpnEngine,
 ) {
+    // App-lifetime scope for mirroring the engine's live state into [state].
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private val _state = MutableStateFlow(VpnConnectionState.Disconnected)
     val state: StateFlow<VpnConnectionState> = _state.asStateFlow()
 
@@ -32,6 +40,20 @@ class VpnManager @Inject constructor(
 
     /** Whether a real OpenVPN engine is present (so connecting can actually establish a tunnel). */
     val isEngineAvailable: Boolean get() = engine.unavailableReason == null
+
+    init {
+        // A real engine drives the connection state via callbacks; mirror it here. (The no-op engine
+        // never leaves Disconnected, and its connect() failure is set directly in connect() below.)
+        // Declared after the state fields above so they're initialized before this runs.
+        if (isEngineAvailable) {
+            engine.connectionState
+                .onEach { engineState ->
+                    _state.value = engineState
+                    if (engineState != VpnConnectionState.Failed) _statusMessage.value = null
+                }
+                .launchIn(scope)
+        }
+    }
 
     /**
      * Attempt to connect through [server]. With a real engine this moves to [VpnConnectionState

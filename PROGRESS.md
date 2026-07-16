@@ -220,6 +220,23 @@ Resume cron `db4171a2` set for ~03:53 (5h). Build check: `./gradlew.bat testDebu
   server surfaces the honest reason instead of a fake tunnel. THE remaining step to go live: implement
   an ics-openvpn-backed OpenVpnEngine and bind it in VpnModule — everything else already works against
   the interface. +5 parseVpnServers tests.
+- **B6b — ics-openvpn engine wired for real** — DONE (commit pending). Added the ics-openvpn native
+  engine as a real dependency: `com.github.appstacks0:openvpn:1.0.9` (a library-packaged fork of
+  schwabe/ics-openvpn with prebuilt .so — the upstream `schwabe:ics-openvpn` is packaging=apk, not a
+  library, so it can't be consumed). Implemented `IcsOpenVpnEngine`: parses each server's .ovpn via
+  ConfigParser → VpnProfile, registers it in ProfileManager, and starts the tunnel through
+  ics-openvpn's LaunchVPN (which handles the system VpnService-consent dialog + OpenVPNService);
+  disconnect binds OpenVPNService and calls stopVPN over its AIDL interface; live state comes from a
+  VpnStatus.StateListener mapping ConnectionStatus → VpnConnectionState, mirrored into VpnManager.
+  VpnModule now binds IcsOpenVpnEngine (isEngineAvailable = true, so the UI shows live status, no more
+  "not integrated" note). Manifest: tools:node=merge adds android:exported to ics-openvpn's
+  intent-filtered components (its old manifest omits it, which targetSdk 34 rejects) and gives
+  OpenVPNService a specialUse foregroundServiceType (+ FGS_SPECIAL_USE perm + the FGS subtype property)
+  for Android 14; NourTubeApplication.onCreate creates the 3 notification channels OpenVPNService needs
+  (its own Application isn't used). APK now bundles libopenvpn/libovpn3/libovpnexec/libopvpnutil .so for
+  all 4 ABIs (~32.8 → ~67 MB). NOTE: this compiles against the real API and packages the native
+  engine, but the live tunnel (consent flow, actual connection, Android-14 FGS behavior) is UNVERIFIED
+  — no device here. GPLv2: fine for personal use.
 
 ### Definitive-spec run summary (baseline 5e7c7a71f)
 Commits this run:
