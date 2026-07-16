@@ -3,6 +3,7 @@ package com.nourtube.app.browser
 import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
+import android.widget.Toast
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -71,11 +72,17 @@ import com.nourtube.app.record.ScreenRecordService
 import com.nourtube.app.vpn.VPN_COUNTRIES_BY_REGION
 import com.nourtube.app.vpn.VpnCountry
 
+/** JS that returns the current page's first `<video>` element's playable source (or "" if none). */
+private const val GRAB_VIDEO_JS =
+    "(function(){var v=document.querySelector('video');return v?(v.currentSrc||v.src||''):'';})()"
+
 /**
- * The External Browser tab (Part B): an address bar + in-app [WebView], plus an "Open in NourTube"
- * affordance that appears whenever the current page is a recognized video ([DetectedVideo]). A
- * YouTube page opens straight into NourTube's existing player (full download/clip/screenshot/queue
- * feature set) via [onOpenVideo]; other kinds are surfaced honestly (see [DetectedVideoBar]).
+ * The External Browser tab (Part B): an address bar + in-app [WebView], plus a "Play in NourTube"
+ * action. YouTube pages open by video id; other pages are probed for a raw HTML5 `<video>` source
+ * (via [GRAB_VIDEO_JS]) that -- when it's a direct URL, not a blob:/protected stream -- is registered
+ * and opened in NourTube's real player with the full feature set (play/download/clip/screenshot/
+ * enqueue) through the raw-URL player path. Sites that only expose blob:/DRM video (Facebook/
+ * Instagram/TikTok) can't be pulled and fall back to screen record.
  *
  * The WebView is only told to (re)load when [BrowserViewModel.urlToLoad] changes (an explicit
  * address submit); its own link navigation just reports back via [BrowserViewModel.onPageUrlChanged],
@@ -130,6 +137,27 @@ fun BrowserScreen(
                 isStartingScreenRecord = true
                 val projectionManager = context.getSystemService(MediaProjectionManager::class.java)
                 screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+            }
+        }
+    }
+
+    // "Play in NourTube": a YouTube page opens by id; otherwise probe the page for a raw <video>
+    // source and, if it's a pullable direct URL, register + open it in the real player (raw-URL
+    // path). A blob:/protected source (FB/IG/TikTok) can't be pulled -> point the user at screen record.
+    fun playInNourTube() {
+        val pageUrl = webView?.url ?: addressText
+        youtubeVideoIdOrNull(pageUrl)?.let { onOpenVideo(it); return }
+        val view = webView ?: return
+        view.evaluateJavascript(GRAB_VIDEO_JS) { result ->
+            val src = parseEvaluatedJsString(result)
+            if (isPullableVideoSrc(src)) {
+                onOpenVideo(viewModel.registerExternal(src, view.title ?: src))
+            } else {
+                Toast.makeText(
+                    context,
+                    "No pullable video on this page — use Screen record for this site",
+                    Toast.LENGTH_LONG,
+                ).show()
             }
         }
     }
@@ -207,7 +235,7 @@ fun BrowserScreen(
             onCountrySelected = viewModel::onVpnCountrySelected,
         )
 
-        detected?.let { DetectedVideoBar(detected = it, onOpenVideo = onOpenVideo) }
+        PlayInNourTubeBar(detected = detected, onPlay = { playInNourTube() })
 
         AndroidView(
             factory = { context ->
@@ -346,46 +374,40 @@ private fun VpnControlBar(
 }
 
 /**
- * The bar shown above the WebView when the current page is a recognized video. YouTube (and, once
- * B3 lands, direct media) offers a real "Open in NourTube" button; a known-but-unsupported host
- * ([DetectedVideo.UnsupportedSite]) says so plainly rather than pretending.
+ * Always-visible action bar above the WebView: a context label for the current page plus a "Play in
+ * NourTube" button that triggers the grab ([onPlay]). The label is a hint only -- the button works on
+ * any page (it probes for a raw `<video>` at tap time), and for blob:-only sites it points the user at
+ * screen record via the toast [onPlay] shows.
  */
 @Composable
-private fun DetectedVideoBar(
-    detected: DetectedVideo,
-    onOpenVideo: (videoId: String) -> Unit,
+private fun PlayInNourTubeBar(
+    detected: DetectedVideo?,
+    onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val label = when (detected) {
+        is DetectedVideo.YouTube -> "YouTube video"
+        is DetectedVideo.DirectMedia -> "Direct video"
+        is DetectedVideo.UnsupportedSite -> "${detected.site} — may need screen record"
+        null -> "Play a video from this page"
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        when (detected) {
-            is DetectedVideo.YouTube -> {
-                Text("Video detected", modifier = Modifier.weight(1f))
-                Button(onClick = { onOpenVideo(detected.videoId) }) {
-                    Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                    Text("Open in NourTube")
-                }
-            }
-            is DetectedVideo.DirectMedia -> {
-                // Playback/download of a raw media URL is wired in B3; detection is in place so the
-                // affordance can light up once that path exists.
-                Text(
-                    "Direct video detected — NourTube playback for raw links is coming (B3)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            is DetectedVideo.UnsupportedSite -> {
-                Text(
-                    "${detected.site} videos can't be imported into NourTube yet",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Button(onClick = onPlay) {
+            Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+            Text("Play in NourTube")
         }
     }
 }

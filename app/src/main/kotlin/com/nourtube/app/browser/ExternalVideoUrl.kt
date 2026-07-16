@@ -132,6 +132,24 @@ fun facebookVideoIdOrNull(url: String): String? {
     return null
 }
 
+/**
+ * Parses the JSON-encoded string a `WebView.evaluateJavascript` callback returns into a plain
+ * string (`"null"`/`null` -> `""`). Pure.
+ */
+internal fun parseEvaluatedJsString(raw: String?): String {
+    if (raw == null || raw == "null") return ""
+    var s = raw
+    if (s.length >= 2 && s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length - 1)
+    return s.replace("\\\"", "\"").replace("\\/", "/").replace("\\\\", "\\")
+}
+
+/**
+ * Whether a grabbed `<video>` source is a real, pullable direct URL. A `blob:`/`data:`/MSE source
+ * (what Facebook/Instagram/TikTok/YouTube-web use) is NOT pullable -- it can't be fetched or fed to
+ * the player, which is why those sites need screen record instead. Pure.
+ */
+fun isPullableVideoSrc(src: String): Boolean = src.startsWith("http://") || src.startsWith("https://")
+
 private fun queryParam(query: String?, key: String): String? =
     query?.split('&')?.firstNotNullOfOrNull { pair ->
         val (k, v) = (pair.split('=', limit = 2) + "").let { it[0] to it.getOrElse(1) { "" } }

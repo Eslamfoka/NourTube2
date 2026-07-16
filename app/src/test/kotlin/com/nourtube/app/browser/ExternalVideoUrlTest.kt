@@ -1,7 +1,9 @@
 package com.nourtube.app.browser
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExternalVideoUrlTest {
@@ -65,5 +67,21 @@ class ExternalVideoUrlTest {
             "https://www.facebook.com/watch/?v=2852708738417160",
             normalizeBrowserInput("fb://fullscreen_video/2852708738417160?loop=false"),
         )
+    }
+
+    @Test
+    fun `parseEvaluatedJsString unwraps a JSON string result and handles null`() {
+        assertEquals("https://cdn.example.com/a.mp4", parseEvaluatedJsString("\"https://cdn.example.com/a.mp4\""))
+        assertEquals("blob:https://x", parseEvaluatedJsString("\"blob:https://x\""))
+        assertEquals("", parseEvaluatedJsString("null"))
+        assertEquals("", parseEvaluatedJsString(null))
+    }
+
+    @Test
+    fun `isPullableVideoSrc accepts http urls and rejects blob or empty`() {
+        assertTrue(isPullableVideoSrc("https://cdn.example.com/a.mp4"))
+        assertTrue(isPullableVideoSrc("http://x/a.mp4"))
+        assertFalse(isPullableVideoSrc("blob:https://facebook.com/abc"))
+        assertFalse(isPullableVideoSrc(""))
     }
 }

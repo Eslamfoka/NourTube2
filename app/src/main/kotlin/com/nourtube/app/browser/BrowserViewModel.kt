@@ -2,6 +2,7 @@ package com.nourtube.app.browser
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.extractor.impl.ExternalVideoRegistry
 import com.nourtube.app.record.ScreenRecordController
 import com.nourtube.app.vpn.VPN_COUNTRIES
 import com.nourtube.app.vpn.VpnCountry
@@ -30,8 +31,17 @@ const val BROWSER_HOME_URL = "https://www.google.com"
 class BrowserViewModel @Inject constructor(
     private val vpnManager: VpnManager,
     private val historyStore: BrowserHistoryStore,
+    private val externalVideoRegistry: ExternalVideoRegistry,
     screenRecordController: ScreenRecordController,
 ) : ViewModel() {
+
+    /**
+     * Registers a raw video [url] grabbed from the current page and returns the synthetic id to open
+     * in the player (raw-URL player path). The player then gets full features off that URL -- play,
+     * download, clip, screenshot, enqueue -- via the normal StreamResolver flow (see
+     * [ExternalVideoRegistry]).
+     */
+    fun registerExternal(url: String, title: String): String = externalVideoRegistry.register(url, title)
 
     /** Persisted browsing history (newest first), for the address bar's history dropdown. */
     val history: StateFlow<List<BrowserHistoryEntry>> = historyStore.history

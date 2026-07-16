@@ -167,3 +167,14 @@ Home ordering, mini-player speed, clip button, and VPN control.
   working path for those; YouTube gets full player features via videoId extraction. A direct-URL
   player path (for plain-HTML5-video sites) would need the videoId→stream pipeline made URL-aware
   across module boundaries (nav-arg encoding + multi-consumer decode) — deferred as a larger change.
+- 2026-07-16 ~02:55 — Raw-URL player path (HTML5 sites) IMPLEMENTED. Approach: ExternalVideoRegistry
+  (@Singleton in :extractor-impl) maps a short URL-safe synthetic id (ext_N) → grabbed URL+title;
+  NewPipeStreamResolver.resolveStream/resolveOptions short-circuit ext_ ids to that URL (no NewPipe),
+  so the WHOLE videoId-based pipeline (play/download/audio/clip/screenshot/enqueue) works for the raw
+  URL with zero extra plumbing — and no nav-arg encoding needed (ext_N is path-safe). Browser: a
+  universal "Play in NourTube" bar; on tap it opens YouTube by id, else runs GRAB_VIDEO_JS
+  (document.querySelector('video').currentSrc||src) — a pullable http(s) src is registered+opened in
+  the real player; a blob:/protected src (FB/IG/TikTok) toasts "use Screen record". Pure helpers
+  parseEvaluatedJsString + isPullableVideoSrc tested; ExternalVideoRegistry tested. Known: external
+  video's details panel (comments/related) fails gracefully (NewPipe can't fetch ext_ id) — playback
+  + all action buttons still work.

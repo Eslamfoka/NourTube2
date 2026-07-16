@@ -4,6 +4,7 @@ import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Stream
 import com.nourtube.app.core.model.StreamOptions
+import com.nourtube.app.core.model.StreamVariant
 import com.nourtube.app.extractor.api.StreamResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,18 +47,38 @@ import javax.inject.Inject
  */
 class NewPipeStreamResolver @Inject constructor(
     private val newPipeInitializer: NewPipeInitializer,
+    private val externalVideoRegistry: ExternalVideoRegistry,
 ) : StreamResolver {
 
-    override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
-        withContext(Dispatchers.IO) {
+    override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
+        // Raw-URL player path: an external-browser video id resolves straight to its grabbed URL,
+        // so download/audio work off it exactly like any other stream -- no NewPipe extraction.
+        externalVideoRegistry.resolve(videoId)?.let { external ->
+            return AppResult.Success(
+                Stream(videoId = videoId, streamUrl = external.url, mimeType = "video/mp4", isAudioOnly = audioOnly),
+            )
+        }
+        return withContext(Dispatchers.IO) {
             fetchStreamInfo(videoId).fold(
                 onSuccess = { streamInfo -> streamFromInfo(videoId, streamInfo, audioOnly) },
                 onFailure = { AppResult.Failure(AppError("Failed to resolve stream for videoId=$videoId", it)) },
             )
         }
+    }
 
-    override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> =
-        withContext(Dispatchers.IO) {
+    override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> {
+        externalVideoRegistry.resolve(videoId)?.let { external ->
+            return AppResult.Success(
+                StreamOptions(
+                    variants = listOf(StreamVariant(url = external.url, qualityLabel = "Video", heightPx = null)),
+                    subtitles = emptyList(),
+                    defaultVariantIndex = 0,
+                    title = external.title,
+                    channelName = "",
+                ),
+            )
+        }
+        return withContext(Dispatchers.IO) {
             fetchStreamInfo(videoId).fold(
                 onSuccess = { streamInfo -> optionsFromInfo(videoId, streamInfo) },
                 onFailure = {
@@ -65,6 +86,7 @@ class NewPipeStreamResolver @Inject constructor(
                 },
             )
         }
+    }
 
     private fun streamFromInfo(videoId: String, streamInfo: StreamInfo, audioOnly: Boolean): AppResult<Stream> =
         if (audioOnly) {
