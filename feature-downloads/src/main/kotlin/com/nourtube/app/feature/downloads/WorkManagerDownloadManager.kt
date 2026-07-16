@@ -23,13 +23,14 @@ class WorkManagerDownloadManager @Inject constructor(
     private val workManager: WorkManager
         get() = WorkManager.getInstance(context)
 
-    override fun enqueueDownload(videoId: String, videoTitle: String, audioOnly: Boolean): UUID {
+    override fun enqueueDownload(videoId: String, videoTitle: String, audioOnly: Boolean, streamUrl: String?): UUID {
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(
                 workDataOf(
                     KEY_VIDEO_ID to videoId,
                     KEY_VIDEO_TITLE to videoTitle,
                     KEY_AUDIO_ONLY to audioOnly,
+                    KEY_STREAM_URL to streamUrl,
                 ),
             )
             .setConstraints(

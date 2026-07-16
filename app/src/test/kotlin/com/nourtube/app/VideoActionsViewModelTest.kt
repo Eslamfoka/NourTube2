@@ -171,7 +171,7 @@ class VideoActionsViewModelTest {
         val enqueuedRequests = mutableListOf<Triple<String, String, Boolean>>()
         private var nextId = 0
 
-        override fun enqueueDownload(videoId: String, videoTitle: String, audioOnly: Boolean): UUID {
+        override fun enqueueDownload(videoId: String, videoTitle: String, audioOnly: Boolean, streamUrl: String?): UUID {
             enqueuedRequests += Triple(videoId, videoTitle, audioOnly)
             return UUID(0L, (nextId++).toLong())
         }

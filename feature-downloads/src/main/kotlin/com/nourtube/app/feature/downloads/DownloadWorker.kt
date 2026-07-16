@@ -42,9 +42,19 @@ class DownloadWorker @AssistedInject constructor(
         val videoId = inputData.getString(KEY_VIDEO_ID) ?: return Result.failure()
         val videoTitle = inputData.getString(KEY_VIDEO_TITLE) ?: videoId
         val audioOnly = inputData.getBoolean(KEY_AUDIO_ONLY, false)
+        val streamUrl = inputData.getString(KEY_STREAM_URL)
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return Result.failure()
+        }
+
+        // A specific quality variant was chosen in the UI -- download that exact URL directly, no
+        // re-resolve. (Audio-only always goes through resolveStream, which picks the audio track.)
+        if (streamUrl != null) {
+            return downloadToMediaStore(
+                Stream(videoId = videoId, streamUrl = streamUrl, mimeType = "video/mp4", isAudioOnly = false),
+                videoTitle,
+            )
         }
 
         return when (val result = streamResolver.resolveStream(videoId, audioOnly)) {

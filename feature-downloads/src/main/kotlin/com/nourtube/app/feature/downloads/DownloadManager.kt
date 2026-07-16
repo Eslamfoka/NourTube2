@@ -24,8 +24,13 @@ sealed class DownloadStatus {
  */
 interface DownloadManager {
 
-    /** Enqueues a download of [videoId] (using [videoTitle] for the saved filename) and returns the WorkManager job id. */
-    fun enqueueDownload(videoId: String, videoTitle: String, audioOnly: Boolean): UUID
+    /**
+     * Enqueues a download of [videoId] (using [videoTitle] for the saved filename) and returns the
+     * WorkManager job id. [audioOnly] downloads just the audio track. [streamUrl], when non-null,
+     * downloads that exact URL (a specific quality variant chosen in the UI) instead of re-resolving
+     * the default -- see [DownloadWorker].
+     */
+    fun enqueueDownload(videoId: String, videoTitle: String, audioOnly: Boolean, streamUrl: String? = null): UUID
 
     /** Observes the status of the job previously returned by [enqueueDownload]. */
     fun observeDownload(workId: UUID): Flow<DownloadStatus>

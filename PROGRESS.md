@@ -158,12 +158,18 @@ Home ordering, mini-player speed, clip button, and VPN control.
   Home reloads on tab re-entry + app resume (pull-to-refresh still uses refresh() with the spinner).
 - **N5 — Clip start syncs to playback + numeric min:sec fields** — TODO. Clip start defaults to current
   position (+ "set start to now"); add editable start/end min:sec fields; end stays manual.
-- **N6 — More download qualities + audio-only** — TODO. Download chooser offers the available muxed
-  qualities (360p/720p; 1080p is DASH-only, out of scope) + an audio-only download (resolveStream
-  audioOnly=true).
-- **N7 — Record inside the player (live streams)** — TODO/VERIFY. The player already has a screen-record
-  button (ScreenRecordService, VIP-unlocked by default) saving to Movies/NourTube — verify it's visible
-  + works for live; surface it better if needed.
+- **N6 — More download qualities + audio-only** — DONE (commit pending). DownloadManager.enqueueDownload
+  gained an optional streamUrl (default null); DownloadWorker downloads that exact variant URL directly
+  when set (skips re-resolve), else resolves as before (audio-only via resolveStream audioOnly=true, an
+  existing capability). Player's Download chooser now lists each available muxed quality ("Video · 720p",
+  "Video · 360p", from controlsUiState.variants) + "Audio only" + "Download part". PlayerDownloadBridge:
+  downloadVideoQuality(streamUrl) + downloadAudio(); wired in NourTubeApp. Updated 2 FakeDownloadManagers.
+  NOTE: 1080p+ is DASH (video-only, needs muxing) — not offered (documented, out of scope).
+- **N7 — Record inside the player (live streams)** — DONE (already existed, verified). PlayerScreen has a
+  "Record screen" button (FiberManualRecord, red while recording, overlay column, gated by
+  isScreenRecordUnlocked which is auto-unlocked for personal use) → onToggleScreenRecord →
+  ScreenRecordService (MediaProjection) → captures the playing video incl. live streams → Movies/NourTube.
+  No code change needed.
 
 ## Log
 - 2026-07-16 01:05 — Spec received. Baseline `e546f860`. Reminders set. Starting A1.

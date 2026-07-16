@@ -50,12 +50,24 @@ class PlayerDownloadBridge @Inject constructor(
      */
     val isDownloadingFullVideo: StateFlow<Boolean> = _isDownloadingFullVideo.asStateFlow()
 
-    fun downloadFullVideo(videoId: String, videoTitle: String) {
+    /** Download the default (best available) muxed quality. */
+    fun downloadFullVideo(videoId: String, videoTitle: String) =
+        enqueue(videoId, videoTitle, audioOnly = false, streamUrl = null)
+
+    /** Download a specific chosen quality variant by its [streamUrl] (N6). */
+    fun downloadVideoQuality(videoId: String, videoTitle: String, streamUrl: String) =
+        enqueue(videoId, videoTitle, audioOnly = false, streamUrl = streamUrl)
+
+    /** Download just the audio track (N6). */
+    fun downloadAudio(videoId: String, videoTitle: String) =
+        enqueue(videoId, videoTitle, audioOnly = true, streamUrl = null)
+
+    private fun enqueue(videoId: String, videoTitle: String, audioOnly: Boolean, streamUrl: String?) {
         if (_isDownloadingFullVideo.value) return
 
         _isDownloadingFullVideo.value = true
         try {
-            downloadManager.enqueueDownload(videoId, videoTitle, audioOnly = false)
+            downloadManager.enqueueDownload(videoId, videoTitle, audioOnly, streamUrl)
         } finally {
             viewModelScope.launch {
                 delay(ENQUEUE_DEBOUNCE_MS)

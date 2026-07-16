@@ -125,6 +125,9 @@ fun PlayerScreen(
     onToggleFullscreen: () -> Unit = {},
     isDownloadingFullVideo: Boolean = false,
     onDownloadFullVideo: () -> Unit = {},
+    // N6: download a specific chosen quality variant (by stream URL), or the audio track only.
+    onDownloadVideoQuality: (streamUrl: String) -> Unit = {},
+    onDownloadAudio: () -> Unit = {},
     onUpgradeClick: () -> Unit = {},
     isLiked: Boolean = false,
     onToggleLike: () -> Unit = {},
@@ -682,18 +685,27 @@ fun PlayerScreen(
 
                     if (showDownloadChooser) {
                         DownloadChooserSheet(
-                            onDismissRequest = { showDownloadChooser = false },
+                            variants = controlsUiState.variants,
+                            onSelectQuality = { variant ->
+                                showDownloadChooser = false
+                                coroutineScope.launch { snackbarHostState.showSnackbar("Downloading ${variant.qualityLabel}…") }
+                                onDownloadVideoQuality(variant.url)
+                            },
                             onSelectFullVideo = {
                                 showDownloadChooser = false
-                                coroutineScope.launch {
-                                    snackbarHostState.showSnackbar("Downloading full video…")
-                                }
+                                coroutineScope.launch { snackbarHostState.showSnackbar("Downloading full video…") }
                                 onDownloadFullVideo()
+                            },
+                            onSelectAudio = {
+                                showDownloadChooser = false
+                                coroutineScope.launch { snackbarHostState.showSnackbar("Downloading audio…") }
+                                onDownloadAudio()
                             },
                             onSelectDownloadPart = {
                                 showDownloadChooser = false
                                 showClipEditor = true
                             },
+                            onDismissRequest = { showDownloadChooser = false },
                         )
                     }
                 }
@@ -724,9 +736,12 @@ fun PlayerScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DownloadChooserSheet(
-    onDismissRequest: () -> Unit,
+    variants: List<StreamVariant>,
+    onSelectQuality: (StreamVariant) -> Unit,
     onSelectFullVideo: () -> Unit,
+    onSelectAudio: () -> Unit,
     onSelectDownloadPart: () -> Unit,
+    onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(),
 ) {
@@ -737,10 +752,26 @@ private fun DownloadChooserSheet(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            // One row per available (progressive/muxed) quality -- e.g. "720p", "360p" (N6).
+            if (variants.isEmpty()) {
+                ListItem(
+                    headlineContent = { Text("Full video") },
+                    leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
+                    modifier = Modifier.clickable(onClick = onSelectFullVideo),
+                )
+            } else {
+                variants.forEach { variant ->
+                    ListItem(
+                        headlineContent = { Text("Video · ${variant.qualityLabel}") },
+                        leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
+                        modifier = Modifier.clickable { onSelectQuality(variant) },
+                    )
+                }
+            }
             ListItem(
-                headlineContent = { Text("Full video") },
-                leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
-                modifier = Modifier.clickable(onClick = onSelectFullVideo),
+                headlineContent = { Text("Audio only") },
+                leadingContent = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
+                modifier = Modifier.clickable(onClick = onSelectAudio),
             )
             ListItem(
                 headlineContent = { Text("Download part") },

@@ -526,6 +526,8 @@ private fun NourTubeScaffold(
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
                     isDownloadingFullVideo = isDownloadingFullVideo,
                     onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },
+                    onDownloadVideoQuality = { url -> videoId?.let { bridge.downloadVideoQuality(it, it, url) } },
+                    onDownloadAudio = { videoId?.let { bridge.downloadAudio(it, it) } },
                     onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) },
                     isLiked = isLiked,
                     onToggleLike = libraryBridge::toggleLike,
