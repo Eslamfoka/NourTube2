@@ -178,3 +178,7 @@ Home ordering, mini-player speed, clip button, and VPN control.
   parseEvaluatedJsString + isPullableVideoSrc tested; ExternalVideoRegistry tested. Known: external
   video's details panel (comments/related) fails gracefully (NewPipe can't fetch ext_ id) — playback
   + all action buttons still work.
+- 2026-07-16 ~03:05 — Auto-detect badge on "Play in NourTube": a light poll (GRAB_VIDEO_JS every 1.5s
+  via a LaunchedEffect keyed on the WebView, cancelled when the tab leaves composition) sets
+  pageHasPullableVideo; canPlay = YouTube-page OR pullable-source → the button shows a Material Badge
+  (dot) and the label reads "Video found on this page". UI-only.

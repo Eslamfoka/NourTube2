@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +67,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import com.nourtube.app.record.ACTION_START_SCREEN_RECORD
 import com.nourtube.app.record.ACTION_STOP_SCREEN_RECORD
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
@@ -105,8 +109,24 @@ fun BrowserScreen(
     var lastLoaded by remember { mutableStateOf<String?>(null) }
     var historyExpanded by remember { mutableStateOf(false) }
     var isStartingScreenRecord by remember { mutableStateOf(false) }
+    var pageHasPullableVideo by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+
+    // Auto-detect: while this tab is on screen, poll the page for a pullable <video> so the "Play in
+    // NourTube" button can badge itself when there's actually something to pull. Cancels when the tab
+    // leaves composition (no polling in the background). Light: one JS eval every ~1.5s.
+    LaunchedEffect(webView) {
+        val view = webView ?: return@LaunchedEffect
+        while (true) {
+            view.evaluateJavascript(GRAB_VIDEO_JS) { result ->
+                pageHasPullableVideo = isPullableVideoSrc(parseEvaluatedJsString(result))
+            }
+            delay(1_500)
+        }
+    }
+    // A YouTube page is always pullable (by id); other pages only when the poll found a direct source.
+    val canPlayVideo = detected is DetectedVideo.YouTube || pageHasPullableVideo
 
     // Screen-record consent (MediaProjection): capture ANY on-screen web video -- the universal
     // fallback for sites NourTube can't extract (Facebook/Instagram/TikTok). Reuses the app's
@@ -235,7 +255,7 @@ fun BrowserScreen(
             onCountrySelected = viewModel::onVpnCountrySelected,
         )
 
-        PlayInNourTubeBar(detected = detected, onPlay = { playInNourTube() })
+        PlayInNourTubeBar(detected = detected, canPlay = canPlayVideo, onPlay = { playInNourTube() })
 
         AndroidView(
             factory = { context ->
@@ -382,14 +402,16 @@ private fun VpnControlBar(
 @Composable
 private fun PlayInNourTubeBar(
     detected: DetectedVideo?,
+    canPlay: Boolean,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val label = when (detected) {
-        is DetectedVideo.YouTube -> "YouTube video"
-        is DetectedVideo.DirectMedia -> "Direct video"
-        is DetectedVideo.UnsupportedSite -> "${detected.site} — may need screen record"
-        null -> "Play a video from this page"
+    // When a pullable video is detected, the label leads with that (and the button badges); otherwise
+    // it falls back to the URL-based hint.
+    val label = when {
+        canPlay -> "Video found on this page"
+        detected is DetectedVideo.UnsupportedSite -> "${detected.site} — may need screen record"
+        else -> "Play a video from this page"
     }
     Row(
         modifier = modifier
@@ -405,9 +427,11 @@ private fun PlayInNourTubeBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Button(onClick = onPlay) {
-            Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-            Text("Play in NourTube")
+        BadgedBox(badge = { if (canPlay) Badge() }) {
+            Button(onClick = onPlay) {
+                Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+                Text("Play in NourTube")
+            }
         }
     }
 }
