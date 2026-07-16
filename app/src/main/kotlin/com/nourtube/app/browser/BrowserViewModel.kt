@@ -79,10 +79,9 @@ class BrowserViewModel @Inject constructor(
         _addressText.value = text
     }
 
-    /** Paste clipboard text into the address bar and load it immediately. */
+    /** Paste clipboard text into the address bar (fill only) -- the user then taps the arrow/Go to load it. */
     fun onPaste(text: String) {
         _addressText.value = text
-        onAddressSubmitted()
     }
 
     /** Load a URL directly (e.g. tapping a history entry). */

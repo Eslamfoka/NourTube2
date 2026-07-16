@@ -158,3 +158,12 @@ Home ordering, mini-player speed, clip button, and VPN control.
   extraction isn't available. Reuses the exact consent→start/stop flow the player's "Record screen"
   uses (shared ScreenRecordController.isRecording, saved to Movies/NourTube). No VIP gate in the
   browser (VIP is auto-unlocked for personal use; gating would be a no-op).
+- 2026-07-16 ~02:40 — Browser home shortcuts + paste behavior (user feedback): a horizontal row of
+  one-tap site shortcuts (BROWSER_SHORTCUTS: YouTube/Facebook/Instagram/TikTok/X/Reddit/Twitch/Elevate
+  LMS) with real favicons (Google favicon service via Coil, added coil-compose to :app). Paste now
+  FILLS the address bar only (onPaste no longer auto-submits) so the arrow/Go navigates.
+  NOTE on "pull ANY web video into the player": FB/IG/TikTok serve blob:/protected streams that can't
+  be read/extracted from the page, so they can't be pulled into the player — screen record is the
+  working path for those; YouTube gets full player features via videoId extraction. A direct-URL
+  player path (for plain-HTML5-video sites) would need the videoId→stream pipeline made URL-aware
+  across module boundaries (nav-arg encoding + multi-consumer decode) — deferred as a larger change.

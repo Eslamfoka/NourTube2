@@ -10,8 +10,10 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -58,6 +62,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.nourtube.app.record.ACTION_START_SCREEN_RECORD
 import com.nourtube.app.record.ACTION_STOP_SCREEN_RECORD
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
@@ -193,6 +198,8 @@ fun BrowserScreen(
             }
         }
 
+        BrowserShortcutsRow(onOpen = viewModel::loadUrl)
+
         VpnControlBar(
             enabled = vpnStatus.enabled,
             country = selectedVpnCountry,
@@ -243,6 +250,41 @@ fun BrowserScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
+    }
+}
+
+/**
+ * A horizontal row of one-tap shortcuts to popular sites ([BROWSER_SHORTCUTS]). Each shows the
+ * site's real favicon (via Google's favicon service) over its name; tapping loads the site.
+ */
+@Composable
+private fun BrowserShortcutsRow(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+    ) {
+        items(BROWSER_SHORTCUTS) { shortcut ->
+            Column(
+                modifier = Modifier
+                    .width(64.dp)
+                    .clickable { onOpen(shortcut.url) }
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                AsyncImage(
+                    model = faviconUrl(shortcut.url),
+                    contentDescription = shortcut.name,
+                    modifier = Modifier.size(32.dp),
+                )
+                Spacer(Modifier.size(4.dp))
+                Text(
+                    text = shortcut.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
