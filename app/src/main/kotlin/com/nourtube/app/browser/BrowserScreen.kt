@@ -1,8 +1,11 @@
 package com.nourtube.app.browser
 
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,11 +19,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -63,9 +71,12 @@ fun BrowserScreen(
     val detected by viewModel.detectedVideo.collectAsStateWithLifecycle()
     val vpnStatus by viewModel.vpnStatus.collectAsStateWithLifecycle()
     val selectedVpnCountry by viewModel.selectedVpnCountry.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
 
     var webView by remember { mutableStateOf<WebView?>(null) }
     var lastLoaded by remember { mutableStateOf<String?>(null) }
+    var historyExpanded by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
 
     // Android back walks the WebView's own history first, only falling through to leaving the tab
     // once there's nothing left to go back to.
@@ -73,9 +84,37 @@ fun BrowserScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box {
+                IconButton(onClick = { historyExpanded = true }) {
+                    Icon(Icons.Filled.History, contentDescription = "History")
+                }
+                DropdownMenu(expanded = historyExpanded, onDismissRequest = { historyExpanded = false }) {
+                    if (history.isEmpty()) {
+                        DropdownMenuItem(text = { Text("No history yet") }, onClick = { historyExpanded = false }, enabled = false)
+                    } else {
+                        history.take(30).forEach { entry ->
+                            DropdownMenuItem(
+                                text = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = {
+                                    historyExpanded = false
+                                    viewModel.loadUrl(entry.url)
+                                },
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Clear history") },
+                            onClick = {
+                                historyExpanded = false
+                                viewModel.clearHistory()
+                            },
+                        )
+                    }
+                }
+            }
             OutlinedTextField(
                 value = addressText,
                 onValueChange = viewModel::onAddressChanged,
@@ -85,6 +124,11 @@ fun BrowserScreen(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { viewModel.onAddressSubmitted() }),
             )
+            IconButton(onClick = {
+                clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let(viewModel::onPaste)
+            }) {
+                Icon(Icons.Filled.ContentPaste, contentDescription = "Paste link")
+            }
             IconButton(onClick = { viewModel.onAddressSubmitted() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Go")
             }
@@ -105,6 +149,23 @@ fun BrowserScreen(
                     webViewClient = object : WebViewClient() {
                         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                             url?.let(viewModel::onPageUrlChanged)
+                        }
+
+                        // Handle non-http(s) links (e.g. the fb:// deep links the Facebook app copies)
+                        // so they don't hit net::ERR_UNKNOWN_URL_SCHEME: rewrite the ones we know to a
+                        // web URL, and swallow the rest instead of letting the WebView error on them.
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                            val url = request?.url?.toString() ?: return false
+                            if (url.startsWith("http://") || url.startsWith("https://")) return false
+                            val web = resolveAppSchemeUrl(url)
+                            if (web != null) view?.loadUrl(web)
+                            return true
+                        }
+                    }
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onReceivedTitle(view: WebView?, title: String?) {
+                            val pageUrl = view?.url ?: return
+                            viewModel.onPageFinished(pageUrl, title ?: pageUrl)
                         }
                     }
                     settings.javaScriptEnabled = true

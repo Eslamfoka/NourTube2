@@ -85,18 +85,51 @@ fun detectVideo(url: String): DetectedVideo? {
 }
 
 /**
- * Turns raw URL-bar input into something loadable: adds `https://` when a scheme is missing, and
- * treats input with no dot (or with spaces) as a web search rather than a bad URL.
+ * Turns raw URL-bar input into something loadable: converts a known app-scheme link (e.g. the
+ * `fb://…` links the Facebook app copies) to its web URL, adds `https://` when a scheme is missing,
+ * and treats input with no dot (or with spaces) as a web search rather than a bad URL.
  */
 fun normalizeBrowserInput(raw: String): String {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return trimmed
+    resolveAppSchemeUrl(trimmed)?.let { return it }
     val looksLikeUrl = !trimmed.contains(' ') && trimmed.contains('.')
     return when {
         trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
         looksLikeUrl -> "https://$trimmed"
         else -> "https://www.google.com/search?q=" + java.net.URLEncoder.encode(trimmed, "UTF-8")
     }
+}
+
+/**
+ * Converts a non-http(s) **app-scheme** link into an equivalent web URL a WebView can actually load,
+ * or `null` if it isn't a scheme we can rewrite. Fixes the `net::ERR_UNKNOWN_URL_SCHEME` you get
+ * pasting a link copied from the Facebook app (`fb://fullscreen_video/<id>…`). Pure/testable.
+ */
+fun resolveAppSchemeUrl(url: String): String? {
+    val trimmed = url.trim()
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return null
+    facebookVideoIdOrNull(trimmed)?.let { return "https://www.facebook.com/watch/?v=$it" }
+    return null
+}
+
+private val FB_APP_VIDEO_PATH = Regex("""fb://(?:fullscreen_video|video|watch)/(\d+)""", RegexOption.IGNORE_CASE)
+
+/**
+ * Extracts a Facebook numeric video id from either the app-scheme link the Facebook app copies
+ * (`fb://fullscreen_video/<id>`) or a web watch URL (`facebook.com/watch/?v=<id>`, `.../videos/<id>`),
+ * or `null`. Pure. (Extraction of the actual stream still isn't supported — see PROGRESS.md — but
+ * this at least lets the page load and play in the in-app browser.)
+ */
+fun facebookVideoIdOrNull(url: String): String? {
+    val trimmed = url.trim()
+    FB_APP_VIDEO_PATH.find(trimmed)?.let { return it.groupValues[1] }
+    val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+    val host = uri.host?.removePrefix("www.")?.removePrefix("m.")?.lowercase() ?: return null
+    if (host != "facebook.com" && host != "fb.watch" && !host.endsWith(".facebook.com")) return null
+    queryParam(uri.query, "v")?.takeIf { it.all(Char::isDigit) }?.let { return it }
+    Regex("""/videos/(\d+)""").find(uri.path ?: "")?.let { return it.groupValues[1] }
+    return null
 }
 
 private fun queryParam(query: String?, key: String): String? =

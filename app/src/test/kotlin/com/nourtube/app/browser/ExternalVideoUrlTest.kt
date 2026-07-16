@@ -40,4 +40,30 @@ class ExternalVideoUrlTest {
         assertEquals("https://www.google.com/search?q=funny+cats", normalizeBrowserInput("funny cats"))
         assertEquals("https://www.google.com/search?q=cats", normalizeBrowserInput("cats"))
     }
+
+    @Test
+    fun `resolveAppSchemeUrl rewrites Facebook app links and ignores others`() {
+        assertEquals(
+            "https://www.facebook.com/watch/?v=2852708738417160",
+            resolveAppSchemeUrl("fb://fullscreen_video/2852708738417160?loop=false&wtsid=wt_0Q"),
+        )
+        assertNull(resolveAppSchemeUrl("https://example.com"))
+        assertNull(resolveAppSchemeUrl("someapp://open/thing"))
+    }
+
+    @Test
+    fun `facebookVideoIdOrNull extracts from app-scheme and web urls`() {
+        assertEquals("2852708738417160", facebookVideoIdOrNull("fb://fullscreen_video/2852708738417160?loop=false"))
+        assertEquals("123", facebookVideoIdOrNull("https://www.facebook.com/watch/?v=123"))
+        assertEquals("456", facebookVideoIdOrNull("https://www.facebook.com/user/videos/456"))
+        assertNull(facebookVideoIdOrNull("https://youtube.com/watch?v=dQw4w9WgXcQ"))
+    }
+
+    @Test
+    fun `normalizeBrowserInput rewrites an fb app-scheme link to its web url`() {
+        assertEquals(
+            "https://www.facebook.com/watch/?v=2852708738417160",
+            normalizeBrowserInput("fb://fullscreen_video/2852708738417160?loop=false"),
+        )
+    }
 }

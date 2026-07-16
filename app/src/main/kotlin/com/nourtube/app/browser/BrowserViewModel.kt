@@ -1,14 +1,18 @@
 package com.nourtube.app.browser
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.nourtube.app.vpn.VPN_COUNTRIES
 import com.nourtube.app.vpn.VpnCountry
 import com.nourtube.app.vpn.VpnManager
 import com.nourtube.app.vpn.VpnStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** Default landing page for the External Browser tab. */
@@ -24,7 +28,12 @@ const val BROWSER_HOME_URL = "https://www.google.com"
 @HiltViewModel
 class BrowserViewModel @Inject constructor(
     private val vpnManager: VpnManager,
+    private val historyStore: BrowserHistoryStore,
 ) : ViewModel() {
+
+    /** Persisted browsing history (newest first), for the address bar's history dropdown. */
+    val history: StateFlow<List<BrowserHistoryEntry>> = historyStore.history
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** VPN on/off + connected country for the tab's VPN control (B4). */
     val vpnStatus: StateFlow<VpnStatus> = vpnManager.status
@@ -60,7 +69,19 @@ class BrowserViewModel @Inject constructor(
         _addressText.value = text
     }
 
-    /** The user submitted the address bar -- normalize (scheme / search) and load it. */
+    /** Paste clipboard text into the address bar and load it immediately. */
+    fun onPaste(text: String) {
+        _addressText.value = text
+        onAddressSubmitted()
+    }
+
+    /** Load a URL directly (e.g. tapping a history entry). */
+    fun loadUrl(url: String) {
+        _addressText.value = url
+        onAddressSubmitted()
+    }
+
+    /** The user submitted the address bar -- normalize (app-scheme / scheme / search) and load it. */
     fun onAddressSubmitted() {
         val url = normalizeBrowserInput(_addressText.value)
         if (url.isEmpty()) return
@@ -73,5 +94,16 @@ class BrowserViewModel @Inject constructor(
     fun onPageUrlChanged(url: String) {
         _addressText.value = url
         _detectedVideo.value = detectVideo(url)
+    }
+
+    /** A page finished loading with [title] -- record it in browsing history. */
+    fun onPageFinished(url: String, title: String) {
+        if (url.isBlank()) return
+        viewModelScope.launch { historyStore.record(url, title) }
+    }
+
+    /** Clear all browsing history. */
+    fun clearHistory() {
+        viewModelScope.launch { historyStore.clear() }
     }
 }

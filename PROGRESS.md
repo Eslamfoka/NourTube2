@@ -144,3 +144,11 @@ Home ordering, mini-player speed, clip button, and VPN control.
 - 2026-07-16 ~02:05 — App launcher icon replaced with the NourTube logo (brand-red #F91C23 adaptive
   background + white "n" foreground extracted from the provided logo; foreground PNGs mdpi..xxxhdpi;
   old N+Y placeholder vector removed). minSdk 26 → adaptive-only, no legacy PNGs needed.
+- 2026-07-16 ~02:20 — Browser improvements (user feedback): (1) app-scheme links fixed — fb:// links
+  copied from the Facebook app are rewritten to their web watch URL (resolveAppSchemeUrl /
+  facebookVideoIdOrNull) and the WebViewClient rewrites/swallows non-http schemes so no more
+  net::ERR_UNKNOWN_URL_SCHEME; (2) Paste button in the address bar (clipboard → load); (3) persisted
+  browsing History (BrowserHistoryStore + DataStore, newest-first deduped, dropdown to reopen +
+  clear). 558 tests. NOTE on "all web videos get app features": works for YouTube (Open in NourTube);
+  FB/IG/TikTok still need per-site extractors to download/clip/enqueue (documented plug-in point) —
+  the fb:// fix at least makes FB videos load + play in the in-app browser once logged in.
