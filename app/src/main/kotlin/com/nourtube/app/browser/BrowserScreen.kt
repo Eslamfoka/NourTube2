@@ -5,11 +5,6 @@ import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.widget.Toast
 import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,10 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -87,24 +84,25 @@ private const val GRAB_VIDEO_JS =
  * enqueue) through the raw-URL player path. Sites that only expose blob:/DRM video (Facebook/
  * Instagram/TikTok) can't be pulled and fall back to screen record.
  *
- * The WebView is only told to (re)load when [BrowserViewModel.urlToLoad] changes (an explicit
- * address submit); its own link navigation just reports back via [BrowserViewModel.onPageUrlChanged],
- * so the two never fight into a reload loop.
+ * The WebView is the ViewModel's single persistent instance ([BrowserViewModel.webView]); this
+ * composable just hosts it. Loads are driven from the ViewModel ([BrowserViewModel.loadUrl]), and its
+ * own link navigation reports back via [BrowserViewModel.onPageUrlChanged] -- so tab switches reuse
+ * the live WebView with no reload (N1/N2).
  */
 @Composable
 fun BrowserScreen(
     onOpenVideo: (videoId: String) -> Unit,
     viewModel: BrowserViewModel = hiltViewModel(),
 ) {
-    val urlToLoad by viewModel.urlToLoad.collectAsStateWithLifecycle()
     val addressText by viewModel.addressText.collectAsStateWithLifecycle()
     val detected by viewModel.detectedVideo.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val isScreenRecording by viewModel.isScreenRecording.collectAsStateWithLifecycle()
     val isPrivate by viewModel.isPrivate.collectAsStateWithLifecycle()
+    val isDesktopMode by viewModel.isDesktopMode.collectAsStateWithLifecycle()
 
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var lastLoaded by remember { mutableStateOf<String?>(null) }
+    // The one persistent WebView, owned by the ViewModel so it survives tab switches (N1/N2).
+    val webView = viewModel.webView
     var historyExpanded by remember { mutableStateOf(false) }
     var isStartingScreenRecord by remember { mutableStateOf(false) }
     var pageHasPullableVideo by remember { mutableStateOf(false) }
@@ -114,10 +112,9 @@ fun BrowserScreen(
     // Auto-detect: while this tab is on screen, poll the page for a pullable <video> so the "Play in
     // NourTube" button can badge itself when there's actually something to pull. Cancels when the tab
     // leaves composition (no polling in the background). Light: one JS eval every ~1.5s.
-    LaunchedEffect(webView) {
-        val view = webView ?: return@LaunchedEffect
+    LaunchedEffect(Unit) {
         while (true) {
-            view.evaluateJavascript(GRAB_VIDEO_JS) { result ->
+            webView.evaluateJavascript(GRAB_VIDEO_JS) { result ->
                 pageHasPullableVideo = isPullableVideoSrc(parseEvaluatedJsString(result))
             }
             delay(1_500)
@@ -163,13 +160,12 @@ fun BrowserScreen(
     // source and, if it's a pullable direct URL, register + open it in the real player (raw-URL
     // path). A blob:/protected source (FB/IG/TikTok) can't be pulled -> point the user at screen record.
     fun playInNourTube() {
-        val pageUrl = webView?.url ?: addressText
+        val pageUrl = webView.url ?: addressText
         youtubeVideoIdOrNull(pageUrl)?.let { onOpenVideo(it); return }
-        val view = webView ?: return
-        view.evaluateJavascript(GRAB_VIDEO_JS) { result ->
+        webView.evaluateJavascript(GRAB_VIDEO_JS) { result ->
             val src = parseEvaluatedJsString(result)
             if (isPullableVideoSrc(src)) {
-                onOpenVideo(viewModel.registerExternal(src, view.title ?: src))
+                onOpenVideo(viewModel.registerExternal(src, webView.title ?: src))
             } else {
                 Toast.makeText(
                     context,
@@ -182,7 +178,7 @@ fun BrowserScreen(
 
     // Android back walks the WebView's own history first, only falling through to leaving the tab
     // once there's nothing left to go back to.
-    BackHandler(enabled = webView?.canGoBack() == true) { webView?.goBack() }
+    BackHandler(enabled = webView.canGoBack()) { webView.goBack() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -194,6 +190,14 @@ fun BrowserScreen(
                     Icon(Icons.Filled.History, contentDescription = "History")
                 }
                 DropdownMenu(expanded = historyExpanded, onDismissRequest = { historyExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (isDesktopMode) "Desktop site: On" else "Desktop site: Off") },
+                        leadingIcon = { Icon(if (isDesktopMode) Icons.Filled.DesktopWindows else Icons.Filled.PhoneAndroid, contentDescription = null) },
+                        onClick = {
+                            historyExpanded = false
+                            viewModel.toggleDesktopMode()
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text(if (isPrivate) "Private browsing: On" else "Private browsing: Off") },
                         leadingIcon = { Icon(if (isPrivate) Icons.Filled.Lock else Icons.Filled.LockOpen, contentDescription = null) },
@@ -209,7 +213,7 @@ fun BrowserScreen(
                             historyExpanded = false
                             CookieManager.getInstance().removeAllCookies(null)
                             CookieManager.getInstance().flush()
-                            webView?.clearCache(true)
+                            webView.clearCache(true)
                         },
                     )
                     HorizontalDivider()
@@ -283,44 +287,12 @@ fun BrowserScreen(
         PlayInNourTubeBar(detected = detected, canPlay = canPlayVideo, onPlay = { playInNourTube() })
 
         AndroidView(
-            factory = { context ->
-                WebView(context).apply {
-                    webViewClient = object : WebViewClient() {
-                        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                            url?.let(viewModel::onPageUrlChanged)
-                        }
-
-                        // Handle non-http(s) links (e.g. the fb:// deep links the Facebook app copies)
-                        // so they don't hit net::ERR_UNKNOWN_URL_SCHEME: rewrite the ones we know to a
-                        // web URL, and swallow the rest instead of letting the WebView error on them.
-                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                            val url = request?.url?.toString() ?: return false
-                            if (url.startsWith("http://") || url.startsWith("https://")) return false
-                            val web = resolveAppSchemeUrl(url)
-                            if (web != null) view?.loadUrl(web)
-                            return true
-                        }
-                    }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onReceivedTitle(view: WebView?, title: String?) {
-                            val pageUrl = view?.url ?: return
-                            viewModel.onPageFinished(pageUrl, title ?: pageUrl)
-                        }
-                    }
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                }
-            },
-            update = { view ->
-                webView = view
-                view.settings.cacheMode = if (isPrivate) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
-                // Load only when the *target* URL changed (an address submit), never on the WebView's
-                // own navigation -- otherwise every link tap would snap back to the submitted URL.
-                if (urlToLoad != lastLoaded) {
-                    view.loadUrl(urlToLoad)
-                    lastLoaded = urlToLoad
-                }
+            // Host the ViewModel's single persistent WebView (configured + driven there). Detach it
+            // from any previous parent first, since the same instance is reattached across tab
+            // re-entries -- that's what makes returning to the browser instant with no reload.
+            factory = {
+                (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+                webView
             },
             modifier = Modifier.fillMaxSize(),
         )

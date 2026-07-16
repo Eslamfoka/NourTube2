@@ -12,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.ui.components.VideoCard
@@ -39,6 +41,10 @@ fun BrowseScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     // "For you" once there's any interest signal to rank by (Round 6 Task 8), else plain "Trending".
     val isTrendingPersonalized by viewModel.isTrendingPersonalized.collectAsStateWithLifecycle()
+
+    // N4: reload + re-rank every time Home becomes current -- returning from another tab, or coming
+    // back to the app (the NavBackStackEntry / Activity resumes) -- so the feed is never a stale list.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.autoRefresh() }
 
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
         LazyColumn {

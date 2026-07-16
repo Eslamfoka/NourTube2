@@ -178,9 +178,18 @@ class BrowseViewModel @Inject constructor(
         }
     }
 
-    /** Pull-to-refresh: re-fetches both sections from scratch. See [refreshSignal]'s doc. */
+    /** Pull-to-refresh: re-fetches both sections from scratch, with the spinner. See [refreshSignal]'s doc. */
     fun refresh() {
         _isRefreshing.value = true
+        refreshSignal.value += 1
+    }
+
+    /**
+     * Silent re-fetch + re-rank (no pull spinner) -- called every time Home is entered/resumed (N4:
+     * returning from another tab, coming back to the app), so the feed (especially new subscribed-
+     * channel uploads) is always fresh and re-ranked, never a stale cached list.
+     */
+    fun autoRefresh() {
         refreshSignal.value += 1
     }
 

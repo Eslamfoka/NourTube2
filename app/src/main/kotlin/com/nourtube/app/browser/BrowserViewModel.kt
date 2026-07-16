@@ -1,10 +1,18 @@
 package com.nourtube.app.browser
 
+import android.content.Context
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.extractor.impl.ExternalVideoRegistry
 import com.nourtube.app.record.ScreenRecordController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,43 +24,23 @@ import javax.inject.Inject
 /** Default landing page for the External Browser tab. */
 const val BROWSER_HOME_URL = "https://www.google.com"
 
+/** Chrome-on-desktop user agent for "Desktop site" mode, so sites render their desktop layout (N3). */
+private const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
 /**
- * Backs the External Browser tab (Part B). Holds the address-bar text, the URL the WebView should
- * load (only bumped on an explicit submit, so it never fights the WebView's own link navigation),
- * and the [DetectedVideo] classification of whatever page is currently shown -- which the UI uses to
- * offer "Open in NourTube". Pure/no-network: detection is [detectVideo]; extraction/playback happen
- * downstream (B3).
+ * Backs the External Browser tab (Part B). Owns the tab's single, **persistent** [WebView] and drives
+ * all navigation through it, so switching to/from the browser tab is instant and never reloads (N1/N2)
+ * -- the ViewModel is retained across tab switches by the bottom nav's saved back stack. Also holds the
+ * address text, the current-page [DetectedVideo] classification, and private/desktop toggles.
  */
 @HiltViewModel
 class BrowserViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val historyStore: BrowserHistoryStore,
     private val externalVideoRegistry: ExternalVideoRegistry,
     screenRecordController: ScreenRecordController,
 ) : ViewModel() {
-
-    /**
-     * Registers a raw video [url] grabbed from the current page and returns the synthetic id to open
-     * in the player (raw-URL player path). The player then gets full features off that URL -- play,
-     * download, clip, screenshot, enqueue -- via the normal StreamResolver flow (see
-     * [ExternalVideoRegistry]).
-     */
-    fun registerExternal(url: String, title: String): String = externalVideoRegistry.register(url, title)
-
-    /** Persisted browsing history (newest first), for the address bar's history dropdown. */
-    val history: StateFlow<List<BrowserHistoryEntry>> = historyStore.history
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    /**
-     * Whether a screen recording is in progress -- lets the browser's record button capture ANY
-     * on-screen web video (the universal fallback for sites NourTube can't extract). Mirrors the
-     * same shared [ScreenRecordController] the player's "Record screen" button uses; the consent +
-     * start/stop plumbing lives in the screen (it needs an Activity), same split as the player route.
-     */
-    val isScreenRecording: StateFlow<Boolean> = screenRecordController.isRecording
-
-    private val _urlToLoad = MutableStateFlow(BROWSER_HOME_URL)
-    /** The URL the WebView should navigate to -- changes only when the user submits the address bar. */
-    val urlToLoad: StateFlow<String> = _urlToLoad.asStateFlow()
 
     private val _addressText = MutableStateFlow(BROWSER_HOME_URL)
     /** The editable address-field text (follows both typing and in-page navigation). */
@@ -65,8 +53,79 @@ class BrowserViewModel @Inject constructor(
     /** Private/incognito browsing: visited pages aren't saved to history and the WebView doesn't cache. */
     val isPrivate: StateFlow<Boolean> = _isPrivate.asStateFlow()
 
+    private val _isDesktopMode = MutableStateFlow(false)
+    /** Desktop-site mode: swaps the WebView user agent so sites render their desktop layout. */
+    val isDesktopMode: StateFlow<Boolean> = _isDesktopMode.asStateFlow()
+
+    /**
+     * The single, persistent WebView for the tab -- created once with the application context and kept
+     * alive across tab switches (N1/N2). All loads go through here (address bar / shortcuts / history
+     * call [loadUrl]), so the hosting composable just displays it. Created lazily on first display.
+     */
+    val webView: WebView by lazy {
+        WebView(appContext).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            webViewClient = object : WebViewClient() {
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    url?.let(::onPageUrlChanged)
+                }
+
+                // Handle non-http(s) links (e.g. the fb:// deep links the Facebook app copies) so they
+                // don't hit net::ERR_UNKNOWN_URL_SCHEME: rewrite known app-schemes to a web URL and
+                // swallow the rest instead of letting the WebView error on them.
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val url = request?.url?.toString() ?: return false
+                    if (url.startsWith("http://") || url.startsWith("https://")) return false
+                    resolveAppSchemeUrl(url)?.let { view?.loadUrl(it) }
+                    return true
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    val pageUrl = view?.url ?: return
+                    onPageFinished(pageUrl, title ?: pageUrl)
+                }
+            }
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            loadUrl(BROWSER_HOME_URL)
+        }
+    }
+
+    /**
+     * Registers a raw video [url] grabbed from the current page and returns the synthetic id to open in
+     * the player (raw-URL player path) -- the player then gets full features off that URL (play,
+     * download, clip, screenshot, enqueue) via the normal StreamResolver flow (see [ExternalVideoRegistry]).
+     */
+    fun registerExternal(url: String, title: String): String = externalVideoRegistry.register(url, title)
+
+    /** Persisted browsing history (newest first), for the address bar's history dropdown. */
+    val history: StateFlow<List<BrowserHistoryEntry>> = historyStore.history
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Whether a screen recording is in progress -- lets the browser's record button capture ANY
+     * on-screen web video (the universal fallback for sites NourTube can't extract). Mirrors the same
+     * shared [ScreenRecordController] the player's "Record screen" button uses.
+     */
+    val isScreenRecording: StateFlow<Boolean> = screenRecordController.isRecording
+
+    /** Toggle private/incognito browsing (no history, no cache). */
     fun togglePrivate() {
-        _isPrivate.value = !_isPrivate.value
+        val private = !_isPrivate.value
+        _isPrivate.value = private
+        webView.settings.cacheMode = if (private) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+    }
+
+    /** Toggle Desktop-site mode: swap the WebView user agent, then reload so the site re-renders (N3). */
+    fun toggleDesktopMode() {
+        val desktop = !_isDesktopMode.value
+        _isDesktopMode.value = desktop
+        webView.settings.userAgentString = if (desktop) DESKTOP_USER_AGENT else null
+        webView.reload()
     }
 
     /** The user is typing in the address field (not yet submitted). */
@@ -74,25 +133,22 @@ class BrowserViewModel @Inject constructor(
         _addressText.value = text
     }
 
-    /** Paste clipboard text into the address bar (fill only) -- the user then taps the arrow/Go to load it. */
+    /** Paste clipboard text into the address bar (fill only) -- the user taps the arrow/Go to load it. */
     fun onPaste(text: String) {
         _addressText.value = text
     }
 
-    /** Load a URL directly (e.g. tapping a history entry). */
-    fun loadUrl(url: String) {
-        _addressText.value = url
-        onAddressSubmitted()
-    }
-
-    /** The user submitted the address bar -- normalize (app-scheme / scheme / search) and load it. */
-    fun onAddressSubmitted() {
-        val url = normalizeBrowserInput(_addressText.value)
+    /** Load [raw] immediately (address submit, a shortcut tap, or a history entry) -- normalized first. */
+    fun loadUrl(raw: String) {
+        val url = normalizeBrowserInput(raw)
         if (url.isEmpty()) return
-        _urlToLoad.value = url
         _addressText.value = url
         _detectedVideo.value = detectVideo(url)
+        webView.loadUrl(url)
     }
+
+    /** The user submitted the address bar. */
+    fun onAddressSubmitted() = loadUrl(_addressText.value)
 
     /** The WebView navigated to [url] on its own (link tap, redirect) -- sync the address + re-detect. */
     fun onPageUrlChanged(url: String) {
@@ -109,5 +165,9 @@ class BrowserViewModel @Inject constructor(
     /** Clear all browsing history. */
     fun clearHistory() {
         viewModelScope.launch { historyStore.clear() }
+    }
+
+    override fun onCleared() {
+        webView.destroy()
     }
 }

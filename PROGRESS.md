@@ -142,14 +142,20 @@ Home ordering, mini-player speed, clip button, and VPN control.
 - **N0 — Remove VPN control** — DONE (user chose "remove"). Deleted the browser VPN UI +
   BrowserViewModel wiring + the whole com.nourtube.app.vpn package + manifest service. Reason: can't
   route without real per-country servers; removed rather than leave a misleading non-functional control.
-- **N1 — Slow app↔browser tab transition** — TODO. Likely: the WebView is recreated (and reloads) on
-  every tab entry. Fix: persist the WebView across tab switches (hold in ViewModel / app-context).
-- **N2 — Shortcut icons unresponsive/slow** — TODO. Make tapping a shortcut reliably load fast (tied to
-  N1's WebView recreation; ensure loadUrl always fires).
-- **N3 — Mobile/Desktop mode toggle** — TODO. Toggle in the browser that swaps the WebView user-agent
-  + useWideViewPort/loadWithOverviewMode and reloads so sites render desktop layout.
-- **N4 — Home force-refresh on every entry** — TODO. Re-fetch + re-rank on pull-to-refresh (works),
-  app resume, and returning to Home from another tab (LifecycleEventEffect ON_RESUME → refresh()).
+- **N1 — Slow app↔browser tab transition** — DONE (commit pending). Root cause: the WebView was
+  recreated + reloaded on every tab entry. Fix: BrowserViewModel now OWNS one persistent WebView
+  (created with @ApplicationContext, kept alive by the saved back stack), drives all loads (loadUrl),
+  and destroys it in onCleared; BrowserScreen just hosts it (AndroidView factory detaches from prior
+  parent + returns the same instance). Returning to the tab is instant, no reload.
+- **N2 — Shortcut icons unresponsive/slow** — DONE (folded into N1). loadUrl now always drives
+  webView.loadUrl directly (normalized), so a shortcut/history/address tap loads immediately; fast tab
+  reuse removes the recreation lag that made them feel dead.
+- **N3 — Mobile/Desktop mode toggle** — DONE (commit pending). "Desktop site: On/Off" in the browser
+  menu → toggleDesktopMode swaps the WebView userAgentString (desktop Chrome UA) + useWideViewPort/
+  loadWithOverviewMode and reloads, so sites render their desktop layout.
+- **N4 — Home force-refresh on every entry** — DONE (commit pending). BrowseViewModel.autoRefresh()
+  (spinner-free re-fetch+re-rank) is called from BrowseScreen via LifecycleEventEffect(ON_RESUME), so
+  Home reloads on tab re-entry + app resume (pull-to-refresh still uses refresh() with the spinner).
 - **N5 — Clip start syncs to playback + numeric min:sec fields** — TODO. Clip start defaults to current
   position (+ "set start to now"); add editable start/end min:sec fields; end stays manual.
 - **N6 — More download qualities + audio-only** — TODO. Download chooser offers the available muxed
