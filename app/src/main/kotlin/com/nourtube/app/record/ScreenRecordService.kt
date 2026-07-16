@@ -1,5 +1,7 @@
 package com.nourtube.app.record
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -7,10 +9,18 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
-import android.media.MediaRecorder
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -22,11 +32,14 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.DisplayMetrics
+import android.view.Surface
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.nourtube.app.R
 import dagger.hilt.android.AndroidEntryPoint
+import java.nio.ByteBuffer
 import javax.inject.Inject
 
 /** Intent action requesting that a new screen recording start, given the extras below. */
@@ -45,8 +58,19 @@ private const val NOTIFICATION_CHANNEL_ID = "screen_record"
 private const val NOTIFICATION_ID = 4201
 private const val VIRTUAL_DISPLAY_NAME = "NourTubeScreenRecord"
 private const val RECORDINGS_SUBDIRECTORY = "NourTube"
+
+private const val VIDEO_MIME = "video/avc"
 private const val VIDEO_FRAME_RATE = 30
 private const val VIDEO_BITRATE_BPS = 8_000_000
+private const val VIDEO_I_FRAME_INTERVAL = 1
+
+private const val AUDIO_MIME = "audio/mp4a-latm"
+private const val AUDIO_SAMPLE_RATE = 44_100
+private const val AUDIO_CHANNEL_COUNT = 2
+private const val AUDIO_BITRATE_BPS = 128_000
+
+/** Dequeue/read timeout for the encoder drain loops. */
+private const val CODEC_TIMEOUT_US = 10_000L
 
 /**
  * Builds the display filename for a screen recording, mirroring
@@ -61,23 +85,25 @@ private const val VIDEO_BITRATE_BPS = 8_000_000
 fun screenRecordingFileName(timestampMillis: Long): String = "NourTube_$timestampMillis.mp4"
 
 /**
- * Records the device screen to an H.264/MP4 file via [MediaProjection] + [MediaRecorder], saving
- * the result into the shared Movies/NourTube directory through [MediaStore] -- the video-sibling
- * of `ScreenshotSaver`'s Pictures/NourTube and `ClipExporter`'s Movies/NourTubeClips.
+ * Records the device screen to an H.264 + AAC MP4 via [MediaProjection] + [MediaCodec] + a shared
+ * [MediaMuxer], saving the result into the shared Movies/NourTube directory through [MediaStore] --
+ * the video-sibling of `ScreenshotSaver`'s Pictures/NourTube and `ClipExporter`'s Movies/NourTubeClips.
  *
- * Video-only by design: [MediaRecorder.VideoSource.SURFACE] with no audio source, so no
- * `RECORD_AUDIO` permission is required this round (see the feature report).
+ * B7: the recording now includes the video's **own audio**, captured via [AudioPlaybackCapture]
+ * (API 29+) from the app's playback (ExoPlayer / the in-app WebView) rather than being silent. That
+ * matters most for live streams and other videos that can't be downloaded as a file, where recording
+ * is the only way to keep them. Audio is best-effort: if `RECORD_AUDIO` isn't granted, or the audio
+ * encoder/`AudioRecord` can't be set up, the recording silently falls back to **video-only** rather
+ * than failing -- so it never regresses the pre-B7 behavior. (The MediaProjection capture is still a
+ * full-screen mirror; playing the video fullscreen yields a recording that is just the video.)
  *
  * Started via [ACTION_START_SCREEN_RECORD] with the consent [Intent] + result code from
- * `MediaProjectionManager.createScreenCaptureIntent()`'s `ActivityResult`, obtained app-side in
- * `NourTubeApp.kt` (this service intentionally has no UI/navigation concerns of its own). Stopped
- * via [ACTION_STOP_SCREEN_RECORD], sent from the same "Record screen" button once recording is
- * already in progress, or internally when the system revokes capture consent
- * ([MediaProjection.Callback.onStop]).
+ * `MediaProjectionManager.createScreenCaptureIntent()`'s `ActivityResult`, obtained app-side (this
+ * service has no UI/navigation of its own). Stopped via [ACTION_STOP_SCREEN_RECORD], or internally
+ * when the system revokes capture consent ([MediaProjection.Callback.onStop]).
  *
- * [MediaStore] writes require scoped storage (API 29+) -- the same floor `ScreenshotSaver` /
- * `ClipExporter` / `DownloadWorker` already enforce elsewhere in this codebase. Devices below that
- * floor are treated as unsupported for this feature.
+ * Requires scoped storage (API 29+) for the [MediaStore] write -- the same floor `ScreenshotSaver` /
+ * `ClipExporter` / `DownloadWorker` already enforce; devices below it are unsupported here.
  */
 @AndroidEntryPoint
 class ScreenRecordService : Service() {
@@ -85,11 +111,33 @@ class ScreenRecordService : Service() {
     @Inject
     lateinit var controller: ScreenRecordController
 
-    private var mediaRecorder: MediaRecorder? = null
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var outputParcelFileDescriptor: ParcelFileDescriptor? = null
     private var outputUri: Uri? = null
+
+    private var muxer: MediaMuxer? = null
+    private var videoEncoder: MediaCodec? = null
+    private var audioEncoder: MediaCodec? = null
+    private var inputSurface: Surface? = null
+    private var audioRecord: AudioRecord? = null
+
+    private var videoThread: Thread? = null
+    private var audioThread: Thread? = null
+
+    /** Guards all [MediaMuxer] state below -- both the video and audio drain threads touch it. */
+    private val muxerLock = Any()
+    private var muxerStarted = false
+    private var videoTrackIndex = -1
+    private var audioTrackIndex = -1
+    private var expectedTrackCount = 1
+    private var addedTrackCount = 0
+
+    @Volatile
+    private var stopRequested = false
+
+    /** True once a recording is fully set up and its threads are running (the double-start guard). */
+    private var recording = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -110,27 +158,19 @@ class ScreenRecordService : Service() {
     }
 
     /**
-     * [startForeground] must be called within Android's foreground-service start window
-     * regardless of whether the extras below turn out to be usable, so it happens first and
-     * unconditionally -- matching the requirement that a `mediaProjection`-typed foreground
-     * service be running *before* [MediaProjectionManager.getMediaProjection] is called at all.
+     * [startForeground] must be called within Android's foreground-service start window regardless
+     * of whether the extras below turn out to be usable, so it happens first and unconditionally --
+     * a `mediaProjection`-typed foreground service must be running *before*
+     * [MediaProjectionManager.getMediaProjection] is called at all.
      *
-     * Guarded against a second [ACTION_START_SCREEN_RECORD] arriving while [mediaRecorder] is
-     * already set -- without this, a double-start would overwrite [mediaRecorder]/
-     * [mediaProjection]/[virtualDisplay]/[outputParcelFileDescriptor] without releasing the first
-     * set, leaking all four and abandoning the first [MediaStore] row stuck at `IS_PENDING = 1`
-     * forever. Same double-start bug class this codebase already fixed app-side for the "Download
-     * full video" button (commit `1eeb9a2`); here it's guarded service-side instead, since this is
-     * the authoritative point where the leak would actually happen.
+     * Guarded against a second [ACTION_START_SCREEN_RECORD] arriving while a recording is already
+     * active, which would otherwise overwrite (and leak) the encoders/projection/muxer and abandon
+     * the first [MediaStore] row stuck at `IS_PENDING = 1` forever.
      */
     private fun beginRecording(intent: Intent?) {
         startForegroundNotification()
 
-        if (mediaRecorder != null) {
-            // A recording is already active -- ignore this second START intent and leave it
-            // running untouched, rather than tearing it down or overwriting its resources.
-            return
-        }
+        if (recording) return
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             stopUnstarted()
@@ -169,20 +209,33 @@ class ScreenRecordService : Service() {
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            // microphone type is declared alongside mediaProjection for the AudioPlaybackCapture path
+            // (Android 14+ requires it whenever a FGS touches the audio-input path). The MICROPHONE
+            // type constant only exists from API 30, so it's OR'd in only there.
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            startForeground(NOTIFICATION_ID, notification, type)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
     }
 
     /**
-     * Sets up [MediaRecorder] + [MediaProjection] + [VirtualDisplay] and starts writing frames to
-     * a newly inserted, `IS_PENDING` [MediaStore] entry. Any failure partway through propagates up
-     * to [beginRecording]'s `runCatching`, which then runs [releaseRecording] to unwind whatever
-     * was already set up (matching [ScreenshotSaver]'s "wrap the whole risky sequence, clean up on
-     * any failure" discipline).
+     * Sets up the muxer, video encoder (+ virtual display), and -- best-effort -- the internal-audio
+     * encoder, then starts the drain threads. Any failure in the *required* video path propagates up
+     * to [beginRecording]'s `runCatching`, which unwinds via [releaseRecording]. A failure in the
+     * *optional* audio path is swallowed so the recording continues video-only.
      */
     private fun startCapture(resultCode: Int, data: Intent) {
+        // Reset per-recording state so a reused service instance starts clean.
+        stopRequested = false
+        muxerStarted = false
+        addedTrackCount = 0
+        videoTrackIndex = -1
+        audioTrackIndex = -1
+
         val resolver = contentResolver
         val contentValues = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, screenRecordingFileName(System.currentTimeMillis()))
@@ -201,28 +254,15 @@ class ScreenRecordService : Service() {
         }
         outputParcelFileDescriptor = pfd
 
-        // getRealMetrics is deprecated in favor of WindowMetrics (API 30+), but this app's minSdk
-        // is 26 and getRealMetrics remains fully functional through the current compileSdk (34) --
-        // simpler than branching on SDK_INT for a value only used to size the virtual display.
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
 
-        val recorder = MediaRecorder().apply {
-            setVideoSource(MediaRecorder.VideoSource.SURFACE)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-            setVideoSize(metrics.widthPixels, metrics.heightPixels)
-            setVideoFrameRate(VIDEO_FRAME_RATE)
-            setVideoEncodingBitRate(VIDEO_BITRATE_BPS)
-            setOutputFile(pfd.fileDescriptor)
-            prepare()
-        }
-        mediaRecorder = recorder
+        val muxer = MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        this.muxer = muxer
 
         val projectionManager = getSystemService(MediaProjectionManager::class.java)
         val projection = projectionManager.getMediaProjection(resultCode, data)
-        // Must be registered before createVirtualDisplay below -- required on API 34+.
         projection.registerCallback(
             object : MediaProjection.Callback() {
                 override fun onStop() {
@@ -234,46 +274,231 @@ class ScreenRecordService : Service() {
         )
         mediaProjection = projection
 
+        // Optional audio path first, so expectedTrackCount is known before the muxer can start.
+        val audioReady = runCatching { setUpAudio(projection) }.getOrDefault(false)
+        expectedTrackCount = if (audioReady) 2 else 1
+
+        // Required video path: a surface-input encoder fed by the projection's virtual display.
+        val videoFormat = MediaFormat.createVideoFormat(VIDEO_MIME, metrics.widthPixels, metrics.heightPixels).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE_BPS)
+            setInteger(MediaFormat.KEY_FRAME_RATE, VIDEO_FRAME_RATE)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, VIDEO_I_FRAME_INTERVAL)
+        }
+        val vEncoder = MediaCodec.createEncoderByType(VIDEO_MIME)
+        vEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        inputSurface = vEncoder.createInputSurface()
+        vEncoder.start()
+        videoEncoder = vEncoder
+
         virtualDisplay = projection.createVirtualDisplay(
             VIRTUAL_DISPLAY_NAME,
             metrics.widthPixels,
             metrics.heightPixels,
             metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            recorder.surface,
+            inputSurface,
             null,
             null,
         )
 
-        recorder.start()
+        videoThread = Thread({ drainVideo(vEncoder) }, "screenrec-video").apply { start() }
+        if (audioReady) {
+            audioRecord?.startRecording()
+            audioThread = Thread({ pumpAndDrainAudio() }, "screenrec-audio").apply { start() }
+        }
+
+        recording = true
         controller.isRecording.value = true
     }
 
     /**
-     * Tears down whatever subset of [mediaRecorder]/[mediaProjection]/[virtualDisplay]/
-     * [outputParcelFileDescriptor] is currently set, and resolves the pending [MediaStore] entry:
-     * marks it complete (`IS_PENDING = 0`) if [MediaRecorder.stop] succeeded, or deletes it if the
-     * recording was too short to produce a valid file ([MediaRecorder.stop] throws
-     * [RuntimeException] in that case) or never started. Idempotent -- safe to call from
-     * [onDestroy] even when no recording is active.
+     * Builds the internal-audio capture chain: an [AudioRecord] fed by an
+     * [AudioPlaybackCaptureConfiguration] over the [projection], plus an AAC [MediaCodec] encoder.
+     * Returns `false` (and cleans up any partial setup) if `RECORD_AUDIO` isn't granted -- the
+     * caller then records video-only.
+     */
+    @SuppressLint("MissingPermission") // guarded by the checkSelfPermission below
+    private fun setUpAudio(projection: MediaProjection): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) return false
+
+        val captureConfig = AudioPlaybackCaptureConfiguration.Builder(projection)
+            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .build()
+        val audioFormat = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(AUDIO_SAMPLE_RATE)
+            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+            .build()
+        val minBuffer = AudioRecord.getMinBufferSize(
+            AUDIO_SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_STEREO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        ).coerceAtLeast(AUDIO_SAMPLE_RATE) // ~0.25s floor so reads are comfortably sized
+        val record = AudioRecord.Builder()
+            .setAudioPlaybackCaptureConfig(captureConfig)
+            .setAudioFormat(audioFormat)
+            .setBufferSizeInBytes(minBuffer)
+            .build()
+        audioRecord = record
+
+        val format = MediaFormat.createAudioFormat(AUDIO_MIME, AUDIO_SAMPLE_RATE, AUDIO_CHANNEL_COUNT).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE_BPS)
+        }
+        val encoder = MediaCodec.createEncoderByType(AUDIO_MIME)
+        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        encoder.start()
+        audioEncoder = encoder
+        return true
+    }
+
+    /** Adds [format] as a muxer track, starting the muxer once every expected track has been added. */
+    private fun addTrackAndMaybeStart(format: MediaFormat): Int = synchronized(muxerLock) {
+        val muxer = muxer ?: return -1
+        val index = muxer.addTrack(format)
+        addedTrackCount += 1
+        if (addedTrackCount >= expectedTrackCount && !muxerStarted) {
+            muxer.start()
+            muxerStarted = true
+        }
+        index
+    }
+
+    /** Drains the surface-fed video encoder to the muxer until end-of-stream. */
+    private fun drainVideo(encoder: MediaCodec) {
+        val bufferInfo = MediaCodec.BufferInfo()
+        try {
+            while (true) {
+                val outIndex = encoder.dequeueOutputBuffer(bufferInfo, CODEC_TIMEOUT_US)
+                if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    videoTrackIndex = addTrackAndMaybeStart(encoder.outputFormat)
+                    continue
+                }
+                if (outIndex < 0) continue
+                val encoded = encoder.getOutputBuffer(outIndex)
+                writeSample(videoTrackIndex, encoded, bufferInfo)
+                encoder.releaseOutputBuffer(outIndex, false)
+                if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+            }
+        } catch (_: IllegalStateException) {
+            // Encoder torn down from under us during stop -- nothing more to drain.
+        }
+    }
+
+    /** Reads PCM from [AudioRecord], feeds it to the AAC encoder, and drains that to the muxer. */
+    private fun pumpAndDrainAudio() {
+        val encoder = audioEncoder ?: return
+        val record = audioRecord ?: return
+        val bufferInfo = MediaCodec.BufferInfo()
+        var totalFrames = 0L
+        val bytesPerFrame = 2 * AUDIO_CHANNEL_COUNT // 16-bit * channels
+        try {
+            while (!stopRequested) {
+                val inIndex = encoder.dequeueInputBuffer(CODEC_TIMEOUT_US)
+                if (inIndex >= 0) {
+                    val inBuf = encoder.getInputBuffer(inIndex) ?: continue
+                    inBuf.clear()
+                    val read = record.read(inBuf, inBuf.capacity())
+                    val pts = totalFrames * 1_000_000L / AUDIO_SAMPLE_RATE
+                    if (read > 0) {
+                        totalFrames += read / bytesPerFrame
+                        encoder.queueInputBuffer(inIndex, 0, read, pts, 0)
+                    } else {
+                        encoder.queueInputBuffer(inIndex, 0, 0, pts, 0)
+                    }
+                }
+                drainAudioOutput(encoder, bufferInfo)
+            }
+            // End of stream: flush the encoder.
+            val inIndex = encoder.dequeueInputBuffer(CODEC_TIMEOUT_US)
+            if (inIndex >= 0) {
+                val pts = totalFrames * 1_000_000L / AUDIO_SAMPLE_RATE
+                encoder.queueInputBuffer(inIndex, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            }
+            drainAudioOutput(encoder, bufferInfo, untilEndOfStream = true)
+        } catch (_: IllegalStateException) {
+            // Encoder/record torn down during stop.
+        }
+    }
+
+    private fun drainAudioOutput(
+        encoder: MediaCodec,
+        bufferInfo: MediaCodec.BufferInfo,
+        untilEndOfStream: Boolean = false,
+    ) {
+        while (true) {
+            val outIndex = encoder.dequeueOutputBuffer(bufferInfo, CODEC_TIMEOUT_US)
+            if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                audioTrackIndex = addTrackAndMaybeStart(encoder.outputFormat)
+                continue
+            }
+            if (outIndex < 0) {
+                // No output currently available; keep waiting only while flushing to EOS.
+                if (untilEndOfStream) continue else break
+            }
+            val encoded = encoder.getOutputBuffer(outIndex)
+            writeSample(audioTrackIndex, encoded, bufferInfo)
+            encoder.releaseOutputBuffer(outIndex, false)
+            if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+        }
+    }
+
+    /** Writes one encoded sample to [trackIndex], skipping codec-config buffers and pre-start data. */
+    private fun writeSample(trackIndex: Int, encoded: ByteBuffer?, bufferInfo: MediaCodec.BufferInfo) {
+        if (encoded == null) return
+        if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+            bufferInfo.size = 0
+        }
+        if (bufferInfo.size <= 0) return
+        synchronized(muxerLock) {
+            if (!muxerStarted || trackIndex < 0) return
+            encoded.position(bufferInfo.offset)
+            encoded.limit(bufferInfo.offset + bufferInfo.size)
+            muxer?.writeSampleData(trackIndex, encoded, bufferInfo)
+        }
+    }
+
+    /**
+     * Tears down every piece of the pipeline and resolves the pending [MediaStore] entry -- marks it
+     * complete (`IS_PENDING = 0`) if the muxer actually started (real frames were written), or deletes
+     * it otherwise (a recording too short to produce a valid file). Idempotent -- safe to call from
+     * [onDestroy] even when nothing is active.
      */
     private fun releaseRecording() {
-        val recorder = mediaRecorder
-        val stoppedCleanly = if (recorder != null) {
-            val stopped = try {
-                recorder.stop()
-                true
-            } catch (e: RuntimeException) {
-                // Thrown when stop() is called before any frames were written -- too short a
-                // recording to produce a valid file.
-                false
-            }
-            runCatching { recorder.release() }
-            stopped
-        } else {
-            false
+        if (stopRequested && !recording && muxer == null) {
+            // Already fully released.
+            controller.isRecording.value = false
+            return
         }
-        mediaRecorder = null
+        stopRequested = true
+
+        // Signal end-of-stream on the surface encoder so drainVideo can flush and exit.
+        runCatching { videoEncoder?.signalEndOfInputStream() }
+        runCatching { videoThread?.join(2_000) }
+        runCatching { audioThread?.join(2_000) }
+        videoThread = null
+        audioThread = null
+
+        runCatching { audioRecord?.stop() }
+        runCatching { audioRecord?.release() }
+        audioRecord = null
+
+        runCatching { videoEncoder?.stop() }
+        runCatching { videoEncoder?.release() }
+        videoEncoder = null
+
+        runCatching { audioEncoder?.stop() }
+        runCatching { audioEncoder?.release() }
+        audioEncoder = null
+
+        inputSurface?.release()
+        inputSurface = null
 
         virtualDisplay?.release()
         virtualDisplay = null
@@ -281,11 +506,22 @@ class ScreenRecordService : Service() {
         mediaProjection?.stop()
         mediaProjection = null
 
+        val wroteRealData = muxerStarted
+        synchronized(muxerLock) {
+            if (muxerStarted) runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
+            muxer = null
+            muxerStarted = false
+            addedTrackCount = 0
+            videoTrackIndex = -1
+            audioTrackIndex = -1
+        }
+
         runCatching { outputParcelFileDescriptor?.close() }
         outputParcelFileDescriptor = null
 
         outputUri?.let { uri ->
-            if (stoppedCleanly) {
+            if (wroteRealData) {
                 val doneValues = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
                 runCatching { contentResolver.update(uri, doneValues, null, null) }
             } else {
@@ -294,6 +530,7 @@ class ScreenRecordService : Service() {
         }
         outputUri = null
 
+        recording = false
         controller.isRecording.value = false
     }
 }

@@ -161,6 +161,15 @@ fun BrowserScreen(
             )
         }
     }
+    // B7: ask for RECORD_AUDIO before the capture consent so the recording carries the video's own
+    // audio. Already-granted fires the callback immediately (no dialog); audio is best-effort, so we
+    // proceed to the capture whether it's granted or denied (video-only if unavailable).
+    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        val projectionManager = context.getSystemService(MediaProjectionManager::class.java)
+        screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+    }
     fun toggleScreenRecord() {
         when {
             isScreenRecording -> context.startService(
@@ -169,8 +178,7 @@ fun BrowserScreen(
             isStartingScreenRecord -> Unit
             else -> {
                 isStartingScreenRecord = true
-                val projectionManager = context.getSystemService(MediaProjectionManager::class.java)
-                screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                recordAudioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.nourtube.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -521,6 +522,18 @@ private fun NourTubeScaffold(
                     }
                 }
 
+                // B7: ask for RECORD_AUDIO before the screen-capture consent so the recording can
+                // include the video's own audio. Routing every start through this launcher is safe --
+                // when the permission is already granted it fires the callback immediately with no
+                // dialog. Audio is best-effort: whether granted or denied we proceed to the capture
+                // (the service records video-only if audio isn't available).
+                val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                ) {
+                    val projectionManager = context.getSystemService(MediaProjectionManager::class.java)
+                    screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                }
+
                 PlayerScreen(
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
@@ -609,9 +622,8 @@ private fun NourTubeScaffold(
                             isStartingScreenRecord -> Unit
                             else -> {
                                 isStartingScreenRecord = true
-                                val projectionManager =
-                                    context.getSystemService(MediaProjectionManager::class.java)
-                                screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                                // Request audio first; its callback launches the capture (B7).
+                                recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         }
                     },

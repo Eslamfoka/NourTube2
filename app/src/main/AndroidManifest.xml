@@ -8,6 +8,12 @@
       already declared there for the same reason, and PopupPlayerService below reuses that type.
     -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- B7: capture the video's own audio into screen recordings via AudioPlaybackCapture (API 29+).
+         RECORD_AUDIO gates the AudioRecord; on Android 14+ a foreground service that touches the
+         audio-input path must also declare the microphone FGS type + permission. Audio is best-effort:
+         if the permission isn't granted the recording silently falls back to video-only. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Round 5 Task 11's popup player: Settings.canDrawOverlays/ACTION_MANAGE_OVERLAY_PERMISSION. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -32,7 +38,7 @@
         <service
             android:name=".record.ScreenRecordService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|microphone" />
 
         <!--
           Round 5 Task 11's popup player. mediaPlayback (not mediaProjection) since this service
