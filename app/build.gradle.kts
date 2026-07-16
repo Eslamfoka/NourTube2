@@ -53,6 +53,9 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
+    // B6: parsing the VPN server API's JSON (pure, unit-tested parseVpnServers). Only the runtime is
+    // needed -- JsonElement navigation, no @Serializable codegen -- so no serialization plugin.
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.hilt.work)

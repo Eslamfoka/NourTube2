@@ -11,6 +11,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.extractor.impl.ExternalVideoRegistry
 import com.nourtube.app.record.ScreenRecordController
+import com.nourtube.app.vpn.VpnCountry
+import com.nourtube.app.vpn.VpnManager
+import com.nourtube.app.vpn.VpnServerApi
+import com.nourtube.app.vpn.VpnServerConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +43,8 @@ class BrowserViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val historyStore: BrowserHistoryStore,
     private val externalVideoRegistry: ExternalVideoRegistry,
+    private val vpnManager: VpnManager,
+    private val vpnServerApi: VpnServerApi,
     screenRecordController: ScreenRecordController,
 ) : ViewModel() {
 
@@ -188,6 +194,37 @@ class BrowserViewModel @Inject constructor(
     fun clearHistory() {
         viewModelScope.launch { historyStore.clear() }
     }
+
+    // ---- Built-in VPN for the browser tab (B6) ----
+
+    /** Live VPN connection state / selected server / status line, from the app-wide [VpnManager]. */
+    val vpnState = vpnManager.state
+    val vpnStatusMessage = vpnManager.statusMessage
+    val vpnSelectedServer = vpnManager.selectedServer
+
+    /** Whether a real OpenVPN engine is installed (false today -> the UI stays honest, never fakes a tunnel). */
+    val isVpnEngineAvailable: Boolean = vpnManager.isEngineAvailable
+
+    private val _vpnCountries = MutableStateFlow<List<VpnCountry>>(emptyList())
+    /** Country/server catalog fetched from the VPN API (empty until [loadVpnServers] lands). */
+    val vpnCountries: StateFlow<List<VpnCountry>> = _vpnCountries.asStateFlow()
+
+    private val _isLoadingVpnServers = MutableStateFlow(false)
+    val isLoadingVpnServers: StateFlow<Boolean> = _isLoadingVpnServers.asStateFlow()
+
+    /** Fetch the real server list from the VPN API (once at a time). */
+    fun loadVpnServers() {
+        if (_isLoadingVpnServers.value) return
+        viewModelScope.launch {
+            _isLoadingVpnServers.value = true
+            _vpnCountries.value = vpnServerApi.fetchServers()
+            _isLoadingVpnServers.value = false
+        }
+    }
+
+    fun connectVpn(server: VpnServerConfig) = vpnManager.connect(server)
+
+    fun disconnectVpn() = vpnManager.disconnect()
 
     override fun onCleared() {
         webView.destroy()

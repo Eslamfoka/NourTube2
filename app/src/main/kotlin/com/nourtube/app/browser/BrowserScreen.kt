@@ -8,6 +8,7 @@ import android.webkit.CookieManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +17,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -28,24 +32,32 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +66,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -71,6 +84,9 @@ import com.nourtube.app.record.ACTION_STOP_SCREEN_RECORD
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_RESULT_CODE
 import com.nourtube.app.record.ScreenRecordService
+import com.nourtube.app.vpn.VpnConnectionState
+import com.nourtube.app.vpn.VpnCountry
+import com.nourtube.app.vpn.VpnServerConfig
 
 /**
  * JS that returns the playable source of the video the user is actually watching (or "" if none).
@@ -119,10 +135,16 @@ fun BrowserScreen(
     val isPrivate by viewModel.isPrivate.collectAsStateWithLifecycle()
     val isDesktopMode by viewModel.isDesktopMode.collectAsStateWithLifecycle()
     val canGoBack by viewModel.canGoBack.collectAsStateWithLifecycle()
+    val vpnState by viewModel.vpnState.collectAsStateWithLifecycle()
+    val vpnStatusMessage by viewModel.vpnStatusMessage.collectAsStateWithLifecycle()
+    val vpnSelectedServer by viewModel.vpnSelectedServer.collectAsStateWithLifecycle()
+    val vpnCountries by viewModel.vpnCountries.collectAsStateWithLifecycle()
+    val isLoadingVpnServers by viewModel.isLoadingVpnServers.collectAsStateWithLifecycle()
 
     // The one persistent WebView, owned by the ViewModel so it survives tab switches (N1/N2).
     val webView = viewModel.webView
     var historyExpanded by remember { mutableStateOf(false) }
+    var showVpnSheet by remember { mutableStateOf(false) }
     var isStartingScreenRecord by remember { mutableStateOf(false) }
     var pageHasPullableVideo by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -283,6 +305,18 @@ fun BrowserScreen(
             }) {
                 Icon(Icons.Filled.ContentPaste, contentDescription = "Paste link")
             }
+            // VPN control (B6): opens the country/server picker. Green icon once a tunnel is up.
+            IconButton(onClick = { showVpnSheet = true }) {
+                Icon(
+                    Icons.Filled.VpnKey,
+                    contentDescription = "VPN",
+                    tint = if (vpnState == VpnConnectionState.Connected) {
+                        Color(0xFF2E7D32)
+                    } else {
+                        LocalContentColor.current
+                    },
+                )
+            }
             // Screen record: captures whatever's on screen (works for any web video), red while active.
             IconButton(onClick = { toggleScreenRecord() }, enabled = !isStartingScreenRecord) {
                 Icon(
@@ -324,6 +358,21 @@ fun BrowserScreen(
                 webView
             },
             modifier = Modifier.fillMaxSize(),
+        )
+    }
+
+    if (showVpnSheet) {
+        VpnSheet(
+            state = vpnState,
+            statusMessage = vpnStatusMessage,
+            selectedServer = vpnSelectedServer,
+            countries = vpnCountries,
+            isLoading = isLoadingVpnServers,
+            isEngineAvailable = viewModel.isVpnEngineAvailable,
+            onLoad = { viewModel.loadVpnServers() },
+            onConnect = { viewModel.connectVpn(it) },
+            onDisconnect = { viewModel.disconnectVpn() },
+            onDismiss = { showVpnSheet = false },
         )
     }
 }
@@ -401,6 +450,146 @@ private fun PlayInNourTubeBar(
             Button(onClick = onPlay) {
                 Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
                 Text("Play in NourTube")
+            }
+        }
+    }
+}
+
+/**
+ * The browser tab's VPN control (B6): a bottom sheet showing the live connection status, a
+ * disconnect action, and the real country/server catalog fetched from the VPN API (each country
+ * expands to its servers; tapping one connects). It stays honest -- when no OpenVPN engine is
+ * installed, tapping a server surfaces the engine's "not integrated" reason via [statusMessage]
+ * instead of a fake "connected".
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VpnSheet(
+    state: VpnConnectionState,
+    statusMessage: String?,
+    selectedServer: VpnServerConfig?,
+    countries: List<VpnCountry>,
+    isLoading: Boolean,
+    isEngineAvailable: Boolean,
+    onLoad: () -> Unit,
+    onConnect: (VpnServerConfig) -> Unit,
+    onDisconnect: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // Fetch the real server list once when the sheet opens.
+    LaunchedEffect(Unit) { onLoad() }
+    var expandedCountry by remember { mutableStateOf<String?>(null) }
+
+    val statusColor = when (state) {
+        VpnConnectionState.Connected -> Color(0xFF2E7D32)
+        VpnConnectionState.Connecting -> Color(0xFFF9A825)
+        VpnConnectionState.Failed -> Color(0xFFC62828)
+        VpnConnectionState.Disconnected -> Color.Gray
+    }
+    val statusLabel = when (state) {
+        VpnConnectionState.Connected -> "Connected"
+        VpnConnectionState.Connecting -> "Connecting…"
+        VpnConnectionState.Failed -> "Not connected"
+        VpnConnectionState.Disconnected -> "Not connected"
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text("VPN", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.size(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(statusColor))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = buildString {
+                        append(statusLabel)
+                        selectedServer?.let { append(" · ${it.serverName}") }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = statusColor,
+                )
+            }
+            statusMessage?.let {
+                Spacer(Modifier.size(4.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!isEngineAvailable) {
+                Spacer(Modifier.size(4.dp))
+                Text(
+                    "Servers below are live; turning on the tunnel needs the OpenVPN engine added to the app.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (state == VpnConnectionState.Connecting || state == VpnConnectionState.Connected) {
+                Spacer(Modifier.size(8.dp))
+                FilledTonalButton(onClick = onDisconnect) { Text("Disconnect") }
+            }
+            Spacer(Modifier.size(8.dp))
+            HorizontalDivider()
+            Spacer(Modifier.size(8.dp))
+            when {
+                isLoading -> Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                countries.isEmpty() -> Column {
+                    Text("No servers available right now.", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.size(8.dp))
+                    FilledTonalButton(onClick = onLoad) { Text("Retry") }
+                }
+                else -> LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    items(countries) { country ->
+                        val expanded = expandedCountry == country.country
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandedCountry = if (expanded) null else country.country }
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(country.country, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "${country.servers.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = null,
+                                )
+                            }
+                            if (expanded) {
+                                country.servers.forEach { server ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onConnect(server) }
+                                            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(server.serverName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                        if (server.isPremium) {
+                                            Text(
+                                                "Premium",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                }
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                }
             }
         }
     }

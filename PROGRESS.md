@@ -200,10 +200,26 @@ Resume cron `db4171a2` set for ~03:53 (5h). Build check: `./gradlew.bat testDebu
   route already existed (used by Subscriptions). Wired the player's channel row (avatar/name/subs) to
   open it: onOpenChannel(details.channel.id) through PlayerScreen→VideoInfoPanel→ChannelRow, navigated
   in NourTubeApp via the existing channelRoute. Subscribe button keeps its own separate click.
-- **B7 — Record video with audio** — TODO. Current ScreenRecordService is video-only + whole-screen.
-  Add internal audio (AudioPlaybackCapture, API 29+) to the recording.
-- **B6 — Real OpenVPN integration** — TODO. Prior VPN scaffold was removed (N0). Needs a functional
-  VpnService fed by real servers + a country/server picker in the browser tab.
+- **B7 — Record video with audio** — DONE (commit 7e6241fac). ScreenRecordService rewritten from a
+  silent MediaRecorder to a MediaCodec(H.264) + AudioPlaybackCapture→AudioRecord→MediaCodec(AAC) +
+  MediaMuxer pipeline, so recordings carry the app's own playback audio (key for live streams that
+  can't be downloaded). Best-effort + graceful: falls back to video-only if RECORD_AUDIO is denied or
+  the audio chain can't start. Player + browser record buttons request RECORD_AUDIO first (no dialog
+  when already granted). Manifest: RECORD_AUDIO + FOREGROUND_SERVICE_MICROPHONE, FGS type
+  mediaProjection|microphone. Full-screen capture unchanged (fullscreen playback = video-only frame).
+  Device verification pending (codec/muxer path can't be exercised here).
+- **B6 — Real OpenVPN integration** — DONE as honest infrastructure (commit pending). A live OpenVPN
+  tunnel needs the ics-openvpn NATIVE engine (no pure-Kotlin OpenVPN; the reference Flutter app's
+  openvpn_flutter wraps that same engine) — can't be added + verified blind here. Per the spec ("the
+  VPN UI must not pretend to be active if no real endpoints are configured"), built the real,
+  verifiable parts: com.nourtube.app.vpn = VpnServers (models + pure tested parseVpnServers),
+  VpnServerApi (fetches the real https://site43.mobilejumps.org/api/ list), OpenVpnEngine interface +
+  UnavailableOpenVpnEngine (honest "engine not integrated" — never fakes connected), VpnManager
+  (@Singleton state machine), VpnModule (Hilt @Binds — the single swap point). Browser tab: a VpnKey
+  toolbar button opens a bottom sheet with live status + the real country/server picker; tapping a
+  server surfaces the honest reason instead of a fake tunnel. THE remaining step to go live: implement
+  an ics-openvpn-backed OpenVpnEngine and bind it in VpnModule — everything else already works against
+  the interface. +5 parseVpnServers tests.
 
 ## Log
 - 2026-07-16 01:05 — Spec received. Baseline `e546f860`. Reminders set. Starting A1.
