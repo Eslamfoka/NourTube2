@@ -72,9 +72,27 @@ import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_RESULT_CODE
 import com.nourtube.app.record.ScreenRecordService
 
-/** JS that returns the current page's first `<video>` element's playable source (or "" if none). */
+/**
+ * JS that returns the playable source of the video the user is actually watching (or "" if none).
+ *
+ * B5: the old version grabbed `document.querySelector('video')` — the *first* `<video>` in the DOM.
+ * On feed sites (Facebook, Instagram, ...) that's frequently a stale/off-screen element with no
+ * source, so every video after the first "wasn't found". This instead scans every `<video>` and
+ * prefers the one that's currently *playing* (largest, if several), falling back to the largest
+ * element that has any source — so each newly-opened video is picked up.
+ */
 private const val GRAB_VIDEO_JS =
-    "(function(){var v=document.querySelector('video');return v?(v.currentSrc||v.src||''):'';})()"
+    "(function(){" +
+        "var vids=Array.prototype.slice.call(document.querySelectorAll('video'));" +
+        "if(!vids.length)return '';" +
+        "function src(v){return v.currentSrc||v.src||'';}" +
+        "function area(v){return (v.clientWidth||0)*(v.clientHeight||0);}" +
+        "var playing=vids.filter(function(v){return !v.paused&&!v.ended&&v.readyState>2&&src(v);});" +
+        "if(playing.length){playing.sort(function(a,b){return area(b)-area(a);});return src(playing[0]);}" +
+        "var withSrc=vids.filter(function(v){return src(v);});" +
+        "withSrc.sort(function(a,b){return area(b)-area(a);});" +
+        "return withSrc.length?src(withSrc[0]):'';" +
+    "})()"
 
 /**
  * The External Browser tab (Part B): an address bar + in-app [WebView], plus a "Play in NourTube"
@@ -100,6 +118,7 @@ fun BrowserScreen(
     val isScreenRecording by viewModel.isScreenRecording.collectAsStateWithLifecycle()
     val isPrivate by viewModel.isPrivate.collectAsStateWithLifecycle()
     val isDesktopMode by viewModel.isDesktopMode.collectAsStateWithLifecycle()
+    val canGoBack by viewModel.canGoBack.collectAsStateWithLifecycle()
 
     // The one persistent WebView, owned by the ViewModel so it survives tab switches (N1/N2).
     val webView = viewModel.webView
@@ -177,8 +196,10 @@ fun BrowserScreen(
     }
 
     // Android back walks the WebView's own history first, only falling through to leaving the tab
-    // once there's nothing left to go back to.
-    BackHandler(enabled = webView.canGoBack()) { webView.goBack() }
+    // once there's nothing left to go back to. `canGoBack` is observable state (B4) so this
+    // BackHandler re-arms as the user navigates in-page -- reading webView.canGoBack() directly here
+    // never recomposed, so Back used to jump straight out to Home/Music after the first navigation.
+    BackHandler(enabled = canGoBack) { viewModel.goBack() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(

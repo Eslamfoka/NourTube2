@@ -57,6 +57,15 @@ class BrowserViewModel @Inject constructor(
     /** Desktop-site mode: swaps the WebView user agent so sites render their desktop layout. */
     val isDesktopMode: StateFlow<Boolean> = _isDesktopMode.asStateFlow()
 
+    private val _canGoBack = MutableStateFlow(false)
+    /**
+     * Whether the WebView has back history right now (B4). Exposed as observable state so the tab's
+     * `BackHandler` can react to in-page navigation: `WebView.canGoBack()` read directly in composition
+     * is a one-shot call that never recomposes, which used to leave Back disabled after the user
+     * navigated and made it jump straight out to the Home/Music tabs instead of going back in-page.
+     */
+    val canGoBack: StateFlow<Boolean> = _canGoBack.asStateFlow()
+
     /**
      * The single, persistent WebView for the tab -- created once with the application context and kept
      * alive across tab switches (N1/N2). All loads go through here (address bar / shortcuts / history
@@ -68,6 +77,9 @@ class BrowserViewModel @Inject constructor(
             webViewClient = object : WebViewClient() {
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                     url?.let(::onPageUrlChanged)
+                    // Fires on both forward navigation and goBack(), so it's the one place that keeps
+                    // the observable back-history state in sync with the WebView (B4).
+                    _canGoBack.value = view?.canGoBack() ?: false
                 }
 
                 // Handle non-http(s) links (e.g. the fb:// deep links the Facebook app copies) so they
@@ -149,6 +161,16 @@ class BrowserViewModel @Inject constructor(
 
     /** The user submitted the address bar. */
     fun onAddressSubmitted() = loadUrl(_addressText.value)
+
+    /**
+     * Go back one step in the WebView's own history (B4). The subsequent [doUpdateVisitedHistory]
+     * callback re-syncs [canGoBack]; we also update it optimistically so the `BackHandler` re-arms
+     * without waiting for the page callback.
+     */
+    fun goBack() {
+        if (webView.canGoBack()) webView.goBack()
+        _canGoBack.value = webView.canGoBack()
+    }
 
     /** The WebView navigated to [url] on its own (link tap, redirect) -- sync the address + re-detect. */
     fun onPageUrlChanged(url: String) {
