@@ -152,3 +152,9 @@ Home ordering, mini-player speed, clip button, and VPN control.
   clear). 558 tests. NOTE on "all web videos get app features": works for YouTube (Open in NourTube);
   FB/IG/TikTok still need per-site extractors to download/clip/enqueue (documented plug-in point) —
   the fb:// fix at least makes FB videos load + play in the in-app browser once logged in.
+- 2026-07-16 ~02:30 — Screen record in the browser: a record button (FiberManualRecord, red while
+  active) in the address bar captures ANY on-screen web video via the app's existing
+  ScreenRecordService (MediaProjection) — the universal fallback for FB/IG/TikTok where stream
+  extraction isn't available. Reuses the exact consent→start/stop flow the player's "Record screen"
+  uses (shared ScreenRecordController.isRecording, saved to Movies/NourTube). No VIP gate in the
+  browser (VIP is auto-unlocked for personal use; gating would be a no-op).

@@ -2,6 +2,7 @@ package com.nourtube.app.browser
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.record.ScreenRecordController
 import com.nourtube.app.vpn.VPN_COUNTRIES
 import com.nourtube.app.vpn.VpnCountry
 import com.nourtube.app.vpn.VpnManager
@@ -29,11 +30,20 @@ const val BROWSER_HOME_URL = "https://www.google.com"
 class BrowserViewModel @Inject constructor(
     private val vpnManager: VpnManager,
     private val historyStore: BrowserHistoryStore,
+    screenRecordController: ScreenRecordController,
 ) : ViewModel() {
 
     /** Persisted browsing history (newest first), for the address bar's history dropdown. */
     val history: StateFlow<List<BrowserHistoryEntry>> = historyStore.history
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Whether a screen recording is in progress -- lets the browser's record button capture ANY
+     * on-screen web video (the universal fallback for sites NourTube can't extract). Mirrors the
+     * same shared [ScreenRecordController] the player's "Record screen" button uses; the consent +
+     * start/stop plumbing lives in the screen (it needs an Activity), same split as the player route.
+     */
+    val isScreenRecording: StateFlow<Boolean> = screenRecordController.isRecording
 
     /** VPN on/off + connected country for the tab's VPN control (B4). */
     val vpnStatus: StateFlow<VpnStatus> = vpnManager.status

@@ -1,10 +1,15 @@
 package com.nourtube.app.browser
 
+import android.app.Activity
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.VpnKey
@@ -29,6 +35,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -41,13 +48,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nourtube.app.record.ACTION_START_SCREEN_RECORD
+import com.nourtube.app.record.ACTION_STOP_SCREEN_RECORD
+import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
+import com.nourtube.app.record.EXTRA_SCREEN_RECORD_RESULT_CODE
+import com.nourtube.app.record.ScreenRecordService
 import com.nourtube.app.vpn.VPN_COUNTRIES_BY_REGION
 import com.nourtube.app.vpn.VpnCountry
 
@@ -72,11 +87,47 @@ fun BrowserScreen(
     val vpnStatus by viewModel.vpnStatus.collectAsStateWithLifecycle()
     val selectedVpnCountry by viewModel.selectedVpnCountry.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val isScreenRecording by viewModel.isScreenRecording.collectAsStateWithLifecycle()
 
     var webView by remember { mutableStateOf<WebView?>(null) }
     var lastLoaded by remember { mutableStateOf<String?>(null) }
     var historyExpanded by remember { mutableStateOf(false) }
+    var isStartingScreenRecord by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+
+    // Screen-record consent (MediaProjection): capture ANY on-screen web video -- the universal
+    // fallback for sites NourTube can't extract (Facebook/Instagram/TikTok). Reuses the app's
+    // existing ScreenRecordService, same consent-then-start flow the player's "Record screen" uses.
+    val screenCaptureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        isStartingScreenRecord = false
+        val consentData = result.data
+        if (result.resultCode == Activity.RESULT_OK && consentData != null) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, ScreenRecordService::class.java).apply {
+                    action = ACTION_START_SCREEN_RECORD
+                    putExtra(EXTRA_SCREEN_RECORD_RESULT_CODE, result.resultCode)
+                    putExtra(EXTRA_SCREEN_RECORD_DATA, consentData)
+                },
+            )
+        }
+    }
+    fun toggleScreenRecord() {
+        when {
+            isScreenRecording -> context.startService(
+                Intent(context, ScreenRecordService::class.java).apply { action = ACTION_STOP_SCREEN_RECORD },
+            )
+            isStartingScreenRecord -> Unit
+            else -> {
+                isStartingScreenRecord = true
+                val projectionManager = context.getSystemService(MediaProjectionManager::class.java)
+                screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+            }
+        }
+    }
 
     // Android back walks the WebView's own history first, only falling through to leaving the tab
     // once there's nothing left to go back to.
@@ -128,6 +179,14 @@ fun BrowserScreen(
                 clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let(viewModel::onPaste)
             }) {
                 Icon(Icons.Filled.ContentPaste, contentDescription = "Paste link")
+            }
+            // Screen record: captures whatever's on screen (works for any web video), red while active.
+            IconButton(onClick = { toggleScreenRecord() }, enabled = !isStartingScreenRecord) {
+                Icon(
+                    Icons.Filled.FiberManualRecord,
+                    contentDescription = if (isScreenRecording) "Stop screen recording" else "Screen record this video",
+                    tint = if (isScreenRecording) Color.Red else LocalContentColor.current,
+                )
             }
             IconButton(onClick = { viewModel.onAddressSubmitted() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Go")
