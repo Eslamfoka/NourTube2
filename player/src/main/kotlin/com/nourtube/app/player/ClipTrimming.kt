@@ -43,6 +43,16 @@ fun clipFileName(videoTitle: String, startMs: Long, endMs: Long, timestampMillis
     return "${sanitizedTitle}_${startLabel}_${endLabel}_$timestampMillis.mp4"
 }
 
+/** The minutes part of [ms] for the clip editor's numeric fields (N5), e.g. 125000ms -> 2. */
+fun clipMinutesPart(ms: Long): Int = (ms.coerceAtLeast(0L) / 60_000L).toInt()
+
+/** The seconds part (0..59) of [ms] for the clip editor's numeric fields (N5), e.g. 125000ms -> 5. */
+fun clipSecondsPart(ms: Long): Int = ((ms.coerceAtLeast(0L) / 1_000L) % 60L).toInt()
+
+/** Builds milliseconds from [minutes]:[seconds] numeric-field input (negatives clamped to 0) -- N5. */
+fun clipTimeToMs(minutes: Int, seconds: Int): Long =
+    (minutes.coerceAtLeast(0) * 60L + seconds.coerceAtLeast(0)) * 1_000L
+
 /**
  * Whether `[startMs, endMs)` is a usable clip range within a video of [durationMs]: both bounds
  * non-negative, [endMs] strictly after [startMs], and [endMs] no later than the video's actual

@@ -156,8 +156,13 @@ Home ordering, mini-player speed, clip button, and VPN control.
 - **N4 — Home force-refresh on every entry** — DONE (commit pending). BrowseViewModel.autoRefresh()
   (spinner-free re-fetch+re-rank) is called from BrowseScreen via LifecycleEventEffect(ON_RESUME), so
   Home reloads on tab re-entry + app resume (pull-to-refresh still uses refresh() with the spinner).
-- **N5 — Clip start syncs to playback + numeric min:sec fields** — TODO. Clip start defaults to current
-  position (+ "set start to now"); add editable start/end min:sec fields; end stays manual.
+- **N5 — Clip start syncs to playback + numeric min:sec fields** — DONE (commit pending). Opening the
+  clip editor now defaults the clip *start* to the live playback position (LaunchedEffect(showClipEditor)
+  reads connectedPlayer.currentPosition), and a "start = now" clock IconButton re-snaps it any time; the
+  end stays manual (defaults to video end). Added editable min:sec fields for both bounds (ClipTimeField/
+  ClipNumberField OutlinedTextFields) wired via new pure helpers clipMinutesPart/clipSecondsPart/
+  clipTimeToMs in ClipTrimming.kt (unit-tested); fields + RangeSlider share clipRange so they stay in
+  sync, with start clamped strictly before end.
 - **N6 — More download qualities + audio-only** — DONE (commit pending). DownloadManager.enqueueDownload
   gained an optional streamUrl (default null); DownloadWorker downloads that exact variant URL directly
   when set (skips re-resolve), else resolves as before (audio-only via resolveStream audioOnly=true, an

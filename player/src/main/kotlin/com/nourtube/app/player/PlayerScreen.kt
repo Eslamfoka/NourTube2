@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ThumbUp
@@ -55,8 +57,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetState
@@ -82,6 +86,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -322,6 +327,21 @@ fun PlayerScreen(
                         // reached before the listener existed).
                         if (connectedPlayer?.playbackState == Player.STATE_READY) refreshDurationIfReady()
                         onDispose { connectedPlayer?.removeListener(listener) }
+                    }
+
+                    // N5: whenever the clip editor is opened, default the clip's *start* to the
+                    // current playback position (read live off the connected Player, the same clock
+                    // durationMs comes from). The end is left where it is -- at the video's end,
+                    // from the DisposableEffect above -- for the user to set manually. This makes
+                    // "clip from where I'm watching now" the one-tap default; the numeric fields and
+                    // the "start = now" button below let the user adjust either bound afterwards.
+                    LaunchedEffect(showClipEditor) {
+                        if (showClipEditor && durationMs > 0L) {
+                            val end = clipRange.endInclusive.toLong().coerceIn(1L, durationMs)
+                            val pos = (connectedPlayer?.currentPosition ?: 0L)
+                                .coerceIn(0L, (end - 1_000L).coerceAtLeast(0L))
+                            clipRange = pos.toFloat()..end.toFloat()
+                        }
                     }
 
                     // Video pinned at a fixed 16:9 aspect ratio at the top; the play queue (when
@@ -571,6 +591,49 @@ fun PlayerScreen(
                                                 )
                                             }
                                         }
+                                        // N5: precise numeric min:sec editors for each bound, plus a
+                                        // "start = now" shortcut that re-snaps the start to the
+                                        // current playback position at any time. Both fields write
+                                        // back into clipRange (clamped so start stays before end),
+                                        // and stay in sync with the RangeSlider below since they all
+                                        // read/write the same clipRange state.
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            ClipTimeField(
+                                                label = "Start",
+                                                ms = startMs,
+                                                onChange = { newStart ->
+                                                    val clamped = newStart
+                                                        .coerceIn(0L, (endMs - 1_000L).coerceAtLeast(0L))
+                                                    clipRange = clamped.toFloat()..clipRange.endInclusive
+                                                },
+                                            )
+                                            IconButton(onClick = {
+                                                val pos = (connectedPlayer?.currentPosition ?: 0L)
+                                                    .coerceIn(0L, (endMs - 1_000L).coerceAtLeast(0L))
+                                                clipRange = pos.toFloat()..clipRange.endInclusive
+                                            }) {
+                                                Icon(
+                                                    Icons.Filled.Schedule,
+                                                    contentDescription = "Set clip start to current time",
+                                                    tint = Color.White,
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.weight(1f))
+                                            ClipTimeField(
+                                                label = "End",
+                                                ms = endMs,
+                                                onChange = { newEnd ->
+                                                    val clamped = newEnd
+                                                        .coerceIn(startMs + 1_000L, durationMs)
+                                                    clipRange = clipRange.start..clamped.toFloat()
+                                                },
+                                            )
+                                        }
                                         RangeSlider(
                                             value = clipRange,
                                             onValueChange = { clipRange = it },
@@ -712,6 +775,53 @@ fun PlayerScreen(
             }
         }
     }
+}
+
+/**
+ * N5: a compact `min : sec` numeric editor for one bound of the clip range. It reads its current
+ * value from [ms] (split via [clipMinutesPart]/[clipSecondsPart]) and reports edits back as
+ * milliseconds through [onChange] (rebuilt with [clipTimeToMs]), letting the user type an exact
+ * start/end -- e.g. "from minute 0, second 12 to minute 2, second 7" -- rather than only dragging
+ * the RangeSlider. Both this and the slider read/write the same `clipRange`, so they stay in sync.
+ */
+@Composable
+private fun ClipTimeField(label: String, ms: Long, onChange: (Long) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        ClipNumberField(value = clipMinutesPart(ms)) { minutes ->
+            onChange(clipTimeToMs(minutes, clipSecondsPart(ms)))
+        }
+        Text(
+            text = ":",
+            color = Color.White,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        ClipNumberField(value = clipSecondsPart(ms)) { seconds ->
+            onChange(clipTimeToMs(clipMinutesPart(ms), seconds))
+        }
+    }
+}
+
+/** A single small, digits-only [OutlinedTextField] backing one half of a [ClipTimeField] (N5). */
+@Composable
+private fun ClipNumberField(value: Int, onChange: (Int) -> Unit) {
+    OutlinedTextField(
+        value = value.toString(),
+        onValueChange = { text ->
+            // Keep only digits (drop a leading typed sign, letters, etc.) and cap the length so a
+            // runaway value can't overflow the Long math in clipTimeToMs.
+            onChange(text.filter(Char::isDigit).take(3).toIntOrNull() ?: 0)
+        },
+        singleLine = true,
+        modifier = Modifier.width(64.dp),
+        textStyle = LocalTextStyle.current.copy(color = Color.White),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    )
 }
 
 /**

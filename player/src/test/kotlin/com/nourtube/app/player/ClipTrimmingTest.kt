@@ -160,4 +160,21 @@ class ClipTrimmingTest {
     fun `shown once both showClipEditor is requested and duration is known`() {
         assertTrue(shouldShowClipEditor(showClipEditor = true, durationMs = 10_000L))
     }
+
+    // ---- N5: clip min:sec numeric-field helpers ----
+
+    @Test
+    fun `clip min-sec parts split milliseconds into minutes and seconds`() {
+        assertEquals(2, clipMinutesPart(125_000L))
+        assertEquals(5, clipSecondsPart(125_000L))
+        assertEquals(0, clipMinutesPart(7_000L))
+        assertEquals(7, clipSecondsPart(7_000L))
+    }
+
+    @Test
+    fun `clipTimeToMs builds millis from minutes and seconds, clamping negatives`() {
+        assertEquals(125_000L, clipTimeToMs(2, 5))
+        assertEquals(0L, clipTimeToMs(-1, -3))
+        assertEquals(127_000L, clipTimeToMs(2, 7))
+    }
 }
