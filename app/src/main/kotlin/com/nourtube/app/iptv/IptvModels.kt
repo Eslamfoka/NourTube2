@@ -79,6 +79,23 @@ data class IptvSeriesInfo(
     val episodesBySeason: Map<String, List<IptvEpisode>>,
 )
 
+/**
+ * A single EPG program listing for a live channel (Xtream/Ministra `get_short_epg`). [title] and
+ * [description] are already base64-decoded. Backend-only for now (Part D/P3): not yet wired into the
+ * ViewModel/UI -- fetching this per-channel across a list of potentially hundreds of channels is an
+ * N+1 API-call problem that needs its own batching/visibility-aware design, and this project's real
+ * test account returns an empty `epg_listings` array (no EPG provisioned), so end-to-end display can't
+ * be verified against it. The parser/URL/API method are still implemented and tested against the
+ * standard documented shape so a future EPG UI has ready-made, correct plumbing to build on.
+ */
+data class IptvEpgProgram(
+    val id: String,
+    val title: String,
+    val description: String,
+    val startUnixSeconds: Long?,
+    val endUnixSeconds: Long?,
+)
+
 private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
 private fun JsonElement?.str(): String = when (this) {
@@ -212,6 +229,35 @@ fun parseXtreamSeriesInfo(json: String): IptvSeriesInfo {
 }
 
 /**
+ * Parses an Xtream/Ministra `get_short_epg` response into [IptvEpgProgram]s. Tolerant of a missing or
+ * empty `epg_listings` array (this project's real test account has no EPG provisioned and returns
+ * exactly that), and of any malformed/non-JSON body -- all resolve to an empty list rather than
+ * throwing, same discipline as every other parser here.
+ */
+fun parseXtreamShortEpg(json: String): List<IptvEpgProgram> {
+    val root = json.parseJsonObjectOrNull() ?: return emptyList()
+    val listings = root["epg_listings"] as? JsonArray ?: return emptyList()
+    return listings.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val id = obj["id"].str()
+        if (id.isBlank()) return@mapNotNull null
+        IptvEpgProgram(
+            id = id,
+            title = obj["title"].str().base64DecodedOrSelf(),
+            description = obj["description"].str().base64DecodedOrSelf(),
+            startUnixSeconds = obj["start_timestamp"].str().toLongOrNull(),
+            endUnixSeconds = obj["stop_timestamp"].str().toLongOrNull(),
+        )
+    }
+}
+
+/** Xtream base64-encodes EPG title/description; some portals send plain text instead -- fall back to it. */
+private fun String.base64DecodedOrSelf(): String {
+    if (isBlank()) return this
+    return runCatching { String(java.util.Base64.getDecoder().decode(this)) }.getOrDefault(this)
+}
+
+/**
  * Normalizes a user-typed IPTV server URL: adds `http://` if no scheme, strips a trailing slash and
  * any accidental `/player_api.php` the user pasted. Returns "" for blank input.
  */
@@ -230,6 +276,7 @@ fun xtreamApiUrl(
     action: String? = null,
     categoryId: String? = null,
     seriesId: String? = null,
+    streamId: String? = null,
 ): String {
     val base = "${credentials.serverUrl}/player_api.php" +
         "?username=${credentials.username.urlEncoded()}&password=${credentials.password.urlEncoded()}"
@@ -238,6 +285,7 @@ fun xtreamApiUrl(
         if (action != null) append("&action=$action")
         if (categoryId != null) append("&category_id=${categoryId.urlEncoded()}")
         if (seriesId != null) append("&series_id=${seriesId.urlEncoded()}")
+        if (streamId != null) append("&stream_id=${streamId.urlEncoded()}")
     }
 }
 

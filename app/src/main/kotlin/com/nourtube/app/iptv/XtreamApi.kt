@@ -62,6 +62,15 @@ class XtreamApi @Inject constructor() {
         return parseXtreamSeriesInfo(body)
     }
 
+    /**
+     * Short EPG (a few upcoming programs) for one live channel. Backend-only for now (P3, see
+     * [IptvEpgProgram]'s KDoc) -- not called from the ViewModel/UI yet.
+     */
+    suspend fun getShortEpg(credentials: IptvCredentials, streamId: String): List<IptvEpgProgram> {
+        val body = get(xtreamApiUrl(credentials, action = "get_short_epg", streamId = streamId)) ?: return emptyList()
+        return parseXtreamShortEpg(body)
+    }
+
     private suspend fun get(url: String): String? = withContext(Dispatchers.IO) {
         val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return@withContext null
         connection.apply {

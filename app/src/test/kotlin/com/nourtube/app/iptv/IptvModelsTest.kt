@@ -45,6 +45,46 @@ class IptvModelsTest {
     }
 
     @Test
+    fun `api url builds a get_short_epg url with a stream id`() {
+        assertEquals(
+            "http://host:8080/player_api.php?username=user&password=pass&action=get_short_epg&stream_id=42",
+            xtreamApiUrl(creds, action = "get_short_epg", streamId = "42"),
+        )
+    }
+
+    @Test
+    fun `short epg parses base64 title and description plus timestamps`() {
+        // Real shape (Xtream/Ministra-compatible portals): epg_listings entries with base64-encoded
+        // title/description. This test account's own portal returned an empty epg_listings array (see
+        // progress notes) -- this fixture is the well-documented standard shape, not this account's.
+        val json = """
+            {"epg_listings":[{"id":"813","title":"TmV3cyBBdCBOb29u","description":"QSBuZXdzIHNob3c=",
+            "start_timestamp":"1578916800","stop_timestamp":"1578920400"}]}
+        """.trimIndent()
+        assertEquals(
+            listOf(IptvEpgProgram("813", "News At Noon", "A news show", 1578916800L, 1578920400L)),
+            parseXtreamShortEpg(json),
+        )
+    }
+
+    @Test
+    fun `short epg falls back to the raw string when it isn't valid base64`() {
+        val json = """{"epg_listings":[{"id":"1","title":"Not Base64!!","description":""}]}"""
+        assertEquals(listOf(IptvEpgProgram("1", "Not Base64!!", "", null, null)), parseXtreamShortEpg(json))
+    }
+
+    @Test
+    fun `short epg on an empty listings array (this test account's real response) returns empty`() {
+        assertEquals(emptyList<IptvEpgProgram>(), parseXtreamShortEpg("""{"epg_listings":[]}"""))
+    }
+
+    @Test
+    fun `short epg on malformed or missing json returns empty rather than throwing`() {
+        assertEquals(emptyList<IptvEpgProgram>(), parseXtreamShortEpg("not json"))
+        assertEquals(emptyList<IptvEpgProgram>(), parseXtreamShortEpg("{}"))
+    }
+
+    @Test
     fun `auth success requires auth 1 and a non-blocked status`() {
         assertTrue(parseXtreamAuthSuccess("""{"user_info":{"auth":1,"status":"Active"}}"""))
         assertTrue(parseXtreamAuthSuccess("""{"user_info":{"auth":1}}"""))
