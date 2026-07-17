@@ -1,0 +1,478 @@
+package com.nourtube.app.iptv
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+
+/**
+ * The Nova-style two-pane category browser (redesign T7, reference screenshots 5-7): a black left
+ * sidebar (logo, "Search in categories", special buckets + portal categories with counts, selected
+ * row highlighted red) and a gradient right pane with the selected row's grid. On narrow/portrait
+ * screens the two panes become a two-step flow (categories full-screen -> grid full-screen) instead
+ * of cramming both side by side.
+ */
+@Composable
+fun IptvBrowseScreen(
+    onBack: () -> Unit,
+    onPlayChannel: (streamId: String, title: String) -> Unit,
+    onOpenMovie: (movie: IptvMovie) -> Unit,
+    onOpenSeries: (series: IptvSeries) -> Unit,
+    onPlayCatchup: (streamId: String, startUnixSeconds: Long, durationMinutes: Int, title: String) -> Unit,
+) {
+    val vm: IptvBrowseViewModel = hiltViewModel()
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    val sidebarQuery by vm.sidebarQuery.collectAsStateWithLifecycle()
+    val gridQuery by vm.gridQuery.collectAsStateWithLifecycle()
+    val favoriteChannelIds by vm.favoriteChannelIds.collectAsStateWithLifecycle()
+    val favoriteMovieIds by vm.favoriteMovieIds.collectAsStateWithLifecycle()
+    val favoriteSeriesIds by vm.favoriteSeriesIds.collectAsStateWithLifecycle()
+
+    fun playChannel(channel: IptvChannel) {
+        vm.recordChannelPlayed(channel)
+        onPlayChannel(channel.streamId, channel.name)
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val isWide = maxWidth >= 600.dp
+        if (isWide) {
+            Row(Modifier.fillMaxSize()) {
+                SidebarPane(
+                    state = state,
+                    sidebarQuery = sidebarQuery,
+                    onSidebarQuery = vm::setSidebarQuery,
+                    onSelectRow = vm::selectRow,
+                    onBack = onBack,
+                    modifier = Modifier.width(300.dp).fillMaxHeight(),
+                )
+                GridPane(
+                    vm = vm,
+                    state = state,
+                    gridQuery = gridQuery,
+                    favoriteChannelIds = favoriteChannelIds,
+                    favoriteMovieIds = favoriteMovieIds,
+                    favoriteSeriesIds = favoriteSeriesIds,
+                    onPlayChannel = ::playChannel,
+                    onOpenMovie = onOpenMovie,
+                    onOpenSeries = onOpenSeries,
+                    onPlayCatchup = onPlayCatchup,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
+        } else {
+            var showGrid by rememberSaveable { mutableStateOf(false) }
+            BackHandler(enabled = showGrid) { showGrid = false }
+            if (showGrid) {
+                GridPane(
+                    vm = vm,
+                    state = state,
+                    gridQuery = gridQuery,
+                    favoriteChannelIds = favoriteChannelIds,
+                    favoriteMovieIds = favoriteMovieIds,
+                    favoriteSeriesIds = favoriteSeriesIds,
+                    onPlayChannel = ::playChannel,
+                    onOpenMovie = onOpenMovie,
+                    onOpenSeries = onOpenSeries,
+                    onPlayCatchup = onPlayCatchup,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                SidebarPane(
+                    state = state,
+                    sidebarQuery = sidebarQuery,
+                    onSidebarQuery = vm::setSidebarQuery,
+                    onSelectRow = { rowId ->
+                        vm.selectRow(rowId)
+                        showGrid = true
+                    },
+                    onBack = onBack,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarPane(
+    state: BrowseUiState,
+    sidebarQuery: String,
+    onSidebarQuery: (String) -> Unit,
+    onSelectRow: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.background(IptvPalette.SidebarBlack)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
+            }
+            NourTubeLogo()
+            IconButton(onClick = onBack) {
+                Icon(Icons.Filled.Close, "Close", tint = IptvPalette.TextPrimary)
+            }
+        }
+
+        OutlinedTextField(
+            value = sidebarQuery,
+            onValueChange = onSidebarQuery,
+            placeholder = { Text("Search in categories", color = IptvPalette.TextSecondary) },
+            leadingIcon = { Icon(Icons.Filled.Search, null, tint = IptvPalette.TextSecondary) },
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = IptvPalette.TextPrimary,
+                unfocusedTextColor = IptvPalette.TextPrimary,
+                cursorColor = IptvPalette.AccentRed,
+                focusedBorderColor = IptvPalette.AccentRed,
+                unfocusedBorderColor = IptvPalette.CardWhite,
+            ),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+
+        when (state) {
+            is BrowseUiState.Content -> LazyColumn(Modifier.fillMaxSize()) {
+                items(state.rows, key = { it.id }) { row ->
+                    val selected = row.id == state.selectedRowId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (selected) IptvPalette.AccentRed else Color.Transparent)
+                            .clickable { onSelectRow(row.id) }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = row.name,
+                            color = IptvPalette.TextPrimary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = row.count.toString(),
+                            color = if (selected) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (state is BrowseUiState.Loading) {
+                    CircularProgressIndicator(color = IptvPalette.AccentRed)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GridPane(
+    vm: IptvBrowseViewModel,
+    state: BrowseUiState,
+    gridQuery: String,
+    favoriteChannelIds: Set<String>,
+    favoriteMovieIds: Set<String>,
+    favoriteSeriesIds: Set<String>,
+    onPlayChannel: (IptvChannel) -> Unit,
+    onOpenMovie: (IptvMovie) -> Unit,
+    onOpenSeries: (IptvSeries) -> Unit,
+    onPlayCatchup: (streamId: String, startUnixSeconds: Long, durationMinutes: Int, title: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IptvGradientBackground(modifier) {
+        Column(Modifier.fillMaxSize()) {
+            var showGridSearch by rememberSaveable { mutableStateOf(false) }
+            var overflowExpanded by remember { mutableStateOf(false) }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val title = (state as? BrowseUiState.Content)
+                    ?.let { content -> content.rows.firstOrNull { it.id == content.selectedRowId }?.name }
+                    ?: ""
+                Text(
+                    text = title,
+                    color = IptvPalette.TextPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 48.dp),
+                )
+                IconButton(onClick = { showGridSearch = !showGridSearch }) {
+                    Icon(Icons.Filled.Search, "Search this category", tint = IptvPalette.TextPrimary)
+                }
+                Box {
+                    IconButton(onClick = { overflowExpanded = true }) {
+                        Icon(Icons.Filled.MoreVert, "More", tint = IptvPalette.TextPrimary)
+                    }
+                    DropdownMenu(expanded = overflowExpanded, onDismissRequest = { overflowExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Refresh") },
+                            onClick = {
+                                overflowExpanded = false
+                                vm.refresh()
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (showGridSearch) {
+                OutlinedTextField(
+                    value = gridQuery,
+                    onValueChange = vm::setGridQuery,
+                    placeholder = { Text("Search", color = IptvPalette.TextSecondary) },
+                    leadingIcon = { Icon(Icons.Filled.Search, null, tint = IptvPalette.TextSecondary) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = IptvPalette.TextPrimary,
+                        unfocusedTextColor = IptvPalette.TextPrimary,
+                        cursorColor = IptvPalette.AccentRed,
+                        focusedBorderColor = IptvPalette.AccentRed,
+                        unfocusedBorderColor = IptvPalette.CardWhite,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+
+            when (state) {
+                is BrowseUiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = IptvPalette.AccentRed)
+                }
+                is BrowseUiState.Error -> Column(
+                    Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(state.message, color = IptvPalette.TextPrimary)
+                    Spacer(Modifier.height(12.dp))
+                    IptvPrimaryButton("Retry", onClick = vm::retry)
+                }
+                is BrowseUiState.Content -> {
+                    val isEmpty = state.channels.isEmpty() && state.movies.isEmpty() && state.series.isEmpty()
+                    if (isEmpty) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Nothing here yet", color = IptvPalette.TextSecondary)
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 110.dp),
+                            contentPadding = PaddingValues(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(state.channels, key = { "ch-${it.streamId}" }) { channel ->
+                                LiveTile(
+                                    channel = channel,
+                                    isFavorite = channel.streamId in favoriteChannelIds,
+                                    onClick = { onPlayChannel(channel) },
+                                    onToggleFavorite = { vm.toggleChannelFavorite(channel) },
+                                    onPlayCatchup = { start, duration ->
+                                        onPlayCatchup(channel.streamId, start, duration, "${channel.name} (catch-up)")
+                                    },
+                                )
+                            }
+                            items(state.movies, key = { "mv-${it.streamId}" }) { movie ->
+                                PosterCard(
+                                    name = movie.name,
+                                    posterUrl = movie.iconUrl,
+                                    isFavorite = movie.streamId in favoriteMovieIds,
+                                    onClick = { onOpenMovie(movie) },
+                                    onToggleFavorite = { vm.toggleMovieFavorite(movie.streamId) },
+                                )
+                            }
+                            items(state.series, key = { "sr-${it.seriesId}" }) { series ->
+                                PosterCard(
+                                    name = series.name,
+                                    posterUrl = series.coverUrl,
+                                    isFavorite = series.seriesId in favoriteSeriesIds,
+                                    onClick = { onOpenSeries(series) },
+                                    onToggleFavorite = { vm.toggleSeriesFavorite(series.seriesId) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A live channel tile: frosted card, centered logo, name bar, star toggle + optional catch-up menu. */
+@Composable
+private fun LiveTile(
+    channel: IptvChannel,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onPlayCatchup: (startUnixSeconds: Long, durationMinutes: Int) -> Unit,
+) {
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.aspectRatio(16f / 10f)) {
+        AsyncImage(
+            model = channel.iconUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().padding(8.dp),
+        )
+        Row(modifier = Modifier.align(Alignment.TopEnd)) {
+            if (channel.tvArchive && channel.tvArchiveDurationDays > 0) {
+                var catchupExpanded by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { catchupExpanded = true }, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            Icons.Filled.History,
+                            contentDescription = "Watch from earlier (catch-up)",
+                            tint = IptvPalette.TextSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    CatchupPresetMenu(
+                        expanded = catchupExpanded,
+                        retentionDays = channel.tvArchiveDurationDays,
+                        onDismiss = { catchupExpanded = false },
+                        onPick = onPlayCatchup,
+                    )
+                }
+            }
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                    tint = if (isFavorite) IptvPalette.AccentRed else IptvPalette.TextSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.6f))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
+            Text(
+                text = channel.name,
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** A movie/series poster card: 2:3 poster, name bar, heart toggle. */
+@Composable
+private fun PosterCard(
+    name: String,
+    posterUrl: String?,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.aspectRatio(2f / 3f)) {
+        AsyncImage(
+            model = posterUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+        )
+        IconButton(
+            onClick = onToggleFavorite,
+            modifier = Modifier.align(Alignment.TopEnd).size(32.dp),
+        ) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                tint = if (isFavorite) IptvPalette.AccentRed else IptvPalette.TextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.6f))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
+            Text(
+                text = name,
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}

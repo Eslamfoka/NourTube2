@@ -354,23 +354,8 @@ private fun IptvChannelBrowser(
     }
 }
 
-/** A catch-up time-offset preset: "watch from [offsetMinutes] minutes ago". */
-private data class CatchupPreset(val label: String, val offsetMinutes: Int)
-
-private val CATCHUP_PRESETS = listOf(
-    CatchupPreset("30 min ago", 30),
-    CatchupPreset("1 hour ago", 60),
-    CatchupPreset("3 hours ago", 3 * 60),
-    CatchupPreset("6 hours ago", 6 * 60),
-    CatchupPreset("Yesterday, this time", 24 * 60),
-)
-
-/** Generous fixed playback window so catch-up isn't cut off early (no EPG program-boundary data is wired up yet). */
-private const val CATCHUP_PLAYBACK_DURATION_MINUTES = 120
-
-/** Only offer presets within the channel's actual archive retention window ([IptvChannel.tvArchiveDurationDays]). */
-private fun catchupPresetsFor(retentionDays: Int): List<CatchupPreset> =
-    CATCHUP_PRESETS.filter { it.offsetMinutes <= retentionDays * 24 * 60 }
+// Catch-up presets moved to IptvCatchupPresets.kt (shared with the Nova browse grid + Catch Up
+// screen); this file's ChannelRow keeps using them via the same names.
 
 @Composable
 private fun ChannelRow(

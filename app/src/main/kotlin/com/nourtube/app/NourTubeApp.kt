@@ -68,6 +68,7 @@ import com.nourtube.app.feature.library.LikedScreen
 import com.nourtube.app.feature.library.PlaylistDetailScreen
 import com.nourtube.app.feature.library.PlaylistsScreen
 import com.nourtube.app.feature.library.WatchLaterScreen
+import com.nourtube.app.iptv.IptvBrowseScreen
 import com.nourtube.app.iptv.IptvPlayerScreen
 import com.nourtube.app.iptv.IptvScreen
 import com.nourtube.app.iptv.IptvSeriesDetailScreen
@@ -94,6 +95,7 @@ private const val ROUTE_SUBSCRIPTIONS = "subscriptions"
 private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_IPTV = "iptv"
+private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}"
 private const val ROUTE_IPTV_PLAYER = "iptvPlayer/{kind}/{id}/{ext}/{title}"
 private const val ROUTE_IPTV_SERIES = "iptvSeries/{seriesId}/{name}"
 private const val ROUTE_SEARCH = "search"
@@ -135,6 +137,9 @@ private fun iptvCatchupRoute(streamId: String, startUnixSeconds: Long, durationM
 /** `seriesId` is path-safe; `name` is URL-encoded (the detail VM reads it raw). */
 private fun iptvSeriesRoute(seriesId: String, name: String) =
     "iptvSeries/$seriesId/" + URLEncoder.encode(name, "UTF-8")
+
+/** `section` is "live" | "movies" | "series" — the Nova browse screen's nav arg (redesign T7). */
+private fun iptvBrowseRoute(section: String) = "iptvBrowse/$section"
 
 @Composable
 fun NourTubeApp(
@@ -412,6 +417,30 @@ private fun NourTubeScaffold(
                     },
                     onOpenSeries = { seriesId, name ->
                         navController.navigate(iptvSeriesRoute(seriesId, name))
+                    },
+                    onPlayCatchup = { streamId, startUnixSeconds, durationMinutes, title ->
+                        navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
+                    },
+                )
+            }
+            composable(
+                route = ROUTE_IPTV_BROWSE,
+                arguments = listOf(navArgument("section") { type = NavType.StringType }),
+            ) {
+                // Nova-style two-pane browser (redesign T7). onOpenMovie targets the movie DETAIL
+                // route from T9 on; until that task lands it plays the movie directly (no dead tap).
+                IptvBrowseScreen(
+                    onBack = { navController.popBackStack() },
+                    onPlayChannel = { streamId, title ->
+                        navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
+                    },
+                    onOpenMovie = { movie ->
+                        navController.navigate(
+                            iptvPlayerRoute("movie", movie.streamId, movie.containerExtension, movie.name),
+                        )
+                    },
+                    onOpenSeries = { series ->
+                        navController.navigate(iptvSeriesRoute(series.seriesId, series.name))
                     },
                     onPlayCatchup = { streamId, startUnixSeconds, durationMinutes, title ->
                         navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
