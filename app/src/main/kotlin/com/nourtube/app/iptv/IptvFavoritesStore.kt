@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,16 @@ interface IptvFavoritesStore {
 
     /** Adds [channel] if not already favorited, or removes it (matched by [IptvChannel.streamId]). */
     suspend fun toggle(channel: IptvChannel)
+
+    /**
+     * Favorited movie/series ids (Nova redesign T6 — the browse grid's heart toggles). Ids only:
+     * unlike live favorites, the full catalogs are always in memory (IptvCatalogRepository), so
+     * there's nothing to re-render without a fetch. Defaults keep pre-existing fakes compiling.
+     */
+    val movieIds: Flow<Set<String>> get() = kotlinx.coroutines.flow.flowOf(emptySet())
+    val seriesIds: Flow<Set<String>> get() = kotlinx.coroutines.flow.flowOf(emptySet())
+    suspend fun toggleMovie(id: String) {}
+    suspend fun toggleSeries(id: String) {}
 }
 
 private val Context.iptvFavoritesDataStore: DataStore<Preferences> by
@@ -52,8 +63,27 @@ class DataStoreIptvFavoritesStore @Inject constructor(
         }
     }
 
+    override val movieIds: Flow<Set<String>> = store.data.map { it[KEY_MOVIE_IDS] ?: emptySet() }
+    override val seriesIds: Flow<Set<String>> = store.data.map { it[KEY_SERIES_IDS] ?: emptySet() }
+
+    override suspend fun toggleMovie(id: String) {
+        store.edit { prefs ->
+            val current = prefs[KEY_MOVIE_IDS] ?: emptySet()
+            prefs[KEY_MOVIE_IDS] = if (id in current) current - id else current + id
+        }
+    }
+
+    override suspend fun toggleSeries(id: String) {
+        store.edit { prefs ->
+            val current = prefs[KEY_SERIES_IDS] ?: emptySet()
+            prefs[KEY_SERIES_IDS] = if (id in current) current - id else current + id
+        }
+    }
+
     private companion object {
         val KEY_FAVORITES = stringPreferencesKey("favorite_channels_json")
+        val KEY_MOVIE_IDS = stringSetPreferencesKey("favorite_movie_ids")
+        val KEY_SERIES_IDS = stringSetPreferencesKey("favorite_series_ids")
     }
 }
 
@@ -64,12 +94,22 @@ class DataStoreIptvFavoritesStore @Inject constructor(
  */
 class InMemoryIptvFavoritesStore : IptvFavoritesStore {
     private val state = MutableStateFlow<List<IptvChannel>>(emptyList())
+    private val movieState = MutableStateFlow<Set<String>>(emptySet())
+    private val seriesState = MutableStateFlow<Set<String>>(emptySet())
     override val favorites: Flow<List<IptvChannel>> = state
+    override val movieIds: Flow<Set<String>> = movieState
+    override val seriesIds: Flow<Set<String>> = seriesState
     override suspend fun toggle(channel: IptvChannel) {
         state.value = if (state.value.any { it.streamId == channel.streamId }) {
             state.value.filterNot { it.streamId == channel.streamId }
         } else {
             state.value + channel
         }
+    }
+    override suspend fun toggleMovie(id: String) {
+        movieState.value = if (id in movieState.value) movieState.value - id else movieState.value + id
+    }
+    override suspend fun toggleSeries(id: String) {
+        seriesState.value = if (id in seriesState.value) seriesState.value - id else seriesState.value + id
     }
 }
