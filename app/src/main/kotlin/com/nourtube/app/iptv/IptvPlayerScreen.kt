@@ -49,8 +49,8 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 
-/** UI-side playback status for the overlays (buffering spinner / error + retry). */
-private enum class VlcStatus { Buffering, Playing, Error }
+/** UI-side playback status for the overlays (buffering spinner / error + retry / finished). */
+private enum class VlcStatus { Buffering, Playing, Error, Finished }
 
 /** How long to wait for a channel to start before showing the error/retry overlay (stall watchdog). */
 private const val STALL_TIMEOUT_MS = 15_000L
@@ -154,7 +154,12 @@ fun IptvPlayerScreen(
                     // Once playback has started, a mid-stream rebuffer must not hide the video.
                     if (!hasStarted && event.buffering < 100f) status = VlcStatus.Buffering
                 MediaPlayer.Event.EncounteredError -> status = VlcStatus.Error
-                MediaPlayer.Event.EndReached -> status = VlcStatus.Error // a live stream ending = failed
+                MediaPlayer.Event.EndReached ->
+                    // A LIVE channel ending unexpectedly is a failure (matches the pre-Phase-2
+                    // behavior this screen shipped with). Since Phase 2 generalized this same screen
+                    // to also play movies/series/catch-up, EndReached there is normal completion, not
+                    // an error -- a finished movie must not show "the channel may be offline".
+                    status = if (vm.isLiveChannel) VlcStatus.Error else VlcStatus.Finished
             }
         }
         onDispose {
@@ -241,6 +246,17 @@ fun IptvPlayerScreen(
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 TextButton(onClick = { playToken++ }) { Text("Retry") }
+            }
+            VlcStatus.Finished -> Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "Finished playing \"${vm.title}\".",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                TextButton(onClick = onBack) { Text("Back") }
             }
             VlcStatus.Playing -> Unit
         }

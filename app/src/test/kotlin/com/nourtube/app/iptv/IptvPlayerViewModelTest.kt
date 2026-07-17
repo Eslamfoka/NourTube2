@@ -12,6 +12,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -69,5 +71,30 @@ class IptvPlayerViewModelTest {
         val vm = IptvPlayerViewModel(store, handle)
 
         assertEquals("Fox+ Movies", vm.title)
+    }
+
+    @Test
+    fun `catchup kind decodes id as streamId_start_durationMinutes and builds the timeshift url`() = runTest {
+        val store = FakeStore(IptvCredentials("http://host:8080", "user", "pass"))
+        val handle = SavedStateHandle(
+            mapOf("kind" to "catchup", "id" to "123_1578916800_60", "ext" to "ts", "title" to "CNN (catch-up)"),
+        )
+        val vm = IptvPlayerViewModel(store, handle)
+
+        vm.streamUrl.test {
+            assertEquals("http://host:8080/timeshift/user/pass/60/2020-01-13:12-00/123.ts", awaitItem())
+        }
+    }
+
+    @Test
+    fun `isLiveChannel is true only for the live kind (movie, series and catchup all end normally)`() = runTest {
+        val store = FakeStore(IptvCredentials("http://host:8080", "user", "pass"))
+        fun vmFor(kind: String, id: String, ext: String) =
+            IptvPlayerViewModel(store, SavedStateHandle(mapOf("kind" to kind, "id" to id, "ext" to ext, "title" to "")))
+
+        assertTrue(vmFor("live", "1", "ts").isLiveChannel)
+        assertFalse(vmFor("movie", "1", "mp4").isLiveChannel)
+        assertFalse(vmFor("series", "1", "mp4").isLiveChannel)
+        assertFalse(vmFor("catchup", "1_1_1", "ts").isLiveChannel)
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Star
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +64,7 @@ fun IptvScreen(
     onPlayChannel: (streamId: String, title: String) -> Unit,
     onPlayMovie: (id: String, ext: String, title: String) -> Unit,
     onOpenSeries: (seriesId: String, name: String) -> Unit,
+    onPlayCatchup: (streamId: String, startUnixSeconds: Long, durationMinutes: Int, title: String) -> Unit = { _, _, _, _ -> },
 ) {
     val vm: IptvViewModel = hiltViewModel()
     val credentials by vm.credentials.collectAsStateWithLifecycle()
@@ -68,7 +72,7 @@ fun IptvScreen(
     if (credentials == null) {
         IptvLoginForm(vm)
     } else {
-        IptvLoggedInBrowser(vm, onPlayChannel, onPlayMovie, onOpenSeries)
+        IptvLoggedInBrowser(vm, onPlayChannel, onPlayMovie, onOpenSeries, onPlayCatchup)
     }
 }
 
@@ -78,6 +82,7 @@ private fun IptvLoggedInBrowser(
     onPlayChannel: (streamId: String, title: String) -> Unit,
     onPlayMovie: (id: String, ext: String, title: String) -> Unit,
     onOpenSeries: (seriesId: String, name: String) -> Unit,
+    onPlayCatchup: (streamId: String, startUnixSeconds: Long, durationMinutes: Int, title: String) -> Unit,
 ) {
     val selectedTab by vm.selectedTab.collectAsStateWithLifecycle()
 
@@ -112,7 +117,7 @@ private fun IptvLoggedInBrowser(
             )
         }
         when (selectedTab) {
-            IptvTab.Live -> IptvChannelBrowser(vm, onPlayChannel)
+            IptvTab.Live -> IptvChannelBrowser(vm, onPlayChannel, onPlayCatchup)
             IptvTab.Movies -> IptvMovieBrowser(vm, onPlayMovie)
             IptvTab.Series -> IptvSeriesBrowser(vm, onOpenSeries)
         }
@@ -259,6 +264,7 @@ private fun IptvLoginForm(vm: IptvViewModel) {
 private fun IptvChannelBrowser(
     vm: IptvViewModel,
     onPlayChannel: (streamId: String, title: String) -> Unit,
+    onPlayCatchup: (streamId: String, startUnixSeconds: Long, durationMinutes: Int, title: String) -> Unit,
 ) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedCategoryId by vm.selectedCategoryId.collectAsStateWithLifecycle()
@@ -303,6 +309,9 @@ private fun IptvChannelBrowser(
                                 isFavorite = channel.streamId in favoriteIds,
                                 onToggleFavorite = { vm.toggleFavorite(channel) },
                                 onClick = { onPlayChannel(channel.streamId, channel.name) },
+                                onWatchCatchup = { start, duration ->
+                                    onPlayCatchup(channel.streamId, start, duration, "${channel.name} (catch-up)")
+                                },
                             )
                         }
                     }
@@ -322,6 +331,9 @@ private fun IptvChannelBrowser(
                                 isFavorite = channel.streamId in favoriteIds,
                                 onToggleFavorite = { vm.toggleFavorite(channel) },
                                 onClick = { onPlayChannel(channel.streamId, channel.name) },
+                                onWatchCatchup = { start, duration ->
+                                    onPlayCatchup(channel.streamId, start, duration, "${channel.name} (catch-up)")
+                                },
                             )
                         }
                     }
@@ -331,12 +343,31 @@ private fun IptvChannelBrowser(
     }
 }
 
+/** A catch-up time-offset preset: "watch from [offsetMinutes] minutes ago". */
+private data class CatchupPreset(val label: String, val offsetMinutes: Int)
+
+private val CATCHUP_PRESETS = listOf(
+    CatchupPreset("30 min ago", 30),
+    CatchupPreset("1 hour ago", 60),
+    CatchupPreset("3 hours ago", 3 * 60),
+    CatchupPreset("6 hours ago", 6 * 60),
+    CatchupPreset("Yesterday, this time", 24 * 60),
+)
+
+/** Generous fixed playback window so catch-up isn't cut off early (no EPG program-boundary data is wired up yet). */
+private const val CATCHUP_PLAYBACK_DURATION_MINUTES = 120
+
+/** Only offer presets within the channel's actual archive retention window ([IptvChannel.tvArchiveDurationDays]). */
+private fun catchupPresetsFor(retentionDays: Int): List<CatchupPreset> =
+    CATCHUP_PRESETS.filter { it.offsetMinutes <= retentionDays * 24 * 60 }
+
 @Composable
 private fun ChannelRow(
     channel: IptvChannel,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
+    onWatchCatchup: (startUnixSeconds: Long, durationMinutes: Int) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
@@ -349,6 +380,26 @@ private fun ChannelRow(
         )
         Spacer(Modifier.size(12.dp))
         Text(channel.name, modifier = Modifier.weight(1f))
+        if (channel.tvArchive && channel.tvArchiveDurationDays > 0) {
+            var menuExpanded by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(Icons.Filled.History, contentDescription = "Watch from earlier (catch-up)")
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    catchupPresetsFor(channel.tvArchiveDurationDays).forEach { preset ->
+                        DropdownMenuItem(
+                            text = { Text(preset.label) },
+                            onClick = {
+                                menuExpanded = false
+                                val startUnixSeconds = System.currentTimeMillis() / 1000 - preset.offsetMinutes * 60L
+                                onWatchCatchup(startUnixSeconds, CATCHUP_PLAYBACK_DURATION_MINUTES)
+                            },
+                        )
+                    }
+                }
+            }
+        }
         IconButton(onClick = onToggleFavorite) {
             Icon(
                 imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,

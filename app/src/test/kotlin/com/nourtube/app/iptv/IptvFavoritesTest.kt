@@ -23,6 +23,12 @@ class IptvFavoritesTest {
     }
 
     @Test
+    fun `encode then parse round-trips tv_archive catch-up info too`() {
+        val archived = IptvChannel("30", "History", null, "3", tvArchive = true, tvArchiveDurationDays = 5)
+        assertEquals(listOf(archived), parseXtreamLiveStreams(encodeFavoriteChannels(listOf(archived))))
+    }
+
+    @Test
     fun `in-memory store toggles a channel on and off`() = runTest {
         val store = InMemoryIptvFavoritesStore()
         assertEquals(emptyList<IptvChannel>(), store.favorites.first())

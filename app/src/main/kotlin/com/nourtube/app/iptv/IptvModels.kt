@@ -36,6 +36,10 @@ data class IptvChannel(
     val name: String,
     val iconUrl: String?,
     val categoryId: String?,
+    /** Whether the portal advertises catch-up/timeshift support for this channel (`tv_archive`). */
+    val tvArchive: Boolean = false,
+    /** How many days back the catch-up archive is retained (`tv_archive_duration`); 0 if unsupported. */
+    val tvArchiveDurationDays: Int = 0,
 )
 
 /** A single VOD movie (Xtream `get_vod_streams`). [isAdult] gates the Phase 6 parental lock. */
@@ -146,6 +150,8 @@ fun parseXtreamLiveStreams(json: String): List<IptvChannel> {
             name = obj["name"].str().ifBlank { "Channel $streamId" },
             iconUrl = obj["stream_icon"].str().takeIf { it.isNotBlank() },
             categoryId = obj["category_id"].str().takeIf { it.isNotBlank() },
+            tvArchive = obj["tv_archive"].str() == "1",
+            tvArchiveDurationDays = obj["tv_archive_duration"].str().toIntOrNull() ?: 0,
         )
     }
 }
@@ -361,6 +367,32 @@ fun xtreamSeriesEpisodeUrl(credentials: IptvCredentials, episodeId: String, exte
     "${credentials.serverUrl}/series/${credentials.username.urlEncoded()}/${credentials.password.urlEncoded()}/$episodeId.$extension"
 
 /**
+ * The playable URL for catch-up/timeshift playback (P6, for channels with [IptvChannel.tvArchive]),
+ * starting at [startUnixSeconds] for [durationMinutes]. Uses the widely-documented `/timeshift/` path
+ * shape (mirroring this file's other `/live//movie//series/` path conventions):
+ * `{server}/timeshift/{user}/{pass}/{durationMinutes}/{yyyy-MM-dd:HH-mm}/{streamId}.{ext}`.
+ *
+ * Caveat, unlike the other URL builders here: this could NOT be verified against a real
+ * archive-enabled portal (this project's real test account never confirmed `tv_archive` support),
+ * and both the exact path shape and the start-time's timezone (UTC here, a documented but not
+ * universal convention) are known to vary across different Xtream panel implementations. Treat this
+ * as a best-effort, most-common-convention implementation, not a verified one.
+ */
+fun xtreamCatchupUrl(
+    credentials: IptvCredentials,
+    streamId: String,
+    startUnixSeconds: Long,
+    durationMinutes: Int,
+    extension: String = "ts",
+): String {
+    val start = java.time.Instant.ofEpochSecond(startUnixSeconds)
+        .atZone(java.time.ZoneOffset.UTC)
+        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd:HH-mm"))
+    return "${credentials.serverUrl}/timeshift/${credentials.username.urlEncoded()}/${credentials.password.urlEncoded()}/" +
+        "$durationMinutes/$start/$streamId.$extension"
+}
+
+/**
  * Serializes favorite [channels] to a JSON array string for persistence (see IptvFavoritesStore),
  * using the SAME field names Xtream's `get_live_streams` uses so the round-trip reader is simply
  * [parseXtreamLiveStreams] — no separate favorites parser to keep in sync.
@@ -374,6 +406,8 @@ fun encodeFavoriteChannels(channels: List<IptvChannel>): String =
                     put("name", channel.name)
                     channel.iconUrl?.let { put("stream_icon", it) }
                     channel.categoryId?.let { put("category_id", it) }
+                    put("tv_archive", if (channel.tvArchive) "1" else "0")
+                    put("tv_archive_duration", channel.tvArchiveDurationDays.toString())
                 },
             )
         }

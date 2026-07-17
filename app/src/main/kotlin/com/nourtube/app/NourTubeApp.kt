@@ -120,9 +120,17 @@ private fun channelRoute(channelId: String) = "channel/" + URLEncoder.encode(cha
 /** `playlistId` is a plain UUID string (see [com.nourtube.app.library.api.PlaylistsRepository.create]) -- no URL-encoding needed. */
 private fun playlistRoute(playlistId: String) = "playlist/$playlistId"
 
-/** `kind` is live|movie|series, `id`/`ext` are path-safe, `title` is URL-encoded (VM reads it raw). */
+/** `kind` is live|movie|series|catchup, `id`/`ext` are path-safe, `title` is URL-encoded (VM reads it raw). */
 private fun iptvPlayerRoute(kind: String, id: String, ext: String, title: String) =
     "iptvPlayer/$kind/$id/$ext/" + URLEncoder.encode(title, "UTF-8")
+
+/**
+ * Catch-up (P6) packs `streamId_startUnixSeconds_durationMinutes` into the `id` segment rather than
+ * adding new route path/query segments every other kind would have to carry too -- see
+ * [com.nourtube.app.iptv.IptvPlayerViewModel]'s KDoc, which decodes it back apart.
+ */
+private fun iptvCatchupRoute(streamId: String, startUnixSeconds: Long, durationMinutes: Int, title: String) =
+    iptvPlayerRoute("catchup", "${streamId}_${startUnixSeconds}_$durationMinutes", "ts", title)
 
 /** `seriesId` is path-safe; `name` is URL-encoded (the detail VM reads it raw). */
 private fun iptvSeriesRoute(seriesId: String, name: String) =
@@ -404,6 +412,9 @@ private fun NourTubeScaffold(
                     },
                     onOpenSeries = { seriesId, name ->
                         navController.navigate(iptvSeriesRoute(seriesId, name))
+                    },
+                    onPlayCatchup = { streamId, startUnixSeconds, durationMinutes, title ->
+                        navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
                     },
                 )
             }

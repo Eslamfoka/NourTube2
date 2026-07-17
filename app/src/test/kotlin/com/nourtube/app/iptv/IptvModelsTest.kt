@@ -107,4 +107,31 @@ class IptvModelsTest {
             parseXtreamLiveStreams(json),
         )
     }
+
+    @Test
+    fun `parses tv_archive catch-up support and its retention window`() {
+        val json = """[{"stream_id":123,"name":"CNN","category_id":"1","tv_archive":"1","tv_archive_duration":"7"}]"""
+        assertEquals(
+            listOf(IptvChannel("123", "CNN", null, "1", tvArchive = true, tvArchiveDurationDays = 7)),
+            parseXtreamLiveStreams(json),
+        )
+    }
+
+    @Test
+    fun `tv_archive defaults to false and 0 days when absent`() {
+        val json = """[{"stream_id":123,"name":"CNN","category_id":"1"}]"""
+        assertEquals(
+            listOf(IptvChannel("123", "CNN", null, "1", tvArchive = false, tvArchiveDurationDays = 0)),
+            parseXtreamLiveStreams(json),
+        )
+    }
+
+    @Test
+    fun `catchup url uses the timeshift path convention with a UTC yyyy-MM-dd_HH-mm start`() {
+        // 2020-01-13 12:00:00 UTC
+        assertEquals(
+            "http://host:8080/timeshift/user/pass/60/2020-01-13:12-00/123.ts",
+            xtreamCatchupUrl(creds, "123", startUnixSeconds = 1578916800L, durationMinutes = 60),
+        )
+    }
 }
