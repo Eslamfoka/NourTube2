@@ -1,7 +1,11 @@
 package com.nourtube.app.iptv
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
@@ -370,8 +376,16 @@ private fun ChannelRow(
     onClick: () -> Unit,
     onWatchCatchup: (startUnixSeconds: Long, durationMinutes: Int) -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (isPressed) 0.98f else 1f, label = "channelRowPressScale")
+
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Rounded thumbnail + placeholder background, matching MovieCard/SeriesCard's convention
@@ -516,54 +530,56 @@ private fun IptvSeriesBrowser(
 
 @Composable
 private fun SeriesCard(series: IptvSeries, onClick: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color.DarkGray),
-        ) {
-            AsyncImage(
-                model = series.coverUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            series.name,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
+    PosterCard(imageUrl = series.coverUrl, title = series.name, onClick = onClick)
 }
 
 @Composable
 private fun MovieCard(movie: IptvMovie, onClick: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    PosterCard(imageUrl = movie.iconUrl, title = movie.name, onClick = onClick)
+}
+
+/**
+ * A poster tile with the title overlaid on a bottom gradient scrim, not captioned below it -- the
+ * signature OTT-app motif (Netflix/Prime-style) so a title reads clearly over any poster art without
+ * a separate text row eating vertical space in the grid. A subtle press-scale (in addition to the
+ * platform ripple) adds tactile feedback matching the design system's "Motion-Driven" pairing with
+ * Dark Mode (OLED).
+ */
+@Composable
+private fun PosterCard(imageUrl: String?, title: String, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (isPressed) 0.96f else 1f, label = "posterPressScale")
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(2f / 3f)
+            .scale(scale)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick),
+    ) {
+        AsyncImage(
+            model = imageUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color.DarkGray),
-        ) {
-            AsyncImage(
-                model = movie.iconUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Spacer(Modifier.height(4.dp))
+                .height(64.dp)
+                .align(Alignment.BottomStart)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
+        )
         Text(
-            movie.name,
+            title,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall,
+            color = Color.White,
+            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
         )
     }
 }
