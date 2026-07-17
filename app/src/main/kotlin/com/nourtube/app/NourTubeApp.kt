@@ -69,6 +69,7 @@ import com.nourtube.app.feature.library.PlaylistDetailScreen
 import com.nourtube.app.feature.library.PlaylistsScreen
 import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.iptv.IptvBrowseScreen
+import com.nourtube.app.iptv.IptvMovieDetailScreen
 import com.nourtube.app.iptv.IptvPlayerScreen
 import com.nourtube.app.iptv.IptvScreen
 import com.nourtube.app.iptv.IptvSeriesDetailScreen
@@ -97,7 +98,8 @@ private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_IPTV = "iptv"
 private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}"
 private const val ROUTE_IPTV_PLAYER = "iptvPlayer/{kind}/{id}/{ext}/{title}"
-private const val ROUTE_IPTV_SERIES = "iptvSeries/{seriesId}/{name}"
+private const val ROUTE_IPTV_SERIES = "iptvSeries/{seriesId}/{name}?cover={cover}"
+private const val ROUTE_IPTV_MOVIE = "iptvMovie/{streamId}/{ext}/{name}?poster={poster}"
 private const val ROUTE_SEARCH = "search"
 private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_DOWNLOADS = "downloads"
@@ -134,9 +136,15 @@ private fun iptvPlayerRoute(kind: String, id: String, ext: String, title: String
 private fun iptvCatchupRoute(streamId: String, startUnixSeconds: Long, durationMinutes: Int, title: String) =
     iptvPlayerRoute("catchup", "${streamId}_${startUnixSeconds}_$durationMinutes", "ts", title)
 
-/** `seriesId` is path-safe; `name` is URL-encoded (the detail VM reads it raw). */
-private fun iptvSeriesRoute(seriesId: String, name: String) =
-    "iptvSeries/$seriesId/" + URLEncoder.encode(name, "UTF-8")
+/** `seriesId` is path-safe; `name`/`cover` are URL-encoded (the detail VM reads them raw). */
+private fun iptvSeriesRoute(seriesId: String, name: String, cover: String = "") =
+    "iptvSeries/$seriesId/" + URLEncoder.encode(name, "UTF-8") +
+        "?cover=" + URLEncoder.encode(cover, "UTF-8")
+
+/** Nova movie detail route (redesign T9); `poster` rides along for the hero image. */
+private fun iptvMovieDetailRoute(streamId: String, ext: String, name: String, poster: String = "") =
+    "iptvMovie/$streamId/$ext/" + URLEncoder.encode(name, "UTF-8") +
+        "?poster=" + URLEncoder.encode(poster, "UTF-8")
 
 /** `section` is "live" | "movies" | "series" — the Nova browse screen's nav arg (redesign T7). */
 private fun iptvBrowseRoute(section: String) = "iptvBrowse/$section"
@@ -427,8 +435,8 @@ private fun NourTubeScaffold(
                 route = ROUTE_IPTV_BROWSE,
                 arguments = listOf(navArgument("section") { type = NavType.StringType }),
             ) {
-                // Nova-style two-pane browser (redesign T7). onOpenMovie targets the movie DETAIL
-                // route from T9 on; until that task lands it plays the movie directly (no dead tap).
+                // Nova-style two-pane browser (redesign T7); movie/series taps open the Nova
+                // detail pages (T9), carrying the poster along for the hero.
                 IptvBrowseScreen(
                     onBack = { navController.popBackStack() },
                     onPlayChannel = { streamId, title ->
@@ -436,11 +444,18 @@ private fun NourTubeScaffold(
                     },
                     onOpenMovie = { movie ->
                         navController.navigate(
-                            iptvPlayerRoute("movie", movie.streamId, movie.containerExtension, movie.name),
+                            iptvMovieDetailRoute(
+                                movie.streamId,
+                                movie.containerExtension,
+                                movie.name,
+                                movie.iconUrl.orEmpty(),
+                            ),
                         )
                     },
                     onOpenSeries = { series ->
-                        navController.navigate(iptvSeriesRoute(series.seriesId, series.name))
+                        navController.navigate(
+                            iptvSeriesRoute(series.seriesId, series.name, series.coverUrl.orEmpty()),
+                        )
                     },
                     onPlayCatchup = { streamId, startUnixSeconds, durationMinutes, title ->
                         navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
@@ -452,13 +467,32 @@ private fun NourTubeScaffold(
                 arguments = listOf(
                     navArgument("seriesId") { type = NavType.StringType },
                     navArgument("name") { type = NavType.StringType },
+                    navArgument("cover") { type = NavType.StringType; defaultValue = "" },
                 ),
             ) {
-                // Phase 2 series detail: seasons/episodes; an episode plays via the shared libVLC route.
+                // Nova series detail (redesign T9): hero/metadata/cast + seasons/episodes; an
+                // episode plays via the shared libVLC route.
                 IptvSeriesDetailScreen(
                     onBack = { navController.popBackStack() },
                     onPlayEpisode = { id, ext, title ->
                         navController.navigate(iptvPlayerRoute("series", id, ext, title))
+                    },
+                )
+            }
+            composable(
+                route = ROUTE_IPTV_MOVIE,
+                arguments = listOf(
+                    navArgument("streamId") { type = NavType.StringType },
+                    navArgument("ext") { type = NavType.StringType },
+                    navArgument("name") { type = NavType.StringType },
+                    navArgument("poster") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) {
+                // Nova movie detail (redesign T9).
+                IptvMovieDetailScreen(
+                    onBack = { navController.popBackStack() },
+                    onPlayMovie = { streamId, ext, title ->
+                        navController.navigate(iptvPlayerRoute("movie", streamId, ext, title))
                     },
                 )
             }

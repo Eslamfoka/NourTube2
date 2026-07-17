@@ -1,39 +1,65 @@
 package com.nourtube.app.iptv
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.nourtube.app.feature.downloads.DownloadStatus
 
 /**
- * Series detail (Phase 2): shows one series' seasons (as chips) and the selected season's episodes.
- * Tapping an episode navigates to the shared libVLC player (kind = "series") via [onPlayEpisode].
+ * Nova-style series detail (redesign T9, reference screenshots 1-3): hero (poster + stars +
+ * Directed By / Release Date / Genre / Plot + heart), "Play - S1:E1" + Season dropdown, then
+ * Episodes/Cast tabs. Episodes are Nova cards: thumbnail + code/title + stars + duration chip +
+ * Download button.
  */
 @Composable
 fun IptvSeriesDetailScreen(
@@ -44,52 +70,115 @@ fun IptvSeriesDetailScreen(
     val detailState by vm.detailState.collectAsStateWithLifecycle()
     val selectedSeason by vm.selectedSeasonNumber.collectAsStateWithLifecycle()
     val downloadStatusByEpisodeId by vm.episodeDownloadStatusByEpisodeId.collectAsStateWithLifecycle()
+    val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
 
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text(vm.seriesName, style = MaterialTheme.typography.titleLarge)
-        }
+    IptvGradientBackground {
+        Column(Modifier.fillMaxSize()) {
+            IptvDetailHeader(title = vm.seriesName, onBack = onBack)
 
-        Box(Modifier.fillMaxSize()) {
             when (val state = detailState) {
-                SeriesDetailState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                is SeriesDetailState.Error -> Text(state.message, Modifier.align(Alignment.Center))
+                SeriesDetailState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = IptvPalette.AccentRed)
+                }
+                is SeriesDetailState.Error -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(state.message, color = IptvPalette.TextPrimary)
+                }
                 is SeriesDetailState.Content -> {
                     val info = state.info
                     val season = selectedSeason
-                    Column(Modifier.fillMaxSize()) {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(info.seasons, key = { it.seasonNumber }) { s ->
-                                FilterChip(
-                                    selected = s.seasonNumber == season,
-                                    onClick = { vm.selectSeason(s.seasonNumber) },
-                                    label = { Text(s.name) },
+                    val episodes = info.episodesBySeason[season].orEmpty()
+                    var selectedTab by rememberSaveable { mutableStateOf(0) }
+
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        item {
+                            IptvDetailHero(
+                                posterUrl = vm.coverUrl.ifBlank { null },
+                                details = info.details,
+                                isFavorite = isFavorite,
+                                onToggleFavorite = vm::toggleFavorite,
+                            )
+                        }
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                val firstEpisode = episodes.minByOrNull { it.episodeNum }
+                                if (firstEpisode != null) {
+                                    IptvPrimaryButton(
+                                        text = "Play - S$season:E${firstEpisode.episodeNum}",
+                                        onClick = {
+                                            onPlayEpisode(
+                                                firstEpisode.id,
+                                                firstEpisode.containerExtension,
+                                                episodeDisplayTitle(vm.seriesName, season.orEmpty(), firstEpisode),
+                                            )
+                                        },
+                                    )
+                                }
+                                SeasonDropdown(
+                                    seasons = info.seasons,
+                                    selectedSeasonNumber = season,
+                                    onSelect = vm::selectSeason,
                                 )
                             }
                         }
-                        val episodes = info.episodesBySeason[season].orEmpty()
-                        if (episodes.isEmpty()) {
-                            Box(Modifier.fillMaxSize()) {
-                                Text("No episodes in this season.", Modifier.align(Alignment.Center))
+                        item {
+                            TabRow(
+                                selectedTabIndex = selectedTab,
+                                containerColor = Color.Transparent,
+                                contentColor = IptvPalette.TextPrimary,
+                                indicator = { tabPositions ->
+                                    TabRowDefaults.SecondaryIndicator(
+                                        modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                                        color = IptvPalette.AccentRed,
+                                    )
+                                },
+                            ) {
+                                Tab(
+                                    selected = selectedTab == 0,
+                                    onClick = { selectedTab = 0 },
+                                    text = { Text("Episodes (${episodes.size})", color = IptvPalette.TextPrimary) },
+                                )
+                                Tab(
+                                    selected = selectedTab == 1,
+                                    onClick = { selectedTab = 1 },
+                                    text = { Text("Cast", color = IptvPalette.TextPrimary) },
+                                )
                             }
-                        } else {
-                            LazyColumn(Modifier.fillMaxSize()) {
+                        }
+                        if (selectedTab == 0) {
+                            if (episodes.isEmpty()) {
+                                item {
+                                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                        Text("No episodes in this season.", color = IptvPalette.TextSecondary)
+                                    }
+                                }
+                            } else {
                                 items(episodes, key = { it.id }) { episode ->
-                                    EpisodeRow(
+                                    EpisodeCard(
+                                        seriesName = vm.seriesName,
+                                        seasonNumber = season.orEmpty(),
                                         episode = episode,
+                                        fallbackImageUrl = vm.coverUrl.ifBlank { null },
+                                        rating5 = info.details?.rating5,
                                         downloadStatus = downloadStatusByEpisodeId[episode.id],
                                         onDownload = { vm.downloadEpisode(episode) },
-                                        onClick = { onPlayEpisode(episode.id, episode.containerExtension, episode.title) },
+                                        onClick = {
+                                            onPlayEpisode(
+                                                episode.id,
+                                                episode.containerExtension,
+                                                episodeDisplayTitle(vm.seriesName, season.orEmpty(), episode),
+                                            )
+                                        },
                                     )
+                                }
+                            }
+                        } else {
+                            item {
+                                Column(Modifier.padding(16.dp)) {
+                                    IptvMetadataRow("Cast", info.details?.cast)
+                                    IptvMetadataRow("Director", info.details?.director)
                                 }
                             }
                         }
@@ -100,43 +189,224 @@ fun IptvSeriesDetailScreen(
     }
 }
 
+/** Shared Nova detail-screen header: back arrow, logo, centered content title. */
 @Composable
-private fun EpisodeRow(
+internal fun IptvDetailHeader(title: String, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
+        }
+        NourTubeLogo()
+        Text(
+            text = title,
+            color = IptvPalette.TextPrimary,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+        )
+    }
+}
+
+/** Shared Nova hero: poster + stars on the left, metadata rows on the right, heart at the end. */
+@Composable
+internal fun IptvDetailHero(
+    posterUrl: String?,
+    details: IptvContentDetails?,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .width(140.dp)
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(IptvPalette.CardWhite),
+            ) {
+                AsyncImage(
+                    model = posterUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            IptvStarRating(details?.rating5)
+        }
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            IptvMetadataRow("Directed By", details?.director)
+            IptvMetadataRow("Release Date", details?.releaseDate)
+            IptvMetadataRow("Genre", details?.genre)
+            IptvMetadataRow("Plot", details?.plot, valueMaxLines = 4)
+        }
+        IconButton(onClick = onToggleFavorite) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                tint = if (isFavorite) IptvPalette.AccentRed else IptvPalette.TextPrimary,
+            )
+        }
+    }
+}
+
+/** Shared "Label: value" metadata row; value falls back to "N/A" like the Nova reference. */
+@Composable
+internal fun IptvMetadataRow(label: String, value: String?, valueMaxLines: Int = 2) {
+    Row(Modifier.padding(vertical = 4.dp)) {
+        Text(
+            text = "$label:",
+            color = IptvPalette.TextPrimary,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(110.dp),
+        )
+        Text(
+            text = value ?: "N/A",
+            color = IptvPalette.TextSecondary,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = valueMaxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SeasonDropdown(
+    seasons: List<IptvSeason>,
+    selectedSeasonNumber: String?,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IptvFrostedCard(onClick = { expanded = true }) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Season - ${selectedSeasonNumber ?: "?"}",
+                    color = IptvPalette.TextPrimary,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Icon(Icons.Filled.ArrowDropDown, null, tint = IptvPalette.TextPrimary)
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            seasons.forEach { season ->
+                DropdownMenuItem(
+                    text = { Text(season.name) },
+                    onClick = {
+                        expanded = false
+                        onSelect(season.seasonNumber)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * "S01E01 <title>" like the Nova episode list — unless the portal's title already carries an
+ * SxxExx code (many do), in which case the title is shown as-is rather than doubled up.
+ */
+internal fun episodeDisplayTitle(seriesName: String, seasonNumber: String, episode: IptvEpisode): String {
+    if (Regex("""S\d+\s*E\d+""", RegexOption.IGNORE_CASE).containsMatchIn(episode.title)) return episode.title
+    val season = seasonNumber.toIntOrNull() ?: 1
+    val code = "S%02dE%02d".format(season, episode.episodeNum)
+    return if (episode.title.isBlank()) "$code $seriesName" else "$code ${episode.title}"
+}
+
+@Composable
+private fun EpisodeCard(
+    seriesName: String,
+    seasonNumber: String,
     episode: IptvEpisode,
+    fallbackImageUrl: String?,
+    rating5: Float?,
     downloadStatus: DownloadStatus?,
     onDownload: () -> Unit,
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("E${episode.episodeNum}", style = MaterialTheme.typography.labelLarge)
-        Text(
-            episode.title,
-            modifier = Modifier.padding(start = 12.dp).weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        IconButton(onClick = onDownload) {
-            when {
-                downloadStatus == null || downloadStatus is DownloadStatus.Failed ->
-                    Icon(
-                        Icons.Filled.Download,
-                        contentDescription = if (downloadStatus is DownloadStatus.Failed) {
-                            "Download failed, tap to retry"
-                        } else {
-                            "Download episode"
-                        },
+        Box(
+            modifier = Modifier
+                .width(120.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(IptvPalette.CardWhite),
+        ) {
+            AsyncImage(
+                model = episode.imageUrl ?: fallbackImageUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Icon(
+                imageVector = Icons.Filled.PlayCircle,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.align(Alignment.Center).size(32.dp),
+            )
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                text = episodeDisplayTitle(seriesName, seasonNumber, episode),
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            IptvStarRating(rating5)
+            val duration = formatDurationShort(episode.durationSecs)
+            if (duration.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                IptvFrostedCard {
+                    Text(
+                        text = duration,
+                        color = IptvPalette.TextPrimary,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
-                downloadStatus is DownloadStatus.Running && downloadStatus.fractionComplete != null ->
-                    // See IptvScreen.PosterCard's comment: fractionComplete is declared in
-                    // :feature-downloads, so the smart-cast doesn't cross the module boundary -- !! is
-                    // safe here regardless (we just checked it).
-                    Text("${(downloadStatus.fractionComplete!! * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
-                downloadStatus == DownloadStatus.Queued || downloadStatus is DownloadStatus.Running ->
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                downloadStatus == DownloadStatus.Succeeded -> Icon(Icons.Filled.DownloadDone, contentDescription = "Downloaded")
+                }
             }
+        }
+        when {
+            downloadStatus is DownloadStatus.Running && downloadStatus.fractionComplete != null ->
+                Text(
+                    // fractionComplete is declared in :feature-downloads, so the smart-cast doesn't
+                    // cross the module boundary -- !! is safe (just checked).
+                    text = "${(downloadStatus.fractionComplete!! * 100).toInt()}%",
+                    color = IptvPalette.TextPrimary,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            downloadStatus == DownloadStatus.Queued || downloadStatus is DownloadStatus.Running ->
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = IptvPalette.AccentRed,
+                )
+            downloadStatus == DownloadStatus.Succeeded ->
+                Icon(Icons.Filled.DownloadDone, "Downloaded", tint = IptvPalette.AccentRed)
+            else -> IptvPrimaryButton(
+                text = if (downloadStatus is DownloadStatus.Failed) "Retry" else "Download",
+                onClick = onDownload,
+            )
         }
     }
 }

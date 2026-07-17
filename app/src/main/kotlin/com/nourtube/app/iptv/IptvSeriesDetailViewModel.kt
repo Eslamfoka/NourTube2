@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -33,12 +34,25 @@ class IptvSeriesDetailViewModel @Inject constructor(
     credentialStore: IptvCredentialStore,
     savedStateHandle: SavedStateHandle,
     private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
+    private val favoritesStore: IptvFavoritesStore = InMemoryIptvFavoritesStore(),
 ) : ViewModel() {
 
-    private val seriesId: String = checkNotNull(savedStateHandle["seriesId"]) { "seriesId nav arg missing" }
+    val seriesId: String = checkNotNull(savedStateHandle["seriesId"]) { "seriesId nav arg missing" }
 
     // Read raw -- Navigation already URI-decodes route args (see IptvPlayerViewModel/ChannelViewModel).
     val seriesName: String = savedStateHandle["name"] ?: ""
+
+    /** Poster for the Nova hero (optional `cover` query arg; "" when the caller had none). */
+    val coverUrl: String = savedStateHandle["cover"] ?: ""
+
+    /** Heart state on the detail hero (redesign T9). */
+    val isFavorite: StateFlow<Boolean> = favoritesStore.seriesIds
+        .map { seriesId in it }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun toggleFavorite() {
+        viewModelScope.launch { favoritesStore.toggleSeries(seriesId) }
+    }
 
     private val _detailState = MutableStateFlow<SeriesDetailState>(SeriesDetailState.Loading)
     val detailState: StateFlow<SeriesDetailState> = _detailState.asStateFlow()
@@ -76,7 +90,9 @@ class IptvSeriesDetailViewModel @Inject constructor(
         val creds = credentials.value ?: return
         val url = sourceFactory.create(creds).episodeUrl(episode)
         _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value + (episode.id to DownloadStatus.Queued)
-        val workId = downloadManager.enqueueDownload(url, episode.title)
+        // "SeriesName EpisodeTitle" so the saved filename identifies the show, not just "E1".
+        val downloadTitle = listOf(seriesName, episode.title).filter { it.isNotBlank() }.joinToString(" ")
+        val workId = downloadManager.enqueueDownload(url, downloadTitle)
         viewModelScope.launch {
             downloadManager.observeDownload(workId).collect { status ->
                 _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value + (episode.id to status)

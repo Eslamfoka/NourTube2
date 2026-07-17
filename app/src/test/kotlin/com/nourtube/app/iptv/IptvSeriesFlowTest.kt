@@ -171,6 +171,7 @@ class IptvSeriesFlowTest {
             assertEquals(DownloadStatus.Succeeded, succeededMap[episode.id])
         }
 
-        assertEquals("http://x/series/u/p/917338.m3u8" to "S01E01", downloadManager.enqueuedRequests.single())
+        // Redesign T9: the download title is "SeriesName EpisodeTitle" so the file identifies the show.
+        assertEquals("http://x/series/u/p/917338.m3u8" to "Slow Horses S01E01", downloadManager.enqueuedRequests.single())
     }
 }
