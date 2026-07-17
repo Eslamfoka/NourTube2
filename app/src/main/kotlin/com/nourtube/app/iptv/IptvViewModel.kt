@@ -142,11 +142,29 @@ class IptvViewModel @Inject constructor(
         viewModelScope.launch {
             _isLoggingIn.value = true
             _loginError.value = null
-            val ok = runCatching { sourceFactory.create(creds).login() }.getOrDefault(false)
-            if (ok) credentialStore.save(creds) // credentials flow re-emits; init loads categories
-            else _loginError.value = "Login failed — check the server URL, username and password."
+            val workingCreds = attemptLoginWithHttpFallback(creds)
+            if (workingCreds != null) {
+                credentialStore.save(workingCreds) // credentials flow re-emits; init loads categories
+            } else {
+                _loginError.value = "Login failed — check the server URL, username and password."
+            }
             _isLoggingIn.value = false
         }
+    }
+
+    /**
+     * Tries [creds] as given; if that fails and the server URL is `https://`, retries once against
+     * the `http://` equivalent before giving up. Many Xtream portals never terminate TLS at all, so a
+     * user typing `https://` against an HTTP-only portal is a common trap, not a rare edge case
+     * (confirmed on-device: a valid, active account failed login purely because of this). Returns the
+     * credentials that actually worked -- possibly the http:// fallback, so it's what gets persisted
+     * and the user never has to retype -- or null if both attempts failed.
+     */
+    private suspend fun attemptLoginWithHttpFallback(creds: IptvCredentials): IptvCredentials? {
+        if (runCatching { sourceFactory.create(creds).login() }.getOrDefault(false)) return creds
+        if (!creds.serverUrl.startsWith("https://")) return null
+        val httpCreds = creds.copy(serverUrl = "http://" + creds.serverUrl.removePrefix("https://"))
+        return if (runCatching { sourceFactory.create(httpCreds).login() }.getOrDefault(false)) httpCreds else null
     }
 
     fun logout() {

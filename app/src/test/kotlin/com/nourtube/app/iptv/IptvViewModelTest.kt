@@ -94,6 +94,48 @@ class IptvViewModelTest {
     }
 
     @Test
+    fun `https login failure falls back to http and saves the http credentials`() = runTest {
+        // Real on-device finding: a valid Xtream account failed login purely because the portal is
+        // HTTP-only and the user typed https://. Many portals never terminate TLS at all, so this is a
+        // common trap, not a rare edge case -- retry once over http:// before surfacing an error.
+        val factory = object : IptvSourceFactory {
+            override fun create(credentials: IptvCredentials) =
+                FakeSource(loginResult = credentials.serverUrl.startsWith("http://"))
+        }
+        val vm = IptvViewModel(factory, FakeStore())
+        vm.login(server = "https://portal.example.com", username = "user", password = "pass")
+
+        assertEquals(IptvCredentials("http://portal.example.com", "user", "pass"), vm.credentials.value)
+        assertNull(vm.loginError.value)
+    }
+
+    @Test
+    fun `https login failure surfaces the error when http also fails`() = runTest {
+        val vm = IptvViewModel(FakeFactory(FakeSource(loginResult = false)), FakeStore())
+        vm.login(server = "https://portal.example.com", username = "user", password = "pass")
+
+        assertEquals("Login failed — check the server URL, username and password.", vm.loginError.value)
+        assertNull(vm.credentials.value)
+    }
+
+    @Test
+    fun `login failure over http does not attempt any further fallback`() = runTest {
+        var createCalls = 0
+        val factory = object : IptvSourceFactory {
+            override fun create(credentials: IptvCredentials): IptvSource {
+                createCalls++
+                return FakeSource(loginResult = false)
+            }
+        }
+        val vm = IptvViewModel(factory, FakeStore())
+        vm.login(server = "http://portal.example.com", username = "user", password = "pass")
+
+        assertEquals(1, createCalls)
+        assertEquals("Login failed — check the server URL, username and password.", vm.loginError.value)
+        assertNull(vm.credentials.value)
+    }
+
+    @Test
     fun `channel load failure produces an Error state, retry re-fetches`() = runTest {
         var attempt = 0
         val source = object : IptvSource {
