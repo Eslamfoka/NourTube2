@@ -97,6 +97,10 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
+    // Phase 1 IPTV: libVLC (FFmpeg-based) plays live IPTV streams (raw MPEG-TS/RTMP/exotic codecs)
+    // that ExoPlayer can't. Native .so libs ship per-ABI; the existing ABI split keeps install size sane.
+    implementation(libs.libvlc.all)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
