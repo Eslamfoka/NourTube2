@@ -94,7 +94,7 @@ class IptvVodSeriesTest {
         val info = parseXtreamSeriesInfo(json)
         assertEquals(listOf(IptvSeason("1", "Season 1", 6)), info.seasons)
         assertEquals(
-            mapOf("1" to listOf(IptvEpisode("917338", 1, "Slow Horses S01E01", "1", "m3u8"))),
+            mapOf("1" to listOf(IptvEpisode("917338", 1, "Slow Horses S01E01", "1", "m3u8", durationSecs = 3231))),
             info.episodesBySeason,
         )
     }

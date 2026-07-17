@@ -13,6 +13,12 @@ interface IptvSource {
      * null so protocol impls and test fakes only opt in when they genuinely have the data.
      */
     suspend fun accountInfo(): IptvAccountInfo? = null
+
+    /**
+     * Movie-detail metadata (Xtream `get_vod_info`), or null when the protocol has no such endpoint
+     * (M3U) or the fetch fails. Default so fakes/impls opt in only when they have real data.
+     */
+    suspend fun vodInfo(vodId: String): IptvContentDetails? = null
     suspend fun liveCategories(): List<IptvCategory>
     suspend fun liveStreams(categoryId: String?): List<IptvChannel>
     fun liveStreamUrl(channel: IptvChannel): String

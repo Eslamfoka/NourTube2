@@ -83,12 +83,32 @@ data class IptvEpisode(
     val title: String,
     val seasonNumber: String,
     val containerExtension: String,
+    /** From the episode's nested `info.duration_secs`; 0 when the portal omits it. */
+    val durationSecs: Int = 0,
+    /** The episode still (`info.movie_image`); null when absent — UI falls back to the series cover. */
+    val imageUrl: String? = null,
+)
+
+/**
+ * The shared metadata shape of `get_series_info`'s root `info` object and `get_vod_info`'s `info`
+ * object (redesign T8): everything the Nova detail page's Directed By / Release Date / Genre / Plot
+ * / Cast rows and star rating need. All fields nullable — real portals omit any of them freely.
+ */
+data class IptvContentDetails(
+    val plot: String? = null,
+    val cast: String? = null,
+    val director: String? = null,
+    val genre: String? = null,
+    val releaseDate: String? = null,
+    val rating5: Float? = null,
 )
 
 /** The full `get_series_info` response: a series' seasons and its episodes grouped by season number. */
 data class IptvSeriesInfo(
     val seasons: List<IptvSeason>,
     val episodesBySeason: Map<String, List<IptvEpisode>>,
+    /** The root `info` metadata block, or null when the portal sends none. */
+    val details: IptvContentDetails? = null,
 )
 
 /**
@@ -243,6 +263,8 @@ fun parseXtreamSeriesInfo(json: String): IptvSeriesInfo {
     val root = json.parseJsonObjectOrNull()
         ?: return IptvSeriesInfo(emptyList(), emptyMap())
 
+    val details = (root["info"] as? JsonObject)?.toContentDetails()
+
     val seasons = (root["seasons"] as? JsonArray)?.mapNotNull { element ->
         val obj = element as? JsonObject ?: return@mapNotNull null
         val seasonNumber = obj["season_number"].str()
@@ -261,18 +283,55 @@ fun parseXtreamSeriesInfo(json: String): IptvSeriesInfo {
             val id = obj["id"].str()
             if (id.isBlank()) return@mapNotNull null
             val episodeNum = obj["episode_num"].str().toIntOrNull() ?: 0
+            val episodeInfo = obj["info"] as? JsonObject
             IptvEpisode(
                 id = id,
                 episodeNum = episodeNum,
                 title = obj["title"].str().ifBlank { "Episode $episodeNum" },
                 seasonNumber = seasonKey.ifBlank { obj["season"].str() },
                 containerExtension = obj["container_extension"].str().ifBlank { "mp4" },
+                durationSecs = episodeInfo?.get("duration_secs").str().toIntOrNull() ?: 0,
+                imageUrl = episodeInfo?.get("movie_image").str().takeIf { it.isNotBlank() },
             )
         }
         seasonKey to episodes
     }?.toMap() ?: emptyMap()
 
-    return IptvSeriesInfo(seasons = seasons, episodesBySeason = episodesBySeason)
+    return IptvSeriesInfo(seasons = seasons, episodesBySeason = episodesBySeason, details = details)
+}
+
+/**
+ * Parses a `get_vod_info` response's `info` object (movie detail metadata), or null when absent.
+ * CAVEAT vs every other parser here: get_vod_info's exact shape was NOT captured from this
+ * project's real portal (the list endpoints were) — hence the extra-defensive all-nullable shape
+ * and the dual releaseDate/releasedate key read seen across Xtream panel implementations.
+ */
+fun parseXtreamVodInfo(json: String): IptvContentDetails? {
+    val root = json.parseJsonObjectOrNull() ?: return null
+    val info = root["info"] as? JsonObject ?: return null
+    return info.toContentDetails()
+}
+
+private fun JsonObject.toContentDetails(): IptvContentDetails = IptvContentDetails(
+    plot = this["plot"].str().takeIf { it.isNotBlank() },
+    cast = this["cast"].str().takeIf { it.isNotBlank() },
+    director = this["director"].str().takeIf { it.isNotBlank() },
+    genre = this["genre"].str().takeIf { it.isNotBlank() },
+    releaseDate = (this["releaseDate"].str().ifBlank { this["releasedate"].str() }).takeIf { it.isNotBlank() },
+    rating5 = this["rating_5based"].str().toFloatOrNull(),
+)
+
+/** "48m" / "1h 30m" / "2h" episode-duration chip; "" for unknown/nonpositive. */
+fun formatDurationShort(durationSecs: Int): String {
+    if (durationSecs <= 0) return ""
+    val totalMinutes = durationSecs / 60
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return when {
+        hours == 0 -> "${minutes}m"
+        minutes == 0 -> "${hours}h"
+        else -> "${hours}h ${minutes}m"
+    }
 }
 
 /**
@@ -380,6 +439,7 @@ fun xtreamApiUrl(
     categoryId: String? = null,
     seriesId: String? = null,
     streamId: String? = null,
+    vodId: String? = null,
 ): String {
     val base = "${credentials.serverUrl}/player_api.php" +
         "?username=${credentials.username.urlEncoded()}&password=${credentials.password.urlEncoded()}"
@@ -389,6 +449,7 @@ fun xtreamApiUrl(
         if (categoryId != null) append("&category_id=${categoryId.urlEncoded()}")
         if (seriesId != null) append("&series_id=${seriesId.urlEncoded()}")
         if (streamId != null) append("&stream_id=${streamId.urlEncoded()}")
+        if (vodId != null) append("&vod_id=${vodId.urlEncoded()}")
     }
 }
 

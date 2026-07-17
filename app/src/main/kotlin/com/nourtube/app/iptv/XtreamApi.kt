@@ -69,6 +69,15 @@ class XtreamApi @Inject constructor() {
     }
 
     /**
+     * Movie-detail metadata (`get_vod_info`). Null on any fetch/parse failure — the detail UI shows
+     * N/A rows rather than erroring, since this endpoint's shape is the least-verified one here.
+     */
+    suspend fun getVodInfo(credentials: IptvCredentials, vodId: String): IptvContentDetails? {
+        val body = get(xtreamApiUrl(credentials, action = "get_vod_info", vodId = vodId)) ?: return null
+        return parseXtreamVodInfo(body)
+    }
+
+    /**
      * Short EPG (a few upcoming programs) for one live channel. Backend-only for now (P3, see
      * [IptvEpgProgram]'s KDoc) -- not called from the ViewModel/UI yet.
      */
