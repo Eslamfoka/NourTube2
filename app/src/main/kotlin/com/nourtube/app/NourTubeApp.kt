@@ -388,9 +388,13 @@ private fun NourTubeScaffold(
             }
             composable(ROUTE_IPTV) {
                 // Phase 1 Live TV tab: Xtream login → categories/channels → dedicated libVLC player.
+                // Phase 2 adds the Movies (VOD) tab alongside it (Series is a placeholder for now).
                 IptvScreen(
                     onPlayChannel = { streamId, title ->
                         navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
+                    },
+                    onPlayMovie = { id, ext, title ->
+                        navController.navigate(iptvPlayerRoute("movie", id, ext, title))
                     },
                 )
             }

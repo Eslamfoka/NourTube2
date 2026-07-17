@@ -29,13 +29,15 @@ class IptvViewModelTest {
         val loginResult: Boolean = true,
         val categories: List<IptvCategory> = emptyList(),
         val channels: Result<List<IptvChannel>> = Result.success(emptyList()),
+        val vodCats: List<IptvCategory> = emptyList(),
+        val movies: Result<List<IptvMovie>> = Result.success(emptyList()),
     ) : IptvSource {
         override suspend fun login() = loginResult
         override suspend fun liveCategories() = categories
         override suspend fun liveStreams(categoryId: String?) = channels.getOrThrow()
         override fun liveStreamUrl(channel: IptvChannel) = "http://x/live/u/p/${channel.streamId}.ts"
-        override suspend fun vodCategories(): List<IptvCategory> = emptyList()
-        override suspend fun vodStreams(categoryId: String?): List<IptvMovie> = emptyList()
+        override suspend fun vodCategories(): List<IptvCategory> = vodCats
+        override suspend fun vodStreams(categoryId: String?): List<IptvMovie> = movies.getOrThrow()
         override suspend fun seriesCategories(): List<IptvCategory> = emptyList()
         override suspend fun seriesList(categoryId: String?): List<IptvSeries> = emptyList()
         override suspend fun seriesInfo(seriesId: String) = IptvSeriesInfo(emptyList(), emptyMap())
@@ -159,5 +161,116 @@ class IptvViewModelTest {
         assertNull(vm.credentials.value)
         assertTrue(vm.categories.value.isEmpty())
         assertNull(vm.selectedCategoryId.value)
+    }
+
+    @Test
+    fun `selecting the Movies tab lazily loads vod categories then movies`() = runTest {
+        val source = FakeSource(
+            vodCats = listOf(IptvCategory("1", "Action")),
+            movies = Result.success(listOf(IptvMovie("50", "The Odyssey", null, "1", "mp4"))),
+        )
+        val vm = IptvViewModel(FakeFactory(source), FakeStore(IptvCredentials("http://h", "u", "p")))
+        assertEquals(IptvTab.Live, vm.selectedTab.value)
+        assertTrue(vm.vodCategories.value.isEmpty())
+
+        vm.selectTab(IptvTab.Movies)
+
+        assertEquals(IptvTab.Movies, vm.selectedTab.value)
+        assertEquals(listOf(IptvCategory("1", "Action")), vm.vodCategories.value)
+        assertEquals("1", vm.selectedVodCategoryId.value)
+        assertEquals(
+            MovieGridState.Content(listOf(IptvMovie("50", "The Odyssey", null, "1", "mp4"))),
+            vm.movieState.value,
+        )
+    }
+
+    @Test
+    fun `empty movie list produces Empty state`() = runTest {
+        val source = FakeSource(vodCats = listOf(IptvCategory("1", "Action")), movies = Result.success(emptyList()))
+        val vm = IptvViewModel(FakeFactory(source), FakeStore(IptvCredentials("http://h", "u", "p")))
+        vm.selectTab(IptvTab.Movies)
+        assertEquals(MovieGridState.Empty, vm.movieState.value)
+    }
+
+    @Test
+    fun `movie load failure produces an Error state, retry re-fetches`() = runTest {
+        var attempt = 0
+        val source = object : IptvSource {
+            override suspend fun login() = true
+            override suspend fun liveCategories() = emptyList<IptvCategory>()
+            override suspend fun liveStreams(categoryId: String?) = emptyList<IptvChannel>()
+            override fun liveStreamUrl(channel: IptvChannel) = ""
+            override suspend fun vodCategories() = listOf(IptvCategory("1", "Action"))
+            override suspend fun vodStreams(categoryId: String?): List<IptvMovie> {
+                attempt++
+                if (attempt == 1) throw RuntimeException("boom")
+                return listOf(IptvMovie("50", "The Odyssey", null, "1", "mp4"))
+            }
+            override suspend fun seriesCategories(): List<IptvCategory> = emptyList()
+            override suspend fun seriesList(categoryId: String?): List<IptvSeries> = emptyList()
+            override suspend fun seriesInfo(seriesId: String) = IptvSeriesInfo(emptyList(), emptyMap())
+            override fun movieUrl(movie: IptvMovie) = ""
+            override fun episodeUrl(episode: IptvEpisode) = ""
+        }
+        val vm = IptvViewModel(FakeFactory(source), FakeStore(IptvCredentials("http://h", "u", "p")))
+        vm.selectTab(IptvTab.Movies)
+        assertTrue(vm.movieState.value is MovieGridState.Error)
+
+        vm.retryMovies()
+        assertEquals(
+            MovieGridState.Content(listOf(IptvMovie("50", "The Odyssey", null, "1", "mp4"))),
+            vm.movieState.value,
+        )
+    }
+
+    @Test
+    fun `selecting a different vod category loads that category's movies`() = runTest {
+        val source = object : IptvSource {
+            override suspend fun login() = true
+            override suspend fun liveCategories() = emptyList<IptvCategory>()
+            override suspend fun liveStreams(categoryId: String?) = emptyList<IptvChannel>()
+            override fun liveStreamUrl(channel: IptvChannel) = ""
+            override suspend fun vodCategories() = listOf(IptvCategory("1", "Action"), IptvCategory("2", "Comedy"))
+            override suspend fun vodStreams(categoryId: String?): List<IptvMovie> = when (categoryId) {
+                "1" -> listOf(IptvMovie("50", "The Odyssey", null, "1", "mp4"))
+                "2" -> listOf(IptvMovie("60", "Airplane", null, "2", "mp4"))
+                else -> emptyList()
+            }
+            override suspend fun seriesCategories(): List<IptvCategory> = emptyList()
+            override suspend fun seriesList(categoryId: String?): List<IptvSeries> = emptyList()
+            override suspend fun seriesInfo(seriesId: String) = IptvSeriesInfo(emptyList(), emptyMap())
+            override fun movieUrl(movie: IptvMovie) = ""
+            override fun episodeUrl(episode: IptvEpisode) = ""
+        }
+        val vm = IptvViewModel(FakeFactory(source), FakeStore(IptvCredentials("http://h", "u", "p")))
+        vm.selectTab(IptvTab.Movies)
+        assertEquals(
+            MovieGridState.Content(listOf(IptvMovie("50", "The Odyssey", null, "1", "mp4"))),
+            vm.movieState.value,
+        )
+
+        vm.selectVodCategory("2")
+        assertEquals(
+            MovieGridState.Content(listOf(IptvMovie("60", "Airplane", null, "2", "mp4"))),
+            vm.movieState.value,
+        )
+    }
+
+    @Test
+    fun `logout resets the vod tab and category state`() = runTest {
+        val source = FakeSource(
+            vodCats = listOf(IptvCategory("1", "Action")),
+            movies = Result.success(listOf(IptvMovie("50", "The Odyssey", null, "1", "mp4"))),
+        )
+        val vm = IptvViewModel(FakeFactory(source), FakeStore(IptvCredentials("http://h", "u", "p")))
+        vm.selectTab(IptvTab.Movies)
+        assertEquals(IptvTab.Movies, vm.selectedTab.value)
+
+        vm.logout()
+
+        assertEquals(IptvTab.Live, vm.selectedTab.value)
+        assertTrue(vm.vodCategories.value.isEmpty())
+        assertNull(vm.selectedVodCategoryId.value)
+        assertEquals(MovieGridState.Loading, vm.movieState.value)
     }
 }

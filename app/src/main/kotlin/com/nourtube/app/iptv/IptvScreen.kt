@@ -1,11 +1,14 @@
 package com.nourtube.app.iptv
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,12 +16,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,22 +37,65 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 
 @Composable
-fun IptvScreen(onPlayChannel: (streamId: String, title: String) -> Unit) {
+fun IptvScreen(
+    onPlayChannel: (streamId: String, title: String) -> Unit,
+    onPlayMovie: (id: String, ext: String, title: String) -> Unit,
+) {
     val vm: IptvViewModel = hiltViewModel()
     val credentials by vm.credentials.collectAsStateWithLifecycle()
 
     if (credentials == null) {
         IptvLoginForm(vm)
     } else {
-        IptvChannelBrowser(vm, onPlayChannel)
+        IptvLoggedInBrowser(vm, onPlayChannel, onPlayMovie)
+    }
+}
+
+@Composable
+private fun IptvLoggedInBrowser(
+    vm: IptvViewModel,
+    onPlayChannel: (streamId: String, title: String) -> Unit,
+    onPlayMovie: (id: String, ext: String, title: String) -> Unit,
+) {
+    val selectedTab by vm.selectedTab.collectAsStateWithLifecycle()
+
+    Column(Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = selectedTab.ordinal) {
+            Tab(
+                selected = selectedTab == IptvTab.Live,
+                onClick = { vm.selectTab(IptvTab.Live) },
+                text = { Text("Live") },
+            )
+            Tab(
+                selected = selectedTab == IptvTab.Movies,
+                onClick = { vm.selectTab(IptvTab.Movies) },
+                text = { Text("Movies") },
+            )
+            Tab(
+                selected = selectedTab == IptvTab.Series,
+                onClick = { vm.selectTab(IptvTab.Series) },
+                text = { Text("Series") },
+            )
+        }
+        when (selectedTab) {
+            IptvTab.Live -> IptvChannelBrowser(vm, onPlayChannel)
+            IptvTab.Movies -> IptvMovieBrowser(vm, onPlayMovie)
+            IptvTab.Series -> Box(Modifier.fillMaxSize()) {
+                Text("Series browsing — coming soon", Modifier.align(Alignment.Center))
+            }
+        }
     }
 }
 
@@ -154,5 +206,78 @@ private fun ChannelRow(channel: IptvChannel, onClick: () -> Unit) {
         )
         Spacer(Modifier.size(12.dp))
         Text(channel.name)
+    }
+}
+
+@Composable
+private fun IptvMovieBrowser(
+    vm: IptvViewModel,
+    onPlayMovie: (id: String, ext: String, title: String) -> Unit,
+) {
+    val categories by vm.vodCategories.collectAsStateWithLifecycle()
+    val selectedCategoryId by vm.selectedVodCategoryId.collectAsStateWithLifecycle()
+    val movieState by vm.movieState.collectAsStateWithLifecycle()
+
+    Column(Modifier.fillMaxSize()) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(categories, key = { it.id }) { category ->
+                FilterChip(
+                    selected = category.id == selectedCategoryId,
+                    onClick = { vm.selectVodCategory(category.id) },
+                    label = { Text(category.name) },
+                )
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            when (val state = movieState) {
+                MovieGridState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                MovieGridState.Empty -> Text("No movies here.", Modifier.align(Alignment.Center))
+                is MovieGridState.Error -> Column(Modifier.align(Alignment.Center)) {
+                    Text(state.message)
+                    TextButton(onClick = vm::retryMovies) { Text("Retry") }
+                }
+                is MovieGridState.Content -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.movies, key = { it.streamId }) { movie ->
+                        MovieCard(movie) { onPlayMovie(movie.streamId, movie.containerExtension, movie.name) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MovieCard(movie: IptvMovie, onClick: () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.DarkGray),
+        ) {
+            AsyncImage(
+                model = movie.iconUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            movie.name,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+        )
     }
 }

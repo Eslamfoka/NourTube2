@@ -20,11 +20,25 @@ sealed interface IptvListState {
     data class Error(val message: String) : IptvListState
 }
 
+/** The movie-grid UI state for the currently selected VOD category. Mirrors [IptvListState]. */
+sealed interface MovieGridState {
+    data object Loading : MovieGridState
+    data class Content(val movies: List<IptvMovie>) : MovieGridState
+    data object Empty : MovieGridState
+    data class Error(val message: String) : MovieGridState
+}
+
+/** The IPTV tab's top-level switcher: Live TV, Movies (VOD), or Series. */
+enum class IptvTab { Live, Movies, Series }
+
 /**
  * Backs the Live TV tab (Phase 1). Owns the Xtream login flow, the persisted [IptvCredentials], and
  * the live category/channel listings. A selected channel is played by navigating to the dedicated
  * libVLC player route (the UI passes the channel's streamId + name); this ViewModel no longer routes
  * playback through the ExoPlayer path.
+ *
+ * Phase 2 adds the Movies (VOD) tab: [vodCategories]/[selectedVodCategoryId]/[movieState] mirror the
+ * live category/channel flow above, lazily loaded the first time the Movies tab becomes active.
  */
 @HiltViewModel
 class IptvViewModel @Inject constructor(
@@ -51,6 +65,20 @@ class IptvViewModel @Inject constructor(
     val channelState: StateFlow<IptvListState> = _channelState.asStateFlow()
 
     private var channelLoadJob: Job? = null
+
+    private val _selectedTab = MutableStateFlow(IptvTab.Live)
+    val selectedTab: StateFlow<IptvTab> = _selectedTab.asStateFlow()
+
+    private val _vodCategories = MutableStateFlow<List<IptvCategory>>(emptyList())
+    val vodCategories: StateFlow<List<IptvCategory>> = _vodCategories.asStateFlow()
+
+    private val _selectedVodCategoryId = MutableStateFlow<String?>(null)
+    val selectedVodCategoryId: StateFlow<String?> = _selectedVodCategoryId.asStateFlow()
+
+    private val _movieState = MutableStateFlow<MovieGridState>(MovieGridState.Loading)
+    val movieState: StateFlow<MovieGridState> = _movieState.asStateFlow()
+
+    private var movieLoadJob: Job? = null
 
     init {
         // Load categories once whenever we become logged in (launch with saved creds, or right after
@@ -84,11 +112,25 @@ class IptvViewModel @Inject constructor(
     fun logout() {
         viewModelScope.launch {
             channelLoadJob?.cancel()
+            movieLoadJob?.cancel()
             credentialStore.clear()
             _categories.value = emptyList()
             _channelState.value = IptvListState.Loading
             _selectedCategoryId.value = null
             _loginError.value = null
+            _selectedTab.value = IptvTab.Live
+            _vodCategories.value = emptyList()
+            _movieState.value = MovieGridState.Loading
+            _selectedVodCategoryId.value = null
+        }
+    }
+
+    /** Switch the active sub-tab; lazily kicks off the VOD category/movie load the first time Movies is selected. */
+    fun selectTab(tab: IptvTab) {
+        _selectedTab.value = tab
+        if (tab == IptvTab.Movies && _vodCategories.value.isEmpty()) {
+            val creds = credentials.value ?: return
+            loadVodCategories(creds)
         }
     }
 
@@ -121,6 +163,38 @@ class IptvViewModel @Inject constructor(
             val cats = runCatching { sourceFactory.create(creds).liveCategories() }.getOrDefault(emptyList())
             _categories.value = cats
             selectCategory(cats.firstOrNull()?.id) // null → all channels if the portal has no categories
+        }
+    }
+
+    /** Load the movies for [categoryId] (null = all VOD streams). */
+    fun selectVodCategory(categoryId: String?) {
+        _selectedVodCategoryId.value = categoryId
+        val creds = credentials.value ?: return
+        loadMovies(creds, categoryId)
+    }
+
+    /** Re-run the current VOD category's movie load (from the Error state's retry affordance). */
+    fun retryMovies() {
+        val creds = credentials.value ?: return
+        loadMovies(creds, _selectedVodCategoryId.value)
+    }
+
+    private fun loadMovies(creds: IptvCredentials, categoryId: String?) {
+        movieLoadJob?.cancel()
+        movieLoadJob = viewModelScope.launch {
+            _movieState.value = MovieGridState.Loading
+            _movieState.value = runCatching { sourceFactory.create(creds).vodStreams(categoryId) }.fold(
+                onSuccess = { if (it.isEmpty()) MovieGridState.Empty else MovieGridState.Content(it) },
+                onFailure = { MovieGridState.Error("Couldn't load movies. Tap to retry.") },
+            )
+        }
+    }
+
+    private fun loadVodCategories(creds: IptvCredentials) {
+        viewModelScope.launch {
+            val cats = runCatching { sourceFactory.create(creds).vodCategories() }.getOrDefault(emptyList())
+            _vodCategories.value = cats
+            selectVodCategory(cats.firstOrNull()?.id) // null → all movies if the portal has no categories
         }
     }
 }
