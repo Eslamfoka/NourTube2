@@ -36,6 +36,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -93,7 +94,7 @@ private fun IptvLoggedInBrowser(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Live TV", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+            Text("Live TV", style = MaterialTheme.typography.titleLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ParentalLockButton(vm)
                 TextButton(onClick = vm::logout) { Text("Log out") }
@@ -226,7 +227,7 @@ private fun IptvLoginForm(vm: IptvViewModel) {
         modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Live TV", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
+        Text("Live TV", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
             value = server, onValueChange = { server = it },
@@ -255,7 +256,7 @@ private fun IptvLoginForm(vm: IptvViewModel) {
         }
         loginError?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+            Text(it, color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -373,11 +374,22 @@ private fun ChannelRow(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = channel.iconUrl,
-            contentDescription = null,
-            modifier = Modifier.size(40.dp),
-        )
+        // Rounded thumbnail + placeholder background, matching MovieCard/SeriesCard's convention
+        // below -- a broken/missing channel logo (common on real portals) shows a plain tinted
+        // square instead of empty space, same as the grid cards already do for posters.
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            AsyncImage(
+                model = channel.iconUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Spacer(Modifier.size(12.dp))
         Text(channel.name, modifier = Modifier.weight(1f))
         if (channel.tvArchive && channel.tvArchiveDurationDays > 0) {
@@ -404,7 +416,7 @@ private fun ChannelRow(
             Icon(
                 imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
                 contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                tint = if (isFavorite) Color(0xFFFFC107) else Color.Gray,
+                tint = if (isFavorite) Color(0xFFFFC107) else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -524,7 +536,7 @@ private fun SeriesCard(series: IptvSeries, onClick: () -> Unit) {
             series.name,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall,
         )
     }
 }
@@ -551,7 +563,7 @@ private fun MovieCard(movie: IptvMovie, onClick: () -> Unit) {
             movie.name,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall,
         )
     }
 }
