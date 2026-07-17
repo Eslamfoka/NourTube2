@@ -250,9 +250,21 @@ Resume cron `db4171a2` set for ~03:53 (5h). Build check: `./gradlew.bat testDebu
   VpnServerConfig("…","manual") and connected through the real ics-openvpn engine. Works with any valid
   OpenVPN config (exported from a working app, or a free provider like VPN Gate), independent of the
   gated API. Also made VpnServerApi follow redirects + send a Dart-like UA (best-effort; the gate still
-  returns "endpoint"). Engine connect still via ics-openvpn's LaunchVPN (handles the consent dialog);
-  device-verify. If a valid imported config still won't connect on-device, next step is switching the
-  start flow to VPNLaunchHelper.startOpenVpn (openvpn_flutter's exact path).
+  returns "endpoint").
+- **B6d — API confirmed uncrackable + adopt openvpn_flutter's start flow** — DONE (commit pending).
+  Exhausted the gated API: black-box probed /api/ and /public/api with every plausible header
+  (X-Api-Key, Authorization, App-Key, Api-Token, X-Requested-With=<correct package>, App-Version, …)
+  and query param (?key/?token/?package/?app_id) — the response never changes from the literal
+  "endpoint" (or a Cloudflare IE-challenge page without a UA). The DEX holds only stock libs (billing/
+  crashlytics); the request + its secret live in the Dart AOT (libapp.so), which isn't string-greppable.
+  Conclusion: the backend is deliberately gated and can't be reliably replicated — manual .ovpn import
+  is the definitive path. Separately, switched the connect flow to match the working app exactly:
+  IcsOpenVpnEngine now starts the tunnel via VPNLaunchHelper.startOpenVpn(profile, context) (the call
+  openvpn_flutter uses) instead of ics-openvpn's LaunchVPN activity, and the browser UI now obtains the
+  VpnService.prepare consent itself (a StartActivityForResult launcher) before connecting — all three
+  connect entry points (server tap, pasted config, file import) route through requestVpnConnect. This
+  is less dependent on merged-AAR resources than LaunchVPN and mirrors the reference app's mechanism.
+  Still device-unverified (no emulator), but it's now the same start path as the app that works.
 
 ### Definitive-spec run summary (baseline 5e7c7a71f)
 Commits this run:

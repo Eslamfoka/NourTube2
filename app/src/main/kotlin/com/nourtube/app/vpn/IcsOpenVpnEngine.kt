@@ -6,12 +6,12 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
 import dagger.hilt.android.qualifiers.ApplicationContext
-import de.blinkt.openvpn.LaunchVPN
 import de.blinkt.openvpn.core.ConfigParser
 import de.blinkt.openvpn.core.ConnectionStatus
 import de.blinkt.openvpn.core.IOpenVPNServiceInternal
 import de.blinkt.openvpn.core.OpenVPNService
 import de.blinkt.openvpn.core.ProfileManager
+import de.blinkt.openvpn.core.VPNLaunchHelper
 import de.blinkt.openvpn.core.VpnStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,8 +24,11 @@ import javax.inject.Singleton
  * The real OpenVPN engine (B6), backed by the bundled ics-openvpn library (`de.blinkt.openvpn`).
  *
  * - **connect**: parses the server's `.ovpn` config into a [de.blinkt.openvpn.VpnProfile], registers
- *   it in [ProfileManager], then launches ics-openvpn's [LaunchVPN] activity — which handles the
- *   system VpnService-consent dialog and starts `OpenVPNService`.
+ *   it in [ProfileManager], then starts the tunnel via [VPNLaunchHelper.startOpenVpn] (the same call
+ *   `openvpn_flutter` — and therefore the working reference app — uses). The system VpnService-consent
+ *   dialog is handled by the caller *before* connect (see the browser VPN UI), since startOpenVpn
+ *   assumes consent is already granted; this avoids depending on ics-openvpn's LaunchVPN activity and
+ *   its merged resources.
  * - **disconnect**: binds `OpenVPNService` and calls `stopVPN` over its AIDL interface.
  * - **state**: registers as a [VpnStatus.StateListener] and maps ics-openvpn's [ConnectionStatus]
  *   levels into [VpnConnectionState], exposed via [connectionState] (which [VpnManager] mirrors).
@@ -62,12 +65,8 @@ class IcsOpenVpnEngine @Inject constructor(
             profileManager.saveProfileList(context)
 
             _connectionState.value = VpnConnectionState.Connecting
-            val intent = Intent(context, LaunchVPN::class.java).apply {
-                action = Intent.ACTION_MAIN
-                putExtra(LaunchVPN.EXTRA_KEY, profile.uuidString)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
+            // Consent is obtained by the UI before this is called (openvpn_flutter's flow).
+            VPNLaunchHelper.startOpenVpn(profile, context)
         } catch (e: Exception) {
             // A bad/unsupported .ovpn config, etc. -- surface as a failed connection.
             _connectionState.value = VpnConnectionState.Failed

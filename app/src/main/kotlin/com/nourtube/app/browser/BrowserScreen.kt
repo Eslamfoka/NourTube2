@@ -3,6 +3,7 @@ package com.nourtube.app.browser
 import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
+import android.net.VpnService
 import android.widget.Toast
 import android.webkit.CookieManager
 import androidx.activity.compose.BackHandler
@@ -192,7 +193,26 @@ fun BrowserScreen(
         val projectionManager = context.getSystemService(MediaProjectionManager::class.java)
         screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
     }
-    // B6: import a working .ovpn file and connect through it. The reference app's server API is a
+    // B6: VpnService consent + connect. openvpn_flutter (the working reference app) obtains the
+    // system VPN-consent dialog itself, then starts the tunnel via VPNLaunchHelper -- NourTube mirrors
+    // that here: VpnService.prepare returns a consent Intent the first time (null once granted); only
+    // after consent do we hand the config to the engine.
+    var pendingVpnConfig by remember { mutableStateOf<VpnServerConfig?>(null) }
+    val vpnConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            pendingVpnConfig?.let { viewModel.connectVpn(it) }
+        } else {
+            Toast.makeText(context, "VPN permission denied", Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun requestVpnConnect(config: VpnServerConfig) {
+        pendingVpnConfig = config
+        val consentIntent = VpnService.prepare(context)
+        if (consentIntent != null) vpnConsentLauncher.launch(consentIntent) else viewModel.connectVpn(config)
+    }
+    // Import a working .ovpn file and connect through it. The reference app's server API is a
     // gated/obfuscated backend that can't be cleanly replicated, so importing a real config is the
     // reliable path -- the engine (ics-openvpn) connects with any valid OpenVPN config.
     val importVpnConfigLauncher = rememberLauncherForActivityResult(
@@ -203,7 +223,7 @@ fun BrowserScreen(
                 context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             }.getOrNull()
             if (!config.isNullOrBlank()) {
-                viewModel.connectVpn(VpnServerConfig("Imported config", config, "manual"))
+                requestVpnConnect(VpnServerConfig("Imported config", config, "manual"))
             } else {
                 Toast.makeText(context, "Couldn't read that .ovpn file", Toast.LENGTH_LONG).show()
             }
@@ -387,11 +407,11 @@ fun BrowserScreen(
             isLoading = isLoadingVpnServers,
             isEngineAvailable = viewModel.isVpnEngineAvailable,
             onLoad = { viewModel.loadVpnServers() },
-            onConnect = { viewModel.connectVpn(it) },
+            onConnect = { requestVpnConnect(it) },
             onDisconnect = { viewModel.disconnectVpn() },
             onImportConfigFile = { importVpnConfigLauncher.launch("*/*") },
             onConnectPastedConfig = { config ->
-                viewModel.connectVpn(VpnServerConfig("Pasted config", config, "manual"))
+                requestVpnConnect(VpnServerConfig("Pasted config", config, "manual"))
             },
             onDismiss = { showVpnSheet = false },
         )
