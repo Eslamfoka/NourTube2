@@ -17,6 +17,17 @@ android {
         versionName = "0.2.0"
     }
     buildFeatures { compose = true }
+    // Split the APK per ABI so each install carries only one architecture's native libraries
+    // (the OpenVPN engine alone is ~34 MB across all 4 ABIs). arm64-v8a is the build for modern
+    // phones; no universal APK, so the fat combined APK is no longer produced.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = false
+        }
+    }
     buildTypes {
         release { isMinifyEnabled = false }
     }
