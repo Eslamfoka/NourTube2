@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -35,6 +36,9 @@ import org.videolan.libvlc.util.VLCVideoLayout
 
 /** UI-side playback status for the overlays (buffering spinner / error + retry). */
 private enum class VlcStatus { Buffering, Playing, Error }
+
+/** How long to wait for a channel to start before showing the error/retry overlay (stall watchdog). */
+private const val STALL_TIMEOUT_MS = 15_000L
 
 /**
  * Dedicated libVLC player for an IPTV channel. A [LibVLC] + [MediaPlayer] are created for the lifetime
@@ -54,6 +58,10 @@ fun IptvPlayerScreen(onBack: () -> Unit) {
     val videoLayout = remember { VLCVideoLayout(context) }
 
     var status by remember { mutableStateOf(VlcStatus.Buffering) }
+    // True once the stream has actually started playing at least once. Live streams emit repeated
+    // Buffering events mid-playback; without this flag every transient rebuffer would slam the
+    // full-screen spinner back over already-playing video (the "loading circle on top of the match").
+    var hasStarted by remember { mutableStateOf(false) }
     // Bumped by Retry to force the play LaunchedEffect to re-run for the same URL.
     var playToken by remember { mutableStateOf(0) }
 
@@ -61,9 +69,14 @@ fun IptvPlayerScreen(onBack: () -> Unit) {
         mediaPlayer.attachViews(videoLayout, null, false, false)
         mediaPlayer.setEventListener { event ->
             when (event.type) {
+                MediaPlayer.Event.Playing -> {
+                    hasStarted = true
+                    status = VlcStatus.Playing
+                }
                 MediaPlayer.Event.Buffering ->
-                    if (event.buffering < 100f) status = VlcStatus.Buffering
-                MediaPlayer.Event.Playing -> status = VlcStatus.Playing
+                    // Only cover the screen with the loading spinner during the INITIAL buffer.
+                    // Once playback has started, a mid-stream rebuffer must not hide the video.
+                    if (!hasStarted && event.buffering < 100f) status = VlcStatus.Buffering
                 MediaPlayer.Event.EncounteredError -> status = VlcStatus.Error
                 MediaPlayer.Event.EndReached -> status = VlcStatus.Error // a live stream ending = failed
             }
@@ -79,6 +92,7 @@ fun IptvPlayerScreen(onBack: () -> Unit) {
 
     LaunchedEffect(streamUrl, playToken) {
         val url = streamUrl ?: return@LaunchedEffect
+        hasStarted = false
         status = VlcStatus.Buffering
         val media = Media(libVLC, Uri.parse(url)).apply {
             setHWDecoderEnabled(true, false)
@@ -89,6 +103,11 @@ fun IptvPlayerScreen(onBack: () -> Unit) {
         mediaPlayer.media = media
         media.release()
         mediaPlayer.play()
+        // Stall watchdog: a dead/offline channel can buffer forever without ever emitting an error,
+        // leaving an endless spinner on a black screen. If playback hasn't started within the timeout,
+        // surface the error + Retry overlay instead.
+        delay(STALL_TIMEOUT_MS)
+        if (!hasStarted) status = VlcStatus.Error
     }
 
     Box(Modifier.fillMaxSize()) {
