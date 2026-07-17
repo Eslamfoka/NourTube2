@@ -93,7 +93,7 @@ private const val ROUTE_SUBSCRIPTIONS = "subscriptions"
 private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_IPTV = "iptv"
-private const val ROUTE_IPTV_PLAYER = "iptvPlayer/{streamId}/{title}"
+private const val ROUTE_IPTV_PLAYER = "iptvPlayer/{kind}/{id}/{ext}/{title}"
 private const val ROUTE_SEARCH = "search"
 private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_DOWNLOADS = "downloads"
@@ -118,9 +118,9 @@ private fun channelRoute(channelId: String) = "channel/" + URLEncoder.encode(cha
 /** `playlistId` is a plain UUID string (see [com.nourtube.app.library.api.PlaylistsRepository.create]) -- no URL-encoding needed. */
 private fun playlistRoute(playlistId: String) = "playlist/$playlistId"
 
-/** `title` is URL-encoded (per the app's nav-arg convention); the player VM decodes it. `streamId` is path-safe. */
-private fun iptvPlayerRoute(streamId: String, title: String) =
-    "iptvPlayer/$streamId/" + URLEncoder.encode(title, "UTF-8")
+/** `kind` is live|movie|series, `id`/`ext` are path-safe, `title` is URL-encoded (VM reads it raw). */
+private fun iptvPlayerRoute(kind: String, id: String, ext: String, title: String) =
+    "iptvPlayer/$kind/$id/$ext/" + URLEncoder.encode(title, "UTF-8")
 
 @Composable
 fun NourTubeApp(
@@ -390,14 +390,16 @@ private fun NourTubeScaffold(
                 // Phase 1 Live TV tab: Xtream login → categories/channels → dedicated libVLC player.
                 IptvScreen(
                     onPlayChannel = { streamId, title ->
-                        navController.navigate(iptvPlayerRoute(streamId, title))
+                        navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
                     },
                 )
             }
             composable(
                 route = ROUTE_IPTV_PLAYER,
                 arguments = listOf(
-                    navArgument("streamId") { type = NavType.StringType },
+                    navArgument("kind") { type = NavType.StringType },
+                    navArgument("id") { type = NavType.StringType },
+                    navArgument("ext") { type = NavType.StringType },
                     navArgument("title") { type = NavType.StringType },
                 ),
             ) {
