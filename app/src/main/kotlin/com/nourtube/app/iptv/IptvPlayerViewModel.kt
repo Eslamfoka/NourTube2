@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import java.net.URLDecoder
 import javax.inject.Inject
 
 /**
@@ -25,8 +24,10 @@ class IptvPlayerViewModel @Inject constructor(
 
     private val streamId: String = checkNotNull(savedStateHandle["streamId"]) { "streamId nav arg missing" }
 
-    /** The channel display name (nav arg is URL-encoded; decode it once here). */
-    val title: String = URLDecoder.decode(savedStateHandle["title"] ?: "", "UTF-8")
+    // AndroidX Navigation already URI-decodes route args before they reach SavedStateHandle
+    // (see ChannelViewModel), so decoding again would corrupt a title with a literal '+' and
+    // throw on a literal '%'. Read it as-is.
+    val title: String = savedStateHandle["title"] ?: ""
 
     /** The playable `.ts` URL, or null until (or unless) credentials are available. */
     val streamUrl: StateFlow<String?> = credentialStore.credentials

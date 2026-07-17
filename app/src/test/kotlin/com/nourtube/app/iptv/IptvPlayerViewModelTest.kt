@@ -29,14 +29,23 @@ class IptvPlayerViewModelTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun `rebuilds the ts url from persisted creds and decodes the title`() = runTest {
+    fun `rebuilds the ts url from persisted creds and reads the already-decoded title as-is`() = runTest {
         val store = FakeStore(IptvCredentials("http://host:8080", "user", "pass"))
-        val handle = SavedStateHandle(mapOf("streamId" to "42", "title" to "CNN+HD"))
+        val handle = SavedStateHandle(mapOf("streamId" to "42", "title" to "CNN HD"))
         val vm = IptvPlayerViewModel(store, handle)
 
         assertEquals("CNN HD", vm.title)
         vm.streamUrl.test {
             assertEquals("http://host:8080/live/user/pass/42.ts", awaitItem())
         }
+    }
+
+    @Test
+    fun `does not double-decode a title containing a literal plus`() = runTest {
+        val store = FakeStore(IptvCredentials("http://host:8080", "user", "pass"))
+        val handle = SavedStateHandle(mapOf("streamId" to "42", "title" to "Fox+ Movies"))
+        val vm = IptvPlayerViewModel(store, handle)
+
+        assertEquals("Fox+ Movies", vm.title)
     }
 }
