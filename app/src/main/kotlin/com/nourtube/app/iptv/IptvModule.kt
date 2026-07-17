@@ -15,4 +15,7 @@ abstract class IptvModule {
 
     @Binds
     abstract fun bindIptvCredentialStore(impl: DataStoreIptvCredentialStore): IptvCredentialStore
+
+    @Binds
+    abstract fun bindIptvFavoritesStore(impl: DataStoreIptvFavoritesStore): IptvFavoritesStore
 }

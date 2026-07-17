@@ -5,7 +5,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /**
  * IPTV data models + pure Xtream Codes helpers (Part D). Everything here is dependency-free (no
@@ -248,6 +251,25 @@ fun xtreamMovieUrl(credentials: IptvCredentials, streamId: String, extension: St
 /** The playable URL for a series episode (Xtream `get_series_info`'s episode `id` + `container_extension`). */
 fun xtreamSeriesEpisodeUrl(credentials: IptvCredentials, episodeId: String, extension: String): String =
     "${credentials.serverUrl}/series/${credentials.username.urlEncoded()}/${credentials.password.urlEncoded()}/$episodeId.$extension"
+
+/**
+ * Serializes favorite [channels] to a JSON array string for persistence (see IptvFavoritesStore),
+ * using the SAME field names Xtream's `get_live_streams` uses so the round-trip reader is simply
+ * [parseXtreamLiveStreams] — no separate favorites parser to keep in sync.
+ */
+fun encodeFavoriteChannels(channels: List<IptvChannel>): String =
+    buildJsonArray {
+        channels.forEach { channel ->
+            add(
+                buildJsonObject {
+                    put("stream_id", channel.streamId)
+                    put("name", channel.name)
+                    channel.iconUrl?.let { put("stream_icon", it) }
+                    channel.categoryId?.let { put("category_id", it) }
+                },
+            )
+        }
+    }.toString()
 
 private fun String.urlEncoded(): String =
     java.net.URLEncoder.encode(this, "UTF-8").replace("+", "%20")

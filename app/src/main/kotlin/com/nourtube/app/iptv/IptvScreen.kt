@@ -22,9 +22,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -162,31 +167,67 @@ private fun IptvChannelBrowser(
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedCategoryId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val channelState by vm.channelState.collectAsStateWithLifecycle()
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
+    val showFavorites by vm.showFavorites.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
         LazyRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // A "★ Favorites" pseudo-category at the front, toggling the favorites-only view.
+            item {
+                FilterChip(
+                    selected = showFavorites,
+                    onClick = { vm.setShowFavorites(!showFavorites) },
+                    label = { Text("★ Favorites") },
+                )
+            }
             items(categories, key = { it.id }) { category ->
                 FilterChip(
-                    selected = category.id == selectedCategoryId,
-                    onClick = { vm.selectCategory(category.id) },
+                    selected = !showFavorites && category.id == selectedCategoryId,
+                    onClick = {
+                        vm.setShowFavorites(false)
+                        vm.selectCategory(category.id)
+                    },
                     label = { Text(category.name) },
                 )
             }
         }
         Box(Modifier.fillMaxSize()) {
-            when (val state = channelState) {
-                IptvListState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                IptvListState.Empty -> Text("No channels here.", Modifier.align(Alignment.Center))
-                is IptvListState.Error -> Column(Modifier.align(Alignment.Center)) {
-                    Text(state.message)
-                    TextButton(onClick = vm::retryChannels) { Text("Retry") }
+            if (showFavorites) {
+                if (favorites.isEmpty()) {
+                    Text("No favorites yet — tap the star on a channel.", Modifier.align(Alignment.Center))
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(favorites, key = { it.streamId }) { channel ->
+                            ChannelRow(
+                                channel = channel,
+                                isFavorite = channel.streamId in favoriteIds,
+                                onToggleFavorite = { vm.toggleFavorite(channel) },
+                                onClick = { onPlayChannel(channel.streamId, channel.name) },
+                            )
+                        }
+                    }
                 }
-                is IptvListState.Content -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(state.channels, key = { it.streamId }) { channel ->
-                        ChannelRow(channel) { onPlayChannel(channel.streamId, channel.name) }
+            } else {
+                when (val state = channelState) {
+                    IptvListState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    IptvListState.Empty -> Text("No channels here.", Modifier.align(Alignment.Center))
+                    is IptvListState.Error -> Column(Modifier.align(Alignment.Center)) {
+                        Text(state.message)
+                        TextButton(onClick = vm::retryChannels) { Text("Retry") }
+                    }
+                    is IptvListState.Content -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(state.channels, key = { it.streamId }) { channel ->
+                            ChannelRow(
+                                channel = channel,
+                                isFavorite = channel.streamId in favoriteIds,
+                                onToggleFavorite = { vm.toggleFavorite(channel) },
+                                onClick = { onPlayChannel(channel.streamId, channel.name) },
+                            )
+                        }
                     }
                 }
             }
@@ -195,7 +236,12 @@ private fun IptvChannelBrowser(
 }
 
 @Composable
-private fun ChannelRow(channel: IptvChannel, onClick: () -> Unit) {
+private fun ChannelRow(
+    channel: IptvChannel,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -206,7 +252,14 @@ private fun ChannelRow(channel: IptvChannel, onClick: () -> Unit) {
             modifier = Modifier.size(40.dp),
         )
         Spacer(Modifier.size(12.dp))
-        Text(channel.name)
+        Text(channel.name, modifier = Modifier.weight(1f))
+        IconButton(onClick = onToggleFavorite) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                tint = if (isFavorite) Color(0xFFFFC107) else Color.Gray,
+            )
+        }
     }
 }
 

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -52,10 +53,30 @@ enum class IptvTab { Live, Movies, Series }
 class IptvViewModel @Inject constructor(
     private val sourceFactory: IptvSourceFactory,
     private val credentialStore: IptvCredentialStore,
+    private val favoritesStore: IptvFavoritesStore = InMemoryIptvFavoritesStore(),
 ) : ViewModel() {
 
     val credentials: StateFlow<IptvCredentials?> =
         credentialStore.credentials.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The favorited live channels (persisted), shown across categories when [showFavorites] is on. */
+    val favorites: StateFlow<List<IptvChannel>> =
+        favoritesStore.favorites.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Favorite stream ids, for the star toggle state on each channel row. */
+    val favoriteIds: StateFlow<Set<String>> = favorites
+        .map { list -> list.map { it.streamId }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    private val _showFavorites = MutableStateFlow(false)
+    val showFavorites: StateFlow<Boolean> = _showFavorites.asStateFlow()
+
+    fun setShowFavorites(show: Boolean) { _showFavorites.value = show }
+
+    /** Add/remove [channel] from favorites (persisted). */
+    fun toggleFavorite(channel: IptvChannel) {
+        viewModelScope.launch { favoritesStore.toggle(channel) }
+    }
 
     private val _isLoggingIn = MutableStateFlow(false)
     val isLoggingIn: StateFlow<Boolean> = _isLoggingIn.asStateFlow()
@@ -145,6 +166,7 @@ class IptvViewModel @Inject constructor(
             _seriesCategories.value = emptyList()
             _seriesState.value = SeriesGridState.Loading
             _selectedSeriesCategoryId.value = null
+            _showFavorites.value = false
         }
     }
 
