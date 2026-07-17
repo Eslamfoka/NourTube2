@@ -176,6 +176,14 @@ Home ordering, mini-player speed, clip button, and VPN control.
   ScreenRecordService (MediaProjection) → captures the playing video incl. live streams → Movies/NourTube.
   No code change needed.
 
+## ✅ VPN CONFIRMED WORKING ON DEVICE (2026-07-17)
+Owner verified on a real device: the browser VPN connects and the country/server list populates just
+like the reference EGYPT VPN app. So on-device the server fetch DOES return the list (VpnServerApi's
+follow-redirects + Dart-like User-Agent is what the gate wants — the earlier curl black-box probes that
+only ever returned "endpoint" simply didn't match the app's real request). The native ics-openvpn
+engine + VPNLaunchHelper.startOpenVpn + VpnService.prepare consent flow all work end-to-end. Manual
+.ovpn import remains as a bonus fallback. B6 = DONE + verified.
+
 ## Definitive spec (2026-07-16 22:56, owner asleep — full autonomous run)
 Re-statement of the whole spec; most of Part A + B1–B4 were already delivered in the runs above.
 This section tracks the genuinely-new / re-reported items. Baseline at start: `5e7c7a71f`.
