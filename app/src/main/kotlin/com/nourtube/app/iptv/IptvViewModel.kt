@@ -3,6 +3,7 @@ package com.nourtube.app.iptv
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +50,8 @@ class IptvViewModel @Inject constructor(
     private val _channelState = MutableStateFlow<IptvListState>(IptvListState.Loading)
     val channelState: StateFlow<IptvListState> = _channelState.asStateFlow()
 
+    private var channelLoadJob: Job? = null
+
     init {
         // Load categories once whenever we become logged in (launch with saved creds, or right after
         // a successful login persists them). The collect is itself the subscriber that starts the
@@ -80,6 +83,7 @@ class IptvViewModel @Inject constructor(
 
     fun logout() {
         viewModelScope.launch {
+            channelLoadJob?.cancel()
             credentialStore.clear()
             _categories.value = emptyList()
             _channelState.value = IptvListState.Loading
@@ -102,7 +106,8 @@ class IptvViewModel @Inject constructor(
     }
 
     private fun loadChannels(creds: IptvCredentials, categoryId: String?) {
-        viewModelScope.launch {
+        channelLoadJob?.cancel()
+        channelLoadJob = viewModelScope.launch {
             _channelState.value = IptvListState.Loading
             _channelState.value = runCatching { sourceFactory.create(creds).liveStreams(categoryId) }.fold(
                 onSuccess = { if (it.isEmpty()) IptvListState.Empty else IptvListState.Content(it) },

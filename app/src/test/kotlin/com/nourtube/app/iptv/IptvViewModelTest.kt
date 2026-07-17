@@ -111,6 +111,25 @@ class IptvViewModelTest {
     }
 
     @Test
+    fun `selecting a different category loads that category's channels`() = runTest {
+        val source = object : IptvSource {
+            override suspend fun login() = true
+            override suspend fun liveCategories() = listOf(IptvCategory("1", "News"), IptvCategory("2", "Sports"))
+            override suspend fun liveStreams(categoryId: String?): List<IptvChannel> = when (categoryId) {
+                "1" -> listOf(IptvChannel("10", "CNN", null, "1"))
+                "2" -> listOf(IptvChannel("20", "ESPN", null, "2"))
+                else -> emptyList()
+            }
+            override fun liveStreamUrl(channel: IptvChannel) = "http://x/live/u/p/${channel.streamId}.ts"
+        }
+        val vm = IptvViewModel(FakeFactory(source), FakeStore(IptvCredentials("http://h", "u", "p")))
+        assertEquals(IptvListState.Content(listOf(IptvChannel("10", "CNN", null, "1"))), vm.channelState.value)
+
+        vm.selectCategory("2")
+        assertEquals(IptvListState.Content(listOf(IptvChannel("20", "ESPN", null, "2"))), vm.channelState.value)
+    }
+
+    @Test
     fun `logout clears credentials and resets state`() = runTest {
         val source = FakeSource(categories = listOf(IptvCategory("1", "News")))
         val vm = IptvViewModel(FakeFactory(source), FakeStore(IptvCredentials("http://h", "u", "p")))
