@@ -23,8 +23,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -86,7 +89,10 @@ private fun IptvLoggedInBrowser(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Live TV", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-            TextButton(onClick = vm::logout) { Text("Log out") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ParentalLockButton(vm)
+                TextButton(onClick = vm::logout) { Text("Log out") }
+            }
         }
         TabRow(selectedTabIndex = selectedTab.ordinal) {
             Tab(
@@ -111,6 +117,96 @@ private fun IptvLoggedInBrowser(
             IptvTab.Series -> IptvSeriesBrowser(vm, onOpenSeries)
         }
     }
+}
+
+/**
+ * Parental lock icon + its PIN dialog (Phase 6 slice). Three states, one icon: no PIN configured yet
+ * (tap to set one up), PIN set and locked (tap to enter it, reveals is_adult movies for this session),
+ * PIN set and unlocked (tap to immediately re-lock, no dialog needed).
+ */
+@Composable
+private fun ParentalLockButton(vm: IptvViewModel) {
+    val pin by vm.parentalPin.collectAsStateWithLifecycle()
+    val unlocked by vm.isAdultContentUnlocked.collectAsStateWithLifecycle()
+    var showDialog by remember { mutableStateOf(false) }
+
+    IconButton(
+        onClick = {
+            if (pin != null && unlocked) vm.lockAdultContent() else showDialog = true
+        },
+    ) {
+        Icon(
+            if (pin != null && unlocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+            contentDescription = when {
+                pin == null -> "Set up parental lock"
+                unlocked -> "Lock adult content"
+                else -> "Unlock adult content"
+            },
+        )
+    }
+
+    if (showDialog) {
+        ParentalPinDialog(vm = vm, isSettingUp = pin == null, onDismiss = { showDialog = false })
+    }
+}
+
+@Composable
+private fun ParentalPinDialog(vm: IptvViewModel, isSettingUp: Boolean, onDismiss: () -> Unit) {
+    var pinInput by remember { mutableStateOf("") }
+    val error by vm.parentalError.collectAsStateWithLifecycle()
+    val unlocked by vm.isAdultContentUnlocked.collectAsStateWithLifecycle()
+
+    // Close automatically once an unlock attempt actually succeeds.
+    if (!isSettingUp && unlocked) {
+        onDismiss()
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isSettingUp) "Set a parental-lock PIN" else "Enter parental-lock PIN") },
+        text = {
+            Column {
+                Text(
+                    if (isSettingUp) {
+                        "Movies/series marked adult-only will be hidden until this PIN is entered."
+                    } else {
+                        "Enter the PIN to reveal adult-only content for this session."
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { pinInput = it.filter(Char::isDigit).take(8) },
+                    label = { Text("PIN") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    isError = !isSettingUp && error != null,
+                    supportingText = if (!isSettingUp && error != null) {
+                        { Text(error ?: "") }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (isSettingUp) {
+                        vm.setParentalPin(pinInput)
+                        onDismiss()
+                    } else {
+                        vm.unlockAdultContent(pinInput)
+                    }
+                },
+                enabled = pinInput.length >= 4,
+            ) { Text(if (isSettingUp) "Set PIN" else "Unlock") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

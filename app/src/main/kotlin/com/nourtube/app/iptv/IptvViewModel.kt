@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -54,6 +55,7 @@ class IptvViewModel @Inject constructor(
     private val sourceFactory: IptvSourceFactory,
     private val credentialStore: IptvCredentialStore,
     private val favoritesStore: IptvFavoritesStore = InMemoryIptvFavoritesStore(),
+    private val parentalStore: IptvParentalStore = InMemoryIptvParentalStore(),
 ) : ViewModel() {
 
     val credentials: StateFlow<IptvCredentials?> =
@@ -76,6 +78,51 @@ class IptvViewModel @Inject constructor(
     /** Add/remove [channel] from favorites (persisted). */
     fun toggleFavorite(channel: IptvChannel) {
         viewModelScope.launch { favoritesStore.toggle(channel) }
+    }
+
+    /** The configured parental-lock PIN (device-wide), or null if parental lock isn't set up. */
+    val parentalPin: StateFlow<String?> =
+        parentalStore.pin.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** True once the correct PIN has been entered this session (resets on [logout] and process death). */
+    private val _adultContentUnlocked = MutableStateFlow(false)
+    val isAdultContentUnlocked: StateFlow<Boolean> = _adultContentUnlocked.asStateFlow()
+
+    /** Set by a failed [unlockAdultContent] attempt, for the PIN dialog to surface; cleared on success. */
+    private val _parentalError = MutableStateFlow<String?>(null)
+    val parentalError: StateFlow<String?> = _parentalError.asStateFlow()
+
+    /** Configures (or replaces) the device's parental-lock PIN. */
+    fun setParentalPin(pin: String) {
+        viewModelScope.launch { parentalStore.setPin(pin) }
+    }
+
+    /** Turns parental lock back off entirely (no more PIN configured -> nothing gets hidden). */
+    fun clearParentalPin() {
+        viewModelScope.launch {
+            parentalStore.clearPin()
+            _adultContentUnlocked.value = false
+            reapplyMovieFilter()
+        }
+    }
+
+    /** Checks [pin] against the configured PIN; on success, reveals is_adult movies for this session. */
+    fun unlockAdultContent(pin: String) {
+        viewModelScope.launch {
+            if (parentalStore.pin.first() == pin) {
+                _adultContentUnlocked.value = true
+                _parentalError.value = null
+                reapplyMovieFilter()
+            } else {
+                _parentalError.value = "Incorrect PIN"
+            }
+        }
+    }
+
+    /** Re-hides is_adult movies for the rest of this session (until [unlockAdultContent] again). */
+    fun lockAdultContent() {
+        _adultContentUnlocked.value = false
+        reapplyMovieFilter()
     }
 
     private val _isLoggingIn = MutableStateFlow(false)
@@ -185,6 +232,10 @@ class IptvViewModel @Inject constructor(
             _seriesState.value = SeriesGridState.Loading
             _selectedSeriesCategoryId.value = null
             _showFavorites.value = false
+            // Re-lock for the next session; the PIN itself is a device setting, not per-account, so it
+            // stays configured across logout (matches how the PIN survives an app restart too).
+            _adultContentUnlocked.value = false
+            lastRawMovies = emptyList()
         }
     }
 
@@ -241,14 +292,36 @@ class IptvViewModel @Inject constructor(
         loadMovies(creds, _selectedVodCategoryId.value)
     }
 
+    /** The last raw (unfiltered) movie fetch, kept so lock/unlock can re-filter without a network refetch. */
+    private var lastRawMovies: List<IptvMovie> = emptyList()
+
     private fun loadMovies(creds: IptvCredentials, categoryId: String?) {
         movieLoadJob?.cancel()
         movieLoadJob = viewModelScope.launch {
             _movieState.value = MovieGridState.Loading
             _movieState.value = runCatching { sourceFactory.create(creds).vodStreams(categoryId) }.fold(
-                onSuccess = { if (it.isEmpty()) MovieGridState.Empty else MovieGridState.Content(it) },
+                onSuccess = { movies -> lastRawMovies = movies; visibleMovieGridState(movies) },
                 onFailure = { MovieGridState.Error("Couldn't load movies. Tap to retry.") },
             )
+        }
+    }
+
+    /**
+     * Hides is_adult movies when a parental PIN is configured and hasn't been unlocked this session.
+     * A device with no PIN set behaves exactly as before this feature existed (nothing hidden).
+     */
+    private suspend fun visibleMovieGridState(movies: List<IptvMovie>): MovieGridState {
+        val hasPinConfigured = parentalStore.pin.first() != null
+        val visible = if (hasPinConfigured && !_adultContentUnlocked.value) movies.filterNot { it.isAdult } else movies
+        return if (visible.isEmpty()) MovieGridState.Empty else MovieGridState.Content(visible)
+    }
+
+    /** Re-applies the current lock state to the already-fetched movie list, without a network refetch. */
+    private fun reapplyMovieFilter() {
+        viewModelScope.launch {
+            if (_movieState.value is MovieGridState.Content || _movieState.value is MovieGridState.Empty) {
+                _movieState.value = visibleMovieGridState(lastRawMovies)
+            }
         }
     }
 

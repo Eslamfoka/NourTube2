@@ -38,13 +38,14 @@ data class IptvChannel(
     val categoryId: String?,
 )
 
-/** A single VOD movie (Xtream `get_vod_streams`). */
+/** A single VOD movie (Xtream `get_vod_streams`). [isAdult] gates the Phase 6 parental lock. */
 data class IptvMovie(
     val streamId: String,
     val name: String,
     val iconUrl: String?,
     val categoryId: String?,
     val containerExtension: String,
+    val isAdult: Boolean = false,
 )
 
 /** A single series (Xtream `get_series`). */
@@ -145,6 +146,9 @@ fun parseXtreamVodStreams(json: String): List<IptvMovie> {
             iconUrl = obj["stream_icon"].str().takeIf { it.isNotBlank() },
             categoryId = obj["category_id"].str().takeIf { it.isNotBlank() },
             containerExtension = obj["container_extension"].str().ifBlank { "mp4" },
+            // Xtream sends is_adult as "1"/"0" (sometimes a bare int); absent -> not adult, same as
+            // every other portal-shape field here that's read defensively rather than required.
+            isAdult = obj["is_adult"].str() == "1",
         )
     }
 }

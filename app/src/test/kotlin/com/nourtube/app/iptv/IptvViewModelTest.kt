@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -296,6 +297,94 @@ class IptvViewModelTest {
             MovieGridState.Content(listOf(IptvMovie("60", "Airplane", null, "2", "mp4"))),
             vm.movieState.value,
         )
+    }
+
+    @Test
+    fun `movies are unfiltered when no parental pin is configured`() = runTest {
+        val adult = IptvMovie("51", "Adult Movie", null, "1", "mp4", isAdult = true)
+        val kids = IptvMovie("50", "Kids Movie", null, "1", "mp4")
+        val source = FakeSource(vodCats = listOf(IptvCategory("1", "Action")), movies = Result.success(listOf(kids, adult)))
+        val vm = IptvViewModel(FakeFactory(source), FakeStore(IptvCredentials("http://h", "u", "p")))
+
+        vm.selectTab(IptvTab.Movies)
+
+        assertEquals(MovieGridState.Content(listOf(kids, adult)), vm.movieState.value)
+    }
+
+    @Test
+    fun `movies hide is_adult content once a parental pin is set, until unlocked`() = runTest {
+        val adult = IptvMovie("51", "Adult Movie", null, "1", "mp4", isAdult = true)
+        val kids = IptvMovie("50", "Kids Movie", null, "1", "mp4")
+        val source = FakeSource(vodCats = listOf(IptvCategory("1", "Action")), movies = Result.success(listOf(kids, adult)))
+        val parentalStore = InMemoryIptvParentalStore()
+        parentalStore.setPin("1234")
+        val vm = IptvViewModel(
+            FakeFactory(source),
+            FakeStore(IptvCredentials("http://h", "u", "p")),
+            parentalStore = parentalStore,
+        )
+
+        vm.selectTab(IptvTab.Movies)
+        assertEquals(MovieGridState.Content(listOf(kids)), vm.movieState.value)
+        assertFalse(vm.isAdultContentUnlocked.value)
+
+        vm.unlockAdultContent("1234")
+        assertTrue(vm.isAdultContentUnlocked.value)
+        assertEquals(MovieGridState.Content(listOf(kids, adult)), vm.movieState.value)
+
+        vm.lockAdultContent()
+        assertFalse(vm.isAdultContentUnlocked.value)
+        assertEquals(MovieGridState.Content(listOf(kids)), vm.movieState.value)
+    }
+
+    @Test
+    fun `unlockAdultContent rejects the wrong pin and surfaces an error`() = runTest {
+        val parentalStore = InMemoryIptvParentalStore()
+        parentalStore.setPin("1234")
+        val vm = IptvViewModel(FakeFactory(FakeSource()), FakeStore(), parentalStore = parentalStore)
+
+        vm.unlockAdultContent("0000")
+
+        assertFalse(vm.isAdultContentUnlocked.value)
+        assertEquals("Incorrect PIN", vm.parentalError.value)
+    }
+
+    @Test
+    fun `clearParentalPin turns lock off and reveals adult movies again`() = runTest {
+        val adult = IptvMovie("51", "Adult Movie", null, "1", "mp4", isAdult = true)
+        val source = FakeSource(vodCats = listOf(IptvCategory("1", "Action")), movies = Result.success(listOf(adult)))
+        val parentalStore = InMemoryIptvParentalStore()
+        parentalStore.setPin("1234")
+        val vm = IptvViewModel(
+            FakeFactory(source),
+            FakeStore(IptvCredentials("http://h", "u", "p")),
+            parentalStore = parentalStore,
+        )
+        vm.selectTab(IptvTab.Movies)
+        assertEquals(MovieGridState.Empty, vm.movieState.value)
+
+        vm.clearParentalPin()
+
+        assertEquals(MovieGridState.Content(listOf(adult)), vm.movieState.value)
+    }
+
+    @Test
+    fun `logout re-locks adult content for the next session`() = runTest {
+        val adult = IptvMovie("51", "Adult Movie", null, "1", "mp4", isAdult = true)
+        val source = FakeSource(vodCats = listOf(IptvCategory("1", "Action")), movies = Result.success(listOf(adult)))
+        val parentalStore = InMemoryIptvParentalStore()
+        parentalStore.setPin("1234")
+        val vm = IptvViewModel(
+            FakeFactory(source),
+            FakeStore(IptvCredentials("http://h", "u", "p")),
+            parentalStore = parentalStore,
+        )
+        vm.unlockAdultContent("1234")
+        assertTrue(vm.isAdultContentUnlocked.value)
+
+        vm.logout()
+
+        assertFalse(vm.isAdultContentUnlocked.value)
     }
 
     @Test

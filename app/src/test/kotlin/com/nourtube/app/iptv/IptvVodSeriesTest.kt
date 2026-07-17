@@ -27,6 +27,24 @@ class IptvVodSeriesTest {
     }
 
     @Test
+    fun `vod streams flag is_adult movies`() {
+        val json = """[{"stream_id":7,"name":"R-rated","category_id":"1015","is_adult":"1","container_extension":"mp4"}]"""
+        assertEquals(
+            listOf(IptvMovie("7", "R-rated", null, "1015", "mp4", isAdult = true)),
+            parseXtreamVodStreams(json),
+        )
+    }
+
+    @Test
+    fun `vod streams default is_adult to false when the field is absent`() {
+        val json = """[{"stream_id":8,"name":"No flag","category_id":"1015","container_extension":"mp4"}]"""
+        assertEquals(
+            listOf(IptvMovie("8", "No flag", null, "1015", "mp4", isAdult = false)),
+            parseXtreamVodStreams(json),
+        )
+    }
+
+    @Test
     fun `vod streams drops entries with no stream id`() {
         val json = """[{"name":"noid","category_id":"1015"}]"""
         assertEquals(emptyList<IptvMovie>(), parseXtreamVodStreams(json))
