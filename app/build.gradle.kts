@@ -28,6 +28,15 @@ android {
             isUniversalApk = false
         }
     }
+    // Name the output APKs "NourTubeV1-<abi>.apk" instead of the Gradle default
+    // ("app-<abi>-<buildtype>.apk"), so the installable file is recognizable at a glance.
+    applicationVariants.all {
+        outputs.all {
+            val abi = filters.find { it.filterType == "ABI" }?.identifier
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
+                if (abi != null) "NourTubeV1-$abi.apk" else "NourTubeV1.apk"
+        }
+    }
     buildTypes {
         release { isMinifyEnabled = false }
     }
