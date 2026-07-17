@@ -194,6 +194,10 @@ class IptvViewModel @Inject constructor(
             val workingCreds = attemptLoginWithHttpFallback(creds)
             if (workingCreds != null) {
                 credentialStore.save(workingCreds) // credentials flow re-emits; init loads categories
+                // Best-effort: the home footer's expiration/username. A failure here must never
+                // fail an otherwise-successful login.
+                runCatching { sourceFactory.create(workingCreds).accountInfo() }.getOrNull()
+                    ?.let { credentialStore.saveAccountInfo(it) }
             } else {
                 _loginError.value = "Login failed — check the server URL, username and password."
             }

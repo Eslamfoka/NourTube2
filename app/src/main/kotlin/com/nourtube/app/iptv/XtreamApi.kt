@@ -23,6 +23,12 @@ class XtreamApi @Inject constructor() {
         return parseXtreamAuthSuccess(body)
     }
 
+    /** The account's username + expiry from the same login body; null on any fetch/parse failure. */
+    suspend fun getAccountInfo(credentials: IptvCredentials): IptvAccountInfo? {
+        val body = get(xtreamApiUrl(credentials)) ?: return null
+        return parseXtreamAccountInfo(body)
+    }
+
     suspend fun getLiveCategories(credentials: IptvCredentials): List<IptvCategory> {
         val body = get(xtreamApiUrl(credentials, action = "get_live_categories")) ?: return emptyList()
         return parseXtreamCategories(body)

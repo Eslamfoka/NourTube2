@@ -18,6 +18,14 @@ interface IptvCredentialStore {
     val credentials: Flow<IptvCredentials?>
     suspend fun save(credentials: IptvCredentials)
     suspend fun clear()
+
+    /**
+     * The portal-reported account info captured at login (Nova redesign T2), for the IPTV home
+     * footer. Defaults keep the many existing fakes compiling; the DataStore impl persists it
+     * alongside the credentials (and [clear] wipes it with them).
+     */
+    val accountInfo: Flow<IptvAccountInfo?> get() = kotlinx.coroutines.flow.flowOf(null)
+    suspend fun saveAccountInfo(info: IptvAccountInfo) {}
 }
 
 private val Context.iptvDataStore: DataStore<Preferences> by preferencesDataStore(name = "iptv_credentials")
@@ -49,9 +57,24 @@ class DataStoreIptvCredentialStore @Inject constructor(
         store.edit { it.clear() }
     }
 
+    override val accountInfo: Flow<IptvAccountInfo?> = store.data.map { prefs ->
+        val username = prefs[KEY_ACCOUNT_USERNAME] ?: return@map null
+        IptvAccountInfo(username, prefs[KEY_ACCOUNT_EXP_DATE]?.toLongOrNull())
+    }
+
+    override suspend fun saveAccountInfo(info: IptvAccountInfo) {
+        store.edit { prefs ->
+            prefs[KEY_ACCOUNT_USERNAME] = info.username
+            val exp = info.expDateUnixSeconds
+            if (exp != null) prefs[KEY_ACCOUNT_EXP_DATE] = exp.toString() else prefs.remove(KEY_ACCOUNT_EXP_DATE)
+        }
+    }
+
     private companion object {
         val KEY_SERVER = stringPreferencesKey("server_url")
         val KEY_USERNAME = stringPreferencesKey("username")
         val KEY_PASSWORD = stringPreferencesKey("password")
+        val KEY_ACCOUNT_USERNAME = stringPreferencesKey("account_username")
+        val KEY_ACCOUNT_EXP_DATE = stringPreferencesKey("account_exp_date")
     }
 }

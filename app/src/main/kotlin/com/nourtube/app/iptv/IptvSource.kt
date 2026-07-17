@@ -6,6 +6,13 @@ package com.nourtube.app.iptv
  */
 interface IptvSource {
     suspend fun login(): Boolean
+
+    /**
+     * The portal's account info (username + expiry) from its login endpoint, or null when the
+     * protocol has no such concept (M3U) or the fetch/parse fails. Default implementation returns
+     * null so protocol impls and test fakes only opt in when they genuinely have the data.
+     */
+    suspend fun accountInfo(): IptvAccountInfo? = null
     suspend fun liveCategories(): List<IptvCategory>
     suspend fun liveStreams(categoryId: String?): List<IptvChannel>
     fun liveStreamUrl(channel: IptvChannel): String

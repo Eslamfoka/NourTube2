@@ -25,9 +25,11 @@ class IptvViewModelTest {
 
     private class FakeStore(initial: IptvCredentials? = null) : IptvCredentialStore {
         val state = MutableStateFlow(initial)
+        var savedAccountInfo: IptvAccountInfo? = null
         override val credentials: Flow<IptvCredentials?> = state
         override suspend fun save(credentials: IptvCredentials) { state.value = credentials }
         override suspend fun clear() { state.value = null }
+        override suspend fun saveAccountInfo(info: IptvAccountInfo) { savedAccountInfo = info }
     }
 
     private class FakeSource(
@@ -36,8 +38,10 @@ class IptvViewModelTest {
         val channels: Result<List<IptvChannel>> = Result.success(emptyList()),
         val vodCats: List<IptvCategory> = emptyList(),
         val movies: Result<List<IptvMovie>> = Result.success(emptyList()),
+        val account: IptvAccountInfo? = null,
     ) : IptvSource {
         override suspend fun login() = loginResult
+        override suspend fun accountInfo(): IptvAccountInfo? = account
         override suspend fun liveCategories() = categories
         override suspend fun liveStreams(categoryId: String?) = channels.getOrThrow()
         override fun liveStreamUrl(channel: IptvChannel) = "http://x/live/u/p/${channel.streamId}.ts"
@@ -108,6 +112,15 @@ class IptvViewModelTest {
         assertEquals(listOf(IptvCategory("1", "News")), vm.categories.value)
         assertEquals("1", vm.selectedCategoryId.value)
         assertEquals(IptvListState.Content(listOf(IptvChannel("10", "CNN", null, "1"))), vm.channelState.value)
+    }
+
+    @Test
+    fun `successful login also persists the account info (expiration + username)`() = runTest {
+        val store = FakeStore()
+        val source = FakeSource(loginResult = true, account = IptvAccountInfo("user", 1786579200L))
+        val vm = IptvViewModel(FakeFactory(source), store)
+        vm.login(server = "host:8080", username = "user", password = "pass")
+        assertEquals(IptvAccountInfo("user", 1786579200L), store.savedAccountInfo)
     }
 
     @Test

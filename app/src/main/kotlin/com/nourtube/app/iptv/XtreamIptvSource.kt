@@ -9,6 +9,7 @@ class XtreamIptvSource(
     private val api: XtreamApi,
 ) : IptvSource {
     override suspend fun login(): Boolean = api.login(credentials)
+    override suspend fun accountInfo(): IptvAccountInfo? = api.getAccountInfo(credentials)
     override suspend fun liveCategories(): List<IptvCategory> = api.getLiveCategories(credentials)
     override suspend fun liveStreams(categoryId: String?): List<IptvChannel> =
         api.getLiveStreams(credentials, categoryId)

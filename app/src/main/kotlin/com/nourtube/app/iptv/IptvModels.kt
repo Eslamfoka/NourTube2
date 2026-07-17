@@ -100,6 +100,15 @@ data class IptvEpgProgram(
     val endUnixSeconds: Long?,
 )
 
+/**
+ * The account facts shown on the IPTV home footer (Nova redesign T2): the portal-reported username
+ * and subscription expiry (`user_info.exp_date`, unix seconds; null when the portal omits it).
+ */
+data class IptvAccountInfo(
+    val username: String,
+    val expDateUnixSeconds: Long?,
+)
+
 private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
 private fun JsonElement?.str(): String = when (this) {
@@ -125,6 +134,28 @@ fun parseXtreamAuthSuccess(json: String): Boolean {
     if (auth != "1") return false
     val status = userInfo["status"].str().lowercase()
     return status.isEmpty() || status == "active"
+}
+
+/**
+ * Parses the account info out of the same `player_api.php` login body [parseXtreamAuthSuccess]
+ * validates. Null when `user_info` is missing entirely (or the body isn't JSON); a present
+ * `user_info` with a null/absent `exp_date` still parses (some portals never expire accounts).
+ */
+fun parseXtreamAccountInfo(json: String): IptvAccountInfo? {
+    val root = json.parseJsonObjectOrNull() ?: return null
+    val userInfo = root["user_info"] as? JsonObject ?: return null
+    return IptvAccountInfo(
+        username = userInfo["username"].str(),
+        expDateUnixSeconds = userInfo["exp_date"].str().toLongOrNull(),
+    )
+}
+
+/** "August 13, 2026"-style rendering of an account expiry for the home footer, or "N/A" when unknown. */
+fun formatExpirationDate(expDateUnixSeconds: Long?): String {
+    if (expDateUnixSeconds == null) return "N/A"
+    return java.time.Instant.ofEpochSecond(expDateUnixSeconds)
+        .atZone(java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("MMMM d, yyyy"))
 }
 
 /** Parses an Xtream `get_live_categories` / `get_vod_categories` response into [IptvCategory]s. */
