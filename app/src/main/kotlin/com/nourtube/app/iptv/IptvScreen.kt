@@ -52,6 +52,7 @@ import coil3.compose.AsyncImage
 fun IptvScreen(
     onPlayChannel: (streamId: String, title: String) -> Unit,
     onPlayMovie: (id: String, ext: String, title: String) -> Unit,
+    onOpenSeries: (seriesId: String, name: String) -> Unit,
 ) {
     val vm: IptvViewModel = hiltViewModel()
     val credentials by vm.credentials.collectAsStateWithLifecycle()
@@ -59,7 +60,7 @@ fun IptvScreen(
     if (credentials == null) {
         IptvLoginForm(vm)
     } else {
-        IptvLoggedInBrowser(vm, onPlayChannel, onPlayMovie)
+        IptvLoggedInBrowser(vm, onPlayChannel, onPlayMovie, onOpenSeries)
     }
 }
 
@@ -68,10 +69,20 @@ private fun IptvLoggedInBrowser(
     vm: IptvViewModel,
     onPlayChannel: (streamId: String, title: String) -> Unit,
     onPlayMovie: (id: String, ext: String, title: String) -> Unit,
+    onOpenSeries: (seriesId: String, name: String) -> Unit,
 ) {
     val selectedTab by vm.selectedTab.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
+        // Shared header (visible on every sub-tab) so Log out is reachable from Movies/Series too.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Live TV", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+            TextButton(onClick = vm::logout) { Text("Log out") }
+        }
         TabRow(selectedTabIndex = selectedTab.ordinal) {
             Tab(
                 selected = selectedTab == IptvTab.Live,
@@ -92,9 +103,7 @@ private fun IptvLoggedInBrowser(
         when (selectedTab) {
             IptvTab.Live -> IptvChannelBrowser(vm, onPlayChannel)
             IptvTab.Movies -> IptvMovieBrowser(vm, onPlayMovie)
-            IptvTab.Series -> Box(Modifier.fillMaxSize()) {
-                Text("Series browsing — coming soon", Modifier.align(Alignment.Center))
-            }
+            IptvTab.Series -> IptvSeriesBrowser(vm, onOpenSeries)
         }
     }
 }
@@ -155,14 +164,6 @@ private fun IptvChannelBrowser(
     val channelState by vm.channelState.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Live TV", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-            TextButton(onClick = vm::logout) { Text("Log out") }
-        }
         LazyRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -252,6 +253,79 @@ private fun IptvMovieBrowser(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun IptvSeriesBrowser(
+    vm: IptvViewModel,
+    onOpenSeries: (seriesId: String, name: String) -> Unit,
+) {
+    val categories by vm.seriesCategories.collectAsStateWithLifecycle()
+    val selectedCategoryId by vm.selectedSeriesCategoryId.collectAsStateWithLifecycle()
+    val seriesState by vm.seriesState.collectAsStateWithLifecycle()
+
+    Column(Modifier.fillMaxSize()) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(categories, key = { it.id }) { category ->
+                FilterChip(
+                    selected = category.id == selectedCategoryId,
+                    onClick = { vm.selectSeriesCategory(category.id) },
+                    label = { Text(category.name) },
+                )
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            when (val state = seriesState) {
+                SeriesGridState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                SeriesGridState.Empty -> Text("No series here.", Modifier.align(Alignment.Center))
+                is SeriesGridState.Error -> Column(Modifier.align(Alignment.Center)) {
+                    Text(state.message)
+                    TextButton(onClick = vm::retrySeries) { Text("Retry") }
+                }
+                is SeriesGridState.Content -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.series, key = { it.seriesId }) { series ->
+                        SeriesCard(series) { onOpenSeries(series.seriesId, series.name) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeriesCard(series: IptvSeries, onClick: () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.DarkGray),
+        ) {
+            AsyncImage(
+                model = series.coverUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            series.name,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

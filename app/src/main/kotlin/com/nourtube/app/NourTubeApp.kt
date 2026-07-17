@@ -70,6 +70,7 @@ import com.nourtube.app.feature.library.PlaylistsScreen
 import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.iptv.IptvPlayerScreen
 import com.nourtube.app.iptv.IptvScreen
+import com.nourtube.app.iptv.IptvSeriesDetailScreen
 import com.nourtube.app.library.api.UserProfile
 import com.nourtube.app.onboarding.OnboardingScreen
 import com.nourtube.app.player.PlayerScreen
@@ -94,6 +95,7 @@ private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_IPTV = "iptv"
 private const val ROUTE_IPTV_PLAYER = "iptvPlayer/{kind}/{id}/{ext}/{title}"
+private const val ROUTE_IPTV_SERIES = "iptvSeries/{seriesId}/{name}"
 private const val ROUTE_SEARCH = "search"
 private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_DOWNLOADS = "downloads"
@@ -121,6 +123,10 @@ private fun playlistRoute(playlistId: String) = "playlist/$playlistId"
 /** `kind` is live|movie|series, `id`/`ext` are path-safe, `title` is URL-encoded (VM reads it raw). */
 private fun iptvPlayerRoute(kind: String, id: String, ext: String, title: String) =
     "iptvPlayer/$kind/$id/$ext/" + URLEncoder.encode(title, "UTF-8")
+
+/** `seriesId` is path-safe; `name` is URL-encoded (the detail VM reads it raw). */
+private fun iptvSeriesRoute(seriesId: String, name: String) =
+    "iptvSeries/$seriesId/" + URLEncoder.encode(name, "UTF-8")
 
 @Composable
 fun NourTubeApp(
@@ -388,13 +394,31 @@ private fun NourTubeScaffold(
             }
             composable(ROUTE_IPTV) {
                 // Phase 1 Live TV tab: Xtream login → categories/channels → dedicated libVLC player.
-                // Phase 2 adds the Movies (VOD) tab alongside it (Series is a placeholder for now).
+                // Phase 2 adds Movies (VOD) and Series tabs alongside it.
                 IptvScreen(
                     onPlayChannel = { streamId, title ->
                         navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
                     },
                     onPlayMovie = { id, ext, title ->
                         navController.navigate(iptvPlayerRoute("movie", id, ext, title))
+                    },
+                    onOpenSeries = { seriesId, name ->
+                        navController.navigate(iptvSeriesRoute(seriesId, name))
+                    },
+                )
+            }
+            composable(
+                route = ROUTE_IPTV_SERIES,
+                arguments = listOf(
+                    navArgument("seriesId") { type = NavType.StringType },
+                    navArgument("name") { type = NavType.StringType },
+                ),
+            ) {
+                // Phase 2 series detail: seasons/episodes; an episode plays via the shared libVLC route.
+                IptvSeriesDetailScreen(
+                    onBack = { navController.popBackStack() },
+                    onPlayEpisode = { id, ext, title ->
+                        navController.navigate(iptvPlayerRoute("series", id, ext, title))
                     },
                 )
             }

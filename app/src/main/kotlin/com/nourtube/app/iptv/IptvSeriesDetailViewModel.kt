@@ -1,0 +1,79 @@
+package com.nourtube.app.iptv
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** The seasons/episodes detail state for one series. */
+sealed interface SeriesDetailState {
+    data object Loading : SeriesDetailState
+    data class Content(val info: IptvSeriesInfo) : SeriesDetailState
+    data class Error(val message: String) : SeriesDetailState
+}
+
+/**
+ * Backs the series detail screen (Phase 2): loads one series' seasons/episodes ([get_series_info])
+ * from the persisted credentials + the `seriesId` nav arg, and tracks the selected season. Episode
+ * playback is handled by navigating to the shared libVLC player route (kind = "series"); this
+ * ViewModel only supplies the season/episode listing, mirroring [IptvPlayerViewModel]'s
+ * credentials-derived shape.
+ */
+@HiltViewModel
+class IptvSeriesDetailViewModel @Inject constructor(
+    private val sourceFactory: IptvSourceFactory,
+    credentialStore: IptvCredentialStore,
+    savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+
+    private val seriesId: String = checkNotNull(savedStateHandle["seriesId"]) { "seriesId nav arg missing" }
+
+    // Read raw -- Navigation already URI-decodes route args (see IptvPlayerViewModel/ChannelViewModel).
+    val seriesName: String = savedStateHandle["name"] ?: ""
+
+    private val _detailState = MutableStateFlow<SeriesDetailState>(SeriesDetailState.Loading)
+    val detailState: StateFlow<SeriesDetailState> = _detailState.asStateFlow()
+
+    private val _selectedSeasonNumber = MutableStateFlow<String?>(null)
+    val selectedSeasonNumber: StateFlow<String?> = _selectedSeasonNumber.asStateFlow()
+
+    // Drives the credentials flow the same way the other IPTV ViewModels do; the collector below is
+    // the subscriber that starts it. Loads the series info once credentials are available.
+    private val credentials: StateFlow<IptvCredentials?> =
+        credentialStore.credentials.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        viewModelScope.launch {
+            credentials.collect { creds ->
+                if (creds != null && _detailState.value !is SeriesDetailState.Content) load(creds)
+            }
+        }
+    }
+
+    fun selectSeason(seasonNumber: String) {
+        _selectedSeasonNumber.value = seasonNumber
+    }
+
+    private fun load(creds: IptvCredentials) {
+        viewModelScope.launch {
+            _detailState.value = runCatching { sourceFactory.create(creds).seriesInfo(seriesId) }.fold(
+                onSuccess = { info ->
+                    if (info.seasons.isEmpty()) {
+                        SeriesDetailState.Error("Couldn't load episodes.")
+                    } else {
+                        _selectedSeasonNumber.value = info.seasons.first().seasonNumber
+                        SeriesDetailState.Content(info)
+                    }
+                },
+                onFailure = { SeriesDetailState.Error("Couldn't load episodes.") },
+            )
+        }
+    }
+}

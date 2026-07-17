@@ -28,6 +28,14 @@ sealed interface MovieGridState {
     data class Error(val message: String) : MovieGridState
 }
 
+/** The series-grid UI state for the currently selected Series category. Mirrors [MovieGridState]. */
+sealed interface SeriesGridState {
+    data object Loading : SeriesGridState
+    data class Content(val series: List<IptvSeries>) : SeriesGridState
+    data object Empty : SeriesGridState
+    data class Error(val message: String) : SeriesGridState
+}
+
 /** The IPTV tab's top-level switcher: Live TV, Movies (VOD), or Series. */
 enum class IptvTab { Live, Movies, Series }
 
@@ -80,6 +88,17 @@ class IptvViewModel @Inject constructor(
 
     private var movieLoadJob: Job? = null
 
+    private val _seriesCategories = MutableStateFlow<List<IptvCategory>>(emptyList())
+    val seriesCategories: StateFlow<List<IptvCategory>> = _seriesCategories.asStateFlow()
+
+    private val _selectedSeriesCategoryId = MutableStateFlow<String?>(null)
+    val selectedSeriesCategoryId: StateFlow<String?> = _selectedSeriesCategoryId.asStateFlow()
+
+    private val _seriesState = MutableStateFlow<SeriesGridState>(SeriesGridState.Loading)
+    val seriesState: StateFlow<SeriesGridState> = _seriesState.asStateFlow()
+
+    private var seriesLoadJob: Job? = null
+
     init {
         // Load categories once whenever we become logged in (launch with saved creds, or right after
         // a successful login persists them). The collect is itself the subscriber that starts the
@@ -122,16 +141,19 @@ class IptvViewModel @Inject constructor(
             _vodCategories.value = emptyList()
             _movieState.value = MovieGridState.Loading
             _selectedVodCategoryId.value = null
+            seriesLoadJob?.cancel()
+            _seriesCategories.value = emptyList()
+            _seriesState.value = SeriesGridState.Loading
+            _selectedSeriesCategoryId.value = null
         }
     }
 
-    /** Switch the active sub-tab; lazily kicks off the VOD category/movie load the first time Movies is selected. */
+    /** Switch the active sub-tab; lazily kicks off the VOD/Series category loads the first time each is selected. */
     fun selectTab(tab: IptvTab) {
         _selectedTab.value = tab
-        if (tab == IptvTab.Movies && _vodCategories.value.isEmpty()) {
-            val creds = credentials.value ?: return
-            loadVodCategories(creds)
-        }
+        val creds = credentials.value ?: return
+        if (tab == IptvTab.Movies && _vodCategories.value.isEmpty()) loadVodCategories(creds)
+        if (tab == IptvTab.Series && _seriesCategories.value.isEmpty()) loadSeriesCategories(creds)
     }
 
     /** Load the channels for [categoryId] (null = all live channels). */
@@ -195,6 +217,38 @@ class IptvViewModel @Inject constructor(
             val cats = runCatching { sourceFactory.create(creds).vodCategories() }.getOrDefault(emptyList())
             _vodCategories.value = cats
             selectVodCategory(cats.firstOrNull()?.id) // null → all movies if the portal has no categories
+        }
+    }
+
+    /** Load the series for [categoryId] (null = all series). */
+    fun selectSeriesCategory(categoryId: String?) {
+        _selectedSeriesCategoryId.value = categoryId
+        val creds = credentials.value ?: return
+        loadSeries(creds, categoryId)
+    }
+
+    /** Re-run the current Series category's load (from the Error state's retry affordance). */
+    fun retrySeries() {
+        val creds = credentials.value ?: return
+        loadSeries(creds, _selectedSeriesCategoryId.value)
+    }
+
+    private fun loadSeries(creds: IptvCredentials, categoryId: String?) {
+        seriesLoadJob?.cancel()
+        seriesLoadJob = viewModelScope.launch {
+            _seriesState.value = SeriesGridState.Loading
+            _seriesState.value = runCatching { sourceFactory.create(creds).seriesList(categoryId) }.fold(
+                onSuccess = { if (it.isEmpty()) SeriesGridState.Empty else SeriesGridState.Content(it) },
+                onFailure = { SeriesGridState.Error("Couldn't load series. Tap to retry.") },
+            )
+        }
+    }
+
+    private fun loadSeriesCategories(creds: IptvCredentials) {
+        viewModelScope.launch {
+            val cats = runCatching { sourceFactory.create(creds).seriesCategories() }.getOrDefault(emptyList())
+            _seriesCategories.value = cats
+            selectSeriesCategory(cats.firstOrNull()?.id) // null → all series if the portal has no categories
         }
     }
 }
