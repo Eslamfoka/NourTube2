@@ -1,13 +1,26 @@
 package com.nourtube.app.iptv
 
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -39,6 +53,38 @@ private enum class VlcStatus { Buffering, Playing, Error }
 
 /** How long to wait for a channel to start before showing the error/retry overlay (stall watchdog). */
 private const val STALL_TIMEOUT_MS = 15_000L
+
+/** How long the controls overlay stays up after the last tap/interaction. */
+private const val CONTROLS_AUTO_HIDE_MS = 4_000L
+
+/** Aspect-ratio/zoom cycle for the video surface. Each mode maps directly to a libVLC call pair. */
+private enum class AspectMode(val label: String) {
+    Fit("Fit"),
+    Ratio16x9("16:9"),
+    Ratio4x3("4:3"),
+}
+
+private fun AspectMode.next(): AspectMode {
+    val values = AspectMode.entries
+    return values[(ordinal + 1) % values.size]
+}
+
+private fun MediaPlayer.applyAspectMode(mode: AspectMode) {
+    when (mode) {
+        AspectMode.Fit -> {
+            setAspectRatio(null)
+            setScale(0f)
+        }
+        AspectMode.Ratio16x9 -> {
+            setAspectRatio("16:9")
+            setScale(0f)
+        }
+        AspectMode.Ratio4x3 -> {
+            setAspectRatio("4:3")
+            setScale(0f)
+        }
+    }
+}
 
 /**
  * Dedicated libVLC player for an IPTV channel. A [LibVLC] + [MediaPlayer] are created for the lifetime
@@ -65,6 +111,29 @@ fun IptvPlayerScreen(onBack: () -> Unit) {
     // Bumped by Retry to force the play LaunchedEffect to re-run for the same URL.
     var playToken by remember { mutableStateOf(0) }
 
+    // --- Controls overlay state ---
+    var isPlaying by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(false) }
+    // Bumped on every tap/interaction so the auto-hide LaunchedEffect restarts its countdown.
+    var interactionTick by remember { mutableStateOf(0) }
+    var aspectMode by remember { mutableStateOf(AspectMode.Fit) }
+    var audioTracks by remember { mutableStateOf(emptyList<MediaPlayer.TrackDescription>()) }
+    var currentAudioTrackId by remember { mutableStateOf(-1) }
+    var audioMenuExpanded by remember { mutableStateOf(false) }
+    var spuTracks by remember { mutableStateOf(emptyList<MediaPlayer.TrackDescription>()) }
+    var currentSpuTrackId by remember { mutableStateOf(-1) }
+    var spuMenuExpanded by remember { mutableStateOf(false) }
+
+    // Tracks aren't populated by libVLC until the stream is parsed, so they're queried lazily here
+    // (whenever the overlay is (re)shown) rather than once at composition, and refreshed again right
+    // before a menu opens in case they changed since (e.g. after a Retry).
+    fun refreshTracks() {
+        audioTracks = mediaPlayer.audioTracks?.toList().orEmpty()
+        currentAudioTrackId = mediaPlayer.audioTrack
+        spuTracks = mediaPlayer.spuTracks?.toList().orEmpty()
+        currentSpuTrackId = mediaPlayer.spuTrack
+    }
+
     DisposableEffect(Unit) {
         mediaPlayer.attachViews(videoLayout, null, false, false)
         mediaPlayer.setEventListener { event ->
@@ -72,7 +141,9 @@ fun IptvPlayerScreen(onBack: () -> Unit) {
                 MediaPlayer.Event.Playing -> {
                     hasStarted = true
                     status = VlcStatus.Playing
+                    isPlaying = true
                 }
+                MediaPlayer.Event.Paused -> isPlaying = false
                 MediaPlayer.Event.Buffering ->
                     // Only cover the screen with the loading spinner during the INITIAL buffer.
                     // Once playback has started, a mid-stream rebuffer must not hide the video.
@@ -90,9 +161,33 @@ fun IptvPlayerScreen(onBack: () -> Unit) {
         }
     }
 
+    // The controls overlay only makes sense while actually playing: hide it the moment playback
+    // isn't (a fresh load, a mid-stream stall, or a hard error), so it never sits on top of the
+    // spinner or the error+Retry overlay.
+    LaunchedEffect(status) {
+        if (status != VlcStatus.Playing) controlsVisible = false
+    }
+
+    // Auto-hide: whenever the overlay is showing, hide it again after a few seconds of no
+    // interaction. Keyed on interactionTick too, so any tap/menu action restarts the countdown.
+    LaunchedEffect(controlsVisible, interactionTick) {
+        if (controlsVisible) {
+            delay(CONTROLS_AUTO_HIDE_MS)
+            controlsVisible = false
+        }
+    }
+
+    // Refresh the track lists whenever the overlay is (re)shown, since they're only meaningful once
+    // playback (and status == Playing, which is a precondition for controlsVisible) has begun.
+    LaunchedEffect(controlsVisible) {
+        if (controlsVisible) refreshTracks()
+    }
+
     LaunchedEffect(streamUrl, playToken) {
         val url = streamUrl ?: return@LaunchedEffect
         hasStarted = false
+        isPlaying = false
+        controlsVisible = false
         status = VlcStatus.Buffering
         val media = Media(libVLC, Uri.parse(url)).apply {
             setHWDecoderEnabled(true, false)
@@ -111,7 +206,23 @@ fun IptvPlayerScreen(onBack: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { videoLayout }, modifier = Modifier.fillMaxSize())
+        AndroidView(
+            factory = { videoLayout },
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            // Tapping the video only makes sense while it's actually playing; during
+                            // buffering/error the spinner/retry overlay is already the whole screen.
+                            if (status == VlcStatus.Playing) {
+                                controlsVisible = !controlsVisible
+                                interactionTick++
+                            }
+                        },
+                    )
+                },
+        )
 
         when (status) {
             VlcStatus.Buffering -> CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -127,6 +238,134 @@ fun IptvPlayerScreen(onBack: () -> Unit) {
                 TextButton(onClick = { playToken++ }) { Text("Retry") }
             }
             VlcStatus.Playing -> Unit
+        }
+
+        if (status == VlcStatus.Playing && controlsVisible) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        if (isPlaying) mediaPlayer.pause() else mediaPlayer.play()
+                        interactionTick++
+                    },
+                ) {
+                    Icon(
+                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = Color.White,
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(
+                            onClick = {
+                                aspectMode = aspectMode.next()
+                                mediaPlayer.applyAspectMode(aspectMode)
+                                interactionTick++
+                            },
+                        ) {
+                            Icon(
+                                Icons.Filled.AspectRatio,
+                                contentDescription = "Aspect ratio: ${aspectMode.label}",
+                                tint = Color.White,
+                            )
+                        }
+                        Text(aspectMode.label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    }
+
+                    if (audioTracks.size >= 2) {
+                        Box {
+                            IconButton(
+                                onClick = {
+                                    refreshTracks()
+                                    audioMenuExpanded = true
+                                    interactionTick++
+                                },
+                            ) {
+                                Icon(Icons.Filled.Audiotrack, contentDescription = "Audio track", tint = Color.White)
+                            }
+                            DropdownMenu(
+                                expanded = audioMenuExpanded,
+                                onDismissRequest = { audioMenuExpanded = false },
+                            ) {
+                                audioTracks.forEach { track ->
+                                    DropdownMenuItem(
+                                        text = { Text(track.name) },
+                                        leadingIcon = {
+                                            if (track.id == currentAudioTrackId) {
+                                                Icon(Icons.Filled.Check, contentDescription = null)
+                                            }
+                                        },
+                                        onClick = {
+                                            mediaPlayer.setAudioTrack(track.id)
+                                            currentAudioTrackId = track.id
+                                            audioMenuExpanded = false
+                                            interactionTick++
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (spuTracks.isNotEmpty()) {
+                        Box {
+                            IconButton(
+                                onClick = {
+                                    refreshTracks()
+                                    spuMenuExpanded = true
+                                    interactionTick++
+                                },
+                            ) {
+                                Icon(Icons.Filled.Subtitles, contentDescription = "Subtitles", tint = Color.White)
+                            }
+                            DropdownMenu(
+                                expanded = spuMenuExpanded,
+                                onDismissRequest = { spuMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Off") },
+                                    leadingIcon = {
+                                        if (currentSpuTrackId == -1) {
+                                            Icon(Icons.Filled.Check, contentDescription = null)
+                                        }
+                                    },
+                                    onClick = {
+                                        mediaPlayer.setSpuTrack(-1)
+                                        currentSpuTrackId = -1
+                                        spuMenuExpanded = false
+                                        interactionTick++
+                                    },
+                                )
+                                spuTracks.forEach { track ->
+                                    DropdownMenuItem(
+                                        text = { Text(track.name) },
+                                        leadingIcon = {
+                                            if (track.id == currentSpuTrackId) {
+                                                Icon(Icons.Filled.Check, contentDescription = null)
+                                            }
+                                        },
+                                        onClick = {
+                                            mediaPlayer.setSpuTrack(track.id)
+                                            currentSpuTrackId = track.id
+                                            spuMenuExpanded = false
+                                            interactionTick++
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
