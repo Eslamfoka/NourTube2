@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Subscriptions
@@ -67,6 +68,8 @@ import com.nourtube.app.feature.library.LikedScreen
 import com.nourtube.app.feature.library.PlaylistDetailScreen
 import com.nourtube.app.feature.library.PlaylistsScreen
 import com.nourtube.app.feature.library.WatchLaterScreen
+import com.nourtube.app.iptv.IptvPlayerScreen
+import com.nourtube.app.iptv.IptvScreen
 import com.nourtube.app.library.api.UserProfile
 import com.nourtube.app.onboarding.OnboardingScreen
 import com.nourtube.app.player.PlayerScreen
@@ -89,6 +92,8 @@ private const val ROUTE_MUSIC = "music"
 private const val ROUTE_SUBSCRIPTIONS = "subscriptions"
 private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_BROWSER = "browser"
+private const val ROUTE_IPTV = "iptv"
+private const val ROUTE_IPTV_PLAYER = "iptvPlayer/{streamId}/{title}"
 private const val ROUTE_SEARCH = "search"
 private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_DOWNLOADS = "downloads"
@@ -112,6 +117,10 @@ private fun channelRoute(channelId: String) = "channel/" + URLEncoder.encode(cha
 
 /** `playlistId` is a plain UUID string (see [com.nourtube.app.library.api.PlaylistsRepository.create]) -- no URL-encoding needed. */
 private fun playlistRoute(playlistId: String) = "playlist/$playlistId"
+
+/** `title` is URL-encoded (per the app's nav-arg convention); the player VM decodes it. `streamId` is path-safe. */
+private fun iptvPlayerRoute(streamId: String, title: String) =
+    "iptvPlayer/$streamId/" + URLEncoder.encode(title, "UTF-8")
 
 @Composable
 fun NourTubeApp(
@@ -376,6 +385,23 @@ private fun NourTubeScaffold(
                 BrowserScreen(
                     onOpenVideo = { videoId -> navController.navigate(playerRoute(videoId)) },
                 )
+            }
+            composable(ROUTE_IPTV) {
+                // Phase 1 Live TV tab: Xtream login → categories/channels → dedicated libVLC player.
+                IptvScreen(
+                    onPlayChannel = { streamId, title ->
+                        navController.navigate(iptvPlayerRoute(streamId, title))
+                    },
+                )
+            }
+            composable(
+                route = ROUTE_IPTV_PLAYER,
+                arguments = listOf(
+                    navArgument("streamId") { type = NavType.StringType },
+                    navArgument("title") { type = NavType.StringType },
+                ),
+            ) {
+                IptvPlayerScreen(onBack = { navController.popBackStack() })
             }
             composable(ROUTE_HISTORY) {
                 HistoryScreen(
@@ -795,6 +821,12 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
             onClick = { navigateToTab(ROUTE_BROWSER) },
             icon = { Icon(Icons.Filled.Public, contentDescription = "Browser") },
             label = { Text("Browser") },
+        )
+        NavigationBarItem(
+            selected = currentRoute == ROUTE_IPTV,
+            onClick = { navigateToTab(ROUTE_IPTV) },
+            icon = { Icon(Icons.Filled.LiveTv, contentDescription = "Live TV") },
+            label = { Text("Live TV") },
         )
     }
 }
