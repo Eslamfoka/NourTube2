@@ -192,6 +192,23 @@ fun BrowserScreen(
         val projectionManager = context.getSystemService(MediaProjectionManager::class.java)
         screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
     }
+    // B6: import a working .ovpn file and connect through it. The reference app's server API is a
+    // gated/obfuscated backend that can't be cleanly replicated, so importing a real config is the
+    // reliable path -- the engine (ics-openvpn) connects with any valid OpenVPN config.
+    val importVpnConfigLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            val config = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            if (!config.isNullOrBlank()) {
+                viewModel.connectVpn(VpnServerConfig("Imported config", config, "manual"))
+            } else {
+                Toast.makeText(context, "Couldn't read that .ovpn file", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     fun toggleScreenRecord() {
         when {
             isScreenRecording -> context.startService(
@@ -372,6 +389,10 @@ fun BrowserScreen(
             onLoad = { viewModel.loadVpnServers() },
             onConnect = { viewModel.connectVpn(it) },
             onDisconnect = { viewModel.disconnectVpn() },
+            onImportConfigFile = { importVpnConfigLauncher.launch("*/*") },
+            onConnectPastedConfig = { config ->
+                viewModel.connectVpn(VpnServerConfig("Pasted config", config, "manual"))
+            },
             onDismiss = { showVpnSheet = false },
         )
     }
@@ -474,12 +495,16 @@ private fun VpnSheet(
     onLoad: () -> Unit,
     onConnect: (VpnServerConfig) -> Unit,
     onDisconnect: () -> Unit,
+    onImportConfigFile: () -> Unit,
+    onConnectPastedConfig: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // Fetch the real server list once when the sheet opens.
     LaunchedEffect(Unit) { onLoad() }
     var expandedCountry by remember { mutableStateOf<String?>(null) }
+    var pastedConfig by remember { mutableStateOf("") }
+    var showImport by remember { mutableStateOf(false) }
 
     val statusColor = when (state) {
         VpnConnectionState.Connected -> Color(0xFF2E7D32)
@@ -531,6 +556,42 @@ private fun VpnSheet(
                 Spacer(Modifier.size(8.dp))
                 FilledTonalButton(onClick = onDisconnect) { Text("Disconnect") }
             }
+
+            // Import a working .ovpn config -- the reliable path, since the reference server API is a
+            // gated backend NourTube can't replicate. The engine connects with any valid OpenVPN config.
+            Spacer(Modifier.size(8.dp))
+            HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { showImport = !showImport }.padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Import .ovpn config", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Icon(if (showImport) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
+            }
+            if (showImport) {
+                Text(
+                    "Use any working OpenVPN config (exported from a VPN app, or a free provider like VPN Gate). Pick a .ovpn file or paste it below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.size(8.dp))
+                FilledTonalButton(onClick = onImportConfigFile) { Text("Pick .ovpn file") }
+                Spacer(Modifier.size(8.dp))
+                OutlinedTextField(
+                    value = pastedConfig,
+                    onValueChange = { pastedConfig = it },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 200.dp),
+                    placeholder = { Text("Paste .ovpn config here…") },
+                    textStyle = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.size(8.dp))
+                Button(
+                    onClick = { onConnectPastedConfig(pastedConfig) },
+                    enabled = pastedConfig.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Connect with pasted config") }
+            }
+
             Spacer(Modifier.size(8.dp))
             HorizontalDivider()
             Spacer(Modifier.size(8.dp))

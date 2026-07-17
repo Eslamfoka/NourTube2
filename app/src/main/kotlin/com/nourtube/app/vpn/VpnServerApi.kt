@@ -23,7 +23,9 @@ class VpnServerApi @Inject constructor() {
             requestMethod = "GET"
             connectTimeout = 15_000
             readTimeout = 20_000
+            instanceFollowRedirects = true // the endpoint 301-redirects to /public/api
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "Dart/3.2 (dart:io)")
         }
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext emptyList()

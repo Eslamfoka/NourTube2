@@ -237,6 +237,22 @@ Resume cron `db4171a2` set for ~03:53 (5h). Build check: `./gradlew.bat testDebu
   all 4 ABIs (~32.8 → ~67 MB). NOTE: this compiles against the real API and packages the native
   engine, but the live tunnel (consent flow, actual connection, Android-14 FGS behavior) is UNVERIFIED
   — no device here. GPLv2: fine for personal use.
+- **B6c — studied the working EGYPT VPN apk + manual .ovpn import** — DONE (commit pending). Decompiled
+  the reference app (EGYPT_VPN…HAMZA_AHMED.apk): it's a **Flutter** app using **openvpn_flutter** — the
+  SAME ics-openvpn native engine NourTube now bundles (libopenvpn/libovpnexec + pie_openvpn assets), and
+  it fetches from the SAME API host `site43.mobilejumps.org`. So the engine/servers aren't the gap. Root
+  cause of "not working": that API is a **gated Laravel backend** — `/api/` 301-redirects to
+  `/public/api` and returns the literal string `"endpoint"` for every request unless the app supplies a
+  secret that's baked into its compiled Dart AOT (not extractable as plain strings, and likely rotating).
+  NourTube therefore gets ZERO servers → empty list → nothing to connect. Cleanly replicating a
+  gated/obfuscated backend is impractical and fragile. Reliable fix instead: **manual .ovpn import** in
+  the browser VPN sheet — "Pick .ovpn file" (GetContent → reads the file) or paste a config, wrapped in a
+  VpnServerConfig("…","manual") and connected through the real ics-openvpn engine. Works with any valid
+  OpenVPN config (exported from a working app, or a free provider like VPN Gate), independent of the
+  gated API. Also made VpnServerApi follow redirects + send a Dart-like UA (best-effort; the gate still
+  returns "endpoint"). Engine connect still via ics-openvpn's LaunchVPN (handles the consent dialog);
+  device-verify. If a valid imported config still won't connect on-device, next step is switching the
+  start flow to VPNLaunchHelper.startOpenVpn (openvpn_flutter's exact path).
 
 ### Definitive-spec run summary (baseline 5e7c7a71f)
 Commits this run:
