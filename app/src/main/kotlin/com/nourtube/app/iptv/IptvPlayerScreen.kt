@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Subtitles
@@ -92,7 +93,11 @@ private fun MediaPlayer.applyAspectMode(mode: AspectMode) {
  * screen is intentionally separate from the Media3 `:player` — it uses VLC's own view + track APIs.
  */
 @Composable
-fun IptvPlayerScreen(onBack: () -> Unit) {
+fun IptvPlayerScreen(
+    onBack: () -> Unit,
+    isRecording: Boolean = false,
+    onToggleScreenRecord: () -> Unit = {},
+) {
     val vm: IptvPlayerViewModel = hiltViewModel()
     val streamUrl by vm.streamUrl.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -264,6 +269,19 @@ fun IptvPlayerScreen(onBack: () -> Unit) {
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            onToggleScreenRecord()
+                            interactionTick++
+                        },
+                    ) {
+                        Icon(
+                            Icons.Filled.FiberManualRecord,
+                            contentDescription = if (isRecording) "Stop recording" else "Record screen",
+                            tint = if (isRecording) Color.Red else Color.White,
+                        )
+                    }
+
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(
                             onClick = {

@@ -401,7 +401,60 @@ private fun NourTubeScaffold(
                     navArgument("title") { type = NavType.StringType },
                 ),
             ) {
-                IptvPlayerScreen(onBack = { navController.popBackStack() })
+                // Slim copy of the main player route's screen-record plumbing above (see its
+                // detailed comments) -- reuses the same content-agnostic ScreenRecordService, just
+                // scoped to this back-stack entry's own PlayerLibraryBridge/isRecording instance
+                // instead of the main player's.
+                val context = LocalContext.current
+                val iptvLibraryBridge: PlayerLibraryBridge = hiltViewModel()
+                val isIptvRecording by iptvLibraryBridge.isRecording.collectAsStateWithLifecycle()
+                val iptvCoroutineScope = rememberCoroutineScope()
+                var isStartingIptvRecord by remember { mutableStateOf(false) }
+
+                val iptvScreenCaptureLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult(),
+                ) { result ->
+                    isStartingIptvRecord = false
+                    val consentData = result.data
+                    if (result.resultCode == Activity.RESULT_OK && consentData != null) {
+                        val startIntent = Intent(context, ScreenRecordService::class.java).apply {
+                            action = ACTION_START_SCREEN_RECORD
+                            putExtra(EXTRA_SCREEN_RECORD_RESULT_CODE, result.resultCode)
+                            putExtra(EXTRA_SCREEN_RECORD_DATA, consentData)
+                        }
+                        ContextCompat.startForegroundService(context, startIntent)
+                    } else {
+                        iptvCoroutineScope.launch {
+                            snackbarHostState.showSnackbar("Screen recording permission denied")
+                        }
+                    }
+                }
+
+                val iptvRecordAudioPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                ) {
+                    val projectionManager = context.getSystemService(MediaProjectionManager::class.java)
+                    iptvScreenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                }
+
+                IptvPlayerScreen(
+                    onBack = { navController.popBackStack() },
+                    isRecording = isIptvRecording,
+                    onToggleScreenRecord = {
+                        when {
+                            isIptvRecording -> context.startService(
+                                Intent(context, ScreenRecordService::class.java).apply {
+                                    action = ACTION_STOP_SCREEN_RECORD
+                                },
+                            )
+                            isStartingIptvRecord -> Unit
+                            else -> {
+                                isStartingIptvRecord = true
+                                iptvRecordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    },
+                )
             }
             composable(ROUTE_HISTORY) {
                 HistoryScreen(
