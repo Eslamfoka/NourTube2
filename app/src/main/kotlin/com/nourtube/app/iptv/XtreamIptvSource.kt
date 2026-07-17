@@ -14,6 +14,17 @@ class XtreamIptvSource(
         api.getLiveStreams(credentials, categoryId)
     override fun liveStreamUrl(channel: IptvChannel): String =
         xtreamLiveStreamUrl(credentials, channel.streamId)
+    override suspend fun vodCategories(): List<IptvCategory> = api.getVodCategories(credentials)
+    override suspend fun vodStreams(categoryId: String?): List<IptvMovie> =
+        api.getVodStreams(credentials, categoryId)
+    override suspend fun seriesCategories(): List<IptvCategory> = api.getSeriesCategories(credentials)
+    override suspend fun seriesList(categoryId: String?): List<IptvSeries> =
+        api.getSeriesList(credentials, categoryId)
+    override suspend fun seriesInfo(seriesId: String): IptvSeriesInfo = api.getSeriesInfo(credentials, seriesId)
+    override fun movieUrl(movie: IptvMovie): String =
+        xtreamMovieUrl(credentials, movie.streamId, movie.containerExtension)
+    override fun episodeUrl(episode: IptvEpisode): String =
+        xtreamSeriesEpisodeUrl(credentials, episode.id, episode.containerExtension)
 }
 
 @Singleton

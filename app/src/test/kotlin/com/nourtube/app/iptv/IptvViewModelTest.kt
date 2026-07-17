@@ -34,6 +34,14 @@ class IptvViewModelTest {
         override suspend fun liveCategories() = categories
         override suspend fun liveStreams(categoryId: String?) = channels.getOrThrow()
         override fun liveStreamUrl(channel: IptvChannel) = "http://x/live/u/p/${channel.streamId}.ts"
+        override suspend fun vodCategories(): List<IptvCategory> = emptyList()
+        override suspend fun vodStreams(categoryId: String?): List<IptvMovie> = emptyList()
+        override suspend fun seriesCategories(): List<IptvCategory> = emptyList()
+        override suspend fun seriesList(categoryId: String?): List<IptvSeries> = emptyList()
+        override suspend fun seriesInfo(seriesId: String) = IptvSeriesInfo(emptyList(), emptyMap())
+        override fun movieUrl(movie: IptvMovie) = "http://x/movie/u/p/${movie.streamId}.${movie.containerExtension}"
+        override fun episodeUrl(episode: IptvEpisode) =
+            "http://x/series/u/p/${episode.id}.${episode.containerExtension}"
     }
 
     private class FakeFactory(private val source: IptvSource) : IptvSourceFactory {
@@ -95,6 +103,13 @@ class IptvViewModelTest {
                 return listOf(IptvChannel("10", "CNN", null, "1"))
             }
             override fun liveStreamUrl(channel: IptvChannel) = ""
+            override suspend fun vodCategories(): List<IptvCategory> = emptyList()
+            override suspend fun vodStreams(categoryId: String?): List<IptvMovie> = emptyList()
+            override suspend fun seriesCategories(): List<IptvCategory> = emptyList()
+            override suspend fun seriesList(categoryId: String?): List<IptvSeries> = emptyList()
+            override suspend fun seriesInfo(seriesId: String) = IptvSeriesInfo(emptyList(), emptyMap())
+            override fun movieUrl(movie: IptvMovie) = ""
+            override fun episodeUrl(episode: IptvEpisode) = ""
         }
         val vm = IptvViewModel(FakeFactory(source), FakeStore(IptvCredentials("http://h", "u", "p")))
         assertTrue(vm.channelState.value is IptvListState.Error)
@@ -121,6 +136,13 @@ class IptvViewModelTest {
                 else -> emptyList()
             }
             override fun liveStreamUrl(channel: IptvChannel) = "http://x/live/u/p/${channel.streamId}.ts"
+            override suspend fun vodCategories(): List<IptvCategory> = emptyList()
+            override suspend fun vodStreams(categoryId: String?): List<IptvMovie> = emptyList()
+            override suspend fun seriesCategories(): List<IptvCategory> = emptyList()
+            override suspend fun seriesList(categoryId: String?): List<IptvSeries> = emptyList()
+            override suspend fun seriesInfo(seriesId: String) = IptvSeriesInfo(emptyList(), emptyMap())
+            override fun movieUrl(movie: IptvMovie) = ""
+            override fun episodeUrl(episode: IptvEpisode) = ""
         }
         val vm = IptvViewModel(FakeFactory(source), FakeStore(IptvCredentials("http://h", "u", "p")))
         assertEquals(IptvListState.Content(listOf(IptvChannel("10", "CNN", null, "1"))), vm.channelState.value)

@@ -35,6 +35,46 @@ data class IptvChannel(
     val categoryId: String?,
 )
 
+/** A single VOD movie (Xtream `get_vod_streams`). */
+data class IptvMovie(
+    val streamId: String,
+    val name: String,
+    val iconUrl: String?,
+    val categoryId: String?,
+    val containerExtension: String,
+)
+
+/** A single series (Xtream `get_series`). */
+data class IptvSeries(
+    val seriesId: String,
+    val name: String,
+    val coverUrl: String?,
+    val plot: String?,
+    val categoryId: String?,
+)
+
+/** A season of a series (Xtream `get_series_info` `seasons` entries). */
+data class IptvSeason(
+    val seasonNumber: String,
+    val name: String,
+    val episodeCount: Int,
+)
+
+/** A single episode of a series (Xtream `get_series_info` `episodes` entries). */
+data class IptvEpisode(
+    val id: String,
+    val episodeNum: Int,
+    val title: String,
+    val seasonNumber: String,
+    val containerExtension: String,
+)
+
+/** The full `get_series_info` response: a series' seasons and its episodes grouped by season number. */
+data class IptvSeriesInfo(
+    val seasons: List<IptvSeason>,
+    val episodesBySeason: Map<String, List<IptvEpisode>>,
+)
+
 private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
 private fun JsonElement?.str(): String = when (this) {
@@ -89,6 +129,81 @@ fun parseXtreamLiveStreams(json: String): List<IptvChannel> {
     }
 }
 
+/** Parses an Xtream `get_vod_streams` response into [IptvMovie]s (drops entries with no stream id). */
+fun parseXtreamVodStreams(json: String): List<IptvMovie> {
+    val array = json.parseJsonArrayOrNull() ?: return emptyList()
+    return array.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val streamId = obj["stream_id"].str()
+        if (streamId.isBlank()) return@mapNotNull null
+        IptvMovie(
+            streamId = streamId,
+            name = obj["name"].str().ifBlank { "Movie $streamId" },
+            iconUrl = obj["stream_icon"].str().takeIf { it.isNotBlank() },
+            categoryId = obj["category_id"].str().takeIf { it.isNotBlank() },
+            containerExtension = obj["container_extension"].str().ifBlank { "mp4" },
+        )
+    }
+}
+
+/** Parses an Xtream `get_series` response into [IptvSeries] (drops entries with no series id). */
+fun parseXtreamSeries(json: String): List<IptvSeries> {
+    val array = json.parseJsonArrayOrNull() ?: return emptyList()
+    return array.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val seriesId = obj["series_id"].str()
+        if (seriesId.isBlank()) return@mapNotNull null
+        IptvSeries(
+            seriesId = seriesId,
+            name = obj["name"].str().ifBlank { "Series $seriesId" },
+            coverUrl = obj["cover"].str().takeIf { it.isNotBlank() },
+            plot = obj["plot"].str().takeIf { it.isNotBlank() },
+            categoryId = obj["category_id"].str().takeIf { it.isNotBlank() },
+        )
+    }
+}
+
+/**
+ * Parses an Xtream `get_series_info` response into an [IptvSeriesInfo]: the `seasons` array and the
+ * `episodes` object (keyed by season number, each value an array of episode entries). Returns empty
+ * lists/maps on any parse failure.
+ */
+fun parseXtreamSeriesInfo(json: String): IptvSeriesInfo {
+    val root = json.parseJsonObjectOrNull()
+        ?: return IptvSeriesInfo(emptyList(), emptyMap())
+
+    val seasons = (root["seasons"] as? JsonArray)?.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val seasonNumber = obj["season_number"].str()
+        if (seasonNumber.isBlank()) return@mapNotNull null
+        IptvSeason(
+            seasonNumber = seasonNumber,
+            name = obj["name"].str().ifBlank { "Season $seasonNumber" },
+            episodeCount = obj["episode_count"].str().toIntOrNull() ?: 0,
+        )
+    } ?: emptyList()
+
+    val episodesBySeason = (root["episodes"] as? JsonObject)?.entries?.mapNotNull { (seasonKey, value) ->
+        val array = value as? JsonArray ?: return@mapNotNull null
+        val episodes = array.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"].str()
+            if (id.isBlank()) return@mapNotNull null
+            val episodeNum = obj["episode_num"].str().toIntOrNull() ?: 0
+            IptvEpisode(
+                id = id,
+                episodeNum = episodeNum,
+                title = obj["title"].str().ifBlank { "Episode $episodeNum" },
+                seasonNumber = seasonKey.ifBlank { obj["season"].str() },
+                containerExtension = obj["container_extension"].str().ifBlank { "mp4" },
+            )
+        }
+        seasonKey to episodes
+    }?.toMap() ?: emptyMap()
+
+    return IptvSeriesInfo(seasons = seasons, episodesBySeason = episodesBySeason)
+}
+
 /**
  * Normalizes a user-typed IPTV server URL: adds `http://` if no scheme, strips a trailing slash and
  * any accidental `/player_api.php` the user pasted. Returns "" for blank input.
@@ -103,13 +218,19 @@ fun normalizeIptvServerUrl(raw: String): String {
 }
 
 /** The Xtream `player_api.php` URL for [action] (or just login when [action] is null). */
-fun xtreamApiUrl(credentials: IptvCredentials, action: String? = null, categoryId: String? = null): String {
+fun xtreamApiUrl(
+    credentials: IptvCredentials,
+    action: String? = null,
+    categoryId: String? = null,
+    seriesId: String? = null,
+): String {
     val base = "${credentials.serverUrl}/player_api.php" +
         "?username=${credentials.username.urlEncoded()}&password=${credentials.password.urlEncoded()}"
     return buildString {
         append(base)
         if (action != null) append("&action=$action")
         if (categoryId != null) append("&category_id=${categoryId.urlEncoded()}")
+        if (seriesId != null) append("&series_id=${seriesId.urlEncoded()}")
     }
 }
 
@@ -119,6 +240,14 @@ fun xtreamApiUrl(credentials: IptvCredentials, action: String? = null, categoryI
  */
 fun xtreamLiveStreamUrl(credentials: IptvCredentials, streamId: String, extension: String = "ts"): String =
     "${credentials.serverUrl}/live/${credentials.username.urlEncoded()}/${credentials.password.urlEncoded()}/$streamId.$extension"
+
+/** The playable URL for a VOD movie (Xtream `get_vod_streams`'s `stream_id` + `container_extension`). */
+fun xtreamMovieUrl(credentials: IptvCredentials, streamId: String, extension: String): String =
+    "${credentials.serverUrl}/movie/${credentials.username.urlEncoded()}/${credentials.password.urlEncoded()}/$streamId.$extension"
+
+/** The playable URL for a series episode (Xtream `get_series_info`'s episode `id` + `container_extension`). */
+fun xtreamSeriesEpisodeUrl(credentials: IptvCredentials, episodeId: String, extension: String): String =
+    "${credentials.serverUrl}/series/${credentials.username.urlEncoded()}/${credentials.password.urlEncoded()}/$episodeId.$extension"
 
 private fun String.urlEncoded(): String =
     java.net.URLEncoder.encode(this, "UTF-8").replace("+", "%20")

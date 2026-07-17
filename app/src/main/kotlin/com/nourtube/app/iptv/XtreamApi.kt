@@ -34,6 +34,34 @@ class XtreamApi @Inject constructor() {
         return parseXtreamLiveStreams(body)
     }
 
+    suspend fun getVodCategories(credentials: IptvCredentials): List<IptvCategory> {
+        val body = get(xtreamApiUrl(credentials, action = "get_vod_categories")) ?: return emptyList()
+        return parseXtreamCategories(body)
+    }
+
+    suspend fun getVodStreams(credentials: IptvCredentials, categoryId: String? = null): List<IptvMovie> {
+        val body = get(xtreamApiUrl(credentials, action = "get_vod_streams", categoryId = categoryId))
+            ?: return emptyList()
+        return parseXtreamVodStreams(body)
+    }
+
+    suspend fun getSeriesCategories(credentials: IptvCredentials): List<IptvCategory> {
+        val body = get(xtreamApiUrl(credentials, action = "get_series_categories")) ?: return emptyList()
+        return parseXtreamCategories(body)
+    }
+
+    suspend fun getSeriesList(credentials: IptvCredentials, categoryId: String? = null): List<IptvSeries> {
+        val body = get(xtreamApiUrl(credentials, action = "get_series", categoryId = categoryId))
+            ?: return emptyList()
+        return parseXtreamSeries(body)
+    }
+
+    suspend fun getSeriesInfo(credentials: IptvCredentials, seriesId: String): IptvSeriesInfo {
+        val body = get(xtreamApiUrl(credentials, action = "get_series_info", seriesId = seriesId))
+            ?: return IptvSeriesInfo(emptyList(), emptyMap())
+        return parseXtreamSeriesInfo(body)
+    }
+
     private suspend fun get(url: String): String? = withContext(Dispatchers.IO) {
         val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return@withContext null
         connection.apply {
