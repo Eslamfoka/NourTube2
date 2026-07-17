@@ -46,12 +46,10 @@ class VpnManager @Inject constructor(
         // never leaves Disconnected, and its connect() failure is set directly in connect() below.)
         // Declared after the state fields above so they're initialized before this runs.
         if (isEngineAvailable) {
-            engine.connectionState
-                .onEach { engineState ->
-                    _state.value = engineState
-                    if (engineState != VpnConnectionState.Failed) _statusMessage.value = null
-                }
-                .launchIn(scope)
+            engine.connectionState.onEach { _state.value = it }.launchIn(scope)
+            // Surface the engine's live status detail (OpenVPN state / error) so a stuck or failed
+            // connection shows why instead of silently doing nothing.
+            engine.statusDetail.onEach { _statusMessage.value = it }.launchIn(scope)
         }
     }
 

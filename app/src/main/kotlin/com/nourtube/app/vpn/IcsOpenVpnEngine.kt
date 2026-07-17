@@ -49,6 +49,9 @@ class IcsOpenVpnEngine @Inject constructor(
     private val _connectionState = MutableStateFlow(VpnConnectionState.Disconnected)
     override val connectionState: StateFlow<VpnConnectionState> = _connectionState.asStateFlow()
 
+    private val _statusDetail = MutableStateFlow<String?>(null)
+    override val statusDetail: StateFlow<String?> = _statusDetail.asStateFlow()
+
     init {
         VpnStatus.addStateListener(this)
     }
@@ -104,6 +107,14 @@ class IcsOpenVpnEngine @Inject constructor(
             ConnectionStatus.LEVEL_AUTH_FAILED -> VpnConnectionState.Failed
             else -> VpnConnectionState.Connecting
         }
+        // Surface the raw OpenVPN state (+ any log detail) so a stuck/failed connection shows why.
+        _statusDetail.value = buildString {
+            state?.takeIf { it.isNotBlank() }?.let { append(it) }
+            logmessage?.takeIf { it.isNotBlank() && it != state }?.let {
+                if (isNotEmpty()) append(": ")
+                append(it)
+            }
+        }.ifBlank { null }
     }
 
     override fun setConnectedVPN(uuid: String?) = Unit

@@ -176,6 +176,16 @@ Home ordering, mini-player speed, clip button, and VPN control.
   ScreenRecordService (MediaProjection) → captures the playing video incl. live streams → Movies/NourTube.
   No code change needed.
 
+## VPN diagnostics (2026-07-17) — surfacing connect failures
+Owner reports: country list loads + VpnService consent dialog appears + is allowed, but the tunnel
+never comes up (stays Connecting / returns to Not connected). The app was swallowing the reason, so
+added: IcsOpenVpnEngine now exposes statusDetail (the raw OpenVPN state + log line from
+VpnStatus.StateListener.updateState — e.g. AUTH, WAIT, AUTH_FAILED, CONNECTRETRY, TCP_CONNECT),
+mirrored into VpnManager.statusMessage and shown in the browser VPN sheet. Next: owner reports the
+state text it now shows on a failed connect, which pinpoints the cause (auth vs no-server-reply vs
+FGS/native-exec). Subscriptions: owner will use the built-in Takeout CSV import (reliable path).
+FB/IG/TikTok pull = hard blob:/DRM limit (screen record is the only save path) — not a bug.
+
 ## ✅ VPN CONFIRMED WORKING ON DEVICE (2026-07-17)
 Owner verified on a real device: the browser VPN connects and the country/server list populates just
 like the reference EGYPT VPN app. So on-device the server fetch DOES return the list (VpnServerApi's

@@ -24,6 +24,13 @@ interface OpenVpnEngine {
     /** The live connection state the engine drives (stays Disconnected for the no-op engine). */
     val connectionState: StateFlow<VpnConnectionState>
 
+    /**
+     * A human-readable detail of the current connection step (e.g. "AUTH", "WAIT", "AUTH_FAILED",
+     * "CONNECTRETRY: 2"), surfaced from the engine's own status log so a stuck/failed connection
+     * shows *why* instead of silently doing nothing. `null` when there's nothing to say.
+     */
+    val statusDetail: StateFlow<String?>
+
     fun connect(config: VpnServerConfig)
     fun disconnect()
 }
@@ -40,6 +47,8 @@ class UnavailableOpenVpnEngine @Inject constructor() : OpenVpnEngine {
 
     override val connectionState: StateFlow<VpnConnectionState> =
         MutableStateFlow(VpnConnectionState.Disconnected).asStateFlow()
+
+    override val statusDetail: StateFlow<String?> = MutableStateFlow<String?>(null).asStateFlow()
 
     override fun connect(config: VpnServerConfig) = Unit
     override fun disconnect() = Unit
