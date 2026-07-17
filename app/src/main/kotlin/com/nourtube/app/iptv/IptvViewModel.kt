@@ -63,7 +63,7 @@ class IptvViewModel @Inject constructor(
     fun login(server: String, username: String, password: String) {
         if (_isLoggingIn.value) return
         val normalizedServer = normalizeIptvServerUrl(server)
-        if (normalizedServer.isBlank() || username.isBlank()) {
+        if (normalizedServer.isBlank() || username.isBlank() || password.isBlank()) {
             _loginError.value = "Enter your server URL, username and password."
             return
         }

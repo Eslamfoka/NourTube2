@@ -52,6 +52,14 @@ class IptvViewModelTest {
     }
 
     @Test
+    fun `login with a blank password is rejected client-side`() = runTest {
+        val vm = IptvViewModel(FakeFactory(FakeSource()), FakeStore())
+        vm.login(server = "host:8080", username = "user", password = "")
+        assertEquals("Enter your server URL, username and password.", vm.loginError.value)
+        assertNull(vm.credentials.value)
+    }
+
+    @Test
     fun `successful login saves credentials and loads categories then channels`() = runTest {
         val source = FakeSource(
             loginResult = true,
