@@ -24,4 +24,10 @@ abstract class IptvModule {
 
     @Binds
     abstract fun bindIptvDownloadManager(impl: WorkManagerIptvDownloadManager): IptvDownloadManager
+
+    @Binds
+    abstract fun bindIptvPositionStore(impl: DataStoreIptvPositionStore): IptvPositionStore
+
+    @Binds
+    abstract fun bindIptvHistoryStore(impl: DataStoreIptvHistoryStore): IptvHistoryStore
 }

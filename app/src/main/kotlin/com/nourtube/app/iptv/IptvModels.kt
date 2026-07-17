@@ -444,5 +444,66 @@ fun encodeFavoriteChannels(channels: List<IptvChannel>): String =
         }
     }.toString()
 
+/**
+ * A saved playback position ("Continue Watching", Nova redesign T4). [key] is "kind:contentId"
+ * (e.g. "movie:123", "series:917338") so one entry exists per playable item. [seriesId] is kept for
+ * series so resuming can rebuild the episode context; "" for movies.
+ */
+data class IptvPlaybackPosition(
+    val key: String,
+    val kind: String,
+    val contentId: String,
+    val title: String,
+    val posterUrl: String?,
+    val ext: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long,
+    val seriesId: String = "",
+)
+
+/** Serializes positions for the DataStore key (see IptvPositionStore); reader is [parsePlaybackPositions]. */
+fun encodePlaybackPositions(positions: List<IptvPlaybackPosition>): String =
+    buildJsonArray {
+        positions.forEach { p ->
+            add(
+                buildJsonObject {
+                    put("key", p.key)
+                    put("kind", p.kind)
+                    put("content_id", p.contentId)
+                    put("title", p.title)
+                    p.posterUrl?.let { put("poster", it) }
+                    put("ext", p.ext)
+                    put("position_ms", p.positionMs.toString())
+                    put("duration_ms", p.durationMs.toString())
+                    put("updated_at", p.updatedAt.toString())
+                    put("series_id", p.seriesId)
+                },
+            )
+        }
+    }.toString()
+
+/** Defensive reader for [encodePlaybackPositions]'s output: anything malformed → empty/skipped. */
+fun parsePlaybackPositions(json: String): List<IptvPlaybackPosition> {
+    val array = json.parseJsonArrayOrNull() ?: return emptyList()
+    return array.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val key = obj["key"].str()
+        if (key.isBlank()) return@mapNotNull null
+        IptvPlaybackPosition(
+            key = key,
+            kind = obj["kind"].str(),
+            contentId = obj["content_id"].str(),
+            title = obj["title"].str(),
+            posterUrl = obj["poster"].str().takeIf { it.isNotBlank() },
+            ext = obj["ext"].str(),
+            positionMs = obj["position_ms"].str().toLongOrNull() ?: 0L,
+            durationMs = obj["duration_ms"].str().toLongOrNull() ?: 0L,
+            updatedAt = obj["updated_at"].str().toLongOrNull() ?: 0L,
+            seriesId = obj["series_id"].str(),
+        )
+    }
+}
+
 private fun String.urlEncoded(): String =
     java.net.URLEncoder.encode(this, "UTF-8").replace("+", "%20")
