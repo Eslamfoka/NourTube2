@@ -118,8 +118,8 @@ private fun EpisodeRow(
             style = MaterialTheme.typography.bodyMedium,
         )
         IconButton(onClick = onDownload) {
-            when (downloadStatus) {
-                null, is DownloadStatus.Failed ->
+            when {
+                downloadStatus == null || downloadStatus is DownloadStatus.Failed ->
                     Icon(
                         Icons.Filled.Download,
                         contentDescription = if (downloadStatus is DownloadStatus.Failed) {
@@ -128,9 +128,14 @@ private fun EpisodeRow(
                             "Download episode"
                         },
                     )
-                DownloadStatus.Queued, is DownloadStatus.Running ->
+                downloadStatus is DownloadStatus.Running && downloadStatus.fractionComplete != null ->
+                    // See IptvScreen.PosterCard's comment: fractionComplete is declared in
+                    // :feature-downloads, so the smart-cast doesn't cross the module boundary -- !! is
+                    // safe here regardless (we just checked it).
+                    Text("${(downloadStatus.fractionComplete!! * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                downloadStatus == DownloadStatus.Queued || downloadStatus is DownloadStatus.Running ->
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                DownloadStatus.Succeeded -> Icon(Icons.Filled.DownloadDone, contentDescription = "Downloaded")
+                downloadStatus == DownloadStatus.Succeeded -> Icon(Icons.Filled.DownloadDone, contentDescription = "Downloaded")
             }
         }
     }

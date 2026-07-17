@@ -615,6 +615,8 @@ private fun PosterCard(
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
         )
         if (onDownload != null) {
+            // Slightly wider than a plain icon badge so a 3-digit "100%" fits comfortably once a
+            // Running download reports a known fraction.
             IconButton(
                 onClick = onDownload,
                 // Queued/Running stays clickable (harmless re-tap just re-enqueues), matching the
@@ -622,12 +624,12 @@ private fun PosterCard(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(4.dp)
-                    .size(32.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.55f)),
             ) {
-                when (downloadStatus) {
-                    null, is DownloadStatus.Failed ->
+                when {
+                    downloadStatus == null || downloadStatus is DownloadStatus.Failed ->
                         Icon(
                             Icons.Filled.Download,
                             contentDescription = if (downloadStatus is DownloadStatus.Failed) {
@@ -638,9 +640,18 @@ private fun PosterCard(
                             tint = Color.White,
                             modifier = Modifier.size(18.dp),
                         )
-                    DownloadStatus.Queued, is DownloadStatus.Running ->
+                    downloadStatus is DownloadStatus.Running && downloadStatus.fractionComplete != null ->
+                        // fractionComplete is declared in :feature-downloads, so Kotlin won't smart-cast
+                        // it to non-null across the module boundary even after the != null check above --
+                        // !! is safe here regardless (we just checked it).
+                        Text(
+                            "${(downloadStatus.fractionComplete!! * 100).toInt()}%",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    downloadStatus == DownloadStatus.Queued || downloadStatus is DownloadStatus.Running ->
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                    DownloadStatus.Succeeded ->
+                    downloadStatus == DownloadStatus.Succeeded ->
                         Icon(
                             Icons.Filled.DownloadDone,
                             contentDescription = "Downloaded",
