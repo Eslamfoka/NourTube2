@@ -20,6 +20,7 @@ class IptvVodSeriesTest {
                     iconUrl = "http://x/p.jpg",
                     categoryId = "1015",
                     containerExtension = "m3u8",
+                    addedUnixSeconds = 1784236685L,
                 ),
             ),
             parseXtreamVodStreams(json),

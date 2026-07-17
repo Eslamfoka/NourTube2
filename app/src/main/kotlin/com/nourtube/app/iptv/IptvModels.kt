@@ -50,6 +50,8 @@ data class IptvMovie(
     val categoryId: String?,
     val containerExtension: String,
     val isAdult: Boolean = false,
+    /** When the portal added this VOD entry (`added`, unix seconds); 0 when absent. Drives RECENTLY ADDED. */
+    val addedUnixSeconds: Long = 0,
 )
 
 /** A single series (Xtream `get_series`). */
@@ -59,6 +61,12 @@ data class IptvSeries(
     val coverUrl: String?,
     val plot: String?,
     val categoryId: String?,
+    /**
+     * The show's release date string as the portal sends it (`releaseDate`, e.g. "2023-05-01" or
+     * just "2024"). Xtream has no reliable per-series added-timestamp, so RECENTLY ADDED for series
+     * falls back to release YEAR (see recentlyAddedSeries) — documented approximation, not a bug.
+     */
+    val releaseDate: String? = null,
 )
 
 /** A season of a series (Xtream `get_series_info` `seasons` entries). */
@@ -203,6 +211,7 @@ fun parseXtreamVodStreams(json: String): List<IptvMovie> {
             // Xtream sends is_adult as "1"/"0" (sometimes a bare int); absent -> not adult, same as
             // every other portal-shape field here that's read defensively rather than required.
             isAdult = obj["is_adult"].str() == "1",
+            addedUnixSeconds = obj["added"].str().toLongOrNull() ?: 0L,
         )
     }
 }
@@ -220,6 +229,7 @@ fun parseXtreamSeries(json: String): List<IptvSeries> {
             coverUrl = obj["cover"].str().takeIf { it.isNotBlank() },
             plot = obj["plot"].str().takeIf { it.isNotBlank() },
             categoryId = obj["category_id"].str().takeIf { it.isNotBlank() },
+            releaseDate = obj["releaseDate"].str().takeIf { it.isNotBlank() },
         )
     }
 }
