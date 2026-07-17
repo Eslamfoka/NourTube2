@@ -1,0 +1,158 @@
+package com.nourtube.app.iptv
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+
+@Composable
+fun IptvScreen(onPlayChannel: (streamId: String, title: String) -> Unit) {
+    val vm: IptvViewModel = hiltViewModel()
+    val credentials by vm.credentials.collectAsStateWithLifecycle()
+
+    if (credentials == null) {
+        IptvLoginForm(vm)
+    } else {
+        IptvChannelBrowser(vm, onPlayChannel)
+    }
+}
+
+@Composable
+private fun IptvLoginForm(vm: IptvViewModel) {
+    val isLoggingIn by vm.isLoggingIn.collectAsStateWithLifecycle()
+    val loginError by vm.loginError.collectAsStateWithLifecycle()
+    var server by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Live TV", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = server, onValueChange = { server = it },
+            label = { Text("Server URL (e.g. http://host:8080)") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = username, onValueChange = { username = it },
+            label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = password, onValueChange = { password = it },
+            label = { Text("Password") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = { vm.login(server, username, password) },
+            enabled = !isLoggingIn, modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (isLoggingIn) CircularProgressIndicator(Modifier.size(20.dp)) else Text("Log in")
+        }
+        loginError?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
+private fun IptvChannelBrowser(
+    vm: IptvViewModel,
+    onPlayChannel: (streamId: String, title: String) -> Unit,
+) {
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val selectedCategoryId by vm.selectedCategoryId.collectAsStateWithLifecycle()
+    val channelState by vm.channelState.collectAsStateWithLifecycle()
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Live TV", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+            TextButton(onClick = vm::logout) { Text("Log out") }
+        }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(categories, key = { it.id }) { category ->
+                FilterChip(
+                    selected = category.id == selectedCategoryId,
+                    onClick = { vm.selectCategory(category.id) },
+                    label = { Text(category.name) },
+                )
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            when (val state = channelState) {
+                IptvListState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                IptvListState.Empty -> Text("No channels here.", Modifier.align(Alignment.Center))
+                is IptvListState.Error -> Column(Modifier.align(Alignment.Center)) {
+                    Text(state.message)
+                    TextButton(onClick = vm::retryChannels) { Text("Retry") }
+                }
+                is IptvListState.Content -> LazyColumn(Modifier.fillMaxSize()) {
+                    items(state.channels, key = { it.streamId }) { channel ->
+                        ChannelRow(channel) { onPlayChannel(channel.streamId, channel.name) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelRow(channel: IptvChannel, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = channel.iconUrl,
+            contentDescription = null,
+            modifier = Modifier.size(40.dp),
+        )
+        Spacer(Modifier.size(12.dp))
+        Text(channel.name)
+    }
+}
