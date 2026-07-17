@@ -2,6 +2,7 @@ package com.nourtube.app.iptv
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.feature.downloads.DownloadStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,6 +57,7 @@ class IptvViewModel @Inject constructor(
     private val credentialStore: IptvCredentialStore,
     private val favoritesStore: IptvFavoritesStore = InMemoryIptvFavoritesStore(),
     private val parentalStore: IptvParentalStore = InMemoryIptvParentalStore(),
+    private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
 ) : ViewModel() {
 
     val credentials: StateFlow<IptvCredentials?> =
@@ -321,6 +323,27 @@ class IptvViewModel @Inject constructor(
         viewModelScope.launch {
             if (_movieState.value is MovieGridState.Content || _movieState.value is MovieGridState.Empty) {
                 _movieState.value = visibleMovieGridState(lastRawMovies)
+            }
+        }
+    }
+
+    /** Keyed by [IptvMovie.streamId], so each movie's own download job status is tracked independently. */
+    private val _movieDownloadStatusByMovieId = MutableStateFlow<Map<String, DownloadStatus>>(emptyMap())
+    val movieDownloadStatusByMovieId: StateFlow<Map<String, DownloadStatus>> = _movieDownloadStatusByMovieId.asStateFlow()
+
+    /**
+     * Downloads [movie] via [IptvDownloadWorker] (fetches its HLS stream, concatenates segments,
+     * saves into Movies/NourTubeDownloads). Mirrors
+     * [com.nourtube.app.feature.downloads.DownloadsViewModel.startDownload]'s exact shape.
+     */
+    fun downloadMovie(movie: IptvMovie) {
+        val creds = credentials.value ?: return
+        val url = sourceFactory.create(creds).movieUrl(movie)
+        _movieDownloadStatusByMovieId.value = _movieDownloadStatusByMovieId.value + (movie.streamId to DownloadStatus.Queued)
+        val workId = downloadManager.enqueueDownload(url, movie.name)
+        viewModelScope.launch {
+            downloadManager.observeDownload(workId).collect { status ->
+                _movieDownloadStatusByMovieId.value = _movieDownloadStatusByMovieId.value + (movie.streamId to status)
             }
         }
     }

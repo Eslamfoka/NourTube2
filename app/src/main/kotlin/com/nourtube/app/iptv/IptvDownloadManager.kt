@@ -1,0 +1,82 @@
+package com.nourtube.app.iptv
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.nourtube.app.feature.downloads.DownloadStatus
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * UI-facing abstraction over the [IptvDownloadWorker] WorkManager job -- mirrors
+ * [com.nourtube.app.feature.downloads.DownloadManager]'s shape exactly (down to reusing its
+ * [DownloadStatus] sealed class) but scoped to a plain playable URL + title rather than a
+ * videoId+StreamResolver, since IPTV movies/episodes are already directly playable URLs
+ * ([IptvSource.movieUrl]/[IptvSource.episodeUrl]) with no separate resolve step.
+ */
+interface IptvDownloadManager {
+    /** Enqueues a download of the HLS stream at [url] (saved using [title] for the filename); returns the WorkManager job id. */
+    fun enqueueDownload(url: String, title: String): UUID
+
+    /** Observes the status of the job previously returned by [enqueueDownload]. */
+    fun observeDownload(workId: UUID): Flow<DownloadStatus>
+}
+
+@Singleton
+class WorkManagerIptvDownloadManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+) : IptvDownloadManager {
+
+    private val workManager: WorkManager
+        get() = WorkManager.getInstance(context)
+
+    override fun enqueueDownload(url: String, title: String): UUID {
+        val request = OneTimeWorkRequestBuilder<IptvDownloadWorker>()
+            .setInputData(workDataOf(KEY_IPTV_DOWNLOAD_URL to url, KEY_IPTV_DOWNLOAD_TITLE to title))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        workManager.enqueue(request)
+        return request.id
+    }
+
+    override fun observeDownload(workId: UUID): Flow<DownloadStatus> =
+        workManager.getWorkInfoByIdFlow(workId).map { it.toDownloadStatus() }
+}
+
+private fun WorkInfo?.toDownloadStatus(): DownloadStatus {
+    val info = this ?: return DownloadStatus.Queued
+    return when (info.state) {
+        WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> DownloadStatus.Queued
+        WorkInfo.State.RUNNING -> DownloadStatus.Running(fractionComplete = info.segmentProgressFraction())
+        WorkInfo.State.SUCCEEDED -> DownloadStatus.Succeeded
+        WorkInfo.State.CANCELLED -> DownloadStatus.Failed(cancelled = true)
+        WorkInfo.State.FAILED -> DownloadStatus.Failed(cancelled = false)
+    }
+}
+
+private fun WorkInfo.segmentProgressFraction(): Float? {
+    val total = progress.getInt(KEY_IPTV_TOTAL_SEGMENTS, -1)
+    val completed = progress.getInt(KEY_IPTV_COMPLETED_SEGMENTS, -1)
+    if (total <= 0 || completed < 0) return null
+    return (completed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+}
+
+/**
+ * No-op [IptvDownloadManager] used as [IptvViewModel]'s constructor default, so the ViewModel's
+ * existing unit tests need no download wiring. Hilt always injects the real
+ * [WorkManagerIptvDownloadManager] in production (it supplies every constructor arg, ignoring
+ * defaults).
+ */
+class InMemoryIptvDownloadManager : IptvDownloadManager {
+    override fun enqueueDownload(url: String, title: String): UUID = UUID.randomUUID()
+    override fun observeDownload(workId: UUID): Flow<DownloadStatus> = flowOf(DownloadStatus.Queued)
+}

@@ -85,6 +85,9 @@ dependencies {
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.compiler)
+    // IptvDownloadWorker (P6 movie/series HLS download) is a @HiltWorker -- needs the androidx.hilt
+    // codegen too, mirroring feature-downloads' DownloadWorker (see its build.gradle.kts).
+    ksp(libs.androidx.hilt.compiler)
 
     // Round 5 Task 11's PopupPlayerService hosts a view-based androidx.media3.ui.PlayerView
     // directly (no Compose involved -- it's a raw WindowManager overlay window) and reads

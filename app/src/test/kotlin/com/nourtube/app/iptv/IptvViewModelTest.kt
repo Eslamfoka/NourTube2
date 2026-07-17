@@ -1,8 +1,11 @@
 package com.nourtube.app.iptv
 
+import app.cash.turbine.test
+import com.nourtube.app.feature.downloads.DownloadStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -15,6 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class IptvViewModelTest {
@@ -49,6 +53,26 @@ class IptvViewModelTest {
 
     private class FakeFactory(private val source: IptvSource) : IptvSourceFactory {
         override fun create(credentials: IptvCredentials) = source
+    }
+
+    /** Mirrors feature-downloads' DownloadsViewModelTest.FakeDownloadManager exactly. */
+    private class FakeIptvDownloadManager : IptvDownloadManager {
+        val statusFlows = mutableMapOf<UUID, MutableSharedFlow<DownloadStatus>>()
+        val enqueuedRequests = mutableListOf<Pair<String, String>>()
+        private var nextId = 0
+
+        override fun enqueueDownload(url: String, title: String): UUID {
+            enqueuedRequests += url to title
+            val id = UUID(0L, (nextId++).toLong())
+            statusFlows[id] = MutableSharedFlow(replay = 1)
+            return id
+        }
+
+        override fun observeDownload(workId: UUID): Flow<DownloadStatus> = statusFlows.getValue(workId)
+
+        suspend fun emitStatus(workId: UUID, status: DownloadStatus) {
+            statusFlows.getValue(workId).emit(status)
+        }
     }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -403,5 +427,33 @@ class IptvViewModelTest {
         assertTrue(vm.vodCategories.value.isEmpty())
         assertNull(vm.selectedVodCategoryId.value)
         assertEquals(MovieGridState.Loading, vm.movieState.value)
+    }
+
+    @Test
+    fun `downloadMovie enqueues a download with the resolved movie url and tracks its status`() = runTest {
+        val downloadManager = FakeIptvDownloadManager()
+        val movie = IptvMovie("50", "The Odyssey", null, "1", "mp4")
+        val vm = IptvViewModel(
+            FakeFactory(FakeSource()),
+            FakeStore(IptvCredentials("http://h", "u", "p")),
+            downloadManager = downloadManager,
+        )
+
+        vm.movieDownloadStatusByMovieId.test {
+            assertTrue(awaitItem().isEmpty())
+
+            vm.downloadMovie(movie)
+
+            val queuedMap = awaitItem()
+            assertEquals(DownloadStatus.Queued, queuedMap[movie.streamId])
+
+            val workId = downloadManager.statusFlows.keys.single()
+            downloadManager.emitStatus(workId, DownloadStatus.Succeeded)
+
+            val succeededMap = awaitItem()
+            assertEquals(DownloadStatus.Succeeded, succeededMap[movie.streamId])
+        }
+
+        assertEquals("http://x/movie/u/p/50.mp4" to "The Odyssey", downloadManager.enqueuedRequests.single())
     }
 }

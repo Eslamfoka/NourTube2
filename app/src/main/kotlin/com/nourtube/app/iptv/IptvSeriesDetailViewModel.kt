@@ -3,6 +3,7 @@ package com.nourtube.app.iptv
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.feature.downloads.DownloadStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,6 +32,7 @@ class IptvSeriesDetailViewModel @Inject constructor(
     private val sourceFactory: IptvSourceFactory,
     credentialStore: IptvCredentialStore,
     savedStateHandle: SavedStateHandle,
+    private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
 ) : ViewModel() {
 
     private val seriesId: String = checkNotNull(savedStateHandle["seriesId"]) { "seriesId nav arg missing" }
@@ -59,6 +61,27 @@ class IptvSeriesDetailViewModel @Inject constructor(
 
     fun selectSeason(seasonNumber: String) {
         _selectedSeasonNumber.value = seasonNumber
+    }
+
+    /** Keyed by [IptvEpisode.id], so each episode's own download job status is tracked independently. */
+    private val _episodeDownloadStatusByEpisodeId = MutableStateFlow<Map<String, DownloadStatus>>(emptyMap())
+    val episodeDownloadStatusByEpisodeId: StateFlow<Map<String, DownloadStatus>> =
+        _episodeDownloadStatusByEpisodeId.asStateFlow()
+
+    /**
+     * Downloads [episode] via [IptvDownloadWorker] (fetches its HLS stream, concatenates segments,
+     * saves into Movies/NourTubeDownloads). Mirrors [IptvViewModel.downloadMovie]'s exact shape.
+     */
+    fun downloadEpisode(episode: IptvEpisode) {
+        val creds = credentials.value ?: return
+        val url = sourceFactory.create(creds).episodeUrl(episode)
+        _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value + (episode.id to DownloadStatus.Queued)
+        val workId = downloadManager.enqueueDownload(url, episode.title)
+        viewModelScope.launch {
+            downloadManager.observeDownload(workId).collect { status ->
+                _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value + (episode.id to status)
+            }
+        }
     }
 
     private fun load(creds: IptvCredentials) {

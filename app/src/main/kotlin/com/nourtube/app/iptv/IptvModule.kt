@@ -21,4 +21,7 @@ abstract class IptvModule {
 
     @Binds
     abstract fun bindIptvParentalStore(impl: DataStoreIptvParentalStore): IptvParentalStore
+
+    @Binds
+    abstract fun bindIptvDownloadManager(impl: WorkManagerIptvDownloadManager): IptvDownloadManager
 }

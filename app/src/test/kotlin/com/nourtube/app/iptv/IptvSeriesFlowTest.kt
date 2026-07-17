@@ -1,9 +1,12 @@
 package com.nourtube.app.iptv
 
 import androidx.lifecycle.SavedStateHandle
+import app.cash.turbine.test
+import com.nourtube.app.feature.downloads.DownloadStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -14,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.UUID
 
 /** Series list flow (IptvViewModel) + series detail (IptvSeriesDetailViewModel) coverage. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -45,6 +49,26 @@ class IptvSeriesFlowTest {
 
     private class FakeFactory(private val source: IptvSource) : IptvSourceFactory {
         override fun create(credentials: IptvCredentials) = source
+    }
+
+    /** Mirrors feature-downloads' DownloadsViewModelTest.FakeDownloadManager exactly. */
+    private class FakeIptvDownloadManager : IptvDownloadManager {
+        val statusFlows = mutableMapOf<UUID, MutableSharedFlow<DownloadStatus>>()
+        val enqueuedRequests = mutableListOf<Pair<String, String>>()
+        private var nextId = 0
+
+        override fun enqueueDownload(url: String, title: String): UUID {
+            enqueuedRequests += url to title
+            val id = UUID(0L, (nextId++).toLong())
+            statusFlows[id] = MutableSharedFlow(replay = 1)
+            return id
+        }
+
+        override fun observeDownload(workId: UUID): Flow<DownloadStatus> = statusFlows.getValue(workId)
+
+        suspend fun emitStatus(workId: UUID, status: DownloadStatus) {
+            statusFlows.getValue(workId).emit(status)
+        }
     }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -120,5 +144,33 @@ class IptvSeriesFlowTest {
         assertTrue(vm.detailState.value is SeriesDetailState.Error)
         // name read raw (Navigation already decodes) — literal '+' preserved.
         assertEquals("Empty+Show", vm.seriesName)
+    }
+
+    @Test
+    fun `downloadEpisode enqueues a download with the resolved episode url and tracks its status`() = runTest {
+        val episode = IptvEpisode("917338", 1, "S01E01", "1", "m3u8")
+        val source = object : BaseSource() {
+            override fun episodeUrl(episode: IptvEpisode) = "http://x/series/u/p/${episode.id}.${episode.containerExtension}"
+        }
+        val downloadManager = FakeIptvDownloadManager()
+        val handle = SavedStateHandle(mapOf("seriesId" to "373992", "name" to "Slow Horses"))
+        val vm = IptvSeriesDetailViewModel(FakeFactory(source), FakeStore(creds), handle, downloadManager)
+
+        vm.episodeDownloadStatusByEpisodeId.test {
+            assertTrue(awaitItem().isEmpty())
+
+            vm.downloadEpisode(episode)
+
+            val queuedMap = awaitItem()
+            assertEquals(DownloadStatus.Queued, queuedMap[episode.id])
+
+            val workId = downloadManager.statusFlows.keys.single()
+            downloadManager.emitStatus(workId, DownloadStatus.Succeeded)
+
+            val succeededMap = awaitItem()
+            assertEquals(DownloadStatus.Succeeded, succeededMap[episode.id])
+        }
+
+        assertEquals("http://x/series/u/p/917338.m3u8" to "S01E01", downloadManager.enqueuedRequests.single())
     }
 }

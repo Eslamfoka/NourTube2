@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -26,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nourtube.app.feature.downloads.DownloadStatus
 
 /**
  * Series detail (Phase 2): shows one series' seasons (as chips) and the selected season's episodes.
@@ -39,6 +43,7 @@ fun IptvSeriesDetailScreen(
     val vm: IptvSeriesDetailViewModel = hiltViewModel()
     val detailState by vm.detailState.collectAsStateWithLifecycle()
     val selectedSeason by vm.selectedSeasonNumber.collectAsStateWithLifecycle()
+    val downloadStatusByEpisodeId by vm.episodeDownloadStatusByEpisodeId.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -79,9 +84,12 @@ fun IptvSeriesDetailScreen(
                         } else {
                             LazyColumn(Modifier.fillMaxSize()) {
                                 items(episodes, key = { it.id }) { episode ->
-                                    EpisodeRow(episode) {
-                                        onPlayEpisode(episode.id, episode.containerExtension, episode.title)
-                                    }
+                                    EpisodeRow(
+                                        episode = episode,
+                                        downloadStatus = downloadStatusByEpisodeId[episode.id],
+                                        onDownload = { vm.downloadEpisode(episode) },
+                                        onClick = { onPlayEpisode(episode.id, episode.containerExtension, episode.title) },
+                                    )
                                 }
                             }
                         }
@@ -93,7 +101,12 @@ fun IptvSeriesDetailScreen(
 }
 
 @Composable
-private fun EpisodeRow(episode: IptvEpisode, onClick: () -> Unit) {
+private fun EpisodeRow(
+    episode: IptvEpisode,
+    downloadStatus: DownloadStatus?,
+    onDownload: () -> Unit,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -101,8 +114,24 @@ private fun EpisodeRow(episode: IptvEpisode, onClick: () -> Unit) {
         Text("E${episode.episodeNum}", style = MaterialTheme.typography.labelLarge)
         Text(
             episode.title,
-            modifier = Modifier.padding(start = 12.dp),
+            modifier = Modifier.padding(start = 12.dp).weight(1f),
             style = MaterialTheme.typography.bodyMedium,
         )
+        IconButton(onClick = onDownload) {
+            when (downloadStatus) {
+                null, is DownloadStatus.Failed ->
+                    Icon(
+                        Icons.Filled.Download,
+                        contentDescription = if (downloadStatus is DownloadStatus.Failed) {
+                            "Download failed, tap to retry"
+                        } else {
+                            "Download episode"
+                        },
+                    )
+                DownloadStatus.Queued, is DownloadStatus.Running ->
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                DownloadStatus.Succeeded -> Icon(Icons.Filled.DownloadDone, contentDescription = "Downloaded")
+            }
+        }
     }
 }

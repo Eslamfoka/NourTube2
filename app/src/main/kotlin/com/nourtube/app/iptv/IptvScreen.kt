@@ -24,9 +24,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -65,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.nourtube.app.feature.downloads.DownloadStatus
 
 @Composable
 fun IptvScreen(
@@ -444,6 +448,7 @@ private fun IptvMovieBrowser(
     val categories by vm.vodCategories.collectAsStateWithLifecycle()
     val selectedCategoryId by vm.selectedVodCategoryId.collectAsStateWithLifecycle()
     val movieState by vm.movieState.collectAsStateWithLifecycle()
+    val downloadStatusByMovieId by vm.movieDownloadStatusByMovieId.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
         LazyRow(
@@ -474,7 +479,12 @@ private fun IptvMovieBrowser(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(state.movies, key = { it.streamId }) { movie ->
-                        MovieCard(movie) { onPlayMovie(movie.streamId, movie.containerExtension, movie.name) }
+                        MovieCard(
+                            movie = movie,
+                            downloadStatus = downloadStatusByMovieId[movie.streamId],
+                            onDownload = { vm.downloadMovie(movie) },
+                            onClick = { onPlayMovie(movie.streamId, movie.containerExtension, movie.name) },
+                        )
                     }
                 }
             }
@@ -530,12 +540,25 @@ private fun IptvSeriesBrowser(
 
 @Composable
 private fun SeriesCard(series: IptvSeries, onClick: () -> Unit) {
+    // A series itself isn't one playable/downloadable stream -- only its episodes are (download
+    // lives on EpisodeRow in the series detail screen instead).
     PosterCard(imageUrl = series.coverUrl, title = series.name, onClick = onClick)
 }
 
 @Composable
-private fun MovieCard(movie: IptvMovie, onClick: () -> Unit) {
-    PosterCard(imageUrl = movie.iconUrl, title = movie.name, onClick = onClick)
+private fun MovieCard(
+    movie: IptvMovie,
+    downloadStatus: DownloadStatus?,
+    onDownload: () -> Unit,
+    onClick: () -> Unit,
+) {
+    PosterCard(
+        imageUrl = movie.iconUrl,
+        title = movie.name,
+        onClick = onClick,
+        downloadStatus = downloadStatus,
+        onDownload = onDownload,
+    )
 }
 
 /**
@@ -544,9 +567,19 @@ private fun MovieCard(movie: IptvMovie, onClick: () -> Unit) {
  * a separate text row eating vertical space in the grid. A subtle press-scale (in addition to the
  * platform ripple) adds tactile feedback matching the design system's "Motion-Driven" pairing with
  * Dark Mode (OLED).
+ *
+ * [downloadStatus]/[onDownload] are optional (a series poster isn't itself one downloadable stream --
+ * only its episodes are, see [SeriesCard]'s call site): when [onDownload] is non-null, a small status
+ * button appears in the top-right corner.
  */
 @Composable
-private fun PosterCard(imageUrl: String?, title: String, onClick: () -> Unit) {
+private fun PosterCard(
+    imageUrl: String?,
+    title: String,
+    onClick: () -> Unit,
+    downloadStatus: DownloadStatus? = null,
+    onDownload: (() -> Unit)? = null,
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(if (isPressed) 0.96f else 1f, label = "posterPressScale")
@@ -581,5 +614,41 @@ private fun PosterCard(imageUrl: String?, title: String, onClick: () -> Unit) {
             color = Color.White,
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
         )
+        if (onDownload != null) {
+            IconButton(
+                onClick = onDownload,
+                // Queued/Running stays clickable (harmless re-tap just re-enqueues), matching the
+                // main :player's own download button not disabling mid-flight either.
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+            ) {
+                when (downloadStatus) {
+                    null, is DownloadStatus.Failed ->
+                        Icon(
+                            Icons.Filled.Download,
+                            contentDescription = if (downloadStatus is DownloadStatus.Failed) {
+                                "Download failed, tap to retry"
+                            } else {
+                                "Download"
+                            },
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    DownloadStatus.Queued, is DownloadStatus.Running ->
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                    DownloadStatus.Succeeded ->
+                        Icon(
+                            Icons.Filled.DownloadDone,
+                            contentDescription = "Downloaded",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                }
+            }
+        }
     }
 }
