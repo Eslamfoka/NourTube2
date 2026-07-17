@@ -1,0 +1,57 @@
+package com.nourtube.app.iptv
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Thin Xtream Codes HTTP client (Part D): logs in and fetches live categories/streams from the
+ * user's IPTV portal via its `player_api.php` endpoint, parsing responses with the pure helpers in
+ * [IptvModels]. Plain [HttpURLConnection] on [Dispatchers.IO] — no extra HTTP dependency, matching
+ * [com.nourtube.app.vpn.VpnServerApi]. All calls degrade to a failed/empty result rather than
+ * throwing, so a wrong URL or a down portal surfaces cleanly in the UI.
+ */
+@Singleton
+class XtreamApi @Inject constructor() {
+
+    /** Validates credentials against the portal's `player_api.php` login. */
+    suspend fun login(credentials: IptvCredentials): Boolean {
+        val body = get(xtreamApiUrl(credentials)) ?: return false
+        return parseXtreamAuthSuccess(body)
+    }
+
+    suspend fun getLiveCategories(credentials: IptvCredentials): List<IptvCategory> {
+        val body = get(xtreamApiUrl(credentials, action = "get_live_categories")) ?: return emptyList()
+        return parseXtreamCategories(body)
+    }
+
+    suspend fun getLiveStreams(credentials: IptvCredentials, categoryId: String? = null): List<IptvChannel> {
+        val body = get(xtreamApiUrl(credentials, action = "get_live_streams", categoryId = categoryId))
+            ?: return emptyList()
+        return parseXtreamLiveStreams(body)
+    }
+
+    private suspend fun get(url: String): String? = withContext(Dispatchers.IO) {
+        val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return@withContext null
+        connection.apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/json")
+            // Many IPTV portals gate on a media-player-ish UA and reject browser/robot ones.
+            setRequestProperty("User-Agent", "IPTVSmartersPro")
+        }
+        try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
