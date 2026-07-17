@@ -257,6 +257,62 @@ private fun String.base64DecodedOrSelf(): String {
     return runCatching { String(java.util.Base64.getDecoder().decode(this)) }.getOrDefault(this)
 }
 
+private val m3uAttrRegex = Regex("""([\w-]+)="([^"]*)"""")
+
+/**
+ * Parses an extended M3U playlist (P4's tractable half -- the near-universal simple-IPTV-list
+ * format: an `#EXTM3U` header, then `#EXTINF:<duration> key="value"...,<Display Name>` lines each
+ * followed by the stream URL) into [IptvChannel]s.
+ *
+ * [IptvChannel.streamId] is set to the entry's own URL: unlike Xtream, an M3U entry has no separate
+ * numeric id to derive a play URL from -- the URL *is* the only identifier, so it doubles as both (see
+ * [M3uIptvSource.liveStreamUrl], a direct passthrough). `group-title` becomes [IptvChannel.categoryId]
+ * (both the id and, via [m3uCategories], the display name -- M3U has no separate category-id concept);
+ * entries with no `group-title` get a null categoryId.
+ *
+ * Tolerant of blank lines, CRLF line endings, and non-`#EXTINF` comment/directive lines (e.g.
+ * `#EXTVLCOPT:...`). Returns an empty list for anything that isn't recognizably M3U at all, rather
+ * than misparsing arbitrary text one line at a time.
+ */
+fun parseM3uPlaylist(text: String): List<IptvChannel> {
+    if (!text.contains("#EXTM3U") && !text.contains("#EXTINF")) return emptyList()
+
+    val channels = mutableListOf<IptvChannel>()
+    var pendingName: String? = null
+    var pendingLogo: String? = null
+    var pendingGroup: String? = null
+
+    for (rawLine in text.lines()) {
+        val line = rawLine.trim()
+        when {
+            line.startsWith("#EXTINF") -> {
+                val attrs = m3uAttrRegex.findAll(line).associate { it.groupValues[1] to it.groupValues[2] }
+                pendingLogo = attrs["tvg-logo"]?.takeIf { it.isNotBlank() }
+                pendingGroup = attrs["group-title"]?.takeIf { it.isNotBlank() }
+                pendingName = line.substringAfterLast(',').trim().takeIf { it.isNotBlank() }
+            }
+            line.isBlank() || line.startsWith("#") -> Unit // header / other directives / comments
+            else -> {
+                // Any other non-blank, non-comment line is the stream URL for the pending #EXTINF.
+                channels += IptvChannel(
+                    streamId = line,
+                    name = pendingName ?: line,
+                    iconUrl = pendingLogo,
+                    categoryId = pendingGroup,
+                )
+                pendingName = null
+                pendingLogo = null
+                pendingGroup = null
+            }
+        }
+    }
+    return channels
+}
+
+/** Distinct, sorted `group-title` values from [channels] as pseudo-categories (id == name; M3U has no separate id). */
+fun m3uCategories(channels: List<IptvChannel>): List<IptvCategory> =
+    channels.mapNotNull { it.categoryId }.distinct().sorted().map { IptvCategory(id = it, name = it) }
+
 /**
  * Normalizes a user-typed IPTV server URL: adds `http://` if no scheme, strips a trailing slash and
  * any accidental `/player_api.php` the user pasted. Returns "" for blank input.
