@@ -76,6 +76,12 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Round 8: IPTV background-audio + floating-window playback (own libVLC instance). -->
+        <service
+            android:name=".iptv.IptvPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <!--
           Remove WorkManager's default androidx-startup auto-initializer: NourTubeApplication
           provides its own Configuration (with a Hilt-aware WorkerFactory) via

@@ -68,8 +68,14 @@ import com.nourtube.app.feature.library.LikedScreen
 import com.nourtube.app.feature.library.PlaylistDetailScreen
 import com.nourtube.app.feature.library.PlaylistsScreen
 import com.nourtube.app.feature.library.WatchLaterScreen
+import com.nourtube.app.iptv.ACTION_IPTV_PLAYBACK_STOP
+import com.nourtube.app.iptv.ACTION_IPTV_PLAY_AUDIO
+import com.nourtube.app.iptv.ACTION_IPTV_PLAY_POPUP
+import com.nourtube.app.iptv.EXTRA_IPTV_STREAM_URL
+import com.nourtube.app.iptv.EXTRA_IPTV_TITLE
 import com.nourtube.app.iptv.IptvBrowseScreen
 import com.nourtube.app.iptv.IptvCatchUpScreen
+import com.nourtube.app.iptv.IptvPlaybackService
 import com.nourtube.app.iptv.IptvEpgScreen
 import com.nourtube.app.iptv.IptvHomeScreen
 import com.nourtube.app.iptv.IptvLoginForm
@@ -268,7 +274,8 @@ private fun NourTubeScaffold(
     // Leaving the player screen (back to a tab, auto-advance, popup expand, etc.) always exits
     // fullscreen so no other screen is ever stuck landscape with the bars hidden.
     LaunchedEffect(currentRoute) {
-        if (currentRoute != ROUTE_PLAYER) isPlayerFullscreen = false
+        // Round 8: the IPTV player route shares the same fullscreen machinery as the main player.
+        if (currentRoute != ROUTE_PLAYER && currentRoute != ROUTE_IPTV_PLAYER) isPlayerFullscreen = false
     }
     DisposableEffect(isPlayerFullscreen) {
         activity?.applyPlayerFullscreen(isPlayerFullscreen)
@@ -611,8 +618,43 @@ private fun NourTubeScaffold(
                     iptvScreenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
                 }
 
+                // Round 8: opening the in-app IPTV player stops any background/popup IPTV playback
+                // so the two never play over each other.
+                LaunchedEffect(Unit) {
+                    context.startService(
+                        Intent(context, IptvPlaybackService::class.java).apply {
+                            action = ACTION_IPTV_PLAYBACK_STOP
+                        },
+                    )
+                }
                 IptvPlayerScreen(
                     onBack = { navController.popBackStack() },
+                    isFullscreen = isPlayerFullscreen,
+                    onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
+                    onPlayInBackground = { url, title ->
+                        ContextCompat.startForegroundService(
+                            context,
+                            Intent(context, IptvPlaybackService::class.java).apply {
+                                action = ACTION_IPTV_PLAY_AUDIO
+                                putExtra(EXTRA_IPTV_STREAM_URL, url)
+                                putExtra(EXTRA_IPTV_TITLE, title)
+                            },
+                        )
+                        navController.popBackStack()
+                    },
+                    onPlayInPopup = { url, title ->
+                        requestOverlayPermission {
+                            ContextCompat.startForegroundService(
+                                context,
+                                Intent(context, IptvPlaybackService::class.java).apply {
+                                    action = ACTION_IPTV_PLAY_POPUP
+                                    putExtra(EXTRA_IPTV_STREAM_URL, url)
+                                    putExtra(EXTRA_IPTV_TITLE, title)
+                                },
+                            )
+                            navController.popBackStack()
+                        }
+                    },
                     onOpenEpisode = { episodeId, ext, title, seriesId, season ->
                         // Swap to another episode WITHOUT stacking players: pop this one first.
                         navController.navigate(

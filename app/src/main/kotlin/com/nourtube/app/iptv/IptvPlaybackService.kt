@@ -1,0 +1,240 @@
+package com.nourtube.app.iptv
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import androidx.core.app.NotificationCompat
+import com.nourtube.app.R
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.util.VLCVideoLayout
+import kotlin.math.roundToInt
+
+/** Start playing the given stream as background AUDIO (screen-off / minimized listening). */
+const val ACTION_IPTV_PLAY_AUDIO = "com.nourtube.app.iptv.action.PLAY_AUDIO"
+
+/** Start playing the given stream in a small draggable FLOATING window over other apps. */
+const val ACTION_IPTV_PLAY_POPUP = "com.nourtube.app.iptv.action.PLAY_POPUP"
+
+/** Stop whatever this service is playing and dismiss it. */
+const val ACTION_IPTV_PLAYBACK_STOP = "com.nourtube.app.iptv.action.STOP"
+
+const val EXTRA_IPTV_STREAM_URL = "streamUrl"
+const val EXTRA_IPTV_TITLE = "title"
+
+private const val CHANNEL_ID = "iptv_playback"
+private const val NOTIFICATION_ID = 4310
+
+/**
+ * Round 8: IPTV background/audio + floating-window playback. One foreground service, two modes:
+ *
+ * - AUDIO ([ACTION_IPTV_PLAY_AUDIO]): plays the stream with video decoding disabled (`:no-video`)
+ *   — MP3-style listening that survives leaving the app or turning the screen off.
+ * - POPUP ([ACTION_IPTV_PLAY_POPUP]): plays in a small draggable overlay window (requires the
+ *   "draw over other apps" permission, which the caller checks before starting).
+ *
+ * Owns its own LibVLC instance, independent of the in-app player composable (whose player dies
+ * with its composition — that's why background playback needs a service at all). The in-app IPTV
+ * player sends [ACTION_IPTV_PLAYBACK_STOP] when it starts, so the two never play on top of each
+ * other. Deliberately minimal: a notification with Stop, and a popup with drag + close.
+ */
+class IptvPlaybackService : Service() {
+
+    private var libVLC: LibVLC? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var overlayView: FrameLayout? = null
+    private var videoLayout: VLCVideoLayout? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_IPTV_PLAY_AUDIO -> start(intent, withVideo = false)
+            ACTION_IPTV_PLAY_POPUP -> start(intent, withVideo = true)
+            else -> {
+                teardown()
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        teardown()
+        super.onDestroy()
+    }
+
+    private fun start(intent: Intent, withVideo: Boolean) {
+        val url = intent.getStringExtra(EXTRA_IPTV_STREAM_URL)
+        val title = intent.getStringExtra(EXTRA_IPTV_TITLE) ?: "IPTV"
+        startForegroundNotification(title)
+        if (url.isNullOrBlank()) {
+            teardown()
+            stopSelf()
+            return
+        }
+        if (withVideo && !Settings.canDrawOverlays(this)) {
+            // Permission got revoked between the caller's check and here — degrade to audio.
+            playStream(url, withVideo = false)
+            return
+        }
+        playStream(url, withVideo)
+    }
+
+    private fun playStream(url: String, withVideo: Boolean) {
+        teardown()
+
+        val vlc = LibVLC(this, arrayListOf("--network-caching=1500", "--drop-late-frames", "--skip-frames"))
+        libVLC = vlc
+        val player = MediaPlayer(vlc)
+        mediaPlayer = player
+
+        if (withVideo) {
+            addOverlayWindow(player)
+        }
+
+        val media = Media(vlc, Uri.parse(url)).apply {
+            setHWDecoderEnabled(true, false)
+            addOption(":network-caching=1500")
+            addOption(":http-user-agent=IPTVSmartersPro")
+            // Audio mode skips video decoding entirely — a fraction of the battery/CPU.
+            if (!withVideo) addOption(":no-video")
+        }
+        player.media = media
+        media.release()
+        player.play()
+    }
+
+    @SuppressLint("ClickableViewAccessibility") // drag handle; popup also has an explicit close button
+    private fun addOverlayWindow(player: MediaPlayer) {
+        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val density = resources.displayMetrics.density
+        val widthPx = (320 * density).roundToInt()
+        val heightPx = (180 * density).roundToInt()
+
+        val params = WindowManager.LayoutParams(
+            widthPx,
+            heightPx,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (16 * density).roundToInt()
+            y = (96 * density).roundToInt()
+        }
+
+        val container = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val video = VLCVideoLayout(this)
+        videoLayout = video
+        container.addView(
+            video,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
+        )
+
+        val closeButton = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setBackgroundColor(Color.TRANSPARENT)
+            setColorFilter(Color.WHITE)
+            setOnClickListener {
+                teardown()
+                stopSelf()
+            }
+        }
+        val closeSize = (36 * density).roundToInt()
+        container.addView(
+            closeButton,
+            FrameLayout.LayoutParams(closeSize, closeSize, Gravity.TOP or Gravity.END),
+        )
+
+        // Whole-window drag: track the finger delta and move the overlay with it.
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        container.setOnTouchListener { _: View, event: MotionEvent ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    false // let taps reach the close button
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = startX + (event.rawX - downX).roundToInt()
+                    params.y = startY + (event.rawY - downY).roundToInt()
+                    runCatching { windowManager.updateViewLayout(container, params) }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        windowManager.addView(container, params)
+        overlayView = container
+
+        // TextureView for the same capture/stacking reasons as the in-app player.
+        player.attachViews(video, null, false, true)
+    }
+
+    private fun startForegroundNotification(title: String) {
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "IPTV playback", NotificationManager.IMPORTANCE_LOW),
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            0,
+            Intent(this, IptvPlaybackService::class.java).apply { action = ACTION_IPTV_PLAYBACK_STOP },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText("Playing")
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setOngoing(true)
+            .addAction(0, "Stop", stopIntent)
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun teardown() {
+        mediaPlayer?.let { player ->
+            runCatching { player.stop() }
+            runCatching { player.detachViews() }
+            runCatching { player.release() }
+        }
+        mediaPlayer = null
+        runCatching { libVLC?.release() }
+        libVLC = null
+        overlayView?.let { view ->
+            runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }
+        }
+        overlayView = null
+        videoLayout = null
+    }
+}

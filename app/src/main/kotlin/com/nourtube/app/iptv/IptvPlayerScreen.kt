@@ -24,7 +24,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -128,6 +132,10 @@ fun IptvPlayerScreen(
     onBack: () -> Unit,
     isRecording: Boolean = false,
     onToggleScreenRecord: () -> Unit = {},
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
+    onPlayInBackground: (url: String, title: String) -> Unit = { _, _ -> },
+    onPlayInPopup: (url: String, title: String) -> Unit = { _, _ -> },
     onOpenEpisode: (episodeId: String, ext: String, title: String, seriesId: String, season: String) -> Unit =
         { _, _, _, _, _ -> },
 ) {
@@ -435,6 +443,32 @@ fun IptvPlayerScreen(
                     ) {
                         Icon(Icons.Filled.Download, "Download", tint = Color.White)
                     }
+                }
+                IconButton(
+                    onClick = {
+                        onToggleFullscreen()
+                        interactionTick++
+                    },
+                ) {
+                    Icon(
+                        if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                        contentDescription = if (isFullscreen) "Exit fullscreen" else "Fullscreen",
+                        tint = Color.White,
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        streamUrl?.let { onPlayInBackground(it, vm.title) }
+                    },
+                ) {
+                    Icon(Icons.Filled.Headphones, "Play in background (audio only)", tint = Color.White)
+                }
+                IconButton(
+                    onClick = {
+                        streamUrl?.let { onPlayInPopup(it, vm.title) }
+                    },
+                ) {
+                    Icon(Icons.Filled.PictureInPictureAlt, "Play in floating window", tint = Color.White)
                 }
                 if (audioTracks.size >= 2) {
                     Box {
