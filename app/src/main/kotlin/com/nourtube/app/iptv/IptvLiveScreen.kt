@@ -3,7 +3,6 @@ package com.nourtube.app.iptv
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,7 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -43,10 +43,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import org.videolan.libvlc.LibVLC
@@ -55,23 +58,32 @@ import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 
 /**
- * Nova-style Live TV layout (Round 11, reference screenshots): a category selector with < >
- * arrows to move between quality-tier categories (BEIN SPORT MINI 512K / LOW 1M / SD 2M / ...), a
- * channel list on the left (logo + name + programme line), and a mini live PREVIEW player on the
- * right. Tapping a channel plays it in the preview; tapping the preview goes fullscreen (opens the
- * full player). Reuses [IptvBrowseViewModel] (defaults to the Live section) for the catalog.
+ * Nova-style Live TV layout (Round 11/12, reference screenshots): a category selector with < >
+ * arrows to move between quality-tier categories, a numbered channel list on the left (portal
+ * `num` + logo + name + programme line), and a mini live PREVIEW player on the right. Tapping a
+ * channel plays it in the preview; tapping the preview goes fullscreen.
+ *
+ * Round 12 (user feedback, photos 29-32): this screen is now the SECOND step of the Nova flow —
+ * the home Live card opens the two-pane category browser first, and tapping a channel there lands
+ * here with [initialCategoryId]/[initialStreamId] preselecting that channel's category and loading
+ * it straight into the preview. Never defaults to the special __ALL bucket anymore (that produced
+ * the junk "STATUS" list of photo 32).
  */
 @Composable
 fun IptvLiveScreen(
     onBack: () -> Unit,
     onPlayChannel: (streamId: String, title: String) -> Unit,
     onSearch: () -> Unit,
+    initialCategoryId: String? = null,
+    initialStreamId: String? = null,
 ) {
     val vm: IptvBrowseViewModel = hiltViewModel()
     val state by vm.uiState.collectAsStateWithLifecycle()
 
-    // The channel currently loaded into the preview (defaults to the first in the category).
+    // The channel currently loaded into the preview.
     var previewChannel by remember { mutableStateOf<IptvChannel?>(null) }
+    // One-shot: apply the initial category/channel exactly once, on the first Content emission.
+    var appliedInitialSelection by remember { mutableStateOf(false) }
 
     IptvGradientBackground {
         Column(Modifier.fillMaxSize()) {
@@ -100,23 +112,44 @@ fun IptvLiveScreen(
                     Text(s.message, color = IptvPalette.TextPrimary)
                 }
                 is BrowseUiState.Content -> {
-                    // Portal quality-tier categories only (skip the ALL/FAVOURITES/HISTORY specials
-                    // for the < > selector, which the screenshots don't include).
+                    // Portal quality-tier categories only (the < > selector never includes the
+                    // ALL/FAVOURITES/HISTORY specials — photo 32's junk list came from __ALL).
                     val categoryRows = s.rows.filterNot { it.id.startsWith("__") }
+
+                    // First Content emission: land on the caller's category (channel tapped in the
+                    // browser) or, with no initial hint, on the first real category — never __ALL.
+                    LaunchedEffect(s.selectedRowId, categoryRows.firstOrNull()?.id) {
+                        if (!appliedInitialSelection) {
+                            val target = initialCategoryId?.takeIf { id -> categoryRows.any { it.id == id } }
+                                ?: categoryRows.firstOrNull()?.id
+                            if (target != null && target != s.selectedRowId) vm.selectRow(target)
+                            if (target == s.selectedRowId || target == null) appliedInitialSelection = true
+                        }
+                    }
+
                     val selectedIndex = categoryRows.indexOfFirst { it.id == s.selectedRowId }
                     val currentCategory = categoryRows.getOrNull(selectedIndex)
 
-                    // Default the preview to the first channel whenever the category changes.
+                    // Pick the preview when the visible channel list changes: the tapped initial
+                    // channel first, else keep the current one if still listed, else the first.
                     LaunchedEffect(s.selectedRowId, s.channels.firstOrNull()?.streamId) {
-                        if (previewChannel == null || previewChannel !in s.channels) {
-                            previewChannel = s.channels.firstOrNull()
+                        val initial = initialStreamId?.let { id -> s.channels.firstOrNull { it.streamId == id } }
+                        previewChannel = when {
+                            initial != null && previewChannel == null -> initial
+                            previewChannel != null && s.channels.any { it.streamId == previewChannel?.streamId } ->
+                                previewChannel
+                            else -> s.channels.firstOrNull()
                         }
                     }
 
                     Column(Modifier.fillMaxSize()) {
-                        // Category selector with < > arrows.
+                        // Category selector with < > arrows (frosted bar, like Nova's).
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black.copy(alpha = 0.35f)),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconButton(
@@ -136,11 +169,12 @@ fun IptvLiveScreen(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.weight(1f),
                             )
                             IconButton(
                                 onClick = { categoryRows.getOrNull(selectedIndex + 1)?.let { vm.selectRow(it.id) } },
-                                enabled = selectedIndex < categoryRows.lastIndex,
+                                enabled = selectedIndex >= 0 && selectedIndex < categoryRows.lastIndex,
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -151,25 +185,37 @@ fun IptvLiveScreen(
                         }
 
                         Row(Modifier.fillMaxSize()) {
-                            // Left: channel list.
-                            LazyColumn(Modifier.weight(1.2f).fillMaxHeight().padding(horizontal = 6.dp)) {
-                                items(s.channels, key = { it.streamId }) { channel ->
+                            // Left: numbered channel list. Scroll the tapped/selected channel into view.
+                            val listState = rememberLazyListState()
+                            LaunchedEffect(previewChannel?.streamId, s.channels.size) {
+                                val idx = s.channels.indexOfFirst { it.streamId == previewChannel?.streamId }
+                                if (idx >= 0) listState.scrollToItem(idx)
+                            }
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.weight(1.2f).fillMaxHeight().padding(horizontal = 6.dp),
+                            ) {
+                                itemsIndexed(s.channels, key = { _, c -> c.streamId }) { index, channel ->
                                     val isSelected = channel.streamId == previewChannel?.streamId
                                     LiveChannelRow(
                                         channel = channel,
+                                        number = if (channel.num > 0) channel.num else index + 1,
                                         isSelected = isSelected,
                                         onClick = { previewChannel = channel },
                                     )
                                 }
                             }
 
-                            // Right: mini preview player + fullscreen.
+                            // Right: mini preview player + fullscreen + guide box.
                             Column(Modifier.weight(1f).fillMaxHeight().padding(8.dp)) {
                                 val channel = previewChannel
                                 if (channel != null) {
                                     LivePreview(
                                         channel = channel,
-                                        onFullscreen = { onPlayChannel(channel.streamId, channel.name) },
+                                        onFullscreen = {
+                                            vm.recordChannelPlayed(channel)
+                                            onPlayChannel(channel.streamId, channel.name)
+                                        },
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Text(
@@ -186,6 +232,23 @@ fun IptvLiveScreen(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    Spacer(Modifier.height(8.dp))
+                                    // Nova shows a TV-guide box here; this portal ships no EPG, so
+                                    // say so honestly instead of a fake "downloading..." spinner.
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.Black.copy(alpha = 0.35f))
+                                            .padding(12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            "No TV guide info for this channel",
+                                            color = IptvPalette.TextSecondary,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -199,6 +262,7 @@ fun IptvLiveScreen(
 @Composable
 private fun LiveChannelRow(
     channel: IptvChannel,
+    number: Int,
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -207,11 +271,18 @@ private fun LiveChannelRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .background(if (isSelected) IptvPalette.AccentRed.copy(alpha = 0.85f) else Color.Transparent)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text(
+            text = number.toString(),
+            color = if (isSelected) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(26.dp),
+        )
         Box(
-            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)).background(IptvPalette.CardWhite),
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)).background(IptvPalette.CardWhite),
         ) {
             AsyncImage(
                 model = channel.iconUrl,
@@ -220,7 +291,7 @@ private fun LiveChannelRow(
                 modifier = Modifier.fillMaxSize().padding(4.dp),
             )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = channel.name,
@@ -230,11 +301,11 @@ private fun LiveChannelRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            // The screenshots literally show "No Program Found" for every channel (this portal has
-            // no EPG provisioned) — a faithful, honest placeholder.
+            // The reference screenshots literally show "No Program Found" for every channel (this
+            // portal has no EPG provisioned) — a faithful, honest placeholder.
             Text(
                 text = "No Program Found",
-                color = IptvPalette.TextSecondary,
+                color = if (isSelected) IptvPalette.TextPrimary.copy(alpha = 0.8f) else IptvPalette.TextSecondary,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -246,7 +317,10 @@ private fun LiveChannelRow(
 @Composable
 private fun LivePreview(channel: IptvChannel, onFullscreen: () -> Unit) {
     val vm: IptvLivePreviewViewModel = hiltViewModel()
-    val streamUrl = remember(channel.streamId) { vm.streamUrlFor(channel.streamId) }
+    // Reactive: recomputes when the DataStore credentials load, instead of snapshotting null on
+    // first composition (the Round 11 black-preview bug).
+    val credentials by vm.credentials.collectAsStateWithLifecycle()
+    val streamUrl = credentials?.let { xtreamLiveStreamUrl(it, channel.streamId) }
 
     Box(
         modifier = Modifier
@@ -258,6 +332,11 @@ private fun LivePreview(channel: IptvChannel, onFullscreen: () -> Unit) {
     ) {
         if (streamUrl != null) {
             LivePreviewPlayer(url = streamUrl)
+        } else {
+            CircularProgressIndicator(
+                color = IptvPalette.AccentRed,
+                modifier = Modifier.align(Alignment.Center).size(28.dp),
+            )
         }
         // Fullscreen affordance.
         Icon(
@@ -286,6 +365,22 @@ private fun LivePreviewPlayer(url: String) {
             mediaPlayer.release()
             libVLC.release()
         }
+    }
+    // Round 12 (performance): the preview stops while the app is backgrounded — a hidden live
+    // stream decoding forever is exactly the "app feels heavy" battery/CPU drain.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> runCatching { mediaPlayer.stop() }
+                Lifecycle.Event.ON_START -> {
+                    if (mediaPlayer.media != null) runCatching { mediaPlayer.play() }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(url) {
         val media = Media(libVLC, Uri.parse(url)).apply {

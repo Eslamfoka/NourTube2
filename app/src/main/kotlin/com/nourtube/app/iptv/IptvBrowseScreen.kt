@@ -72,7 +72,9 @@ import coil3.compose.AsyncImage
 @Composable
 fun IptvBrowseScreen(
     onBack: () -> Unit,
-    onPlayChannel: (streamId: String, title: String) -> Unit,
+    // Round 12: hands back the whole channel (not just streamId/title) so the live section can
+    // route a tap to the Nova list+preview layout with the channel's own category preselected.
+    onPlayChannel: (channel: IptvChannel) -> Unit,
     onOpenMovie: (movie: IptvMovie) -> Unit,
     onOpenSeries: (series: IptvSeries) -> Unit,
     onPlayCatchup: (streamId: String, startUnixSeconds: Long, durationMinutes: Int, title: String) -> Unit,
@@ -87,7 +89,7 @@ fun IptvBrowseScreen(
 
     fun playChannel(channel: IptvChannel) {
         vm.recordChannelPlayed(channel)
-        onPlayChannel(channel.streamId, channel.name)
+        onPlayChannel(channel)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {

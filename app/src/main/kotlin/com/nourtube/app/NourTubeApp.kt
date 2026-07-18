@@ -116,7 +116,7 @@ private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_IPTV = "iptv"
 private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}"
-private const val ROUTE_IPTV_LIVE = "iptvLive"
+private const val ROUTE_IPTV_LIVE = "iptvLive?categoryId={categoryId}&streamId={streamId}"
 private const val ROUTE_IPTV_MASTER_SEARCH = "iptvMasterSearch"
 private const val ROUTE_IPTV_EPG = "iptvEpg"
 private const val ROUTE_IPTV_MULTI = "iptvMultiScreen"
@@ -184,6 +184,14 @@ private fun iptvMovieDetailRoute(streamId: String, ext: String, name: String, po
 
 /** `section` is "live" | "movies" | "series" — the Nova browse screen's nav arg (redesign T7). */
 private fun iptvBrowseRoute(section: String) = "iptvBrowse/$section"
+
+/**
+ * The Nova list+preview Live layout (Round 12): opened from a channel tap in the two-pane browser,
+ * carrying that channel's category + stream so the layout lands exactly where the user tapped.
+ * Both ids are portal-numeric (path-safe).
+ */
+private fun iptvLiveRoute(categoryId: String = "", streamId: String = "") =
+    "iptvLive?categoryId=$categoryId&streamId=$streamId"
 
 @Composable
 fun NourTubeApp(
@@ -480,12 +488,10 @@ private fun NourTubeScaffold(
                     IptvLoginForm(iptvVm)
                 } else {
                     IptvHomeScreen(
-                        // Round 11: Live opens the Nova quality-tier layout; Movies/Series keep the
-                        // two-pane browser.
-                        onOpenSection = { section ->
-                            if (section == "live") navController.navigate(ROUTE_IPTV_LIVE)
-                            else navController.navigate(iptvBrowseRoute(section))
-                        },
+                        // Round 12 (user feedback, photos 29-31): Live matches Nova's flow — the
+                        // card opens the two-pane category browser; tapping a channel THERE opens
+                        // the list+preview layout on that channel's category.
+                        onOpenSection = { section -> navController.navigate(iptvBrowseRoute(section)) },
                         onMasterSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
                         onEpg = { navController.navigate(ROUTE_IPTV_EPG) },
                         onMultiScreen = { navController.navigate(ROUTE_IPTV_MULTI) },
@@ -493,14 +499,23 @@ private fun NourTubeScaffold(
                     )
                 }
             }
-            composable(ROUTE_IPTV_LIVE) {
-                // Round 11: Nova-style Live layout — quality-tier categories + mini preview.
+            composable(
+                route = ROUTE_IPTV_LIVE,
+                arguments = listOf(
+                    navArgument("categoryId") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("streamId") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) { backStackEntry ->
+                // Round 12: Nova-style Live layout — opened from a channel tap in the browser,
+                // preselecting that channel's category and previewing that channel.
                 IptvLiveScreen(
                     onBack = { navController.popBackStack() },
                     onPlayChannel = { streamId, title ->
                         navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
                     },
                     onSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
+                    initialCategoryId = backStackEntry.arguments?.getString("categoryId")?.takeIf { it.isNotBlank() },
+                    initialStreamId = backStackEntry.arguments?.getString("streamId")?.takeIf { it.isNotBlank() },
                 )
             }
             composable(
@@ -511,8 +526,16 @@ private fun NourTubeScaffold(
                 // detail pages (T9), carrying the poster along for the hero.
                 IptvBrowseScreen(
                     onBack = { navController.popBackStack() },
-                    onPlayChannel = { streamId, title ->
-                        navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
+                    onPlayChannel = { channel ->
+                        // Round 12 Nova flow: a live channel tap opens the list+preview layout on
+                        // that channel's category (photo 31), not the fullscreen player directly.
+                        // A channel with no category (rare) skips straight to the player.
+                        val categoryId = channel.categoryId
+                        if (categoryId != null) {
+                            navController.navigate(iptvLiveRoute(categoryId, channel.streamId))
+                        } else {
+                            navController.navigate(iptvPlayerRoute("live", channel.streamId, "ts", channel.name))
+                        }
                     },
                     onOpenMovie = { movie ->
                         navController.navigate(

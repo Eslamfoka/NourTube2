@@ -40,6 +40,8 @@ data class IptvChannel(
     val tvArchive: Boolean = false,
     /** How many days back the catch-up archive is retained (`tv_archive_duration`); 0 if unsupported. */
     val tvArchiveDurationDays: Int = 0,
+    /** The portal's channel number (`num`) — Nova shows it beside each row in the Live list; 0 when absent. */
+    val num: Int = 0,
 )
 
 /** A single VOD movie (Xtream `get_vod_streams`). [isAdult] gates the Phase 6 parental lock. */
@@ -211,6 +213,7 @@ fun parseXtreamLiveStreams(json: String): List<IptvChannel> {
             categoryId = obj["category_id"].str().takeIf { it.isNotBlank() },
             tvArchive = obj["tv_archive"].str() == "1",
             tvArchiveDurationDays = obj["tv_archive_duration"].str().toIntOrNull() ?: 0,
+            num = obj["num"].str().toIntOrNull() ?: 0,
         )
     }
 }
