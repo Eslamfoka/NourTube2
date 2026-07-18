@@ -64,7 +64,7 @@ import com.nourtube.app.feature.downloads.DownloadStatus
 @Composable
 fun IptvSeriesDetailScreen(
     onBack: () -> Unit,
-    onPlayEpisode: (episodeId: String, ext: String, title: String) -> Unit,
+    onPlayEpisode: (episodeId: String, ext: String, title: String, season: String) -> Unit,
 ) {
     val vm: IptvSeriesDetailViewModel = hiltViewModel()
     val detailState by vm.detailState.collectAsStateWithLifecycle()
@@ -112,6 +112,7 @@ fun IptvSeriesDetailScreen(
                                                 firstEpisode.id,
                                                 firstEpisode.containerExtension,
                                                 episodeDisplayTitle(vm.seriesName, season.orEmpty(), firstEpisode),
+                                                season.orEmpty(),
                                             )
                                         },
                                     )
@@ -169,6 +170,7 @@ fun IptvSeriesDetailScreen(
                                                 episode.id,
                                                 episode.containerExtension,
                                                 episodeDisplayTitle(vm.seriesName, season.orEmpty(), episode),
+                                                season.orEmpty(),
                                             )
                                         },
                                     )

@@ -122,6 +122,15 @@ class IptvBucketsTest {
     }
 
     @Test
+    fun `formatMs renders seek-bar time labels`() {
+        assertEquals("00:00", formatMs(0))
+        assertEquals("00:05", formatMs(5_000))
+        assertEquals("47:55", formatMs(47 * 60_000L + 55_000))
+        assertEquals("1:02:03", formatMs(3_600_000L + 2 * 60_000 + 3_000))
+        assertEquals("00:00", formatMs(-999))
+    }
+
+    @Test
     fun `parseXtreamVodStreams reads the added timestamp`() {
         val json = """[{"stream_id":7,"name":"M","added":"1752700000","container_extension":"mp4"}]"""
         assertEquals(1752700000L, parseXtreamVodStreams(json).single().addedUnixSeconds)

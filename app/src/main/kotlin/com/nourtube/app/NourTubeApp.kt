@@ -98,7 +98,8 @@ private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_IPTV = "iptv"
 private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}"
-private const val ROUTE_IPTV_PLAYER = "iptvPlayer/{kind}/{id}/{ext}/{title}"
+private const val ROUTE_IPTV_PLAYER =
+    "iptvPlayer/{kind}/{id}/{ext}/{title}?seriesId={seriesId}&season={season}"
 private const val ROUTE_IPTV_SERIES = "iptvSeries/{seriesId}/{name}?cover={cover}"
 private const val ROUTE_IPTV_MOVIE = "iptvMovie/{streamId}/{ext}/{name}?poster={poster}"
 private const val ROUTE_SEARCH = "search"
@@ -125,9 +126,20 @@ private fun channelRoute(channelId: String) = "channel/" + URLEncoder.encode(cha
 /** `playlistId` is a plain UUID string (see [com.nourtube.app.library.api.PlaylistsRepository.create]) -- no URL-encoding needed. */
 private fun playlistRoute(playlistId: String) = "playlist/$playlistId"
 
-/** `kind` is live|movie|series|catchup, `id`/`ext` are path-safe, `title` is URL-encoded (VM reads it raw). */
-private fun iptvPlayerRoute(kind: String, id: String, ext: String, title: String) =
-    "iptvPlayer/$kind/$id/$ext/" + URLEncoder.encode(title, "UTF-8")
+/**
+ * `kind` is live|movie|series|catchup, `id`/`ext` are path-safe, `title` is URL-encoded (VM reads
+ * it raw). `seriesId`/`season` (redesign T11) give a series episode its Episodes/Next-Episode
+ * context in the player; both are portal-numeric, so path-safe.
+ */
+private fun iptvPlayerRoute(
+    kind: String,
+    id: String,
+    ext: String,
+    title: String,
+    seriesId: String = "",
+    season: String = "",
+) = "iptvPlayer/$kind/$id/$ext/" + URLEncoder.encode(title, "UTF-8") +
+    "?seriesId=$seriesId&season=$season"
 
 /**
  * Catch-up (P6) packs `streamId_startUnixSeconds_durationMinutes` into the `id` segment rather than
@@ -477,11 +489,15 @@ private fun NourTubeScaffold(
                 ),
             ) {
                 // Nova series detail (redesign T9): hero/metadata/cast + seasons/episodes; an
-                // episode plays via the shared libVLC route.
+                // episode plays via the shared libVLC route, carrying its series/season context so
+                // the player's Episodes picker + Next Episode work (T11).
+                val detailSeriesId = it.arguments?.getString("seriesId").orEmpty()
                 IptvSeriesDetailScreen(
                     onBack = { navController.popBackStack() },
-                    onPlayEpisode = { id, ext, title ->
-                        navController.navigate(iptvPlayerRoute("series", id, ext, title))
+                    onPlayEpisode = { id, ext, title, season ->
+                        navController.navigate(
+                            iptvPlayerRoute("series", id, ext, title, detailSeriesId, season),
+                        )
                     },
                 )
             }
@@ -509,6 +525,8 @@ private fun NourTubeScaffold(
                     navArgument("id") { type = NavType.StringType },
                     navArgument("ext") { type = NavType.StringType },
                     navArgument("title") { type = NavType.StringType },
+                    navArgument("seriesId") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("season") { type = NavType.StringType; defaultValue = "" },
                 ),
             ) {
                 // Slim copy of the main player route's screen-record plumbing above (see its
@@ -549,6 +567,14 @@ private fun NourTubeScaffold(
 
                 IptvPlayerScreen(
                     onBack = { navController.popBackStack() },
+                    onOpenEpisode = { episodeId, ext, title, seriesId, season ->
+                        // Swap to another episode WITHOUT stacking players: pop this one first.
+                        navController.navigate(
+                            iptvPlayerRoute("series", episodeId, ext, title, seriesId, season),
+                        ) {
+                            popUpTo(ROUTE_IPTV_PLAYER) { inclusive = true }
+                        }
+                    },
                     isRecording = isIptvRecording,
                     onToggleScreenRecord = {
                         when {

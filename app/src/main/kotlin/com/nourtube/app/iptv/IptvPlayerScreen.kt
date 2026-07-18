@@ -2,30 +2,46 @@ package com.nourtube.app.iptv
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +57,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -59,6 +77,12 @@ private const val STALL_TIMEOUT_MS = 15_000L
 
 /** How long the controls overlay stays up after the last tap/interaction. */
 private const val CONTROLS_AUTO_HIDE_MS = 4_000L
+
+/** The ±10s skip buttons' step (redesign T11). */
+private const val SEEK_STEP_MS = 10_000L
+
+/** The playback-speed menu's options (redesign T11). */
+private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
 /** Aspect-ratio/zoom cycle for the video surface. Each mode maps directly to a libVLC call pair. */
 private enum class AspectMode(val label: String) {
@@ -90,18 +114,24 @@ private fun MediaPlayer.applyAspectMode(mode: AspectMode) {
 }
 
 /**
- * Dedicated libVLC player for an IPTV channel. A [LibVLC] + [MediaPlayer] are created for the lifetime
- * of this composition (released on dispose); the stream URL is supplied by [IptvPlayerViewModel]. This
- * screen is intentionally separate from the Media3 `:player` — it uses VLC's own view + track APIs.
+ * Dedicated libVLC player for IPTV content (Nova controls rebuild, redesign T11). A [LibVLC] +
+ * [MediaPlayer] live for the composition (released on dispose); the stream URL comes from
+ * [IptvPlayerViewModel]. Controls layout follows the Nova reference: top scrim (back / title /
+ * record / lock), center ±10s + play/pause (seekable kinds), seek bar, bottom row (Episodes /
+ * Aspect Ratio / Speed / Subtitles / Next Episode).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IptvPlayerScreen(
     onBack: () -> Unit,
     isRecording: Boolean = false,
     onToggleScreenRecord: () -> Unit = {},
+    onOpenEpisode: (episodeId: String, ext: String, title: String, seriesId: String, season: String) -> Unit =
+        { _, _, _, _, _ -> },
 ) {
     val vm: IptvPlayerViewModel = hiltViewModel()
     val streamUrl by vm.streamUrl.collectAsStateWithLifecycle()
+    val episodeContext by vm.episodeContext.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     val libVLC = remember {
@@ -117,19 +147,29 @@ fun IptvPlayerScreen(
     var hasStarted by remember { mutableStateOf(false) }
     // Bumped by Retry to force the play LaunchedEffect to re-run for the same URL.
     var playToken by remember { mutableStateOf(0) }
+    // Continue Watching: the saved position is applied exactly once, on the first Playing event.
+    var resumeApplied by remember { mutableStateOf(false) }
 
     // --- Controls overlay state ---
     var isPlaying by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(false) }
+    // Locked mode (redesign T11): every control hides; tapping shows only the unlock button.
+    var isLocked by remember { mutableStateOf(false) }
+    var unlockVisible by remember { mutableStateOf(false) }
     // Bumped on every tap/interaction so the auto-hide LaunchedEffect restarts its countdown.
     var interactionTick by remember { mutableStateOf(0) }
     var aspectMode by remember { mutableStateOf(AspectMode.Fit) }
+    var playbackRate by remember { mutableStateOf(1f) }
+    var positionMs by remember { mutableStateOf(0L) }
+    var durationMs by remember { mutableStateOf(0L) }
     var audioTracks by remember { mutableStateOf(emptyList<MediaPlayer.TrackDescription>()) }
     var currentAudioTrackId by remember { mutableStateOf(-1) }
     var audioMenuExpanded by remember { mutableStateOf(false) }
     var spuTracks by remember { mutableStateOf(emptyList<MediaPlayer.TrackDescription>()) }
     var currentSpuTrackId by remember { mutableStateOf(-1) }
     var spuMenuExpanded by remember { mutableStateOf(false) }
+    var speedMenuExpanded by remember { mutableStateOf(false) }
+    var showEpisodesSheet by remember { mutableStateOf(false) }
 
     // Tracks aren't populated by libVLC until the stream is parsed, so they're queried lazily here
     // (whenever the overlay is (re)shown) rather than once at composition, and refreshed again right
@@ -142,13 +182,23 @@ fun IptvPlayerScreen(
     }
 
     DisposableEffect(Unit) {
-        mediaPlayer.attachViews(videoLayout, null, false, false)
+        // THE screen-record fix (redesign T11): render into a TextureView (last attachViews param),
+        // not a SurfaceView. SurfaceView content is composited by SurfaceFlinger outside the app's
+        // window and MediaProjection misses it on many devices -- the confirmed on-device symptom
+        // was every live channel recording BLACK video with correct audio while the ExoPlayer
+        // (YouTube) player recorded fine. TextureView draws in-window, so capture sees it.
+        mediaPlayer.attachViews(videoLayout, null, false, true)
         mediaPlayer.setEventListener { event ->
             when (event.type) {
                 MediaPlayer.Event.Playing -> {
                     hasStarted = true
                     status = VlcStatus.Playing
                     isPlaying = true
+                    if (!resumeApplied) {
+                        resumeApplied = true
+                        val resumeAt = vm.resumeFromMs.value
+                        if (vm.isSeekable && resumeAt > 0) mediaPlayer.time = resumeAt
+                    }
                 }
                 MediaPlayer.Event.Paused -> isPlaying = false
                 MediaPlayer.Event.Buffering ->
@@ -156,15 +206,21 @@ fun IptvPlayerScreen(
                     // Once playback has started, a mid-stream rebuffer must not hide the video.
                     if (!hasStarted && event.buffering < 100f) status = VlcStatus.Buffering
                 MediaPlayer.Event.EncounteredError -> status = VlcStatus.Error
-                MediaPlayer.Event.EndReached ->
-                    // A LIVE channel ending unexpectedly is a failure (matches the pre-Phase-2
-                    // behavior this screen shipped with). Since Phase 2 generalized this same screen
-                    // to also play movies/series/catch-up, EndReached there is normal completion, not
-                    // an error -- a finished movie must not show "the channel may be offline".
-                    status = if (vm.isLiveChannel) VlcStatus.Error else VlcStatus.Finished
+                MediaPlayer.Event.EndReached -> {
+                    // A LIVE channel ending unexpectedly is a failure; a movie/episode/catch-up
+                    // window finishing is normal completion (see IptvPlayerViewModel.isLiveChannel).
+                    if (vm.isLiveChannel) {
+                        status = VlcStatus.Error
+                    } else {
+                        status = VlcStatus.Finished
+                        vm.onPlaybackEnded()
+                    }
+                }
             }
         }
         onDispose {
+            // Persist the leave-off point before tearing the player down (Continue Watching).
+            vm.onStopped(mediaPlayer.time, mediaPlayer.length)
             mediaPlayer.setEventListener(null)
             mediaPlayer.stop()
             mediaPlayer.detachViews()
@@ -180,12 +236,13 @@ fun IptvPlayerScreen(
         if (status != VlcStatus.Playing) controlsVisible = false
     }
 
-    // Auto-hide: whenever the overlay is showing, hide it again after a few seconds of no
-    // interaction. Keyed on interactionTick too, so any tap/menu action restarts the countdown.
-    LaunchedEffect(controlsVisible, interactionTick) {
-        if (controlsVisible) {
+    // Auto-hide: whenever the overlay (or the locked-mode unlock button) is showing, hide it again
+    // after a few seconds of no interaction. Keyed on interactionTick so any tap restarts the countdown.
+    LaunchedEffect(controlsVisible, unlockVisible, interactionTick) {
+        if (controlsVisible || unlockVisible) {
             delay(CONTROLS_AUTO_HIDE_MS)
             controlsVisible = false
+            unlockVisible = false
         }
     }
 
@@ -193,6 +250,19 @@ fun IptvPlayerScreen(
     // playback (and status == Playing, which is a precondition for controlsVisible) has begun.
     LaunchedEffect(controlsVisible) {
         if (controlsVisible) refreshTracks()
+    }
+
+    // Position/duration poll (seekable kinds): feeds the seek bar and the Continue Watching store
+    // (the ViewModel throttles actual persistence to every 10s).
+    LaunchedEffect(status) {
+        if (status == VlcStatus.Playing && vm.isSeekable) {
+            while (true) {
+                positionMs = mediaPlayer.time
+                durationMs = mediaPlayer.length
+                vm.onProgress(positionMs, durationMs)
+                delay(500)
+            }
+        }
     }
 
     LaunchedEffect(streamUrl, playToken) {
@@ -217,7 +287,7 @@ fun IptvPlayerScreen(
         if (!hasStarted) status = VlcStatus.Error
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = { videoLayout },
             modifier = Modifier
@@ -225,10 +295,12 @@ fun IptvPlayerScreen(
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = {
-                            // Tapping the video only makes sense while it's actually playing; during
-                            // buffering/error the spinner/retry overlay is already the whole screen.
                             if (status == VlcStatus.Playing) {
-                                controlsVisible = !controlsVisible
+                                if (isLocked) {
+                                    unlockVisible = !unlockVisible
+                                } else {
+                                    controlsVisible = !controlsVisible
+                                }
                                 interactionTick++
                             }
                         },
@@ -237,7 +309,10 @@ fun IptvPlayerScreen(
         )
 
         when (status) {
-            VlcStatus.Buffering -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+            VlcStatus.Buffering -> CircularProgressIndicator(
+                Modifier.align(Alignment.Center),
+                color = IptvPalette.AccentRed,
+            )
             VlcStatus.Error -> Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -247,7 +322,7 @@ fun IptvPlayerScreen(
                     color = Color.White,
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                TextButton(onClick = { playToken++ }) { Text("Retry") }
+                TextButton(onClick = { playToken++ }) { Text("Retry", color = IptvPalette.AccentRed) }
             }
             VlcStatus.Finished -> Column(
                 modifier = Modifier.align(Alignment.Center),
@@ -258,25 +333,127 @@ fun IptvPlayerScreen(
                     color = Color.White,
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                TextButton(onClick = onBack) { Text("Back") }
+                val next = episodeContext?.next
+                if (next != null) {
+                    TextButton(
+                        onClick = { onOpenEpisode(next.id, next.containerExtension, next.title, vm.seriesId, vm.seasonNumber) },
+                    ) { Text("Next episode", color = IptvPalette.AccentRed) }
+                }
+                TextButton(onClick = onBack) { Text("Back", color = Color.White) }
             }
             VlcStatus.Playing -> Unit
         }
 
-        if (status == VlcStatus.Playing && controlsVisible) {
+        // Locked mode: the only thing a tap reveals is the unlock button.
+        if (isLocked && unlockVisible) {
+            IconButton(
+                onClick = {
+                    isLocked = false
+                    unlockVisible = false
+                    controlsVisible = true
+                    interactionTick++
+                },
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                Icon(Icons.Filled.LockOpen, "Unlock controls", tint = Color.White)
+            }
+        }
+
+        if (status == VlcStatus.Playing && controlsVisible && !isLocked) {
+            // --- Top scrim: back / title / record / lock / audio ---
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(72.dp)
-                    // A gradient scrim (transparent -> black) reads as controls floating over the
-                    // video, the standard OTT player treatment -- a flat semi-transparent bar looks
-                    // like a hard-edged overlay by comparison.
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)))
                     .padding(horizontal = 4.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
+                }
+                Text(
+                    text = vm.title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = {
+                        onToggleScreenRecord()
+                        interactionTick++
+                    },
+                ) {
+                    Icon(
+                        Icons.Filled.FiberManualRecord,
+                        contentDescription = if (isRecording) "Stop recording" else "Record screen",
+                        tint = if (isRecording) Color.Red else Color.White,
+                    )
+                }
+                if (audioTracks.size >= 2) {
+                    Box {
+                        IconButton(
+                            onClick = {
+                                refreshTracks()
+                                audioMenuExpanded = true
+                                interactionTick++
+                            },
+                        ) {
+                            Icon(Icons.Filled.Audiotrack, contentDescription = "Audio track", tint = Color.White)
+                        }
+                        DropdownMenu(
+                            expanded = audioMenuExpanded,
+                            onDismissRequest = { audioMenuExpanded = false },
+                        ) {
+                            audioTracks.forEach { track ->
+                                DropdownMenuItem(
+                                    text = { Text(track.name) },
+                                    leadingIcon = {
+                                        if (track.id == currentAudioTrackId) {
+                                            Icon(Icons.Filled.Check, contentDescription = null)
+                                        }
+                                    },
+                                    onClick = {
+                                        mediaPlayer.setAudioTrack(track.id)
+                                        currentAudioTrackId = track.id
+                                        audioMenuExpanded = false
+                                        interactionTick++
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        isLocked = true
+                        controlsVisible = false
+                        interactionTick++
+                    },
+                ) {
+                    Icon(Icons.Filled.Lock, "Lock controls", tint = Color.White)
+                }
+            }
+
+            // --- Center transport: ±10s + play/pause (seekable kinds only) ---
+            Row(
+                modifier = Modifier.align(Alignment.Center),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+            ) {
+                if (vm.isSeekable) {
+                    IconButton(
+                        onClick = {
+                            mediaPlayer.time = (mediaPlayer.time - SEEK_STEP_MS).coerceAtLeast(0)
+                            interactionTick++
+                        },
+                    ) {
+                        Icon(Icons.Filled.Replay10, "Back 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
+                    }
+                }
                 IconButton(
                     onClick = {
                         if (isPlaying) mediaPlayer.pause() else mediaPlayer.play()
@@ -287,67 +464,86 @@ fun IptvPlayerScreen(
                         if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
                         tint = Color.White,
+                        modifier = Modifier.size(48.dp),
                     )
                 }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (vm.isSeekable) {
                     IconButton(
                         onClick = {
-                            onToggleScreenRecord()
+                            val target = mediaPlayer.time + SEEK_STEP_MS
+                            mediaPlayer.time = if (durationMs > 0) target.coerceAtMost(durationMs) else target
                             interactionTick++
                         },
                     ) {
-                        Icon(
-                            Icons.Filled.FiberManualRecord,
-                            contentDescription = if (isRecording) "Stop recording" else "Record screen",
-                            tint = if (isRecording) Color.Red else Color.White,
-                        )
+                        Icon(Icons.Filled.Forward10, "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
+                }
+            }
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(
-                            onClick = {
-                                aspectMode = aspectMode.next()
-                                mediaPlayer.applyAspectMode(aspectMode)
+            // --- Bottom scrim: seek bar + action row ---
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                if (vm.isSeekable && durationMs > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(formatMs(positionMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                        Slider(
+                            value = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
+                            onValueChange = { fraction ->
+                                positionMs = (fraction * durationMs).toLong()
                                 interactionTick++
                             },
-                        ) {
-                            Icon(
-                                Icons.Filled.AspectRatio,
-                                contentDescription = "Aspect ratio: ${aspectMode.label}",
-                                tint = Color.White,
-                            )
-                        }
-                        Text(aspectMode.label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+                            onValueChangeFinished = { mediaPlayer.time = positionMs },
+                            colors = SliderDefaults.colors(
+                                thumbColor = IptvPalette.AccentRed,
+                                activeTrackColor = IptvPalette.AccentRed,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                            ),
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        )
+                        Text(formatMs(durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     }
-
-                    if (audioTracks.size >= 2) {
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (episodeContext != null) {
+                        PlayerBottomAction(Icons.Filled.VideoLibrary, "Episodes") {
+                            showEpisodesSheet = true
+                            interactionTick++
+                        }
+                    }
+                    PlayerBottomAction(Icons.Filled.AspectRatio, aspectMode.label) {
+                        aspectMode = aspectMode.next()
+                        mediaPlayer.applyAspectMode(aspectMode)
+                        interactionTick++
+                    }
+                    if (vm.isSeekable) {
                         Box {
-                            IconButton(
-                                onClick = {
-                                    refreshTracks()
-                                    audioMenuExpanded = true
-                                    interactionTick++
-                                },
-                            ) {
-                                Icon(Icons.Filled.Audiotrack, contentDescription = "Audio track", tint = Color.White)
+                            PlayerBottomAction(Icons.Filled.Speed, "Speed (${formatSpeed(playbackRate)})") {
+                                speedMenuExpanded = true
+                                interactionTick++
                             }
                             DropdownMenu(
-                                expanded = audioMenuExpanded,
-                                onDismissRequest = { audioMenuExpanded = false },
+                                expanded = speedMenuExpanded,
+                                onDismissRequest = { speedMenuExpanded = false },
                             ) {
-                                audioTracks.forEach { track ->
+                                SPEED_OPTIONS.forEach { speed ->
                                     DropdownMenuItem(
-                                        text = { Text(track.name) },
+                                        text = { Text(formatSpeed(speed)) },
                                         leadingIcon = {
-                                            if (track.id == currentAudioTrackId) {
-                                                Icon(Icons.Filled.Check, contentDescription = null)
-                                            }
+                                            if (speed == playbackRate) Icon(Icons.Filled.Check, null)
                                         },
                                         onClick = {
-                                            mediaPlayer.setAudioTrack(track.id)
-                                            currentAudioTrackId = track.id
-                                            audioMenuExpanded = false
+                                            mediaPlayer.rate = speed
+                                            playbackRate = speed
+                                            speedMenuExpanded = false
                                             interactionTick++
                                         },
                                     )
@@ -355,17 +551,12 @@ fun IptvPlayerScreen(
                             }
                         }
                     }
-
                     if (spuTracks.isNotEmpty()) {
                         Box {
-                            IconButton(
-                                onClick = {
-                                    refreshTracks()
-                                    spuMenuExpanded = true
-                                    interactionTick++
-                                },
-                            ) {
-                                Icon(Icons.Filled.Subtitles, contentDescription = "Subtitles", tint = Color.White)
+                            PlayerBottomAction(Icons.Filled.Subtitles, "Subtitles") {
+                                refreshTracks()
+                                spuMenuExpanded = true
+                                interactionTick++
                             }
                             DropdownMenu(
                                 expanded = spuMenuExpanded,
@@ -374,9 +565,7 @@ fun IptvPlayerScreen(
                                 DropdownMenuItem(
                                     text = { Text("Off") },
                                     leadingIcon = {
-                                        if (currentSpuTrackId == -1) {
-                                            Icon(Icons.Filled.Check, contentDescription = null)
-                                        }
+                                        if (currentSpuTrackId == -1) Icon(Icons.Filled.Check, null)
                                     },
                                     onClick = {
                                         mediaPlayer.setSpuTrack(-1)
@@ -389,9 +578,7 @@ fun IptvPlayerScreen(
                                     DropdownMenuItem(
                                         text = { Text(track.name) },
                                         leadingIcon = {
-                                            if (track.id == currentSpuTrackId) {
-                                                Icon(Icons.Filled.Check, contentDescription = null)
-                                            }
+                                            if (track.id == currentSpuTrackId) Icon(Icons.Filled.Check, null)
                                         },
                                         onClick = {
                                             mediaPlayer.setSpuTrack(track.id)
@@ -404,12 +591,75 @@ fun IptvPlayerScreen(
                             }
                         }
                     }
+                    val next = episodeContext?.next
+                    if (next != null) {
+                        PlayerBottomAction(Icons.Filled.SkipNext, "Next Episode") {
+                            onOpenEpisode(next.id, next.containerExtension, next.title, vm.seriesId, vm.seasonNumber)
+                        }
+                    }
                 }
             }
         }
 
-        IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+        if (showEpisodesSheet) {
+            val ctx = episodeContext
+            ModalBottomSheet(onDismissRequest = { showEpisodesSheet = false }) {
+                LazyColumn {
+                    items(ctx?.episodes.orEmpty(), key = { it.id }) { episode ->
+                        val isCurrent = ctx != null && ctx.currentIndex >= 0 &&
+                            ctx.episodes.getOrNull(ctx.currentIndex)?.id == episode.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showEpisodesSheet = false
+                                    if (!isCurrent) {
+                                        onOpenEpisode(
+                                            episode.id, episode.containerExtension, episode.title,
+                                            vm.seriesId, vm.seasonNumber,
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "E${episode.episodeNum}",
+                                color = if (isCurrent) IptvPalette.AccentRed else MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = episode.title,
+                                color = if (isCurrent) IptvPalette.AccentRed else MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+private fun formatSpeed(speed: Float): String =
+    if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
+
+@Composable
+private fun PlayerBottomAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
     }
 }

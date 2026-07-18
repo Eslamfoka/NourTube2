@@ -4,33 +4,54 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Backs the dedicated libVLC IPTV player (Phase 1, generalized in Phase 2 to live/movie/series). It
- * does not hold the native player (that lives in the composable, tied to composition) — it only
- * rebuilds the stream's playable URL from the persisted credentials + the `kind`/`id`/`ext` nav args,
- * so the full URL never has to be passed through the navigation route.
+ * The playing episode's place within its season (redesign T11): drives the player's Episodes
+ * picker and Next Episode button. [next] is null on the season's last episode.
+ */
+data class EpisodeContext(
+    val episodes: List<IptvEpisode>,
+    val currentIndex: Int,
+    val next: IptvEpisode?,
+)
+
+/**
+ * Backs the dedicated libVLC IPTV player (Phase 1, generalized in Phase 2 to live/movie/series;
+ * redesign T11 adds series episode context + Continue Watching positions). It does not hold the
+ * native player (that lives in the composable, tied to composition) — it rebuilds the stream's
+ * playable URL from the persisted credentials + the `kind`/`id`/`ext` nav args, resolves the
+ * episode list for series, and persists playback positions.
  */
 @HiltViewModel
 class IptvPlayerViewModel @Inject constructor(
     credentialStore: IptvCredentialStore,
     savedStateHandle: SavedStateHandle,
+    private val sourceFactory: IptvSourceFactory? = null,
+    private val positionStore: IptvPositionStore = InMemoryIptvPositionStore(),
 ) : ViewModel() {
 
     /** One of "live" | "movie" | "series" | "catchup" -- see [iptvPlayerRoute][com.nourtube.app.iptvPlayerRoute]. */
     private val kind: String = checkNotNull(savedStateHandle["kind"]) { "kind nav arg missing" }
     private val id: String = checkNotNull(savedStateHandle["id"]) { "id nav arg missing" }
-    private val ext: String = savedStateHandle["ext"] ?: "ts"
+    val ext: String = savedStateHandle["ext"] ?: "ts"
 
     // AndroidX Navigation already URI-decodes route args before they reach SavedStateHandle
     // (see ChannelViewModel), so decoding again would corrupt a title with a literal '+' and
     // throw on a literal '%'. Read it as-is.
     val title: String = savedStateHandle["title"] ?: ""
+
+    /** Series episode-context nav args (optional; "" when absent). */
+    val seriesId: String = savedStateHandle["seriesId"] ?: ""
+    val seasonNumber: String = savedStateHandle["season"] ?: ""
 
     /**
      * Only a genuinely live channel reaching [org.videolan.libvlc.MediaPlayer.Event.EndReached]
@@ -38,6 +59,16 @@ class IptvPlayerViewModel @Inject constructor(
      * (see [IptvPlayerScreen][com.nourtube.app.iptv.IptvPlayerScreen]'s handling of that event).
      */
     val isLiveChannel: Boolean = kind == "live"
+
+    /** Whether this content kind supports seeking/positions (movies, episodes, catch-up windows). */
+    val isSeekable: Boolean = kind == "movie" || kind == "series" || kind == "catchup"
+
+    private val hasPosition: Boolean = kind == "movie" || kind == "series"
+    private val positionKey: String = "$kind:$id"
+
+    /** Injectable clock so the 10s persistence throttle is unit-testable. */
+    internal var nowProvider: () -> Long = System::currentTimeMillis
+    private var lastSaveMs = 0L
 
     /** The playable URL for this [kind] of content, or null until (or unless) credentials are available. */
     val streamUrl: StateFlow<String?> = credentialStore.credentials
@@ -53,6 +84,82 @@ class IptvPlayerViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    private val _episodeContext = MutableStateFlow<EpisodeContext?>(null)
+    val episodeContext: StateFlow<EpisodeContext?> = _episodeContext.asStateFlow()
+
+    /** Saved Continue Watching position for this content (ms), 0 = start from the beginning. */
+    private val _resumeFromMs = MutableStateFlow(0L)
+    val resumeFromMs: StateFlow<Long> = _resumeFromMs.asStateFlow()
+
+    init {
+        if (hasPosition) {
+            viewModelScope.launch {
+                _resumeFromMs.value =
+                    positionStore.positions.first().firstOrNull { it.key == positionKey }?.positionMs ?: 0L
+            }
+        }
+        if (kind == "series" && seriesId.isNotBlank() && sourceFactory != null) {
+            viewModelScope.launch {
+                val creds = credentialStore.credentials.first { it != null } ?: return@launch
+                val info = runCatching { sourceFactory.create(creds).seriesInfo(seriesId) }.getOrNull()
+                    ?: return@launch
+                val episodes = (info.episodesBySeason[seasonNumber] ?: info.episodesBySeason.values.firstOrNull())
+                    .orEmpty()
+                    .sortedBy { it.episodeNum }
+                if (episodes.isEmpty()) return@launch
+                val index = episodes.indexOfFirst { it.id == id }
+                _episodeContext.value = EpisodeContext(
+                    episodes = episodes,
+                    currentIndex = index,
+                    next = if (index >= 0 && index + 1 < episodes.size) episodes[index + 1] else null,
+                )
+            }
+        }
+    }
+
+    /**
+     * Called by the player's position poll (~every 500ms). Persists at most once per 10s so a long
+     * movie doesn't hammer DataStore; the store itself clears the entry at >=95% watched.
+     */
+    fun onProgress(positionMs: Long, durationMs: Long) {
+        if (!hasPosition || durationMs <= 0) return
+        val now = nowProvider()
+        if (now - lastSaveMs < SAVE_THROTTLE_MS) return
+        lastSaveMs = now
+        savePosition(positionMs, durationMs, now)
+    }
+
+    /** Called when the player is torn down (back/dispose) — saves immediately, bypassing the throttle. */
+    fun onStopped(positionMs: Long, durationMs: Long) {
+        if (!hasPosition || durationMs <= 0 || positionMs <= 0) return
+        savePosition(positionMs, durationMs, nowProvider())
+    }
+
+    /** Natural end of a movie/episode — nothing left to continue. */
+    fun onPlaybackEnded() {
+        if (!hasPosition) return
+        viewModelScope.launch { positionStore.remove(positionKey) }
+    }
+
+    private fun savePosition(positionMs: Long, durationMs: Long, now: Long) {
+        viewModelScope.launch {
+            positionStore.save(
+                IptvPlaybackPosition(
+                    key = positionKey,
+                    kind = kind,
+                    contentId = id,
+                    title = title,
+                    posterUrl = null,
+                    ext = ext,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    updatedAt = now,
+                    seriesId = seriesId,
+                ),
+            )
+        }
+    }
+
     /**
      * Catch-up's `id` nav arg packs `streamId_startUnixSeconds_durationMinutes` (rather than adding
      * new route path/query segments every other kind would have to carry too -- see
@@ -64,5 +171,9 @@ class IptvPlayerViewModel @Inject constructor(
         val start = parts.getOrNull(1)?.toLongOrNull() ?: 0L
         val durationMinutes = parts.getOrNull(2)?.toIntOrNull() ?: 60
         return xtreamCatchupUrl(creds, streamId, start, durationMinutes, ext)
+    }
+
+    private companion object {
+        const val SAVE_THROTTLE_MS = 10_000L
     }
 }

@@ -143,6 +143,19 @@ fun formatAgo(thenMs: Long?, nowMs: Long): String {
     }
 }
 
+/** "MM:SS" (or "H:MM:SS" past an hour) for the player's seek-bar time labels. Negative clamps to 0:00. */
+fun formatMs(ms: Long): String {
+    val totalSeconds = (ms / 1000).coerceAtLeast(0)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%02d:%02d".format(minutes, seconds)
+    }
+}
+
 /** Case-insensitive contains filter on [name]; a blank query returns [items] unchanged. */
 fun <T> filterByQuery(items: List<T>, query: String, name: (T) -> String): List<T> {
     val q = query.trim()
