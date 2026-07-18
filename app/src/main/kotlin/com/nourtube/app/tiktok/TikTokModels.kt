@@ -121,6 +121,33 @@ private fun toTikTokVideo(obj: JsonObject): TikTokVideo? {
 fun parseTikTokPage(html: String): List<TikTokVideo> =
     extractTikTokEmbeddedJson(html)?.let(::parseTikTokItems).orEmpty()
 
+/**
+ * Parses a public no-watermark resolver response (tikwm-style `{"code":0,"data":{...}}`) into a
+ * [TikTokVideo] (Round 11). Prefers the HD no-watermark URL, then the SD no-watermark, then the
+ * watermarked play URL. Returns null on any error/non-zero code. This is the reliable path since
+ * TikTok's own site blocks anonymous scraping (WAF) — resolving a single pasted/shared link works.
+ */
+fun parseResolverResponse(json: String): TikTokVideo? {
+    val root = runCatching { lenientJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
+    if (root["code"].str() != "0" && (root["code"] as? JsonPrimitive)?.contentOrNull != "0") {
+        // code may be numeric 0; accept both "0" string and 0 number.
+        if ((root["code"] as? JsonPrimitive)?.contentOrNull != "0") return null
+    }
+    val data = root["data"] as? JsonObject ?: return null
+    val playUrl = listOf("hdplay", "play", "wmplay")
+        .firstNotNullOfOrNull { key -> data[key].str().takeIf { it.startsWith("http") } }
+        ?: return null
+    val author = (data["author"] as? JsonObject)?.let { it["unique_id"].str().ifBlank { it["nickname"].str() } }
+        .orEmpty()
+    return TikTokVideo(
+        id = data["id"].str().ifBlank { "resolved" },
+        description = data["title"].str(),
+        author = author,
+        playUrl = playUrl,
+        coverUrl = (data["cover"] ?: data["origin_cover"]).str().takeIf { it.isNotBlank() },
+    )
+}
+
 private fun JsonElement?.str(): String = when (this) {
     is JsonPrimitive -> contentOrNull ?: ""
     else -> ""

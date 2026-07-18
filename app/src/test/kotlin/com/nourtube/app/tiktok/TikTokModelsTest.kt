@@ -87,4 +87,35 @@ class TikTokModelsTest {
         assertTrue(parseTikTokItems("not json").isEmpty())
         assertTrue(parseTikTokPage("<html>no script</html>").isEmpty())
     }
+
+    @Test
+    fun `resolver response prefers HD no-watermark url`() {
+        val json = """
+            {"code":0,"msg":"success","data":{
+              "id":"7411","title":"a caption","cover":"https://p/c.jpg",
+              "play":"https://v/nowm_sd.mp4","hdplay":"https://v/nowm_hd.mp4","wmplay":"https://v/wm.mp4",
+              "author":{"unique_id":"zachking","nickname":"Zach King"}
+            }}
+        """.trimIndent()
+        val v = parseResolverResponse(json)!!
+        assertEquals("7411", v.id)
+        assertEquals("a caption", v.description)
+        assertEquals("zachking", v.author)
+        assertEquals("https://v/nowm_hd.mp4", v.playUrl) // HD no-watermark preferred
+    }
+
+    @Test
+    fun `resolver falls back to play then wmplay`() {
+        val onlyPlay = """{"code":0,"data":{"id":"1","play":"https://v/p.mp4","author":{"unique_id":"u"}}}"""
+        assertEquals("https://v/p.mp4", parseResolverResponse(onlyPlay)?.playUrl)
+        val onlyWm = """{"code":0,"data":{"id":"1","wmplay":"https://v/w.mp4","author":{"unique_id":"u"}}}"""
+        assertEquals("https://v/w.mp4", parseResolverResponse(onlyWm)?.playUrl)
+    }
+
+    @Test
+    fun `resolver returns null on error code or garbage`() {
+        assertNull(parseResolverResponse("""{"code":-1,"msg":"fail"}"""))
+        assertNull(parseResolverResponse("""{"code":0,"data":{"id":"1"}}""")) // no play url
+        assertNull(parseResolverResponse("not json"))
+    }
 }

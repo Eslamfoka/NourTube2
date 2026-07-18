@@ -47,7 +47,14 @@ class TikTokViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     init {
-        loadTrending()
+        // TikTok blocks anonymous feed scraping (WAF), so we don't fire a doomed trending fetch on
+        // open — instead prompt the reliable path: paste a link. The "For you" tab still tries
+        // trending best-effort if the user taps it.
+        _uiState.value = TikTokUiState.Empty(
+            "Paste a TikTok video link in the search box above to play it and download it without a " +
+                "watermark.\n\nTikTok blocks anonymous browsing, so the endless feed isn't available — " +
+                "but any video link works, and you can favorite what you save.",
+        )
     }
 
     fun loadTrending() = load(TikTokFeedKind.Trending) {
@@ -58,6 +65,23 @@ class TikTokViewModel @Inject constructor(
     fun loadUser(handle: String) = load(TikTokFeedKind.User) { source.userVideos(handle) }
     fun loadHashtag(tag: String) = load(TikTokFeedKind.Hashtag) { source.hashtagVideos(tag) }
     fun loadSearch(query: String) = load(TikTokFeedKind.Search) { source.search(query) }
+
+    /**
+     * Resolves a pasted/shared TikTok LINK to a single playable no-watermark video (Round 11) — the
+     * reliable path, since TikTok blocks anonymous feed scraping. Shows it as a one-item feed.
+     */
+    fun resolveLink(url: String) {
+        _feedKind.value = TikTokFeedKind.Search
+        _uiState.value = TikTokUiState.Loading
+        viewModelScope.launch {
+            val video = runCatching { source.resolveUrl(url) }.getOrNull()
+            _uiState.value = if (video != null) {
+                TikTokUiState.Content(listOf(video))
+            } else {
+                TikTokUiState.Empty("Couldn't resolve that link. Paste a full TikTok video URL (tiktok.com/@user/video/…).")
+            }
+        }
+    }
 
     fun showFavorites() {
         _feedKind.value = TikTokFeedKind.Favorites

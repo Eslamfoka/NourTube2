@@ -39,8 +39,19 @@ class TikTokSource @Inject constructor() {
      */
     suspend fun trending(): List<TikTokVideo> = fetchAndParse("https://www.tiktok.com/explore")
 
-    /** Resolves a single pasted/shared TikTok video URL to its playable video. */
-    suspend fun resolveUrl(url: String): TikTokVideo? = fetchAndParse(url).firstOrNull()
+    /**
+     * Resolves a single pasted/shared TikTok video URL to its no-watermark playable video (Round
+     * 11). This is the RELIABLE path — TikTok's own site blocks anonymous scraping (WAF), but a
+     * public resolver takes a video link and returns the clean mp4. Third-party + best-effort:
+     * degrades to null if the resolver is down/rate-limited.
+     */
+    suspend fun resolveUrl(url: String): TikTokVideo? = withContext(Dispatchers.IO) {
+        val clean = url.trim()
+        if (!clean.contains("tiktok.com")) return@withContext null
+        val api = "https://www.tikwm.com/api/?url=${URLEncoder.encode(clean, "UTF-8")}"
+        val body = get(api) ?: return@withContext null
+        parseResolverResponse(body)
+    }
 
     private suspend fun fetchAndParse(url: String): List<TikTokVideo> = withContext(Dispatchers.IO) {
         val html = get(url) ?: return@withContext emptyList()

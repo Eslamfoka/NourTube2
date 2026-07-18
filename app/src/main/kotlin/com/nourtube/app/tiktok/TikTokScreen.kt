@@ -65,7 +65,8 @@ fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
     val feedKind by viewModel.feedKind.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
-    var showSearch by remember { mutableStateOf(false) }
+    // Round 11: the search box is open by default — pasting a TikTok link is the primary action.
+    var showSearch by remember { mutableStateOf(true) }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when (val state = uiState) {
@@ -119,12 +120,13 @@ fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("@user, #hashtag, or search…", color = Color.White.copy(alpha = 0.6f)) },
+                    placeholder = { Text("Paste a TikTok link, or @user / #hashtag", color = Color.White.copy(alpha = 0.6f)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "Type @user for a creator, #tag for a hashtag, or any words to search.",
+                    "Paste a video link to play + download it. @user / #hashtag / search are best-effort " +
+                        "(TikTok often blocks them).",
                     color = Color.White.copy(alpha = 0.6f),
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 4.dp),
@@ -133,13 +135,15 @@ fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
         }
     }
 
-    // Search-on-type (debounced): @user, #hashtag, or free-text search.
+    // Search-on-type (debounced): a pasted TikTok link resolves to a single video (the reliable
+    // path); @user / #hashtag / free-text are best-effort scrapes.
     LaunchedEffect(query, showSearch) {
         if (!showSearch) return@LaunchedEffect
         val q = query.trim()
         if (q.length < 2) return@LaunchedEffect
         delay(600)
         when {
+            q.contains("tiktok.com") -> viewModel.resolveLink(q)
             q.startsWith("@") -> viewModel.loadUser(q)
             q.startsWith("#") -> viewModel.loadHashtag(q)
             else -> viewModel.loadSearch(q)
