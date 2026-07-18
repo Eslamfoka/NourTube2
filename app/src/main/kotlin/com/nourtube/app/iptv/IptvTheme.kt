@@ -1,6 +1,7 @@
 package com.nourtube.app.iptv
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -34,15 +36,25 @@ import kotlin.math.roundToInt
 object IptvPalette {
     val AccentRed = Color(0xFFE50914)
     val AccentDeep = Color(0xFFB00610)
+    /** Warm gold sibling accent (Round 12 polish): ratings, watched-progress, feature highlights. */
+    val AccentGold = Color(0xFFFFC107)
     val BgTop = Color(0xFF0B0B0F)
+    /** Mid stop for the Round 12 richer background (deep plum between near-black and crimson). */
+    val BgMid = Color(0xFF1A0D1E)
     val BgBottom = Color(0xFF3A0A12)
     val SidebarBlack = Color(0xFF000000)
     val CardWhite = Color.White.copy(alpha = 0.10f)
+    /** Hairline stroke that gives frosted surfaces their glass edge (Round 12 polish). */
+    val CardStroke = Color.White.copy(alpha = 0.14f)
     val TextPrimary = Color.White
     val TextSecondary = Color.White.copy(alpha = 0.7f)
 }
 
-/** Full-screen near-black→deep-crimson gradient backdrop every IPTV screen sits on. */
+/**
+ * Full-screen cinematic backdrop every IPTV screen sits on (Round 12 polish): a three-stop
+ * diagonal near-black→plum→crimson gradient with a soft red glow bleeding in from the top corner
+ * — depth instead of the old flat two-stop wash, still cheap (two static brushes, no blur).
+ */
 @Composable
 fun IptvGradientBackground(
     modifier: Modifier = Modifier,
@@ -51,7 +63,16 @@ fun IptvGradientBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.linearGradient(listOf(IptvPalette.BgTop, IptvPalette.BgBottom))),
+            .background(
+                Brush.linearGradient(listOf(IptvPalette.BgTop, IptvPalette.BgMid, IptvPalette.BgBottom)),
+            )
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(IptvPalette.AccentRed.copy(alpha = 0.16f), Color.Transparent),
+                    center = Offset(x = 0.85f * 1080f, y = 0f),
+                    radius = 900f,
+                ),
+            ),
         content = content,
     )
 }
@@ -64,7 +85,7 @@ fun NourTubeLogo(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .size(20.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(IptvPalette.AccentRed),
+                .background(Brush.linearGradient(listOf(IptvPalette.AccentRed, IptvPalette.AccentDeep))),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -84,17 +105,26 @@ fun NourTubeLogo(modifier: Modifier = Modifier) {
     }
 }
 
-/** Nova's translucent "frosted" rounded card/pill, optionally clickable. */
+/**
+ * Nova's translucent "frosted" rounded card/pill, optionally clickable. Round 12 polish: a
+ * hairline glass stroke + a faint top-lit vertical sheen so cards read as layered glass.
+ */
 @Composable
 fun IptvFrostedCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(IptvPalette.CardWhite)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.14f), IptvPalette.CardWhite),
+                ),
+            )
+            .border(1.dp, IptvPalette.CardStroke, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         content = content,
     )
@@ -133,7 +163,9 @@ fun IptvStarRating(rating5: Float?, modifier: Modifier = Modifier) {
             Icon(
                 imageVector = Icons.Filled.Star,
                 contentDescription = null,
-                tint = if (index < filled) IptvPalette.AccentRed else IptvPalette.TextSecondary,
+                // Round 12 polish: gold stars read as "rating" instantly (red stayed too busy
+                // against the crimson backdrop).
+                tint = if (index < filled) IptvPalette.AccentGold else IptvPalette.TextSecondary,
                 modifier = Modifier.size(16.dp),
             )
         }

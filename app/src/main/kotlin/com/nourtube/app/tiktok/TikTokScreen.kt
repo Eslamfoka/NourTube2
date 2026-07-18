@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -74,15 +78,14 @@ fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
                 Modifier.align(Alignment.Center),
                 color = Color.White,
             )
-            is TikTokUiState.Empty -> Text(
+            // Round 12 polish: empty/error read as a designed state, not a bare wall of text.
+            is TikTokUiState.Empty -> TikTokMessageCard(
                 state.message,
-                color = Color.White,
-                modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                Modifier.align(Alignment.Center),
             )
-            is TikTokUiState.Error -> Text(
+            is TikTokUiState.Error -> TikTokMessageCard(
                 state.message,
-                color = Color.White,
-                modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                Modifier.align(Alignment.Center),
             )
             is TikTokUiState.Content -> TikTokPager(
                 videos = state.videos,
@@ -148,6 +151,40 @@ fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
             q.startsWith("#") -> viewModel.loadHashtag(q)
             else -> viewModel.loadSearch(q)
         }
+    }
+}
+
+/** Frosted message card with a music-note medallion — the tab's empty/error state (Round 12). */
+@Composable
+private fun TikTokMessageCard(message: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .padding(24.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFE50914).copy(alpha = 0.25f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.MusicNote,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(34.dp),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            message,
+            color = Color.White.copy(alpha = 0.9f),
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GridView
@@ -43,6 +44,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -206,7 +209,22 @@ fun IptvHomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            // Round 12 polish: a personal greeting hero — the dashboard says hello instead of
+            // dropping straight into cards.
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "${greetingForHour(nowMs)}${accountInfo?.username?.let { ", $it" } ?: ""}",
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "What do you want to watch tonight?",
+                color = IptvPalette.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            Spacer(Modifier.height(12.dp))
             IptvFrostedCard(onClick = onMasterSearch, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -228,7 +246,7 @@ fun IptvHomeScreen(
                 if (isWide) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         HomeSectionCard(
-                            icon = Icons.Filled.LiveTv, label = "LIVE TV",
+                            icon = Icons.Filled.LiveTv, label = "LIVE TV", tint = IptvPalette.AccentRed,
                             lastUpdatedMs = lastUpdated[IptvSection.Live], nowMs = nowMs,
                             refreshState = refreshStates[IptvSection.Live] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("live") },
@@ -236,7 +254,7 @@ fun IptvHomeScreen(
                             modifier = Modifier.weight(1.1f).height(220.dp),
                         )
                         HomeSectionCard(
-                            icon = Icons.Filled.Movie, label = "MOVIES",
+                            icon = Icons.Filled.Movie, label = "MOVIES", tint = Color(0xFF3D5AFE),
                             lastUpdatedMs = lastUpdated[IptvSection.Movies], nowMs = nowMs,
                             refreshState = refreshStates[IptvSection.Movies] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("movies") },
@@ -244,7 +262,7 @@ fun IptvHomeScreen(
                             modifier = Modifier.weight(1f).height(220.dp),
                         )
                         HomeSectionCard(
-                            icon = Icons.Filled.Theaters, label = "SERIES",
+                            icon = Icons.Filled.Theaters, label = "SERIES", tint = Color(0xFF00BFA5),
                             lastUpdatedMs = lastUpdated[IptvSection.Series], nowMs = nowMs,
                             refreshState = refreshStates[IptvSection.Series] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("series") },
@@ -255,7 +273,7 @@ fun IptvHomeScreen(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         HomeSectionCard(
-                            icon = Icons.Filled.LiveTv, label = "LIVE TV",
+                            icon = Icons.Filled.LiveTv, label = "LIVE TV", tint = IptvPalette.AccentRed,
                             lastUpdatedMs = lastUpdated[IptvSection.Live], nowMs = nowMs,
                             refreshState = refreshStates[IptvSection.Live] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("live") },
@@ -264,7 +282,7 @@ fun IptvHomeScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             HomeSectionCard(
-                                icon = Icons.Filled.Movie, label = "MOVIES",
+                                icon = Icons.Filled.Movie, label = "MOVIES", tint = Color(0xFF3D5AFE),
                                 lastUpdatedMs = lastUpdated[IptvSection.Movies], nowMs = nowMs,
                                 refreshState = refreshStates[IptvSection.Movies] ?: SectionRefreshState.Idle,
                                 onClick = { onOpenSection("movies") },
@@ -272,7 +290,7 @@ fun IptvHomeScreen(
                                 modifier = Modifier.weight(1f).height(140.dp),
                             )
                             HomeSectionCard(
-                                icon = Icons.Filled.Theaters, label = "SERIES",
+                                icon = Icons.Filled.Theaters, label = "SERIES", tint = Color(0xFF00BFA5),
                                 lastUpdatedMs = lastUpdated[IptvSection.Series], nowMs = nowMs,
                                 refreshState = refreshStates[IptvSection.Series] ?: SectionRefreshState.Idle,
                                 onClick = { onOpenSection("series") },
@@ -332,10 +350,21 @@ private fun formatHomeClock(nowMs: Long): String =
     Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("h:mm a  MMM d, yyyy"))
 
+/** Time-of-day greeting for the Round 12 dashboard hero. */
+private fun greetingForHour(nowMs: Long): String =
+    when (Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        in 17..21 -> "Good evening"
+        else -> "Late night?"
+    }
+
 @Composable
 private fun HomeSectionCard(
     icon: ImageVector,
     label: String,
+    /** Round 12 polish: each section carries its own signature glow (Live red, Movies indigo, Series teal). */
+    tint: Color,
     lastUpdatedMs: Long?,
     nowMs: Long,
     refreshState: SectionRefreshState,
@@ -344,12 +373,29 @@ private fun HomeSectionCard(
     modifier: Modifier = Modifier,
 ) {
     IptvFrostedCard(onClick = onClick, modifier = modifier) {
+        // Signature-color glow washing up from the card's foot.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(listOf(Color.Transparent, tint.copy(alpha = 0.30f))),
+                ),
+        )
         Column(
             modifier = Modifier.fillMaxSize().padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.weight(1f))
-            Icon(icon, null, tint = IptvPalette.TextPrimary, modifier = Modifier.size(44.dp))
+            // Icon medallion: tinted disc behind the glyph.
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.28f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = IptvPalette.TextPrimary, modifier = Modifier.size(32.dp))
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = label,
@@ -424,7 +470,7 @@ private fun HomeFeaturePill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, null, tint = IptvPalette.TextPrimary, modifier = Modifier.size(16.dp))
+            Icon(icon, null, tint = IptvPalette.AccentGold, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 text = label,
