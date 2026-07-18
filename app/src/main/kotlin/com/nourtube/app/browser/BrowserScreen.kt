@@ -525,6 +525,11 @@ private fun VpnSheet(
     var expandedCountry by remember { mutableStateOf<String?>(null) }
     var pastedConfig by remember { mutableStateOf("") }
     var showImport by remember { mutableStateOf(false) }
+    // Round 9: the auto server-list endpoint is third-party and frequently dead; when it returns
+    // nothing, open the reliable Import-a-config path automatically so the user isn't stuck.
+    LaunchedEffect(isLoading, countries.isEmpty()) {
+        if (!isLoading && countries.isEmpty()) showImport = true
+    }
 
     val statusColor = when (state) {
         VpnConnectionState.Connected -> Color(0xFF2E7D32)
@@ -620,9 +625,14 @@ private fun VpnSheet(
                     CircularProgressIndicator()
                 }
                 countries.isEmpty() -> Column {
-                    Text("No servers available right now.", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "The built-in server list is unavailable (it's a third-party service). " +
+                            "Use \"Import .ovpn config\" above — that's the reliable way, and once " +
+                            "connected the VPN protects your whole phone, not just the browser.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                     Spacer(Modifier.size(8.dp))
-                    FilledTonalButton(onClick = onLoad) { Text("Retry") }
+                    FilledTonalButton(onClick = onLoad) { Text("Retry server list") }
                 }
                 else -> LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                     items(countries) { country ->
