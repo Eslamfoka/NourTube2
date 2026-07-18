@@ -74,6 +74,7 @@ import com.nourtube.app.iptv.IptvHomeScreen
 import com.nourtube.app.iptv.IptvLoginForm
 import com.nourtube.app.iptv.IptvMasterSearchScreen
 import com.nourtube.app.iptv.IptvMovieDetailScreen
+import com.nourtube.app.iptv.IptvMultiScreen
 import com.nourtube.app.iptv.IptvPlayerScreen
 import com.nourtube.app.iptv.IptvSeriesDetailScreen
 import com.nourtube.app.library.api.UserProfile
@@ -102,6 +103,7 @@ private const val ROUTE_IPTV = "iptv"
 private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}"
 private const val ROUTE_IPTV_MASTER_SEARCH = "iptvMasterSearch"
 private const val ROUTE_IPTV_EPG = "iptvEpg"
+private const val ROUTE_IPTV_MULTI = "iptvMultiScreen"
 private const val ROUTE_IPTV_PLAYER =
     "iptvPlayer/{kind}/{id}/{ext}/{title}?seriesId={seriesId}&season={season}"
 private const val ROUTE_IPTV_SERIES = "iptvSeries/{seriesId}/{name}?cover={cover}"
@@ -448,7 +450,7 @@ private fun NourTubeScaffold(
                         onOpenSection = { section -> navController.navigate(iptvBrowseRoute(section)) },
                         onMasterSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
                         onEpg = { navController.navigate(ROUTE_IPTV_EPG) },
-                        onMultiScreen = { comingNext("Multi-Screen") },
+                        onMultiScreen = { navController.navigate(ROUTE_IPTV_MULTI) },
                         onCatchUp = { comingNext("Catch Up") },
                     )
                 }
@@ -483,6 +485,10 @@ private fun NourTubeScaffold(
                         navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
                     },
                 )
+            }
+            composable(ROUTE_IPTV_MULTI) {
+                // Multi-Screen (redesign T15): up to 4 live cells, tap-to-focus audio.
+                IptvMultiScreen(onBack = { navController.popBackStack() })
             }
             composable(ROUTE_IPTV_EPG) {
                 // Live-with-EPG list (redesign T14): lazy per-visible-row EPG, capped concurrency.
