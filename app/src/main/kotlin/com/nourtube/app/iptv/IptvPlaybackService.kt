@@ -170,6 +170,28 @@ class IptvPlaybackService : Service() {
         // Round 10 fullscreen: the overlay itself grows to fill the screen (edge-to-edge) WITHOUT
         // leaving to the in-app player; toggling again restores the previous floating size/position.
         var isFullscreen = false
+
+        // Round 12: make the video FILL the floating window (no letterbox bars, like Nova). While
+        // floating the window is kept 16:9, so forcing libVLC's display aspect ratio to the window's
+        // pixel ratio makes a 16:9 stream cover it exactly (and only mildly stretches an odd-ratio
+        // one). In fullscreen the window takes the whole portrait screen, where that same trick would
+        // squash a 16:9 video badly — so there we fall back to fit (correct letterbox). Re-applied on
+        // every Vout because libVLC resets the aspect when a new video output starts.
+        fun applyVideoFill() {
+            runCatching {
+                if (isFullscreen) {
+                    player.setAspectRatio(null)
+                } else {
+                    val w = params.width
+                    val h = params.height
+                    if (w > 0 && h > 0) player.setAspectRatio("$w:$h")
+                }
+                player.setScale(0f)
+            }
+        }
+        player.setEventListener { event ->
+            if (event.type == MediaPlayer.Event.Vout && event.voutCount > 0) applyVideoFill()
+        }
         var savedWidth = params.width
         var savedHeight = params.height
         var savedX = params.x
@@ -219,6 +241,7 @@ class IptvPlaybackService : Service() {
                     setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
                 }
                 runCatching { windowManager.updateViewLayout(container, params) }
+                applyVideoFill()
             }
         }
         controls += fullscreenButton
@@ -283,6 +306,7 @@ class IptvPlaybackService : Service() {
                         fullscreenButton.setImageResource(android.R.drawable.ic_menu_view)
                     }
                     runCatching { windowManager.updateViewLayout(container, params) }
+                    applyVideoFill()
                     true
                 }
                 else -> false
@@ -389,6 +413,7 @@ class IptvPlaybackService : Service() {
 
     private fun teardown() {
         mediaPlayer?.let { player ->
+            runCatching { player.setEventListener(null) }
             runCatching { player.stop() }
             runCatching { player.detachViews() }
             runCatching { player.release() }
