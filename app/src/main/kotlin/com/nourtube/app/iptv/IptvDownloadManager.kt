@@ -36,6 +36,13 @@ interface IptvDownloadManager {
     fun enqueueDownload(url: String, title: String, startMs: Long, endMs: Long): UUID =
         enqueueDownload(url, title)
 
+    /**
+     * Direct-file download (Round 9 browser download): copies a plain video URL (mp4/webm from a
+     * web page) byte-for-byte rather than treating it as HLS. Default delegates to [enqueueDownload]
+     * so test fakes need no update; the production impl passes the direct-file flag to the worker.
+     */
+    fun enqueueDirectDownload(url: String, title: String): UUID = enqueueDownload(url, title)
+
     /** Observes the status of the job previously returned by [enqueueDownload]. */
     fun observeDownload(workId: UUID): Flow<DownloadStatus>
 }
@@ -59,6 +66,21 @@ class WorkManagerIptvDownloadManager @Inject constructor(
                     KEY_IPTV_DOWNLOAD_TITLE to title,
                     KEY_IPTV_RANGE_START_MS to startMs,
                     KEY_IPTV_RANGE_END_MS to endMs,
+                ),
+            )
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        workManager.enqueue(request)
+        return request.id
+    }
+
+    override fun enqueueDirectDownload(url: String, title: String): UUID {
+        val request = OneTimeWorkRequestBuilder<IptvDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    KEY_IPTV_DOWNLOAD_URL to url,
+                    KEY_IPTV_DOWNLOAD_TITLE to title,
+                    KEY_IPTV_DIRECT_FILE to true,
                 ),
             )
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

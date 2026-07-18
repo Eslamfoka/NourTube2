@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FiberManualRecord
@@ -262,6 +263,30 @@ fun BrowserScreen(
         }
     }
 
+    // Round 9: download the video the user is watching on this page directly to the gallery. Grabs
+    // the current <video> src at tap time (same detection as Play in NourTube); a YouTube page or a
+    // blob:/protected source can't be pulled -> point the user at the player download / screen record.
+    fun downloadCurrentVideo() {
+        val pageUrl = webView.url ?: addressText
+        if (youtubeVideoIdOrNull(pageUrl) != null) {
+            Toast.makeText(context, "For YouTube, open it in the player and use its Download button", Toast.LENGTH_LONG).show()
+            return
+        }
+        webView.evaluateJavascript(GRAB_VIDEO_JS) { result ->
+            val src = parseEvaluatedJsString(result)
+            if (isPullableVideoSrc(src)) {
+                viewModel.downloadDetectedVideo(src, webView.title ?: "NourTube Download")
+                Toast.makeText(context, "Downloading… it'll appear in your gallery", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    "This video can't be pulled from the page — use Screen record instead",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
     // Android back walks the WebView's own history first, only falling through to leaving the tab
     // once there's nothing left to go back to. `canGoBack` is observable state (B4) so this
     // BackHandler re-arms as the user navigates in-page -- reading webView.canGoBack() directly here
@@ -384,7 +409,12 @@ fun BrowserScreen(
 
         BrowserShortcutsRow(onOpen = viewModel::loadUrl)
 
-        PlayInNourTubeBar(detected = detected, canPlay = canPlayVideo, onPlay = { playInNourTube() })
+        PlayInNourTubeBar(
+            detected = detected,
+            canPlay = canPlayVideo,
+            onPlay = { playInNourTube() },
+            onDownload = { downloadCurrentVideo() },
+        )
 
         AndroidView(
             // Host the ViewModel's single persistent WebView (configured + driven there). Detach it
@@ -464,6 +494,7 @@ private fun PlayInNourTubeBar(
     detected: DetectedVideo?,
     canPlay: Boolean,
     onPlay: () -> Unit,
+    onDownload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // When a pullable video is detected, the label leads with that (and the button badges); otherwise
@@ -487,6 +518,13 @@ private fun PlayInNourTubeBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        // Round 9: a Download button appears alongside Play whenever a pullable video is detected,
+        // so the user can grab the video they're watching straight to the gallery.
+        if (canPlay) {
+            IconButton(onClick = onDownload) {
+                Icon(Icons.Filled.Download, contentDescription = "Download this video")
+            }
+        }
         BadgedBox(badge = { if (canPlay) Badge() }) {
             Button(onClick = onPlay) {
                 Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.padding(end = 6.dp))

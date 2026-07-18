@@ -45,8 +45,18 @@ class BrowserViewModel @Inject constructor(
     private val externalVideoRegistry: ExternalVideoRegistry,
     private val vpnManager: VpnManager,
     private val vpnServerApi: VpnServerApi,
+    private val iptvDownloadManager: com.nourtube.app.iptv.IptvDownloadManager,
     screenRecordController: ScreenRecordController,
 ) : ViewModel() {
+
+    /**
+     * Round 9 browser download: downloads a detected direct video [url] straight to the gallery
+     * (Movies/NourTubeDownloads) via the shared download engine's direct-file path — the "download
+     * the video I'm watching on this site" action, for pullable http(s) `<video>` sources.
+     */
+    fun downloadDetectedVideo(url: String, title: String) {
+        iptvDownloadManager.enqueueDirectDownload(url, title.ifBlank { "NourTube Download" })
+    }
 
     private val _addressText = MutableStateFlow(BROWSER_HOME_URL)
     /** The editable address-field text (follows both typing and in-page navigation). */

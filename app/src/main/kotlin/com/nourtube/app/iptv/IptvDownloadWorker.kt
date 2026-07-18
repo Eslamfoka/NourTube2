@@ -26,6 +26,9 @@ internal const val KEY_IPTV_TOTAL_SEGMENTS = "iptvTotalSegments"
 internal const val KEY_IPTV_RANGE_START_MS = "iptvRangeStartMs"
 internal const val KEY_IPTV_RANGE_END_MS = "iptvRangeEndMs"
 
+/** True when the URL is a plain direct file (browser download) rather than an HLS stream (Round 9). */
+internal const val KEY_IPTV_DIRECT_FILE = "iptvDirectFile"
+
 /**
  * Downloads a movie/series-episode from its HLS stream and saves it as one playable `.ts` file into
  * the shared Movies/NourTubeDownloads directory via `MediaStore` (scoped storage, no
@@ -52,6 +55,10 @@ class IptvDownloadWorker @AssistedInject constructor(
         val title = inputData.getString(KEY_IPTV_DOWNLOAD_TITLE) ?: "NourTube Download"
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return Result.failure()
+
+        // Round 9 browser download: a plain direct file (mp4/webm from a web page's <video>) isn't
+        // an HLS playlist, so it's copied byte-for-byte rather than parsed as segments.
+        if (inputData.getBoolean(KEY_IPTV_DIRECT_FILE, false)) return downloadDirectFile(playUrl, title)
 
         val mediaPlaylist = runCatching { resolveMediaPlaylist(playUrl) }.getOrNull() ?: return Result.failure()
         // Part download (redesign T12): a non-zero range keeps only the segments overlapping
@@ -100,6 +107,72 @@ class IptvDownloadWorker @AssistedInject constructor(
             // A too-short/incomplete .ts file from a failed mid-download isn't worth keeping.
             resolver.delete(uri, null, null)
             if (isStopped) Result.failure() else Result.retry()
+        }
+    }
+
+    /**
+     * Downloads a plain direct video file (Round 9 browser download): streams [url]'s bytes into an
+     * .mp4 MediaStore entry in Movies/NourTubeDownloads, following redirects. Progress is
+     * byte-based (indeterminate if the server sends no Content-Length).
+     */
+    private suspend fun downloadDirectFile(url: String, title: String): Result = withContext(Dispatchers.IO) {
+        val resolver = applicationContext.contentResolver
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, iptvDownloadFileName(title, System.currentTimeMillis()))
+            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/$DOWNLOADS_SUBDIRECTORY")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues)
+            ?: return@withContext Result.failure()
+        val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: run {
+            resolver.delete(uri, null, null)
+            return@withContext Result.failure()
+        }
+        connection.apply {
+            connectTimeout = SEGMENT_TIMEOUT_MILLIS
+            readTimeout = SEGMENT_TIMEOUT_MILLIS
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NourTube")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                resolver.delete(uri, null, null)
+                return@withContext Result.failure()
+            }
+            val total = connection.contentLengthLong
+            val out = resolver.openOutputStream(uri) ?: run {
+                resolver.delete(uri, null, null)
+                return@withContext Result.failure()
+            }
+            out.use { output ->
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(BUFFER_SIZE_BYTES)
+                    var readTotal = 0L
+                    while (true) {
+                        if (isStopped) throw IOException("download cancelled")
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        readTotal += read
+                        if (total > 0) {
+                            setProgress(
+                                workDataOf(
+                                    KEY_IPTV_COMPLETED_SEGMENTS to (readTotal * 100 / total).toInt(),
+                                    KEY_IPTV_TOTAL_SEGMENTS to 100,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            Result.success()
+        } catch (e: IOException) {
+            resolver.delete(uri, null, null)
+            if (isStopped) Result.failure() else Result.retry()
+        } finally {
+            connection.disconnect()
         }
     }
 
