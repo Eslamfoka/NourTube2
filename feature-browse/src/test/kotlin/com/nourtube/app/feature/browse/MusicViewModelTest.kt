@@ -9,6 +9,11 @@ import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.HiddenContentRepository
+import com.nourtube.app.library.api.HistoryEntry
+import com.nourtube.app.library.api.SearchHistoryRepository
+import com.nourtube.app.library.api.SubscribedChannel
+import com.nourtube.app.library.api.SubscriptionsRepository
+import com.nourtube.app.library.api.WatchHistoryRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -76,6 +81,30 @@ class MusicViewModelTest {
         }
     }
 
+    private class FakeSubscriptionsRepository(initial: List<SubscribedChannel> = emptyList()) : SubscriptionsRepository {
+        private val state = MutableStateFlow(initial)
+        override val subscriptions: Flow<List<SubscribedChannel>> = state.asStateFlow()
+        override suspend fun subscribe(channel: SubscribedChannel) {}
+        override suspend fun subscribeAll(channels: List<SubscribedChannel>) {}
+        override suspend fun unsubscribe(channelId: String) {}
+        override fun isSubscribed(channelId: String): Flow<Boolean> =
+            throw UnsupportedOperationException("not used by MusicViewModel")
+    }
+
+    private class FakeWatchHistoryRepository(initial: List<HistoryEntry> = emptyList()) : WatchHistoryRepository {
+        private val state = MutableStateFlow(initial)
+        override val history: Flow<List<HistoryEntry>> = state.asStateFlow()
+        override suspend fun record(video: Video, watchedAtMillis: Long) {}
+        override suspend fun clear() { state.value = emptyList() }
+    }
+
+    private class FakeSearchHistoryRepository(initial: List<String> = emptyList()) : SearchHistoryRepository {
+        private val state = MutableStateFlow(initial)
+        override val history: Flow<List<String>> = state.asStateFlow()
+        override suspend fun record(query: String) {}
+        override suspend fun clear() { state.value = emptyList() }
+    }
+
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -95,15 +124,30 @@ class MusicViewModelTest {
         channelId = channelId,
     )
 
+    private fun video(id: String, title: String, channelId: String? = null) = Video(
+        id = id,
+        title = title,
+        channelName = "Channel",
+        thumbnailUrl = "",
+        durationSeconds = 100,
+        channelId = channelId,
+    )
+
     private fun buildViewModel(
         musicResult: AppResult<List<Video>> = AppResult.Success(emptyList()),
         hiddenVideoIds: Set<String> = emptySet(),
         hiddenChannelIds: Set<String> = emptySet(),
+        watchHistory: List<HistoryEntry> = emptyList(),
+        searchHistory: List<String> = emptyList(),
+        subscriptions: List<SubscribedChannel> = emptyList(),
     ): Pair<MusicViewModel, FakeContentSource> {
         val contentSource = FakeContentSource(musicResult)
         val viewModel = MusicViewModel(
             contentSource = contentSource,
             hiddenContentRepository = FakeHiddenContentRepository(hiddenVideoIds, hiddenChannelIds),
+            watchHistoryRepository = FakeWatchHistoryRepository(watchHistory),
+            searchHistoryRepository = FakeSearchHistoryRepository(searchHistory),
+            subscriptionsRepository = FakeSubscriptionsRepository(subscriptions),
         )
         return viewModel to contentSource
     }
@@ -168,6 +212,27 @@ class MusicViewModelTest {
             assertFalse(awaitItem())
         }
         assertEquals(2, contentSource.fetchMusicCallCount)
+    }
+
+    @Test
+    fun `no signals leaves the feed in trending order and not personalized`() = runTest {
+        val feed = listOf(video("1", "Pop hit"), video("2", "Rock anthem"))
+        val (viewModel, _) = buildViewModel(musicResult = AppResult.Success(feed))
+
+        assertEquals(feed, viewModel.musicVideos.value)
+        assertFalse(viewModel.isPersonalized.value)
+    }
+
+    @Test
+    fun `watch history re-ranks matching music to the top and flags personalized`() = runTest {
+        val feed = listOf(video("1", "Pop hit"), video("2", "Jazz session"))
+        val (viewModel, _) = buildViewModel(
+            musicResult = AppResult.Success(feed),
+            watchHistory = listOf(HistoryEntry(video("w", "Jazz masterclass"), 1_000)),
+        )
+
+        assertEquals(listOf("2", "1"), viewModel.musicVideos.value.map { it.id })
+        assertTrue(viewModel.isPersonalized.value)
     }
 
     @Test

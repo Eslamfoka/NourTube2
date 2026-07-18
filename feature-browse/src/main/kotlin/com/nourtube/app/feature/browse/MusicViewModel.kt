@@ -6,6 +6,9 @@ import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.HiddenContentRepository
+import com.nourtube.app.library.api.SearchHistoryRepository
+import com.nourtube.app.library.api.SubscriptionsRepository
+import com.nourtube.app.library.api.WatchHistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,19 +18,25 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Cap on how many interest keywords drive the Music "For you" ranking (mirrors BrowseViewModel). */
+private const val MAX_INTEREST_KEYWORDS = 15
+
 /**
- * Music tab's view model: a single section fed by [ContentSource.fetchMusic] -- the music
- * trending kiosk. Deliberately the same shape as [BrowseViewModel] minus the "From your
- * subscriptions" section (there is no music-specific subscriptions concept), so it shares the
- * same conventions: a plain nullable [errorMessage] (no dedicated loading state) that is only set
- * when [ContentSource.fetchMusic] fails outright, and a final hidden-content filter -- by
- * [Video.id] via [HiddenContentRepository.hiddenVideoIds] or by [Video.channelId] via
- * [HiddenContentRepository.hiddenChannelIds] -- applied over the already-fetched list.
+ * Music tab's view model: a single section fed by [ContentSource.fetchMusic] -- the music trending
+ * kiosk -- then personalized (Round 9) with the same "For you" ranking Home uses. The trending
+ * music is re-ranked so tracks matching the user's watch/search/subscription interests float up,
+ * and already-watched videos sink; a brand-new user with no signals sees plain trending order.
+ *
+ * A final hidden-content filter -- by [Video.id] via [HiddenContentRepository.hiddenVideoIds] or by
+ * [Video.channelId] via [HiddenContentRepository.hiddenChannelIds] -- is applied before ranking.
  */
 @HiltViewModel
 class MusicViewModel @Inject constructor(
     private val contentSource: ContentSource,
     private val hiddenContentRepository: HiddenContentRepository,
+    private val watchHistoryRepository: WatchHistoryRepository,
+    private val searchHistoryRepository: SearchHistoryRepository,
+    private val subscriptionsRepository: SubscriptionsRepository,
 ) : ViewModel() {
 
     private val _musicVideos = MutableStateFlow<List<Video>>(emptyList())
@@ -39,6 +48,14 @@ class MusicViewModel @Inject constructor(
      */
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    /**
+     * Whether the music feed is currently being re-ranked by the user's interests (Round 9) --
+     * `true` once there's any watch/search/subscription signal, which [MusicScreen] uses to relabel
+     * the section "For you" instead of "Music" for a personalized feed.
+     */
+    private val _isPersonalized = MutableStateFlow(false)
+    val isPersonalized: StateFlow<Boolean> = _isPersonalized.asStateFlow()
 
     /**
      * True from the moment [refresh] is called (a pull-to-refresh gesture on [MusicScreen]) until
@@ -58,22 +75,53 @@ class MusicViewModel @Inject constructor(
     init {
         val musicResultFlow = refreshSignal.map { contentSource.fetchMusic() }
 
+        // The "For you" signals, recomputed whenever any signal source changes (a new watch, a new
+        // search, a subscribe/unsubscribe). All local repos, so it re-ranks reactively without a
+        // refresh. Empty for a brand-new user -> plain trending order.
+        val forYouSignalsFlow = combine(
+            watchHistoryRepository.history,
+            searchHistoryRepository.history,
+            subscriptionsRepository.subscriptions,
+        ) { watchHistory, searchQueries, subscriptions ->
+            ForYouSignals(
+                keywords = extractInterestKeywords(
+                    watchTitles = watchHistory.map { it.video.title },
+                    watchChannels = watchHistory.map { it.video.channelName },
+                    searchQueries = searchQueries,
+                    subscribedChannelNames = subscriptions.map { it.name },
+                    max = MAX_INTEREST_KEYWORDS,
+                ),
+                subscribedChannelIds = subscriptions.map { it.channelId }.toSet(),
+                watchedVideoIds = watchHistory.map { it.video.id }.toSet(),
+            )
+        }
+
         viewModelScope.launch {
             combine(
                 musicResultFlow,
                 hiddenContentRepository.hiddenVideoIds,
                 hiddenContentRepository.hiddenChannelIds,
-            ) { musicResult, hiddenVideoIds, hiddenChannelIds ->
+                forYouSignalsFlow,
+            ) { musicResult, hiddenVideoIds, hiddenChannelIds, signals ->
                 fun isVisible(video: Video) =
                     video.id !in hiddenVideoIds && (video.channelId == null || video.channelId !in hiddenChannelIds)
 
                 when (musicResult) {
                     is AppResult.Success -> {
-                        _musicVideos.value = musicResult.value.filter(::isVisible)
+                        val visible = musicResult.value.filter(::isVisible)
+                        _musicVideos.value = rankByInterest(
+                            visible,
+                            signals.keywords,
+                            signals.subscribedChannelIds,
+                            signals.watchedVideoIds,
+                        )
+                        _isPersonalized.value =
+                            signals.keywords.isNotEmpty() || signals.subscribedChannelIds.isNotEmpty()
                         _errorMessage.value = null
                     }
                     is AppResult.Failure -> {
                         _musicVideos.value = emptyList()
+                        _isPersonalized.value = false
                         _errorMessage.value = musicResult.error.message
                     }
                 }

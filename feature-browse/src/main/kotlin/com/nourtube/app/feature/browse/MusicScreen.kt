@@ -35,6 +35,7 @@ fun MusicScreen(
     val musicVideos by viewModel.musicVideos.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    val isPersonalized by viewModel.isPersonalized.collectAsStateWithLifecycle()
 
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
         LazyColumn {
@@ -44,6 +45,17 @@ fun MusicScreen(
                     Text(
                         text = message,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+            if (musicVideos.isNotEmpty()) {
+                item {
+                    // "For you" once there's a personalization signal, else plain "Music" -- same
+                    // relabel convention Home uses for its Trending/For-you section (Round 9).
+                    Text(
+                        text = if (isPersonalized) "For you" else "Music",
+                        style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(16.dp),
                     )
                 }
