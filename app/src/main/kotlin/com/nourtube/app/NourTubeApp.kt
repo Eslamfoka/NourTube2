@@ -654,10 +654,50 @@ private fun NourTubeScaffold(
                         },
                     )
                 }
+
+                // Round 11 Picture-in-Picture: publish the currently-playing IPTV content to the
+                // process-wide holder so MainActivity.onUserLeaveHint can auto-float it when the
+                // user presses Home / switches apps. Cleared when the player is popped normally.
+                val iptvPlayerVm: com.nourtube.app.iptv.IptvPlayerViewModel = hiltViewModel()
+                val pipViewModel: com.nourtube.app.iptv.IptvPipViewModel = hiltViewModel()
+                val iptvStreamUrl by iptvPlayerVm.streamUrl.collectAsStateWithLifecycle()
+                val iptvPipRoute = iptvPlayerRoute(
+                    iptvPlayerVm.kind, iptvPlayerVm.id, iptvPlayerVm.ext, iptvPlayerVm.title,
+                )
+                DisposableEffect(iptvStreamUrl) {
+                    val url = iptvStreamUrl
+                    if (url != null) {
+                        pipViewModel.pipController.set(
+                            com.nourtube.app.iptv.IptvPipContent(url, iptvPlayerVm.title, iptvPipRoute),
+                        )
+                    }
+                    onDispose { pipViewModel.pipController.clear() }
+                }
+
+                // Back from the IPTV player auto-continues in a floating window (Round 11) when the
+                // overlay permission is granted; otherwise it just leaves the player.
+                fun backToFloatingOrPop() {
+                    val url = iptvStreamUrl
+                    if (url != null) {
+                        com.nourtube.app.iptv.startIptvPipIfPossible(
+                            context,
+                            com.nourtube.app.iptv.IptvPipContent(url, iptvPlayerVm.title, iptvPipRoute),
+                        )
+                    }
+                    navController.popBackStack()
+                }
+
                 IptvPlayerScreen(
-                    onBack = { navController.popBackStack() },
+                    onBack = { backToFloatingOrPop() },
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
+                    onBackgroundedWhilePlaying = {
+                        val url = iptvStreamUrl
+                        url != null && com.nourtube.app.iptv.startIptvPipIfPossible(
+                            context,
+                            com.nourtube.app.iptv.IptvPipContent(url, iptvPlayerVm.title, iptvPipRoute),
+                        )
+                    },
                     onPlayInBackground = { url, kind, id, ext, title ->
                         ContextCompat.startForegroundService(
                             context,

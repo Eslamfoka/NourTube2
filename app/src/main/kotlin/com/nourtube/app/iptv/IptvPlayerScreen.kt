@@ -134,6 +134,13 @@ fun IptvPlayerScreen(
     onToggleScreenRecord: () -> Unit = {},
     isFullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
+    /**
+     * Round 11 PiP: called when the app is backgrounded (Home / app-switch) while a video is
+     * playing. Returns true if a floating window was started, in which case the in-app player stops
+     * (so audio doesn't double). Returns false (no overlay permission) → the in-app player keeps
+     * playing as before.
+     */
+    onBackgroundedWhilePlaying: () -> Boolean = { false },
     onPlayInBackground: (url: String, kind: String, id: String, ext: String, title: String) -> Unit =
         { _, _, _, _, _ -> },
     onPlayInPopup: (url: String, kind: String, id: String, ext: String, title: String) -> Unit =
@@ -294,6 +301,23 @@ fun IptvPlayerScreen(
                 mediaPlayer.time = resumeAt
             }
         }
+    }
+
+    // Round 11 PiP: when the app is backgrounded (Home / app-switch) while playing, hand playback
+    // off to the floating window and stop the in-app player so audio doesn't double. Only while
+    // actually playing and not in fullscreen; if no floating window started (no overlay
+    // permission), the in-app player keeps running as before.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && status == VlcStatus.Playing) {
+                if (onBackgroundedWhilePlaying()) {
+                    runCatching { mediaPlayer.stop() }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(streamUrl, playToken) {
