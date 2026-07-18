@@ -35,9 +35,22 @@ class IptvSeriesDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
     private val favoritesStore: IptvFavoritesStore = InMemoryIptvFavoritesStore(),
+    positionStore: IptvPositionStore = InMemoryIptvPositionStore(),
 ) : ViewModel() {
 
     val seriesId: String = checkNotNull(savedStateHandle["seriesId"]) { "seriesId nav arg missing" }
+
+    /**
+     * Watched-progress fraction (0..1) per episode id (Round 11), from [IptvPositionStore]. Drives
+     * the yellow progress bar on each episode thumbnail + resume. Keyed by episode id (the store's
+     * contentId for kind "series").
+     */
+    val episodeProgress: StateFlow<Map<String, Float>> = positionStore.positions
+        .map { list ->
+            list.filter { it.kind == "series" && it.durationMs > 0 }
+                .associate { it.contentId to (it.positionMs.toFloat() / it.durationMs.toFloat()).coerceIn(0f, 1f) }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     // Read raw -- Navigation already URI-decodes route args (see IptvPlayerViewModel/ChannelViewModel).
     val seriesName: String = savedStateHandle["name"] ?: ""

@@ -71,6 +71,7 @@ fun IptvSeriesDetailScreen(
     val selectedSeason by vm.selectedSeasonNumber.collectAsStateWithLifecycle()
     val downloadStatusByEpisodeId by vm.episodeDownloadStatusByEpisodeId.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
+    val episodeProgress by vm.episodeProgress.collectAsStateWithLifecycle()
     // T12: the Download button opens the Full/Part chooser for this episode.
     var downloadSheetEpisode by remember { mutableStateOf<IptvEpisode?>(null) }
 
@@ -165,6 +166,7 @@ fun IptvSeriesDetailScreen(
                                         episode = episode,
                                         fallbackImageUrl = vm.coverUrl.ifBlank { null },
                                         rating5 = info.details?.rating5,
+                                        watchedProgress = episodeProgress[episode.id],
                                         downloadStatus = downloadStatusByEpisodeId[episode.id],
                                         onDownload = { downloadSheetEpisode = episode },
                                         onClick = {
@@ -344,6 +346,7 @@ private fun EpisodeCard(
     episode: IptvEpisode,
     fallbackImageUrl: String?,
     rating5: Float?,
+    watchedProgress: Float?,
     downloadStatus: DownloadStatus?,
     onDownload: () -> Unit,
     onClick: () -> Unit,
@@ -374,6 +377,24 @@ private fun EpisodeCard(
                 tint = Color.White.copy(alpha = 0.9f),
                 modifier = Modifier.align(Alignment.Center).size(32.dp),
             )
+            // Round 11: a yellow "watched" progress bar along the bottom of the thumbnail, like
+            // Nova — only when this episode has a saved position (see IptvPositionStore).
+            if (watchedProgress != null && watchedProgress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(Color.Black.copy(alpha = 0.4f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(watchedProgress)
+                            .height(4.dp)
+                            .background(Color(0xFFFFC107)),
+                    )
+                }
+            }
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
