@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Lock
@@ -170,6 +171,7 @@ fun IptvPlayerScreen(
     var spuMenuExpanded by remember { mutableStateOf(false) }
     var speedMenuExpanded by remember { mutableStateOf(false) }
     var showEpisodesSheet by remember { mutableStateOf(false) }
+    var showDownloadSheet by remember { mutableStateOf(false) }
 
     // Tracks aren't populated by libVLC until the stream is parsed, so they're queried lazily here
     // (whenever the overlay is (re)shown) rather than once at composition, and refreshed again right
@@ -393,6 +395,16 @@ fun IptvPlayerScreen(
                         tint = if (isRecording) Color.Red else Color.White,
                     )
                 }
+                if (vm.canDownload) {
+                    IconButton(
+                        onClick = {
+                            showDownloadSheet = true
+                            interactionTick++
+                        },
+                    ) {
+                        Icon(Icons.Filled.Download, "Download", tint = Color.White)
+                    }
+                }
                 if (audioTracks.size >= 2) {
                     Box {
                         IconButton(
@@ -599,6 +611,15 @@ fun IptvPlayerScreen(
                     }
                 }
             }
+        }
+
+        if (showDownloadSheet) {
+            IptvDownloadSheet(
+                title = vm.title,
+                durationMs = durationMs,
+                onDismiss = { showDownloadSheet = false },
+                onDownload = { startMs, endMs -> vm.download(startMs, endMs) },
+            )
         }
 
         if (showEpisodesSheet) {

@@ -56,3 +56,61 @@ fun parseHlsMediaPlaylistSegments(playlistText: String, playlistUrl: String): Li
 /** Resolves a (possibly relative, possibly root-relative) HLS URI against the playlist's own URL. */
 private fun resolveHlsUrl(playlistUrl: String, uri: String): String =
     runCatching { java.net.URL(java.net.URL(playlistUrl), uri).toString() }.getOrDefault(uri)
+
+/** One media-playlist segment with its `#EXTINF` duration (redesign T12 — part download). */
+data class HlsSegment(val url: String, val durationSeconds: Double)
+
+/**
+ * Like [parseHlsMediaPlaylistSegments] but pairing every segment URL with the `#EXTINF:<dur>,`
+ * duration preceding it (0.0 when a portal omits it — the range filter then treats that segment as
+ * instantaneous, which errs on the side of including neighbors rather than dropping content).
+ */
+fun parseHlsSegmentsWithDurations(playlistText: String, playlistUrl: String): List<HlsSegment> {
+    if (!playlistText.contains("#EXTM3U") && !playlistText.contains("#EXTINF")) return emptyList()
+    val segments = mutableListOf<HlsSegment>()
+    var pendingDuration = 0.0
+    for (rawLine in playlistText.lines()) {
+        val line = rawLine.trim()
+        when {
+            line.startsWith("#EXTINF") ->
+                pendingDuration = line.removePrefix("#EXTINF:").substringBefore(',').toDoubleOrNull() ?: 0.0
+            line.isBlank() || line.startsWith("#") -> Unit
+            else -> {
+                segments += HlsSegment(resolveHlsUrl(playlistUrl, line), pendingDuration)
+                pendingDuration = 0.0
+            }
+        }
+    }
+    return segments
+}
+
+/**
+ * The segment URLs whose cumulative time span overlaps `[startMs, endMs]`, in order. `endMs <= 0`
+ * means "to the end of the stream". Used by the part-download worker to fetch only the user's
+ * selected range; a range entirely past the stream's end returns empty (caller surfaces failure).
+ */
+fun filterHlsSegmentsByRange(segments: List<HlsSegment>, startMs: Long, endMs: Long): List<String> {
+    val effectiveEndMs = if (endMs <= 0) Long.MAX_VALUE else endMs
+    val result = mutableListOf<String>()
+    var cursorMs = 0.0
+    for (segment in segments) {
+        val segmentStart = cursorMs
+        val segmentEnd = cursorMs + segment.durationSeconds * 1000.0
+        // Overlap test: the segment's [start, end) window intersects the requested range.
+        if (segmentEnd > startMs && segmentStart < effectiveEndMs) result += segment.url
+        cursorMs = segmentEnd
+    }
+    return result
+}
+
+/** " (part MM.SS-MM.SS)" filename suffix for a range download (dots, not colons — colons are filename-hostile). */
+fun partSuffix(startMs: Long, endMs: Long): String =
+    " (part ${dottedTime(startMs)}-${dottedTime(endMs)})"
+
+private fun dottedTime(ms: Long): String {
+    val totalSeconds = (ms / 1000).coerceAtLeast(0)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) "%d.%02d.%02d".format(hours, minutes, seconds) else "%02d.%02d".format(minutes, seconds)
+}

@@ -27,6 +27,15 @@ interface IptvDownloadManager {
     /** Enqueues a download of the HLS stream at [url] (saved using [title] for the filename); returns the WorkManager job id. */
     fun enqueueDownload(url: String, title: String): UUID
 
+    /**
+     * Part download (redesign T12): like [enqueueDownload] but limited to the segments overlapping
+     * `[startMs, endMs]` (endMs <= 0 = to the end). The default delegates to the full download and
+     * IGNORES the range — only there so test fakes need no update; the production WorkManager impl
+     * overrides it properly.
+     */
+    fun enqueueDownload(url: String, title: String, startMs: Long, endMs: Long): UUID =
+        enqueueDownload(url, title)
+
     /** Observes the status of the job previously returned by [enqueueDownload]. */
     fun observeDownload(workId: UUID): Flow<DownloadStatus>
 }
@@ -39,9 +48,19 @@ class WorkManagerIptvDownloadManager @Inject constructor(
     private val workManager: WorkManager
         get() = WorkManager.getInstance(context)
 
-    override fun enqueueDownload(url: String, title: String): UUID {
+    override fun enqueueDownload(url: String, title: String): UUID =
+        enqueueDownload(url, title, startMs = 0, endMs = 0)
+
+    override fun enqueueDownload(url: String, title: String, startMs: Long, endMs: Long): UUID {
         val request = OneTimeWorkRequestBuilder<IptvDownloadWorker>()
-            .setInputData(workDataOf(KEY_IPTV_DOWNLOAD_URL to url, KEY_IPTV_DOWNLOAD_TITLE to title))
+            .setInputData(
+                workDataOf(
+                    KEY_IPTV_DOWNLOAD_URL to url,
+                    KEY_IPTV_DOWNLOAD_TITLE to title,
+                    KEY_IPTV_RANGE_START_MS to startMs,
+                    KEY_IPTV_RANGE_END_MS to endMs,
+                ),
+            )
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
         workManager.enqueue(request)

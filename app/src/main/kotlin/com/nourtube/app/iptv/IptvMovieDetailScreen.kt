@@ -18,6 +18,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -82,13 +85,14 @@ class IptvMovieDetailViewModel @Inject constructor(
         viewModelScope.launch { favoritesStore.toggleMovie(streamId) }
     }
 
-    /** Full download via the shared IPTV HLS pipeline (mirrors IptvViewModel.downloadMovie). */
-    fun downloadMovie() {
+    /** Download via the shared IPTV HLS pipeline; a non-zero range (T12) captures only that window. */
+    fun downloadMovie(startMs: Long = 0, endMs: Long = 0) {
         val creds = credentials.value ?: return
         val movie = IptvMovie(streamId, name, null, null, ext)
         val url = sourceFactory.create(creds).movieUrl(movie)
         _downloadStatus.value = DownloadStatus.Queued
-        val workId = downloadManager.enqueueDownload(url, name)
+        val downloadTitle = name + if (startMs > 0 || endMs > 0) partSuffix(startMs, endMs) else ""
+        val workId = downloadManager.enqueueDownload(url, downloadTitle, startMs, endMs)
         viewModelScope.launch {
             downloadManager.observeDownload(workId).collect { _downloadStatus.value = it }
         }
@@ -105,6 +109,7 @@ fun IptvMovieDetailScreen(
     val details by vm.details.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
     val downloadStatus by vm.downloadStatus.collectAsStateWithLifecycle()
+    var showDownloadSheet by remember { mutableStateOf(false) }
 
     IptvGradientBackground {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -149,10 +154,19 @@ fun IptvMovieDetailScreen(
                         Icon(Icons.Filled.DownloadDone, "Downloaded", tint = IptvPalette.AccentRed)
                     else -> IptvPrimaryButton(
                         text = if (downloadStatus is DownloadStatus.Failed) "Retry download" else "Download",
-                        onClick = vm::downloadMovie,
+                        onClick = { showDownloadSheet = true },
                     )
                 }
             }
         }
+    }
+
+    if (showDownloadSheet) {
+        IptvDownloadSheet(
+            title = vm.name,
+            durationMs = 0, // Unknown before playback; the player offers the full range picker.
+            onDismiss = { showDownloadSheet = false },
+            onDownload = { startMs, endMs -> vm.downloadMovie(startMs, endMs) },
+        )
     }
 }

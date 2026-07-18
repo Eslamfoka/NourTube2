@@ -6,6 +6,69 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+class HlsRangeTest {
+
+    private val playlist = """
+        #EXTM3U
+        #EXT-X-TARGETDURATION:10
+        #EXTINF:10.0,
+        seg1.ts
+        #EXTINF:10.5,
+        seg2.ts
+        #EXTINF:9.5,
+        /root/seg3.ts
+        #EXTINF:10.0,
+        http://cdn.example.com/seg4.ts
+    """.trimIndent()
+
+    @org.junit.Test
+    fun `parses segments with their EXTINF durations and resolves urls`() {
+        val segments = parseHlsSegmentsWithDurations(playlist, "http://host/live/index.m3u8")
+        org.junit.Assert.assertEquals(
+            listOf(
+                "http://host/live/seg1.ts" to 10.0,
+                "http://host/live/seg2.ts" to 10.5,
+                "http://host/root/seg3.ts" to 9.5,
+                "http://cdn.example.com/seg4.ts" to 10.0,
+            ),
+            segments.map { it.url to it.durationSeconds },
+        )
+    }
+
+    @org.junit.Test
+    fun `segment without a preceding EXTINF gets duration zero and non-hls input parses empty`() {
+        val odd = "#EXTM3U\nnaked.ts"
+        org.junit.Assert.assertEquals(0.0, parseHlsSegmentsWithDurations(odd, "http://h/x.m3u8").single().durationSeconds, 0.0)
+        assertTrue(parseHlsSegmentsWithDurations("just text", "http://h/x.m3u8").isEmpty())
+    }
+
+    @org.junit.Test
+    fun `filterHlsSegmentsByRange keeps overlapping segments and clamps`() {
+        val segments = parseHlsSegmentsWithDurations(playlist, "http://host/live/index.m3u8")
+        // Timeline: seg1 [0,10s) seg2 [10,20.5s) seg3 [20.5,30s) seg4 [30,40s)
+
+        // Mid-range overlap: 12s..25s touches seg2 and seg3.
+        org.junit.Assert.assertEquals(
+            listOf("http://host/live/seg2.ts", "http://host/root/seg3.ts"),
+            filterHlsSegmentsByRange(segments, 12_000, 25_000),
+        )
+        // endMs <= 0 means "to the end".
+        org.junit.Assert.assertEquals(3, filterHlsSegmentsByRange(segments, 10_000, 0).size)
+        // A range past the end clamps to nothing.
+        assertTrue(filterHlsSegmentsByRange(segments, 100_000, 200_000).isEmpty())
+        // Full range = every segment.
+        org.junit.Assert.assertEquals(4, filterHlsSegmentsByRange(segments, 0, 40_000).size)
+        // Empty input stays empty.
+        assertTrue(filterHlsSegmentsByRange(emptyList(), 0, 10_000).isEmpty())
+    }
+
+    @org.junit.Test
+    fun `partSuffix formats the selected range`() {
+        org.junit.Assert.assertEquals(" (part 05.00-15.30)", partSuffix(5 * 60_000L, 15 * 60_000L + 30_000))
+        org.junit.Assert.assertEquals(" (part 00.00-1.00.00)", partSuffix(0, 3_600_000))
+    }
+}
+
 class HlsPlaylistTest {
 
     @Test

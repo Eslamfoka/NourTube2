@@ -37,6 +37,7 @@ class IptvPlayerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val sourceFactory: IptvSourceFactory? = null,
     private val positionStore: IptvPositionStore = InMemoryIptvPositionStore(),
+    private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
 ) : ViewModel() {
 
     /** One of "live" | "movie" | "series" | "catchup" -- see [iptvPlayerRoute][com.nourtube.app.iptvPlayerRoute]. */
@@ -133,6 +134,21 @@ class IptvPlayerViewModel @Inject constructor(
     fun onStopped(positionMs: Long, durationMs: Long) {
         if (!hasPosition || durationMs <= 0 || positionMs <= 0) return
         savePosition(positionMs, durationMs, nowProvider())
+    }
+
+    /** Whether the Download button appears in the player (T12): movies and episodes only. */
+    val canDownload: Boolean = hasPosition
+
+    /**
+     * Downloads this movie/episode via the shared HLS pipeline (T12). A non-zero range captures
+     * only that window; the filename then carries the range too.
+     */
+    fun download(startMs: Long = 0, endMs: Long = 0) {
+        if (!canDownload) return
+        val url = streamUrl.value ?: return
+        val downloadTitle = title.ifBlank { id } +
+            if (startMs > 0 || endMs > 0) partSuffix(startMs, endMs) else ""
+        downloadManager.enqueueDownload(url, downloadTitle, startMs, endMs)
     }
 
     /** Natural end of a movie/episode — nothing left to continue. */

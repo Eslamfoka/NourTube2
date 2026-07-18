@@ -23,6 +23,8 @@ internal const val KEY_IPTV_DOWNLOAD_URL = "iptvDownloadUrl"
 internal const val KEY_IPTV_DOWNLOAD_TITLE = "iptvDownloadTitle"
 internal const val KEY_IPTV_COMPLETED_SEGMENTS = "iptvCompletedSegments"
 internal const val KEY_IPTV_TOTAL_SEGMENTS = "iptvTotalSegments"
+internal const val KEY_IPTV_RANGE_START_MS = "iptvRangeStartMs"
+internal const val KEY_IPTV_RANGE_END_MS = "iptvRangeEndMs"
 
 /**
  * Downloads a movie/series-episode from its HLS stream and saves it as one playable `.ts` file into
@@ -52,7 +54,20 @@ class IptvDownloadWorker @AssistedInject constructor(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return Result.failure()
 
         val mediaPlaylist = runCatching { resolveMediaPlaylist(playUrl) }.getOrNull() ?: return Result.failure()
-        val segments = parseHlsMediaPlaylistSegments(mediaPlaylist.body, mediaPlaylist.url)
+        // Part download (redesign T12): a non-zero range keeps only the segments overlapping
+        // [start, end]; an empty selection (range past the stream's end) fails rather than writing
+        // a zero-byte file.
+        val rangeStartMs = inputData.getLong(KEY_IPTV_RANGE_START_MS, 0L)
+        val rangeEndMs = inputData.getLong(KEY_IPTV_RANGE_END_MS, 0L)
+        val segments = if (rangeStartMs > 0L || rangeEndMs > 0L) {
+            filterHlsSegmentsByRange(
+                parseHlsSegmentsWithDurations(mediaPlaylist.body, mediaPlaylist.url),
+                rangeStartMs,
+                rangeEndMs,
+            )
+        } else {
+            parseHlsMediaPlaylistSegments(mediaPlaylist.body, mediaPlaylist.url)
+        }
         if (segments.isEmpty()) return Result.failure()
 
         val resolver = applicationContext.contentResolver

@@ -71,6 +71,8 @@ fun IptvSeriesDetailScreen(
     val selectedSeason by vm.selectedSeasonNumber.collectAsStateWithLifecycle()
     val downloadStatusByEpisodeId by vm.episodeDownloadStatusByEpisodeId.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
+    // T12: the Download button opens the Full/Part chooser for this episode.
+    var downloadSheetEpisode by remember { mutableStateOf<IptvEpisode?>(null) }
 
     IptvGradientBackground {
         Column(Modifier.fillMaxSize()) {
@@ -164,7 +166,7 @@ fun IptvSeriesDetailScreen(
                                         fallbackImageUrl = vm.coverUrl.ifBlank { null },
                                         rating5 = info.details?.rating5,
                                         downloadStatus = downloadStatusByEpisodeId[episode.id],
-                                        onDownload = { vm.downloadEpisode(episode) },
+                                        onDownload = { downloadSheetEpisode = episode },
                                         onClick = {
                                             onPlayEpisode(
                                                 episode.id,
@@ -188,6 +190,15 @@ fun IptvSeriesDetailScreen(
                 }
             }
         }
+    }
+
+    downloadSheetEpisode?.let { episode ->
+        IptvDownloadSheet(
+            title = episodeDisplayTitle(vm.seriesName, episode.seasonNumber, episode),
+            durationMs = episode.durationSecs * 1000L,
+            onDismiss = { downloadSheetEpisode = null },
+            onDownload = { startMs, endMs -> vm.downloadEpisode(episode, startMs, endMs) },
+        )
     }
 }
 

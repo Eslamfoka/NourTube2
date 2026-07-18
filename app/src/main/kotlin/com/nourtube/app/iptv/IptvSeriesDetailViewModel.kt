@@ -86,13 +86,15 @@ class IptvSeriesDetailViewModel @Inject constructor(
      * Downloads [episode] via [IptvDownloadWorker] (fetches its HLS stream, concatenates segments,
      * saves into Movies/NourTubeDownloads). Mirrors [IptvViewModel.downloadMovie]'s exact shape.
      */
-    fun downloadEpisode(episode: IptvEpisode) {
+    fun downloadEpisode(episode: IptvEpisode, startMs: Long = 0, endMs: Long = 0) {
         val creds = credentials.value ?: return
         val url = sourceFactory.create(creds).episodeUrl(episode)
         _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value + (episode.id to DownloadStatus.Queued)
-        // "SeriesName EpisodeTitle" so the saved filename identifies the show, not just "E1".
-        val downloadTitle = listOf(seriesName, episode.title).filter { it.isNotBlank() }.joinToString(" ")
-        val workId = downloadManager.enqueueDownload(url, downloadTitle)
+        // "SeriesName EpisodeTitle" so the saved filename identifies the show, not just "E1";
+        // a range download (redesign T12) also carries its window in the name.
+        val downloadTitle = listOf(seriesName, episode.title).filter { it.isNotBlank() }.joinToString(" ") +
+            if (startMs > 0 || endMs > 0) partSuffix(startMs, endMs) else ""
+        val workId = downloadManager.enqueueDownload(url, downloadTitle, startMs, endMs)
         viewModelScope.launch {
             downloadManager.observeDownload(workId).collect { status ->
                 _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value + (episode.id to status)
