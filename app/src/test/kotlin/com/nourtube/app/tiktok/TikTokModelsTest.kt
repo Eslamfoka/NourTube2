@@ -113,6 +113,17 @@ class TikTokModelsTest {
     }
 
     @Test
+    fun `resolver absolutes tikwm relative media paths`() {
+        // tikwm returns RELATIVE paths without hd=1 — the app must absolute them (Round 12 fix
+        // for the on-device "couldn't resolve any link" bug).
+        val relative = """{"code":0,"data":{"id":"9","play":"/video/media/play/abc.mp4",
+            "cover":"/video/cover/abc.jpg","author":{"unique_id":"u"}}}"""
+        val v = parseResolverResponse(relative)!!
+        assertEquals("https://www.tikwm.com/video/media/play/abc.mp4", v.playUrl)
+        assertEquals("https://www.tikwm.com/video/cover/abc.jpg", v.coverUrl)
+    }
+
+    @Test
     fun `resolver returns null on error code or garbage`() {
         assertNull(parseResolverResponse("""{"code":-1,"msg":"fail"}"""))
         assertNull(parseResolverResponse("""{"code":0,"data":{"id":"1"}}""")) // no play url

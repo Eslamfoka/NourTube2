@@ -46,11 +46,15 @@ class TikTokSource @Inject constructor() {
      * degrades to null if the resolver is down/rate-limited.
      */
     suspend fun resolveUrl(url: String): TikTokVideo? = withContext(Dispatchers.IO) {
-        val clean = url.trim()
-        if (!clean.contains("tiktok.com")) return@withContext null
-        val api = "https://www.tikwm.com/api/?url=${URLEncoder.encode(clean, "UTF-8")}"
-        val body = get(api) ?: return@withContext null
-        parseResolverResponse(body)
+        // Share sheets paste text AROUND the link ("Check this! https://vt.tiktok.com/xyz/ #fun") —
+        // extract the URL itself rather than sending the whole blob to the resolver.
+        val clean = Regex("""https?://\S*tiktok\.com\S*""").find(url)?.value ?: return@withContext null
+        // hd=1 asks for the no-watermark HD rendition (and absolute URLs); plain retry without it
+        // covers videos where the HD variant is missing or the param is rejected.
+        listOf(
+            "https://www.tikwm.com/api/?url=${URLEncoder.encode(clean, "UTF-8")}&hd=1",
+            "https://www.tikwm.com/api/?url=${URLEncoder.encode(clean, "UTF-8")}",
+        ).firstNotNullOfOrNull { api -> get(api)?.let { parseResolverResponse(it) } }
     }
 
     private suspend fun fetchAndParse(url: String): List<TikTokVideo> = withContext(Dispatchers.IO) {

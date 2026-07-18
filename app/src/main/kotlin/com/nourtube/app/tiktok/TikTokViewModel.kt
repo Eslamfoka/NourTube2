@@ -103,8 +103,10 @@ class TikTokViewModel @Inject constructor(
             _uiState.value = when {
                 videos.isNotEmpty() -> TikTokUiState.Content(videos)
                 else -> TikTokUiState.Empty(
-                    "Nothing loaded. TikTok limits anonymous access and changes often — try a " +
-                        "specific @user or #hashtag, or check back later.",
+                    "TikTok blocks anonymous ${if (kind == TikTokFeedKind.Search) "keyword search" else "browsing"} " +
+                        "— that's TikTok's wall, not a bug.\n\nThe reliable path: open the video in " +
+                        "TikTok, tap Share → Copy link, and paste it here to play + download it " +
+                        "without a watermark.",
                 )
             }
         }

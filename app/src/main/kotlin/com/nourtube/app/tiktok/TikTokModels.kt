@@ -134,8 +134,10 @@ fun parseResolverResponse(json: String): TikTokVideo? {
         if ((root["code"] as? JsonPrimitive)?.contentOrNull != "0") return null
     }
     val data = root["data"] as? JsonObject ?: return null
+    // tikwm frequently returns RELATIVE media paths ("/video/media/play/….mp4") unless hd=1 —
+    // rejecting those was the Round 11 on-device "couldn't resolve any link" bug. Absolute them.
     val playUrl = listOf("hdplay", "play", "wmplay")
-        .firstNotNullOfOrNull { key -> data[key].str().takeIf { it.startsWith("http") } }
+        .firstNotNullOfOrNull { key -> data[key].str().absoluteTikwmUrlOrNull() }
         ?: return null
     val author = (data["author"] as? JsonObject)?.let { it["unique_id"].str().ifBlank { it["nickname"].str() } }
         .orEmpty()
@@ -144,8 +146,15 @@ fun parseResolverResponse(json: String): TikTokVideo? {
         description = data["title"].str(),
         author = author,
         playUrl = playUrl,
-        coverUrl = (data["cover"] ?: data["origin_cover"]).str().takeIf { it.isNotBlank() },
+        coverUrl = (data["cover"] ?: data["origin_cover"]).str().absoluteTikwmUrlOrNull(),
     )
+}
+
+/** Absolutes tikwm's relative media paths against its host; null for blank/other junk. */
+private fun String.absoluteTikwmUrlOrNull(): String? = when {
+    startsWith("http") -> this
+    startsWith("/") -> "https://www.tikwm.com$this"
+    else -> null
 }
 
 private fun JsonElement?.str(): String = when (this) {
