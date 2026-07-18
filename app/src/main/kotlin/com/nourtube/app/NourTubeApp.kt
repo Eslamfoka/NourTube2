@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicVideo
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -57,7 +57,6 @@ import com.nourtube.app.core.ui.components.NourTubeTopBar
 import com.nourtube.app.core.ui.theme.NourTubeTheme
 import com.nourtube.app.feature.browse.BrowseScreen
 import com.nourtube.app.feature.browse.ChannelScreen
-import com.nourtube.app.feature.browse.MusicScreen
 import com.nourtube.app.feature.browse.NotificationsScreen
 import com.nourtube.app.feature.browse.SearchScreen
 import com.nourtube.app.feature.browse.SubscriptionsScreen
@@ -108,7 +107,9 @@ import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
 
 private const val ROUTE_HOME = "home"
-private const val ROUTE_MUSIC = "music"
+// Round 10: the Music tab was replaced by a TikTok section (the route key is kept as "music" only
+// where TAB_ROUTES back-stack identity matters — the destination + nav item are now TikTok).
+private const val ROUTE_TIKTOK = "tiktok"
 private const val ROUTE_SUBSCRIPTIONS = "subscriptions"
 private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_BROWSER = "browser"
@@ -136,7 +137,7 @@ private const val ROUTE_PLAYLISTS = "playlists"
 private const val ROUTE_PLAYLIST_DETAIL = "playlist/{playlistId}"
 
 /** The 4 bottom-nav tab routes; the app-level top bar is shown only while one of these is current. */
-private val TAB_ROUTES = setOf(ROUTE_HOME, ROUTE_MUSIC, ROUTE_SUBSCRIPTIONS, ROUTE_LIBRARY)
+private val TAB_ROUTES = setOf(ROUTE_HOME, ROUTE_TIKTOK, ROUTE_SUBSCRIPTIONS, ROUTE_LIBRARY)
 
 private fun playerRoute(videoId: String) = "player/$videoId"
 
@@ -426,11 +427,10 @@ private fun NourTubeScaffold(
                     onVideoOptions = videoActionsViewModel::open,
                 )
             }
-            composable(ROUTE_MUSIC) {
-                MusicScreen(
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
-                    onVideoOptions = videoActionsViewModel::open,
-                )
+            composable(ROUTE_TIKTOK) {
+                // Round 10: TikTok section replaces Music — vertical swipe feed with download/
+                // share/favorites. Honest anonymous scope (no real For-You algorithm).
+                com.nourtube.app.tiktok.TikTokScreen()
             }
             composable(ROUTE_SUBSCRIPTIONS) {
                 SubscriptionsScreen(
@@ -1151,10 +1151,10 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
             label = { Text("Home") },
         )
         NavigationBarItem(
-            selected = currentRoute == ROUTE_MUSIC,
-            onClick = { navigateToTab(ROUTE_MUSIC) },
-            icon = { Icon(Icons.Filled.MusicNote, contentDescription = "Music") },
-            label = { Text("Music") },
+            selected = currentRoute == ROUTE_TIKTOK,
+            onClick = { navigateToTab(ROUTE_TIKTOK) },
+            icon = { Icon(Icons.Filled.MusicVideo, contentDescription = "TikTok") },
+            label = { Text("TikTok") },
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_SUBSCRIPTIONS,

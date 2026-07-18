@@ -1,0 +1,90 @@
+package com.nourtube.app.tiktok
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TikTokModelsTest {
+
+    @Test
+    fun `extracts UNIVERSAL_DATA script json`() {
+        val html = """
+            <html><head></head><body>
+            <script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{"a":1}</script>
+            </body></html>
+        """.trimIndent()
+        assertEquals("""{"a":1}""", extractTikTokEmbeddedJson(html))
+    }
+
+    @Test
+    fun `extracts SIGI_STATE script json when universal is absent`() {
+        val html = """<script id="SIGI_STATE" type="application/json">{"b":2}</script>"""
+        assertEquals("""{"b":2}""", extractTikTokEmbeddedJson(html))
+    }
+
+    @Test
+    fun `returns null when no embedded json is present`() {
+        assertNull(extractTikTokEmbeddedJson("<html><body>no data</body></html>"))
+    }
+
+    @Test
+    fun `parses an itemStruct-shaped video regardless of nesting`() {
+        val json = """
+            {
+              "__DEFAULT_SCOPE__": {
+                "webapp.video-detail": {
+                  "itemInfo": {
+                    "itemStruct": {
+                      "id": "7300000000000000000",
+                      "desc": "my caption #fyp",
+                      "author": { "uniqueId": "someuser" },
+                      "video": {
+                        "playAddr": "https://v16.tiktokcdn.com/video/abc.mp4",
+                        "cover": "https://p16.tiktokcdn.com/cover.jpg"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val items = parseTikTokItems(json)
+        assertEquals(1, items.size)
+        val v = items.single()
+        assertEquals("7300000000000000000", v.id)
+        assertEquals("my caption #fyp", v.description)
+        assertEquals("someuser", v.author)
+        assertEquals("https://v16.tiktokcdn.com/video/abc.mp4", v.playUrl)
+        assertEquals("https://p16.tiktokcdn.com/cover.jpg", v.coverUrl)
+        assertEquals("https://www.tiktok.com/@someuser/video/7300000000000000000", v.webUrl)
+    }
+
+    @Test
+    fun `parses many videos from an item list and dedupes by id`() {
+        val json = """
+            {
+              "ItemModule": {
+                "1": { "id": "1", "desc": "a", "author": {"uniqueId":"u1"}, "video": {"playAddr":"https://x/1.mp4"} },
+                "2": { "id": "2", "desc": "b", "author": {"uniqueId":"u2"}, "video": {"downloadAddr":"https://x/2.mp4"} },
+                "dup": { "id": "1", "desc": "a-again", "author": {"uniqueId":"u1"}, "video": {"playAddr":"https://x/1b.mp4"} }
+              }
+            }
+        """.trimIndent()
+        val items = parseTikTokItems(json)
+        assertEquals(listOf("1", "2"), items.map { it.id })
+        assertEquals("https://x/1.mp4", items.first().playUrl) // first occurrence wins
+    }
+
+    @Test
+    fun `skips objects without a playable http url`() {
+        val json = """{"x":{"id":"9","author":{"uniqueId":"u"},"video":{"playAddr":"blob:xyz"}}}"""
+        assertTrue(parseTikTokItems(json).isEmpty())
+    }
+
+    @Test
+    fun `garbage json parses to empty`() {
+        assertTrue(parseTikTokItems("not json").isEmpty())
+        assertTrue(parseTikTokPage("<html>no script</html>").isEmpty())
+    }
+}
