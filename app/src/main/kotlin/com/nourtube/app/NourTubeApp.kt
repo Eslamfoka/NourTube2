@@ -71,6 +71,7 @@ import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.iptv.IptvBrowseScreen
 import com.nourtube.app.iptv.IptvHomeScreen
 import com.nourtube.app.iptv.IptvLoginForm
+import com.nourtube.app.iptv.IptvMasterSearchScreen
 import com.nourtube.app.iptv.IptvMovieDetailScreen
 import com.nourtube.app.iptv.IptvPlayerScreen
 import com.nourtube.app.iptv.IptvSeriesDetailScreen
@@ -98,6 +99,7 @@ private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_IPTV = "iptv"
 private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}"
+private const val ROUTE_IPTV_MASTER_SEARCH = "iptvMasterSearch"
 private const val ROUTE_IPTV_PLAYER =
     "iptvPlayer/{kind}/{id}/{ext}/{title}?seriesId={seriesId}&season={season}"
 private const val ROUTE_IPTV_SERIES = "iptvSeries/{seriesId}/{name}?cover={cover}"
@@ -442,7 +444,7 @@ private fun NourTubeScaffold(
                     }
                     IptvHomeScreen(
                         onOpenSection = { section -> navController.navigate(iptvBrowseRoute(section)) },
-                        onMasterSearch = { comingNext("Master Search") },
+                        onMasterSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
                         onEpg = { comingNext("Live with EPG") },
                         onMultiScreen = { comingNext("Multi-Screen") },
                         onCatchUp = { comingNext("Catch Up") },
@@ -477,6 +479,27 @@ private fun NourTubeScaffold(
                     },
                     onPlayCatchup = { streamId, startUnixSeconds, durationMinutes, title ->
                         navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
+                    },
+                )
+            }
+            composable(ROUTE_IPTV_MASTER_SEARCH) {
+                // Master Search across live/movies/series (redesign T13).
+                IptvMasterSearchScreen(
+                    onBack = { navController.popBackStack() },
+                    onPlayChannel = { streamId, title ->
+                        navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
+                    },
+                    onOpenMovie = { movie ->
+                        navController.navigate(
+                            iptvMovieDetailRoute(
+                                movie.streamId, movie.containerExtension, movie.name, movie.iconUrl.orEmpty(),
+                            ),
+                        )
+                    },
+                    onOpenSeries = { series ->
+                        navController.navigate(
+                            iptvSeriesRoute(series.seriesId, series.name, series.coverUrl.orEmpty()),
+                        )
                     },
                 )
             }
