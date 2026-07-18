@@ -11,6 +11,7 @@ class XtreamIptvSource(
     override suspend fun login(): Boolean = api.login(credentials)
     override suspend fun accountInfo(): IptvAccountInfo? = api.getAccountInfo(credentials)
     override suspend fun vodInfo(vodId: String): IptvContentDetails? = api.getVodInfo(credentials, vodId)
+    override suspend fun shortEpg(streamId: String): List<IptvEpgProgram> = api.getShortEpg(credentials, streamId)
     override suspend fun liveCategories(): List<IptvCategory> = api.getLiveCategories(credentials)
     override suspend fun liveStreams(categoryId: String?): List<IptvChannel> =
         api.getLiveStreams(credentials, categoryId)

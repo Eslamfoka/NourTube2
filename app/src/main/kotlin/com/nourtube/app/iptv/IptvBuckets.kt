@@ -130,6 +130,18 @@ fun seriesForRow(
 fun recentlyAddedSeries(series: List<IptvSeries>): List<IptvSeries> =
     series.sortedByDescending { it.releaseDate?.take(4)?.toIntOrNull() ?: Int.MIN_VALUE }.take(RECENT_CAP)
 
+/**
+ * The programme to show under a channel in the EPG list (redesign T14): the entry whose window
+ * contains [nowUnixSeconds], else the list's first entry (short EPG is usually "now + next"), else
+ * null (portal sent nothing — UI shows "No program info").
+ */
+fun pickNowPlaying(programs: List<IptvEpgProgram>, nowUnixSeconds: Long): IptvEpgProgram? =
+    programs.firstOrNull { program ->
+        val start = program.startUnixSeconds
+        val end = program.endUnixSeconds
+        start != null && end != null && nowUnixSeconds in start..end
+    } ?: programs.firstOrNull()
+
 /** "Last updated: X" home-card label: "never" / "just now" / "N min ago" / "N h ago" / "N day(s) ago". */
 fun formatAgo(thenMs: Long?, nowMs: Long): String {
     if (thenMs == null) return "never"

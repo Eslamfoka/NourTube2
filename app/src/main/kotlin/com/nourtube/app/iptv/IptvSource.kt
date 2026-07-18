@@ -19,6 +19,12 @@ interface IptvSource {
      * (M3U) or the fetch fails. Default so fakes/impls opt in only when they have real data.
      */
     suspend fun vodInfo(vodId: String): IptvContentDetails? = null
+
+    /**
+     * Short EPG for one live channel (Xtream `get_short_epg`), or empty when the protocol has no
+     * EPG (M3U) or the fetch fails. Default so fakes/impls opt in only when they have real data.
+     */
+    suspend fun shortEpg(streamId: String): List<IptvEpgProgram> = emptyList()
     suspend fun liveCategories(): List<IptvCategory>
     suspend fun liveStreams(categoryId: String?): List<IptvChannel>
     fun liveStreamUrl(channel: IptvChannel): String
