@@ -725,6 +725,13 @@ private fun NourTubeScaffold(
                             navController.popBackStack()
                         }
                     },
+                    onOpenChannel = { streamId, title ->
+                        // Switch to a sibling live channel, replacing the current player entry so
+                        // back doesn't stack players (Round 11).
+                        navController.navigate(iptvPlayerRoute("live", streamId, "ts", title)) {
+                            popUpTo(ROUTE_IPTV_PLAYER) { inclusive = true }
+                        }
+                    },
                     onOpenEpisode = { episodeId, ext, title, seriesId, season ->
                         // Swap to another episode WITHOUT stacking players: pop this one first.
                         navController.navigate(

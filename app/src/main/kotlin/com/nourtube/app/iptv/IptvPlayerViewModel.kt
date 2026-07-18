@@ -38,6 +38,7 @@ class IptvPlayerViewModel @Inject constructor(
     private val sourceFactory: IptvSourceFactory? = null,
     private val positionStore: IptvPositionStore = InMemoryIptvPositionStore(),
     private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
+    private val catalogRepository: IptvCatalogRepository? = null,
 ) : ViewModel() {
 
     /** One of "live" | "movie" | "series" | "catchup" -- see [iptvPlayerRoute][com.nourtube.app.iptvPlayerRoute]. */
@@ -95,7 +96,28 @@ class IptvPlayerViewModel @Inject constructor(
     private val _resumeFromMs = MutableStateFlow(0L)
     val resumeFromMs: StateFlow<Long> = _resumeFromMs.asStateFlow()
 
+    /** For a live channel: the previous/next channel in the SAME category (Round 11), or null. */
+    private val _prevChannel = MutableStateFlow<IptvChannel?>(null)
+    val prevChannel: StateFlow<IptvChannel?> = _prevChannel.asStateFlow()
+
+    private val _nextChannel = MutableStateFlow<IptvChannel?>(null)
+    val nextChannel: StateFlow<IptvChannel?> = _nextChannel.asStateFlow()
+
     init {
+        if (kind == "live" && catalogRepository != null) {
+            viewModelScope.launch {
+                val channels = runCatching { catalogRepository.liveCatalog().channels }.getOrDefault(emptyList())
+                val currentIndex = channels.indexOfFirst { it.streamId == id }
+                if (currentIndex >= 0) {
+                    // Siblings within the SAME category (quality group), e.g. bein 1 SD -> bein 2 SD.
+                    val current = channels[currentIndex]
+                    val sameCategory = channels.filter { it.categoryId == current.categoryId }
+                    val idxInCategory = sameCategory.indexOfFirst { it.streamId == id }
+                    _prevChannel.value = sameCategory.getOrNull(idxInCategory - 1)
+                    _nextChannel.value = sameCategory.getOrNull(idxInCategory + 1)
+                }
+            }
+        }
         if (hasPosition) {
             viewModelScope.launch {
                 _resumeFromMs.value =

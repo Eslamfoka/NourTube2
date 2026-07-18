@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -147,6 +148,8 @@ fun IptvPlayerScreen(
         { _, _, _, _, _ -> },
     onOpenEpisode: (episodeId: String, ext: String, title: String, seriesId: String, season: String) -> Unit =
         { _, _, _, _, _ -> },
+    /** Round 11: open a sibling live channel (prev/next within the same category). */
+    onOpenChannel: (streamId: String, title: String) -> Unit = { _, _ -> },
 ) {
     val vm: IptvPlayerViewModel = hiltViewModel()
     val streamUrl by vm.streamUrl.collectAsStateWithLifecycle()
@@ -541,7 +544,9 @@ fun IptvPlayerScreen(
                 }
             }
 
-            // --- Center transport: ±10s + play/pause (seekable kinds only) ---
+            // --- Center transport: prev/next channel (live) or ±10s (seekable) + play/pause ---
+            val prevChannel by vm.prevChannel.collectAsStateWithLifecycle()
+            val nextChannel by vm.nextChannel.collectAsStateWithLifecycle()
             Row(
                 modifier = Modifier.align(Alignment.Center),
                 verticalAlignment = Alignment.CenterVertically,
@@ -555,6 +560,20 @@ fun IptvPlayerScreen(
                         },
                     ) {
                         Icon(Icons.Filled.Replay10, "Back 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
+                    }
+                }
+                // Round 11: previous channel in the same category (live only).
+                if (vm.isLiveChannel) {
+                    IconButton(
+                        onClick = { prevChannel?.let { onOpenChannel(it.streamId, it.name) }; interactionTick++ },
+                        enabled = prevChannel != null,
+                    ) {
+                        Icon(
+                            Icons.Filled.SkipPrevious,
+                            "Previous channel",
+                            tint = if (prevChannel != null) Color.White else Color.White.copy(alpha = 0.3f),
+                            modifier = Modifier.size(36.dp),
+                        )
                     }
                 }
                 IconButton(
@@ -579,6 +598,20 @@ fun IptvPlayerScreen(
                         },
                     ) {
                         Icon(Icons.Filled.Forward10, "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
+                    }
+                }
+                // Round 11: next channel in the same category (live only).
+                if (vm.isLiveChannel) {
+                    IconButton(
+                        onClick = { nextChannel?.let { onOpenChannel(it.streamId, it.name) }; interactionTick++ },
+                        enabled = nextChannel != null,
+                    ) {
+                        Icon(
+                            Icons.Filled.SkipNext,
+                            "Next channel",
+                            tint = if (nextChannel != null) Color.White else Color.White.copy(alpha = 0.3f),
+                            modifier = Modifier.size(36.dp),
+                        )
                     }
                 }
             }
