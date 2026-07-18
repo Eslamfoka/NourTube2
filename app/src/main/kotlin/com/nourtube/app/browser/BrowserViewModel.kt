@@ -96,6 +96,8 @@ class BrowserViewModel @Inject constructor(
                     // Fires on both forward navigation and goBack(), so it's the one place that keeps
                     // the observable back-history state in sync with the WebView (B4).
                     _canGoBack.value = view?.canGoBack() ?: false
+                    // Round 10: a new page invalidates any media URL captured from the previous one.
+                    _capturedMediaUrl.value = null
                 }
 
                 // Handle non-http(s) links (e.g. the fb:// deep links the Facebook app copies) so they
@@ -106,6 +108,20 @@ class BrowserViewModel @Inject constructor(
                     if (url.startsWith("http://") || url.startsWith("https://")) return false
                     resolveAppSchemeUrl(url)?.let { view?.loadUrl(it) }
                     return true
+                }
+
+                // Round 10: sniff the page's own network requests for the real video media URL, so
+                // TikTok/FB/IG videos (whose <video> src is a blob:) become downloadable. Runs on a
+                // background thread; StateFlow.value is thread-safe. Never blocks the request
+                // (returns null) — it only records the most recent video-looking URL for the
+                // download button to fall back on.
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): android.webkit.WebResourceResponse? {
+                    val url = request?.url?.toString()
+                    if (url != null && isLikelyVideoMediaUrl(url)) _capturedMediaUrl.value = url
+                    return null
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -122,6 +138,16 @@ class BrowserViewModel @Inject constructor(
             loadUrl(BROWSER_HOME_URL)
         }
     }
+
+    private val _capturedMediaUrl = MutableStateFlow<String?>(null)
+
+    /**
+     * The most recent real video media URL sniffed from the page's own network requests (Round 10),
+     * or null. Lets the browser's Download button work on TikTok/FB/IG, whose `<video>` DOM source
+     * is a `blob:` that can't be pulled directly — the actual `.mp4`/`.m3u8` the page fetches is
+     * captured here instead. Cleared on navigation to a new page.
+     */
+    val capturedMediaUrl: StateFlow<String?> = _capturedMediaUrl.asStateFlow()
 
     /**
      * Registers a raw video [url] grabbed from the current page and returns the synthetic id to open in

@@ -142,6 +142,7 @@ fun BrowserScreen(
     val vpnSelectedServer by viewModel.vpnSelectedServer.collectAsStateWithLifecycle()
     val vpnCountries by viewModel.vpnCountries.collectAsStateWithLifecycle()
     val isLoadingVpnServers by viewModel.isLoadingVpnServers.collectAsStateWithLifecycle()
+    val capturedMediaUrl by viewModel.capturedMediaUrl.collectAsStateWithLifecycle()
 
     // The one persistent WebView, owned by the ViewModel so it survives tab switches (N1/N2).
     val webView = viewModel.webView
@@ -165,6 +166,9 @@ fun BrowserScreen(
     }
     // A YouTube page is always pullable (by id); other pages only when the poll found a direct source.
     val canPlayVideo = detected is DetectedVideo.YouTube || pageHasPullableVideo
+    // Round 10: the Download button also appears when the page's network requests exposed a real
+    // media URL (TikTok/FB/IG, whose <video> is a blob: the DOM grab can't pull).
+    val canDownloadVideo = pageHasPullableVideo || capturedMediaUrl != null
 
     // Screen-record consent (MediaProjection): capture ANY on-screen web video -- the universal
     // fallback for sites NourTube can't extract (Facebook/Instagram/TikTok). Reuses the app's
@@ -274,13 +278,16 @@ fun BrowserScreen(
         }
         webView.evaluateJavascript(GRAB_VIDEO_JS) { result ->
             val src = parseEvaluatedJsString(result)
-            if (isPullableVideoSrc(src)) {
-                viewModel.downloadDetectedVideo(src, webView.title ?: "NourTube Download")
+            // Prefer the DOM's direct <video> src; otherwise fall back to the media URL sniffed from
+            // the page's network requests (the TikTok/FB/IG path, where the DOM src is a blob:).
+            val url = src.takeIf { isPullableVideoSrc(it) } ?: capturedMediaUrl
+            if (url != null) {
+                viewModel.downloadDetectedVideo(url, webView.title ?: "NourTube Download")
                 Toast.makeText(context, "Downloading… it'll appear in your gallery", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(
                     context,
-                    "This video can't be pulled from the page — use Screen record instead",
+                    "Couldn't find the video's media URL yet — let it play a moment, then try again (or use Screen record)",
                     Toast.LENGTH_LONG,
                 ).show()
             }
@@ -412,6 +419,7 @@ fun BrowserScreen(
         PlayInNourTubeBar(
             detected = detected,
             canPlay = canPlayVideo,
+            canDownload = canDownloadVideo,
             onPlay = { playInNourTube() },
             onDownload = { downloadCurrentVideo() },
         )
@@ -493,6 +501,7 @@ private fun BrowserShortcutsRow(onOpen: (String) -> Unit, modifier: Modifier = M
 private fun PlayInNourTubeBar(
     detected: DetectedVideo?,
     canPlay: Boolean,
+    canDownload: Boolean,
     onPlay: () -> Unit,
     onDownload: () -> Unit,
     modifier: Modifier = Modifier,
@@ -518,9 +527,9 @@ private fun PlayInNourTubeBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        // Round 9: a Download button appears alongside Play whenever a pullable video is detected,
-        // so the user can grab the video they're watching straight to the gallery.
-        if (canPlay) {
+        // A Download button appears alongside Play whenever the video can be grabbed — either a
+        // pullable <video> (Round 9) or a media URL sniffed from network requests (Round 10, TikTok).
+        if (canDownload) {
             IconButton(onClick = onDownload) {
                 Icon(Icons.Filled.Download, contentDescription = "Download this video")
             }

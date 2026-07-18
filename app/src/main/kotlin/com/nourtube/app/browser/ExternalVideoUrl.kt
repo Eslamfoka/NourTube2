@@ -150,6 +150,32 @@ internal fun parseEvaluatedJsString(raw: String?): String {
  */
 fun isPullableVideoSrc(src: String): Boolean = src.startsWith("http://") || src.startsWith("https://")
 
+/**
+ * Whether a network request URL looks like a real video media stream (Round 10 browser download):
+ * used to CAPTURE the actual media URL a page fetches when its DOM only exposes a `blob:` source
+ * (TikTok/FB/IG). Matches common video file extensions and CDN patterns, and deliberately EXCLUDES
+ * images/thumbnails and tiny non-video assets so the captured URL is the video, not a poster. Pure.
+ */
+fun isLikelyVideoMediaUrl(url: String): Boolean {
+    if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+    val lower = url.lowercase()
+    // Exclude obvious non-video assets even if a query string mentions video.
+    if (lower.substringBefore('?').let {
+            it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") ||
+                it.endsWith(".webp") || it.endsWith(".gif") || it.endsWith(".css") || it.endsWith(".js")
+        }
+    ) {
+        return false
+    }
+    return lower.contains(".mp4") ||
+        lower.contains(".m3u8") ||
+        lower.contains(".webm") ||
+        lower.contains("mime_type=video") ||
+        // TikTok / Douyin CDN media paths.
+        lower.contains("/video/tos/") ||
+        lower.contains("tiktokcdn") && lower.contains("/video/")
+}
+
 private fun queryParam(query: String?, key: String): String? =
     query?.split('&')?.firstNotNullOfOrNull { pair ->
         val (k, v) = (pair.split('=', limit = 2) + "").let { it[0] to it.getOrElse(1) { "" } }
