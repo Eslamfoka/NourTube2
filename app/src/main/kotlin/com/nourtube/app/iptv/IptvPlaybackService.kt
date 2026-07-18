@@ -41,6 +41,12 @@ const val ACTION_IPTV_PLAYBACK_STOP = "com.nourtube.app.iptv.action.STOP"
 const val EXTRA_IPTV_STREAM_URL = "streamUrl"
 const val EXTRA_IPTV_TITLE = "title"
 
+/** The in-app player route to reopen when the notification is tapped (Round 9). */
+const val EXTRA_IPTV_REOPEN_ROUTE = "reopenRoute"
+
+/** MainActivity intent extra carrying the IPTV player route to navigate to (background-audio tap). */
+const val EXTRA_OPEN_IPTV_ROUTE = "openIptvRoute"
+
 private const val CHANNEL_ID = "iptv_playback"
 private const val NOTIFICATION_ID = 4310
 
@@ -86,7 +92,8 @@ class IptvPlaybackService : Service() {
     private fun start(intent: Intent, withVideo: Boolean) {
         val url = intent.getStringExtra(EXTRA_IPTV_STREAM_URL)
         val title = intent.getStringExtra(EXTRA_IPTV_TITLE) ?: "IPTV"
-        startForegroundNotification(title)
+        val reopenRoute = intent.getStringExtra(EXTRA_IPTV_REOPEN_ROUTE)
+        startForegroundNotification(title, reopenRoute)
         if (url.isNullOrBlank()) {
             teardown()
             stopSelf()
@@ -197,7 +204,7 @@ class IptvPlaybackService : Service() {
         player.attachViews(video, null, false, true)
     }
 
-    private fun startForegroundNotification(title: String) {
+    private fun startForegroundNotification(title: String, reopenRoute: String?) {
         val notificationManager = getSystemService(NotificationManager::class.java)
         notificationManager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "IPTV playback", NotificationManager.IMPORTANCE_LOW),
@@ -208,13 +215,30 @@ class IptvPlaybackService : Service() {
             Intent(this, IptvPlaybackService::class.java).apply { action = ACTION_IPTV_PLAYBACK_STOP },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText("Playing")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
             .addAction(0, "Stop", stopIntent)
-            .build()
+        // Round 9: tapping the notification reopens the in-app IPTV player for this content. Target
+        // MainActivity by class name to avoid a circular dependency on :app's Activity type.
+        if (reopenRoute != null) {
+            val openIntent = Intent().apply {
+                setClassName(this@IptvPlaybackService, "com.nourtube.app.MainActivity")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(EXTRA_OPEN_IPTV_ROUTE, reopenRoute)
+            }
+            builder.setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    1,
+                    openIntent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
+        }
+        val notification: Notification = builder.build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {

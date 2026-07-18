@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.nourtube.app.iptv.EXTRA_OPEN_IPTV_ROUTE
 import com.nourtube.app.player.EXTRA_OPEN_VIDEO_ID
 import com.nourtube.app.popup.EXTRA_EXPAND_VIDEO_ID
 import dagger.hilt.android.AndroidEntryPoint
@@ -45,14 +46,24 @@ class MainActivity : ComponentActivity() {
      */
     private var pendingExpandVideoId by mutableStateOf<String?>(null)
 
+    /**
+     * The IPTV player route to reopen, from the background-audio/floating notification tap (Round 9,
+     * [EXTRA_OPEN_IPTV_ROUTE] set by `com.nourtube.app.iptv.IptvPlaybackService`). Surfaced to
+     * [NourTubeApp] the same plain-Compose-state way as [pendingExpandVideoId].
+     */
+    private var pendingIptvRoute by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestNotificationPermissionIfNeeded()
         pendingExpandVideoId = intent?.openOrExpandVideoId()
+        pendingIptvRoute = intent?.getStringExtra(EXTRA_OPEN_IPTV_ROUTE)
         setContent {
             NourTubeApp(
                 pendingExpandVideoId = pendingExpandVideoId,
                 onExpandVideoIdConsumed = { pendingExpandVideoId = null },
+                pendingIptvRoute = pendingIptvRoute,
+                onIptvRouteConsumed = { pendingIptvRoute = null },
             )
         }
     }
@@ -66,6 +77,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingExpandVideoId = intent.openOrExpandVideoId()
+        pendingIptvRoute = intent.getStringExtra(EXTRA_OPEN_IPTV_ROUTE)
     }
 
     /**

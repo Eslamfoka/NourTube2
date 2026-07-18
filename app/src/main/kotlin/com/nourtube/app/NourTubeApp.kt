@@ -71,6 +71,7 @@ import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.iptv.ACTION_IPTV_PLAYBACK_STOP
 import com.nourtube.app.iptv.ACTION_IPTV_PLAY_AUDIO
 import com.nourtube.app.iptv.ACTION_IPTV_PLAY_POPUP
+import com.nourtube.app.iptv.EXTRA_IPTV_REOPEN_ROUTE
 import com.nourtube.app.iptv.EXTRA_IPTV_STREAM_URL
 import com.nourtube.app.iptv.EXTRA_IPTV_TITLE
 import com.nourtube.app.iptv.IptvBrowseScreen
@@ -185,6 +186,8 @@ private fun iptvBrowseRoute(section: String) = "iptvBrowse/$section"
 fun NourTubeApp(
     pendingExpandVideoId: String? = null,
     onExpandVideoIdConsumed: () -> Unit = {},
+    pendingIptvRoute: String? = null,
+    onIptvRouteConsumed: () -> Unit = {},
 ) {
     NourTubeTheme {
         val appShellViewModel: AppShellViewModel = hiltViewModel()
@@ -200,6 +203,8 @@ fun NourTubeApp(
                 profile = profile,
                 pendingExpandVideoId = pendingExpandVideoId,
                 onExpandVideoIdConsumed = onExpandVideoIdConsumed,
+                pendingIptvRoute = pendingIptvRoute,
+                onIptvRouteConsumed = onIptvRouteConsumed,
             )
         }
         // Auto-opens the configured website in the browser on app start (see StartupWebsiteLauncher /
@@ -258,6 +263,8 @@ private fun NourTubeScaffold(
     profile: UserProfile?,
     pendingExpandVideoId: String? = null,
     onExpandVideoIdConsumed: () -> Unit = {},
+    pendingIptvRoute: String? = null,
+    onIptvRouteConsumed: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     var showAccountSheet by remember { mutableStateOf(false) }
@@ -356,6 +363,17 @@ private fun NourTubeScaffold(
         if (videoId != null) {
             navController.navigate(playerRoute(videoId))
             onExpandVideoIdConsumed()
+        }
+    }
+
+    // Round 9: the IPTV background-audio/floating notification tap deep-links straight to that
+    // content's in-app player route. Opening the in-app player stops the service (its own
+    // LaunchedEffect), so audio hands off to the visible player cleanly.
+    LaunchedEffect(pendingIptvRoute) {
+        val route = pendingIptvRoute
+        if (route != null) {
+            navController.navigate(route)
+            onIptvRouteConsumed()
         }
     }
 
@@ -640,18 +658,20 @@ private fun NourTubeScaffold(
                     onBack = { navController.popBackStack() },
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
-                    onPlayInBackground = { url, title ->
+                    onPlayInBackground = { url, kind, id, ext, title ->
                         ContextCompat.startForegroundService(
                             context,
                             Intent(context, IptvPlaybackService::class.java).apply {
                                 action = ACTION_IPTV_PLAY_AUDIO
                                 putExtra(EXTRA_IPTV_STREAM_URL, url)
                                 putExtra(EXTRA_IPTV_TITLE, title)
+                                // Round 9: notification tap reopens THIS content's in-app player.
+                                putExtra(EXTRA_IPTV_REOPEN_ROUTE, iptvPlayerRoute(kind, id, ext, title))
                             },
                         )
                         navController.popBackStack()
                     },
-                    onPlayInPopup = { url, title ->
+                    onPlayInPopup = { url, kind, id, ext, title ->
                         requestOverlayPermission {
                             ContextCompat.startForegroundService(
                                 context,
@@ -659,6 +679,7 @@ private fun NourTubeScaffold(
                                     action = ACTION_IPTV_PLAY_POPUP
                                     putExtra(EXTRA_IPTV_STREAM_URL, url)
                                     putExtra(EXTRA_IPTV_TITLE, title)
+                                    putExtra(EXTRA_IPTV_REOPEN_ROUTE, iptvPlayerRoute(kind, id, ext, title))
                                 },
                             )
                             navController.popBackStack()

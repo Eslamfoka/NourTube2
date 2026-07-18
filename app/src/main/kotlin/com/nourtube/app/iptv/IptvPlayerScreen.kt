@@ -134,8 +134,10 @@ fun IptvPlayerScreen(
     onToggleScreenRecord: () -> Unit = {},
     isFullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
-    onPlayInBackground: (url: String, title: String) -> Unit = { _, _ -> },
-    onPlayInPopup: (url: String, title: String) -> Unit = { _, _ -> },
+    onPlayInBackground: (url: String, kind: String, id: String, ext: String, title: String) -> Unit =
+        { _, _, _, _, _ -> },
+    onPlayInPopup: (url: String, kind: String, id: String, ext: String, title: String) -> Unit =
+        { _, _, _, _, _ -> },
     onOpenEpisode: (episodeId: String, ext: String, title: String, seriesId: String, season: String) -> Unit =
         { _, _, _, _, _ -> },
 ) {
@@ -458,14 +460,14 @@ fun IptvPlayerScreen(
                 }
                 IconButton(
                     onClick = {
-                        streamUrl?.let { onPlayInBackground(it, vm.title) }
+                        streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title) }
                     },
                 ) {
                     Icon(Icons.Filled.Headphones, "Play in background (audio only)", tint = Color.White)
                 }
                 IconButton(
                     onClick = {
-                        streamUrl?.let { onPlayInPopup(it, vm.title) }
+                        streamUrl?.let { onPlayInPopup(it, vm.kind, vm.id, vm.ext, vm.title) }
                     },
                 ) {
                     Icon(Icons.Filled.PictureInPictureAlt, "Play in floating window", tint = Color.White)

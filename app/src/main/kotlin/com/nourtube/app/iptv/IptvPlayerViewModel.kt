@@ -41,8 +41,8 @@ class IptvPlayerViewModel @Inject constructor(
 ) : ViewModel() {
 
     /** One of "live" | "movie" | "series" | "catchup" -- see [iptvPlayerRoute][com.nourtube.app.iptvPlayerRoute]. */
-    private val kind: String = checkNotNull(savedStateHandle["kind"]) { "kind nav arg missing" }
-    private val id: String = checkNotNull(savedStateHandle["id"]) { "id nav arg missing" }
+    val kind: String = checkNotNull(savedStateHandle["kind"]) { "kind nav arg missing" }
+    val id: String = checkNotNull(savedStateHandle["id"]) { "id nav arg missing" }
     val ext: String = savedStateHandle["ext"] ?: "ts"
 
     // AndroidX Navigation already URI-decodes route args before they reach SavedStateHandle
