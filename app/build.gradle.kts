@@ -13,8 +13,10 @@ android {
         applicationId = "com.nourtube.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        // Bump on every build shared with others so the Round 9 remote-update gate can compare
+        // "installed vs required" (RemoteUpdateGate / RemoteUpdateConfig.min_version_code).
+        versionCode = 3
+        versionName = "0.3.0"
     }
     buildFeatures { compose = true }
     // Split the APK per ABI so each install carries only one architecture's native libraries

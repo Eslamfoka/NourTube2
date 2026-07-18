@@ -96,6 +96,7 @@ import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_RESULT_CODE
 import com.nourtube.app.record.ScreenRecordService
 import com.nourtube.app.startup.StartupWebsiteLauncher
+import com.nourtube.app.update.RemoteUpdateGate
 import com.nourtube.app.vip.ui.VipPaywallScreen
 import com.nourtube.app.vip.ui.VipSettingsScreen
 import java.net.URLEncoder
@@ -205,6 +206,10 @@ fun NourTubeApp(
         // CURRENT_STARTUP_POLICY). Rendered here, alongside the shell, so it runs on every launch
         // regardless of onboarding/loading state.
         StartupWebsiteLauncher()
+        // Round 9: owner-controlled remote update/kill gate. Dormant until UPDATE_CONFIG_URL is set;
+        // fails open on any error so it can never lock the owner out. Rendered last so its blocking
+        // dialog sits above everything.
+        RemoteUpdateGate()
     }
 }
 
