@@ -74,42 +74,9 @@ class IptvSeriesFlowTest {
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun tearDown() = Dispatchers.resetMain()
 
-    @Test
-    fun `selecting the Series tab loads its categories and series (Content)`() = runTest {
-        val series = listOf(IptvSeries("373992", "Slow Horses", "http://c.jpg", null, "9"))
-        val source = object : BaseSource() {
-            override suspend fun seriesList(categoryId: String?) = series
-        }
-        val vm = IptvViewModel(FakeFactory(source), FakeStore(creds))
-        vm.selectTab(IptvTab.Series)
-        assertEquals(SeriesGridState.Content(series), vm.seriesState.value)
-        assertEquals("9", vm.selectedSeriesCategoryId.value)
-    }
-
-    @Test
-    fun `empty series list yields Empty`() = runTest {
-        val vm = IptvViewModel(FakeFactory(BaseSource()), FakeStore(creds))
-        vm.selectTab(IptvTab.Series)
-        assertEquals(SeriesGridState.Empty, vm.seriesState.value)
-    }
-
-    @Test
-    fun `series load failure yields Error, retry re-fetches`() = runTest {
-        var attempt = 0
-        val ok = listOf(IptvSeries("1", "S", null, null, "9"))
-        val source = object : BaseSource() {
-            override suspend fun seriesList(categoryId: String?): List<IptvSeries> {
-                attempt++
-                if (attempt == 1) throw RuntimeException("boom")
-                return ok
-            }
-        }
-        val vm = IptvViewModel(FakeFactory(source), FakeStore(creds))
-        vm.selectTab(IptvTab.Series)
-        assertTrue(vm.seriesState.value is SeriesGridState.Error)
-        vm.retrySeries()
-        assertEquals(SeriesGridState.Content(ok), vm.seriesState.value)
-    }
+    // (The old IptvViewModel series-tab tests were removed in the Round 7 review pass: the legacy
+    // TabRow browser and its per-category loading machinery no longer exist — series browsing is
+    // covered by IptvBrowseViewModelTest / IptvCatalogRepositoryTest.)
 
     @Test
     fun `series detail loads seasons and defaults to the first season`() = runTest {

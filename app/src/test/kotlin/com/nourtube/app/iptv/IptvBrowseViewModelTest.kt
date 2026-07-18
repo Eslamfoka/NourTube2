@@ -66,6 +66,7 @@ class IptvBrowseViewModelTest {
         parental: IptvParentalStore = InMemoryIptvParentalStore(),
         favorites: IptvFavoritesStore = InMemoryIptvFavoritesStore(),
         positions: IptvPositionStore = InMemoryIptvPositionStore(),
+        session: IptvParentalSession = IptvParentalSession(),
     ) = IptvBrowseViewModel(
         repository = IptvCatalogRepository(FakeFactory(source), FakeStore()),
         favoritesStore = favorites,
@@ -73,6 +74,7 @@ class IptvBrowseViewModelTest {
         positionStore = positions,
         parentalStore = parental,
         savedStateHandle = SavedStateHandle(mapOf("section" to section)),
+        parentalSession = session,
     )
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -140,6 +142,22 @@ class IptvBrowseViewModelTest {
         val state = viewModel.uiState.first { it is BrowseUiState.Content } as BrowseUiState.Content
         assertEquals(listOf("m1"), state.movies.map { it.streamId })
         assertEquals(1, state.rows.first { it.id == SPECIAL_ALL }.count)
+    }
+
+    @Test
+    fun `unlocking the app-wide parental session reveals adult movies again`() = runTest {
+        val parental = InMemoryIptvParentalStore()
+        val session = IptvParentalSession()
+        val viewModel = vm(section = "movies", parental = parental, session = session)
+        parental.setPin("1234")
+        var state = viewModel.uiState.first { it is BrowseUiState.Content } as BrowseUiState.Content
+        assertEquals(1, state.movies.size)
+
+        session.setUnlocked(true)
+        state = viewModel.uiState.first {
+            it is BrowseUiState.Content && it.movies.size == 2
+        } as BrowseUiState.Content
+        assertEquals(2, state.movies.size)
     }
 
     @Test

@@ -39,9 +39,10 @@ sealed interface BrowseUiState {
  * with counts, special buckets, category switching, both search fields — is a client-side
  * projection through the pure functions in IptvBuckets.kt.
  *
- * Parental rule: is_adult movies are hidden whenever a PIN is configured, period. The browse screen
- * has no unlock affordance (the PIN dialog lives on the IPTV home's overflow); a device without a
- * PIN behaves as if the feature doesn't exist — same policy as the pre-redesign UI's locked state.
+ * Parental rule: is_adult movies are hidden whenever a PIN is configured AND the app-scoped
+ * session hasn't been unlocked (the PIN dialog lives on the IPTV home's top bar; unlocking there
+ * reveals adult content here too via [IptvParentalSession]). A device without a PIN behaves as if
+ * the feature doesn't exist.
  */
 @HiltViewModel
 class IptvBrowseViewModel @Inject constructor(
@@ -51,6 +52,7 @@ class IptvBrowseViewModel @Inject constructor(
     private val positionStore: IptvPositionStore,
     parentalStore: IptvParentalStore,
     savedStateHandle: SavedStateHandle,
+    parentalSession: IptvParentalSession = IptvParentalSession(),
 ) : ViewModel() {
 
     val section: IptvSection = when (savedStateHandle.get<String>("section")) {
@@ -117,7 +119,7 @@ class IptvBrowseViewModel @Inject constructor(
         val favSeriesIds: Set<String>,
         val history: List<IptvChannel>,
         val positions: List<IptvPlaybackPosition>,
-        val pinConfigured: Boolean,
+        val hideAdult: Boolean,
     )
 
     private val prefs = combine(
@@ -125,9 +127,13 @@ class IptvBrowseViewModel @Inject constructor(
         favoritesStore.movieIds,
         favoritesStore.seriesIds,
         historyStore.channels,
-        combine(positionStore.positions, parentalStore.pin) { positions, pin -> positions to (pin != null) },
-    ) { favChannels, favMovieIds, favSeriesIds, history, (positions, pinConfigured) ->
-        Prefs(favChannels, favMovieIds, favSeriesIds, history, positions, pinConfigured)
+        combine(
+            positionStore.positions,
+            parentalStore.pin,
+            parentalSession.adultUnlocked,
+        ) { positions, pin, unlocked -> positions to (pin != null && !unlocked) },
+    ) { favChannels, favMovieIds, favSeriesIds, history, (positions, hideAdult) ->
+        Prefs(favChannels, favMovieIds, favSeriesIds, history, positions, hideAdult)
     }
 
     val uiState: StateFlow<BrowseUiState> = combine(
@@ -155,7 +161,7 @@ class IptvBrowseViewModel @Inject constructor(
         val rows = when (section) {
             IptvSection.Live -> liveSidebarRows(catalogs.live!!, p.favChannels, p.history)
             IptvSection.Movies ->
-                movieSidebarRows(catalogs.movies!!, p.favMovieIds, continueMovieIds, hideAdult = p.pinConfigured)
+                movieSidebarRows(catalogs.movies!!, p.favMovieIds, continueMovieIds, hideAdult = p.hideAdult)
             IptvSection.Series -> seriesSidebarRows(catalogs.series!!, p.favSeriesIds, continueSeriesIds)
         }
         // The sidebar search filters portal categories only; the special buckets always stay.
@@ -175,7 +181,7 @@ class IptvBrowseViewModel @Inject constructor(
                 rows = filteredRows,
                 selectedRowId = selectedRowId,
                 movies = filterByQuery(
-                    moviesForRow(selectedRowId, catalogs.movies!!, p.favMovieIds, continueMovieIds, p.pinConfigured),
+                    moviesForRow(selectedRowId, catalogs.movies!!, p.favMovieIds, continueMovieIds, p.hideAdult),
                     gridQuery,
                 ) { it.name },
             )

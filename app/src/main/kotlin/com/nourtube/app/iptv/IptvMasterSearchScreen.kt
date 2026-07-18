@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -66,14 +65,15 @@ private const val RESULTS_PER_SECTION = 20
 /**
  * Backs Master Search (redesign T13): one query across all three cached catalogs. Sections are
  * fetched lazily on the first non-blank query and independently — one section's portal failure
- * must not blank the others. Adult movies are hidden whenever a parental PIN is configured (same
- * always-hidden rule as the browse screen; this screen has no unlock affordance either).
+ * must not blank the others. Adult movies are hidden when a parental PIN is configured and the
+ * app-scoped session isn't unlocked (same rule as the browse screen, via [IptvParentalSession]).
  */
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class IptvMasterSearchViewModel @Inject constructor(
     private val repository: IptvCatalogRepository,
     parentalStore: IptvParentalStore,
+    parentalSession: IptvParentalSession = IptvParentalSession(),
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
@@ -102,14 +102,16 @@ class IptvMasterSearchViewModel @Inject constructor(
         }
     }
 
-    private val pinConfigured: StateFlow<Boolean> = parentalStore.pin
-        .map { it != null }
+    private val hideAdult: StateFlow<Boolean> = combine(
+        parentalStore.pin,
+        parentalSession.adultUnlocked,
+    ) { pin, unlocked -> pin != null && !unlocked }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val results: StateFlow<MasterSearchResults> = combine(
         _query.debounce(300),
         catalogs,
-        pinConfigured,
+        hideAdult,
     ) { query, cats, hideAdult ->
         if (query.isBlank() || cats == null) return@combine MasterSearchResults()
         val (live, movies, series) = cats
