@@ -1,5 +1,6 @@
 package com.nourtube.app.iptv
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,10 +22,12 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -40,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,8 +53,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -62,6 +68,9 @@ import javax.inject.Inject
  * Backs the Nova home dashboard (redesign T10): account footer facts, per-section "Last updated"
  * freshness, per-card refresh, and logout (which must also drop the catalog caches).
  */
+/** Per-card refresh state for the Nova-style home animation (Round 10). */
+enum class SectionRefreshState { Idle, Updating, Waiting }
+
 @HiltViewModel
 class IptvHomeViewModel @Inject constructor(
     private val credentialStore: IptvCredentialStore,
@@ -73,15 +82,52 @@ class IptvHomeViewModel @Inject constructor(
 
     val lastUpdated: StateFlow<Map<IptvSection, Long>> = repository.lastUpdated
 
-    /** Force-refetches one section in the background; failures keep the stale cache (repo policy). */
+    private val _refreshStates = MutableStateFlow(
+        mapOf(
+            IptvSection.Live to SectionRefreshState.Idle,
+            IptvSection.Movies to SectionRefreshState.Idle,
+            IptvSection.Series to SectionRefreshState.Idle,
+        ),
+    )
+
+    /** Each section's live refresh state — drives the "Updating"/"Waiting" card overlays. */
+    val refreshStates: StateFlow<Map<IptvSection, SectionRefreshState>> = _refreshStates.asStateFlow()
+
+    private fun setState(section: IptvSection, state: SectionRefreshState) {
+        _refreshStates.value = _refreshStates.value + (section to state)
+    }
+
+    private suspend fun forceLoad(section: IptvSection) {
+        runCatching {
+            when (section) {
+                IptvSection.Live -> repository.liveCatalog(force = true)
+                IptvSection.Movies -> repository.movieCatalog(force = true)
+                IptvSection.Series -> repository.seriesCatalog(force = true)
+            }
+        }
+    }
+
+    /** Force-refetches one section, flipping its card into the "Updating" state until it completes. */
     fun refreshSection(section: IptvSection) {
         viewModelScope.launch {
-            runCatching {
-                when (section) {
-                    IptvSection.Live -> repository.liveCatalog(force = true)
-                    IptvSection.Movies -> repository.movieCatalog(force = true)
-                    IptvSection.Series -> repository.seriesCatalog(force = true)
-                }
+            setState(section, SectionRefreshState.Updating)
+            forceLoad(section)
+            setState(section, SectionRefreshState.Idle)
+        }
+    }
+
+    /**
+     * Refreshes all three sections in sequence (Round 10 Nova animation): the current one shows
+     * "Updating", the not-yet-started ones show "Waiting", finished ones return to Idle.
+     */
+    fun refreshAll() {
+        viewModelScope.launch {
+            val order = listOf(IptvSection.Live, IptvSection.Movies, IptvSection.Series)
+            order.forEach { setState(it, SectionRefreshState.Waiting) }
+            order.forEach { section ->
+                setState(section, SectionRefreshState.Updating)
+                forceLoad(section)
+                setState(section, SectionRefreshState.Idle)
             }
         }
     }
@@ -113,6 +159,7 @@ fun IptvHomeScreen(
     val accountInfo by homeVm.accountInfo.collectAsStateWithLifecycle()
     val credentials by iptvVm.credentials.collectAsStateWithLifecycle()
     val lastUpdated by homeVm.lastUpdated.collectAsStateWithLifecycle()
+    val refreshStates by homeVm.refreshStates.collectAsStateWithLifecycle()
 
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var settingsExpanded by remember { mutableStateOf(false) }
@@ -183,22 +230,25 @@ fun IptvHomeScreen(
                         HomeSectionCard(
                             icon = Icons.Filled.LiveTv, label = "LIVE TV",
                             lastUpdatedMs = lastUpdated[IptvSection.Live], nowMs = nowMs,
+                            refreshState = refreshStates[IptvSection.Live] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("live") },
-                            onRefresh = { homeVm.refreshSection(IptvSection.Live) },
+                            onRefresh = { homeVm.refreshAll() },
                             modifier = Modifier.weight(1.1f).height(220.dp),
                         )
                         HomeSectionCard(
                             icon = Icons.Filled.Movie, label = "MOVIES",
                             lastUpdatedMs = lastUpdated[IptvSection.Movies], nowMs = nowMs,
+                            refreshState = refreshStates[IptvSection.Movies] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("movies") },
-                            onRefresh = { homeVm.refreshSection(IptvSection.Movies) },
+                            onRefresh = { homeVm.refreshAll() },
                             modifier = Modifier.weight(1f).height(220.dp),
                         )
                         HomeSectionCard(
                             icon = Icons.Filled.Theaters, label = "SERIES",
                             lastUpdatedMs = lastUpdated[IptvSection.Series], nowMs = nowMs,
+                            refreshState = refreshStates[IptvSection.Series] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("series") },
-                            onRefresh = { homeVm.refreshSection(IptvSection.Series) },
+                            onRefresh = { homeVm.refreshAll() },
                             modifier = Modifier.weight(1f).height(220.dp),
                         )
                     }
@@ -207,23 +257,26 @@ fun IptvHomeScreen(
                         HomeSectionCard(
                             icon = Icons.Filled.LiveTv, label = "LIVE TV",
                             lastUpdatedMs = lastUpdated[IptvSection.Live], nowMs = nowMs,
+                            refreshState = refreshStates[IptvSection.Live] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("live") },
-                            onRefresh = { homeVm.refreshSection(IptvSection.Live) },
+                            onRefresh = { homeVm.refreshAll() },
                             modifier = Modifier.fillMaxWidth().height(150.dp),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             HomeSectionCard(
                                 icon = Icons.Filled.Movie, label = "MOVIES",
                                 lastUpdatedMs = lastUpdated[IptvSection.Movies], nowMs = nowMs,
+                                refreshState = refreshStates[IptvSection.Movies] ?: SectionRefreshState.Idle,
                                 onClick = { onOpenSection("movies") },
-                                onRefresh = { homeVm.refreshSection(IptvSection.Movies) },
+                                onRefresh = { homeVm.refreshAll() },
                                 modifier = Modifier.weight(1f).height(140.dp),
                             )
                             HomeSectionCard(
                                 icon = Icons.Filled.Theaters, label = "SERIES",
                                 lastUpdatedMs = lastUpdated[IptvSection.Series], nowMs = nowMs,
+                                refreshState = refreshStates[IptvSection.Series] ?: SectionRefreshState.Idle,
                                 onClick = { onOpenSection("series") },
-                                onRefresh = { homeVm.refreshSection(IptvSection.Series) },
+                                onRefresh = { homeVm.refreshAll() },
                                 modifier = Modifier.weight(1f).height(140.dp),
                             )
                         }
@@ -285,6 +338,7 @@ private fun HomeSectionCard(
     label: String,
     lastUpdatedMs: Long?,
     nowMs: Long,
+    refreshState: SectionRefreshState,
     onClick: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -321,6 +375,36 @@ private fun HomeSectionCard(
                         tint = IptvPalette.TextPrimary,
                         modifier = Modifier.size(16.dp),
                     )
+                }
+            }
+        }
+
+        // Round 10 Nova-style refresh animation: a dark overlay with a spinner + "Updating" while
+        // this card is refreshing, or a clock + "Waiting" while it's queued behind another card.
+        if (refreshState != SectionRefreshState.Idle) {
+            Box(
+                modifier = Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (refreshState == SectionRefreshState.Updating) {
+                        CircularProgressIndicator(
+                            color = IptvPalette.AccentRed,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Updating", color = IptvPalette.TextPrimary, style = MaterialTheme.typography.labelLarge)
+                    } else {
+                        Icon(
+                            Icons.Filled.Schedule,
+                            contentDescription = null,
+                            tint = IptvPalette.TextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Waiting", color = IptvPalette.TextSecondary, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }
