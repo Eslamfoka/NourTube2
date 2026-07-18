@@ -130,6 +130,19 @@ fun seriesForRow(
 fun recentlyAddedSeries(series: List<IptvSeries>): List<IptvSeries> =
     series.sortedByDescending { it.releaseDate?.take(4)?.toIntOrNull() ?: Int.MIN_VALUE }.take(RECENT_CAP)
 
+/** "Last updated: X" home-card label: "never" / "just now" / "N min ago" / "N h ago" / "N day(s) ago". */
+fun formatAgo(thenMs: Long?, nowMs: Long): String {
+    if (thenMs == null) return "never"
+    val minutes = (nowMs - thenMs) / 60_000
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "$minutes min ago"
+        minutes < 24 * 60 -> "${minutes / 60} h ago"
+        minutes < 48 * 60 -> "1 day ago"
+        else -> "${minutes / (24 * 60)} days ago"
+    }
+}
+
 /** Case-insensitive contains filter on [name]; a blank query returns [items] unchanged. */
 fun <T> filterByQuery(items: List<T>, query: String, name: (T) -> String): List<T> {
     val q = query.trim()

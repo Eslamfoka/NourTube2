@@ -69,9 +69,10 @@ import com.nourtube.app.feature.library.PlaylistDetailScreen
 import com.nourtube.app.feature.library.PlaylistsScreen
 import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.iptv.IptvBrowseScreen
+import com.nourtube.app.iptv.IptvHomeScreen
+import com.nourtube.app.iptv.IptvLoginForm
 import com.nourtube.app.iptv.IptvMovieDetailScreen
 import com.nourtube.app.iptv.IptvPlayerScreen
-import com.nourtube.app.iptv.IptvScreen
 import com.nourtube.app.iptv.IptvSeriesDetailScreen
 import com.nourtube.app.library.api.UserProfile
 import com.nourtube.app.onboarding.OnboardingScreen
@@ -414,22 +415,27 @@ private fun NourTubeScaffold(
                 )
             }
             composable(ROUTE_IPTV) {
-                // Phase 1 Live TV tab: Xtream login → categories/channels → dedicated libVLC player.
-                // Phase 2 adds Movies (VOD) and Series tabs alongside it.
-                IptvScreen(
-                    onPlayChannel = { streamId, title ->
-                        navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
-                    },
-                    onPlayMovie = { id, ext, title ->
-                        navController.navigate(iptvPlayerRoute("movie", id, ext, title))
-                    },
-                    onOpenSeries = { seriesId, name ->
-                        navController.navigate(iptvSeriesRoute(seriesId, name))
-                    },
-                    onPlayCatchup = { streamId, startUnixSeconds, durationMinutes, title ->
-                        navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
-                    },
-                )
+                // Nova redesign T10: the Live TV tab lands on the home dashboard (or the login
+                // form). Master Search / EPG / Multi-Screen / Catch Up wire up in T13-T16; until
+                // each lands its button reports that instead of doing nothing.
+                val iptvVm: com.nourtube.app.iptv.IptvViewModel = hiltViewModel()
+                val iptvCredentials by iptvVm.credentials.collectAsStateWithLifecycle()
+                if (iptvCredentials == null) {
+                    IptvLoginForm(iptvVm)
+                } else {
+                    fun comingNext(feature: String) {
+                        scaffoldCoroutineScope.launch {
+                            snackbarHostState.showSnackbar("$feature opens after the next update step")
+                        }
+                    }
+                    IptvHomeScreen(
+                        onOpenSection = { section -> navController.navigate(iptvBrowseRoute(section)) },
+                        onMasterSearch = { comingNext("Master Search") },
+                        onEpg = { comingNext("Live with EPG") },
+                        onMultiScreen = { comingNext("Multi-Screen") },
+                        onCatchUp = { comingNext("Catch Up") },
+                    )
+                }
             }
             composable(
                 route = ROUTE_IPTV_BROWSE,

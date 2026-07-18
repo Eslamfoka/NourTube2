@@ -111,6 +111,17 @@ class IptvBucketsTest {
     }
 
     @Test
+    fun `formatAgo renders the home-card freshness label`() {
+        val now = 10_000_000_000L
+        assertEquals("never", formatAgo(null, now))
+        assertEquals("just now", formatAgo(now - 30_000, now))
+        assertEquals("5 min ago", formatAgo(now - 5 * 60_000, now))
+        assertEquals("3 h ago", formatAgo(now - 3 * 3_600_000, now))
+        assertEquals("1 day ago", formatAgo(now - 25 * 3_600_000, now))
+        assertEquals("2 days ago", formatAgo(now - 49 * 3_600_000, now))
+    }
+
+    @Test
     fun `parseXtreamVodStreams reads the added timestamp`() {
         val json = """[{"stream_id":7,"name":"M","added":"1752700000","container_extension":"mp4"}]"""
         assertEquals(1752700000L, parseXtreamVodStreams(json).single().addedUnixSeconds)
