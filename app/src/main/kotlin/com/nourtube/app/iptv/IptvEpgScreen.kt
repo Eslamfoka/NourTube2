@@ -17,10 +17,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,6 +80,9 @@ class IptvEpgViewModel @Inject constructor(
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
     private val _epgByStreamId = MutableStateFlow<Map<String, EpgEntryState>>(emptyMap())
     val epgByStreamId: StateFlow<Map<String, EpgEntryState>> = _epgByStreamId.asStateFlow()
 
@@ -87,6 +92,16 @@ class IptvEpgViewModel @Inject constructor(
         viewModelScope.launch {
             _channels.value = runCatching { repository.liveCatalog().channels }.getOrDefault(emptyList())
             _isLoading.value = false
+        }
+    }
+
+    /** Pull-to-refresh: force-reloads the live channel list and clears cached EPG entries. */
+    fun refresh() {
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            _channels.value = runCatching { repository.liveCatalog(force = true).channels }.getOrDefault(_channels.value)
+            _epgByStreamId.value = emptyMap()
+            _isRefreshing.value = false
         }
     }
 
@@ -113,6 +128,7 @@ class IptvEpgViewModel @Inject constructor(
 }
 
 /** Live channel list with each channel's current programme underneath (redesign T14). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IptvEpgScreen(
     onBack: () -> Unit,
@@ -121,6 +137,7 @@ fun IptvEpgScreen(
     val vm: IptvEpgViewModel = hiltViewModel()
     val channels by vm.channels.collectAsStateWithLifecycle()
     val isLoading by vm.isLoading.collectAsStateWithLifecycle()
+    val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val epgByStreamId by vm.epgByStreamId.collectAsStateWithLifecycle()
 
     IptvGradientBackground {
@@ -149,15 +166,17 @@ fun IptvEpgScreen(
                 channels.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("No live channels available.", color = IptvPalette.TextSecondary)
                 }
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(channels, key = { it.streamId }) { channel ->
-                        // Lazy EPG: only rows that actually compose (i.e. become visible) request.
-                        LaunchedEffect(channel.streamId) { vm.requestEpg(channel.streamId) }
-                        EpgChannelRow(
-                            channel = channel,
-                            entry = epgByStreamId[channel.streamId] ?: EpgEntryState.NotLoaded,
-                            onClick = { onPlayChannel(channel.streamId, channel.name) },
-                        )
+                else -> PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = vm::refresh) {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(channels, key = { it.streamId }) { channel ->
+                            // Lazy EPG: only rows that actually compose (i.e. become visible) request.
+                            LaunchedEffect(channel.streamId) { vm.requestEpg(channel.streamId) }
+                            EpgChannelRow(
+                                channel = channel,
+                                entry = epgByStreamId[channel.streamId] ?: EpgEntryState.NotLoaded,
+                                onClick = { onPlayChannel(channel.streamId, channel.name) },
+                            )
+                        }
                     }
                 }
             }

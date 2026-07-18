@@ -18,10 +18,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,11 +66,29 @@ class IptvCatchUpViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
     init {
         load()
     }
 
     fun retry() = load()
+
+    /** Pull-to-refresh: force-reloads the catalog so newly-archive-enabled channels appear. */
+    fun refresh() {
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            runCatching { repository.liveCatalog(force = true) }.fold(
+                onSuccess = { catalog ->
+                    _archiveChannels.value = catalog.channels.filter { it.tvArchive && it.tvArchiveDurationDays > 0 }
+                    _error.value = null
+                },
+                onFailure = { /* keep current list on a refresh failure */ },
+            )
+            _isRefreshing.value = false
+        }
+    }
 
     private fun load() {
         viewModelScope.launch {
@@ -87,6 +107,7 @@ class IptvCatchUpViewModel @Inject constructor(
 }
 
 /** Catch Up (redesign T16): channels with replay support → preset picker → catch-up playback. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IptvCatchUpScreen(
     onBack: () -> Unit,
@@ -95,6 +116,7 @@ fun IptvCatchUpScreen(
     val vm: IptvCatchUpViewModel = hiltViewModel()
     val channels by vm.archiveChannels.collectAsStateWithLifecycle()
     val isLoading by vm.isLoading.collectAsStateWithLifecycle()
+    val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
 
     IptvGradientBackground {
@@ -135,14 +157,16 @@ fun IptvCatchUpScreen(
                         color = IptvPalette.TextSecondary,
                     )
                 }
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(channels, key = { it.streamId }) { channel ->
-                        CatchUpChannelRow(
-                            channel = channel,
-                            onPick = { start, duration ->
-                                onPlayCatchup(channel.streamId, start, duration, "${channel.name} (catch-up)")
-                            },
-                        )
+                else -> PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = vm::refresh) {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(channels, key = { it.streamId }) { channel ->
+                            CatchUpChannelRow(
+                                channel = channel,
+                                onPick = { start, duration ->
+                                    onPlayCatchup(channel.streamId, start, duration, "${channel.name} (catch-up)")
+                                },
+                            )
+                        }
                     }
                 }
             }

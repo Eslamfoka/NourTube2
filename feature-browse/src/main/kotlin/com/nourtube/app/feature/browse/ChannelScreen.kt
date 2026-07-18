@@ -13,10 +13,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -37,6 +39,7 @@ import com.nourtube.app.core.ui.components.VideoCard
  * omitted while the channel's metadata hasn't loaded yet (or failed to); [ChannelViewModel] uses
  * the same plain-nullable-[errorMessage] convention as the other feed screens.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChannelScreen(
     viewModel: ChannelViewModel = hiltViewModel(),
@@ -48,7 +51,9 @@ fun ChannelScreen(
     val videos by viewModel.videos.collectAsStateWithLifecycle()
     val isSubscribed by viewModel.isSubscribed.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
 
+    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
             IconButton(onClick = onBack) {
@@ -102,5 +107,6 @@ fun ChannelScreen(
                 onOptionsClick = { onVideoOptions(video) },
             )
         }
+    }
     }
 }

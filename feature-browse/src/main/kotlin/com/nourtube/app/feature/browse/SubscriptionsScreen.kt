@@ -14,10 +14,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +60,7 @@ private val IMPORT_MIME_TYPES = arrayOf("text/*", "application/json", "applicati
  * itself hosted inside `NourTubeApp`'s outer `Scaffold`/`NavHost`, so a nested `Scaffold` here would
  * double up the top/bottom bar insets and stack a second snackbar host on top of the app-level one.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionsScreen(
     viewModel: SubscriptionsViewModel = hiltViewModel(),
@@ -70,6 +73,7 @@ fun SubscriptionsScreen(
     val feedVideos by viewModel.feedVideos.collectAsStateWithLifecycle()
     val importResult by viewModel.importResult.collectAsStateWithLifecycle()
     val isImporting by viewModel.isImporting.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -113,18 +117,20 @@ fun SubscriptionsScreen(
         return
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
-            ImportHeader(isImporting = isImporting, onImportClick = { importLauncher.launch(IMPORT_MIME_TYPES) })
-            SubscribedChannelRow(channels = channels, onChannelClick = onChannelClick)
-        }
-        items(feedVideos) { video ->
-            VideoCard(
-                video = video,
-                onClick = { onVideoClick(video.id) },
-                onLongPress = { onVideoOptions(video) },
-                onOptionsClick = { onVideoOptions(video) },
-            )
+    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item {
+                ImportHeader(isImporting = isImporting, onImportClick = { importLauncher.launch(IMPORT_MIME_TYPES) })
+                SubscribedChannelRow(channels = channels, onChannelClick = onChannelClick)
+            }
+            items(feedVideos) { video ->
+                VideoCard(
+                    video = video,
+                    onClick = { onVideoClick(video.id) },
+                    onLongPress = { onVideoOptions(video) },
+                    onOptionsClick = { onVideoOptions(video) },
+                )
+            }
         }
     }
 }

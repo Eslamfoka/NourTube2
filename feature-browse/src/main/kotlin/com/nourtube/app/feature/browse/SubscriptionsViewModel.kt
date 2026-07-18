@@ -74,15 +74,33 @@ class SubscriptionsViewModel @Inject constructor(
      */
     val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
 
+    private val _isRefreshing = MutableStateFlow(false)
+
+    /** True during a pull-to-refresh re-fetch (Round 9) -- drives [SubscriptionsScreen]'s spinner. */
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    /** Bumped by [refresh] to re-fetch the feed even when the subscription list itself hasn't changed. */
+    private val refreshSignal = MutableStateFlow(0)
+
     init {
         viewModelScope.launch {
-            subscriptionsRepository.subscriptions.collect { subscriptions ->
+            kotlinx.coroutines.flow.combine(
+                subscriptionsRepository.subscriptions,
+                refreshSignal,
+            ) { subscriptions, _ -> subscriptions }.collect { subscriptions ->
                 _channels.value = subscriptions
                 val feed = fetchCombinedSubscriptionsFeed(contentSource, subscriptions)
                 _feedVideos.value = feed
                 subscriptionsFeedCache.recordFeed(feed)
+                _isRefreshing.value = false
             }
         }
+    }
+
+    /** Pull-to-refresh: re-fetches the combined subscriptions feed. */
+    fun refresh() {
+        _isRefreshing.value = true
+        refreshSignal.value += 1
     }
 
     /**

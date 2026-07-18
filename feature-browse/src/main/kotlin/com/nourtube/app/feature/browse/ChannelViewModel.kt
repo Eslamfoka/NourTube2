@@ -57,18 +57,35 @@ class ChannelViewModel @Inject constructor(
     val isSubscribed: StateFlow<Boolean> = subscriptionsRepository.isSubscribed(channelId)
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    private val _isRefreshing = MutableStateFlow(false)
+
+    /** True during a pull-to-refresh re-fetch (Round 9) -- drives [ChannelScreen]'s spinner. */
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
     init {
+        load()
+    }
+
+    private fun load() {
         viewModelScope.launch {
             when (val result = contentSource.fetchChannel(channelId)) {
                 is AppResult.Success -> {
                     _channel.value = result.value.channel
                     _videos.value = result.value.videos
+                    _errorMessage.value = null
                 }
                 is AppResult.Failure -> {
                     _errorMessage.value = result.error.message
                 }
             }
+            _isRefreshing.value = false
         }
+    }
+
+    /** Pull-to-refresh: re-fetches the channel's uploads (the user's example — see the channel's new videos). */
+    fun refresh() {
+        _isRefreshing.value = true
+        load()
     }
 
     /**
