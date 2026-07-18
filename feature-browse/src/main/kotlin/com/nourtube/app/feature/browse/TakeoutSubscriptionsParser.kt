@@ -58,7 +58,10 @@ object TakeoutSubscriptionsParser {
         val idIndex = header.indexOf("channel id")
         val urlIndex = header.indexOf("channel url")
         val titleIndex = header.indexOf("channel title")
-        if (idIndex == -1 && urlIndex == -1) return emptyList() // not a recognizable Takeout header
+        // Not an English Takeout header? Google translates the header row into the ACCOUNT's
+        // locale (real-world find: an Arabic export begins "معرّف القناة,عنوان Url للقناة,عنوان
+        // القناة"), so fall back to recognizing columns by their DATA shapes, which are universal.
+        if (idIndex == -1 && urlIndex == -1) return parseCsvByContent(lines)
 
         return lines.drop(1).mapNotNull { line ->
             val fields = splitCsvLine(line)
@@ -74,6 +77,30 @@ object TakeoutSubscriptionsParser {
             if (channelId == null || title.isNullOrBlank()) null else ParsedSubscription(channelId, title)
         }
     }
+
+    /** A real YouTube channel id: "UC" + exactly 22 id-safe characters. */
+    private val strictChannelIdRegex = Regex("^UC[A-Za-z0-9_-]{22}$")
+
+    /**
+     * Locale-independent CSV parsing for non-English Takeout headers: per row, find the field
+     * shaped like a real channel id (strict `UC` + 22 chars), or extract one from a
+     * `youtube.com/channel/...` URL field (any scheme — some exports use `http://`), and take the
+     * LAST remaining non-blank, non-URL field as the title (Takeout puts the title last). The
+     * translated header row matches neither shape, so it skips itself naturally.
+     */
+    private fun parseCsvByContent(lines: List<String>): List<ParsedSubscription> =
+        lines.mapNotNull { line ->
+            val fields = splitCsvLine(line).map { it.trim() }
+            val id = fields.firstOrNull { strictChannelIdRegex.matches(it) }
+            val urlId = fields.firstOrNull { it.contains("youtube.com/channel/") }
+                ?.substringAfter("youtube.com/channel/")
+                ?.substringBefore('/')
+                ?.substringBefore('?')
+                ?.takeIf { strictChannelIdRegex.matches(it) }
+            val resolvedId = id ?: urlId ?: return@mapNotNull null
+            val title = fields.lastOrNull { it.isNotBlank() && it != id && !it.contains("youtube.com/") }
+            if (title.isNullOrBlank()) null else ParsedSubscription(CHANNEL_URL_PREFIX + resolvedId, title)
+        }
 
     /**
      * Splits a single CSV line on basic RFC4180 rules: `"` toggles quoting (so a quoted field may

@@ -132,6 +132,37 @@ class TakeoutSubscriptionsParserTest {
     }
 
     @Test
+    fun `parses an Arabic-locale Takeout export by content shape`() {
+        // Real-world shape from a user's export: translated header + http:// (not https) urls.
+        val csv = "معرّف القناة,عنوان Url للقناة,عنوان القناة\n" +
+            "UC-4KnPMmZzwAzW7SbVATUZQ,http://www.youtube.com/channel/UC-4KnPMmZzwAzW7SbVATUZQ,AJ+ كبريت\n" +
+            "UC1NuE6xeMyyTCHq0sKjJ5IQ,http://www.youtube.com/channel/UC1NuE6xeMyyTCHq0sKjJ5IQ,دروس الشيخ نبيل العوضي\n"
+
+        val result = TakeoutSubscriptionsParser.parse(csv)
+
+        assertEquals(
+            listOf(
+                ParsedSubscription("https://www.youtube.com/channel/UC-4KnPMmZzwAzW7SbVATUZQ", "AJ+ كبريت"),
+                ParsedSubscription("https://www.youtube.com/channel/UC1NuE6xeMyyTCHq0sKjJ5IQ", "دروس الشيخ نبيل العوضي"),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `content fallback extracts the id from the url column when the id column is blank`() {
+        val csv = "معرّف القناة,عنوان Url للقناة,عنوان القناة\n" +
+            ",http://www.youtube.com/channel/UC4oW7LDrlfOzK33JSRG0biQ,تاريخ و كورافيا\n"
+
+        val result = TakeoutSubscriptionsParser.parse(csv)
+
+        assertEquals(
+            listOf(ParsedSubscription("https://www.youtube.com/channel/UC4oW7LDrlfOzK33JSRG0biQ", "تاريخ و كورافيا")),
+            result,
+        )
+    }
+
+    @Test
     fun `an empty file yields no subscriptions`() {
         assertTrue(TakeoutSubscriptionsParser.parse("").isEmpty())
     }
