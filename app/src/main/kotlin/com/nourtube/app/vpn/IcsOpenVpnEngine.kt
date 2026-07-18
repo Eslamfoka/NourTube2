@@ -107,14 +107,24 @@ class IcsOpenVpnEngine @Inject constructor(
             ConnectionStatus.LEVEL_AUTH_FAILED -> VpnConnectionState.Failed
             else -> VpnConnectionState.Connecting
         }
-        // Surface the raw OpenVPN state (+ any log detail) so a stuck/failed connection shows why.
-        _statusDetail.value = buildString {
-            state?.takeIf { it.isNotBlank() }?.let { append(it) }
-            logmessage?.takeIf { it.isNotBlank() && it != state }?.let {
-                if (isNotEmpty()) append(": ")
-                append(it)
-            }
-        }.ifBlank { null }
+        // Only surface status detail while actually connecting or on a real failure. The idle
+        // states ("NOPROCESS"/"DISCONNECTED") are internal OpenVPN noise that read as scary errors
+        // to a user who simply hasn't connected yet (Round 10) -- suppress them.
+        val rawState = state?.trim().orEmpty()
+        val isIdleNoise = level == ConnectionStatus.LEVEL_NOTCONNECTED ||
+            rawState.equals("NOPROCESS", ignoreCase = true) ||
+            rawState.equals("DISCONNECTED", ignoreCase = true)
+        _statusDetail.value = if (isIdleNoise) {
+            null
+        } else {
+            buildString {
+                rawState.takeIf { it.isNotBlank() }?.let { append(it) }
+                logmessage?.takeIf { it.isNotBlank() && it != state }?.let {
+                    if (isNotEmpty()) append(": ")
+                    append(it)
+                }
+            }.ifBlank { null }
+        }
     }
 
     override fun setConnectedVPN(uuid: String?) = Unit
