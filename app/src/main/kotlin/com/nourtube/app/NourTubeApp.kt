@@ -78,6 +78,7 @@ import com.nourtube.app.iptv.IptvCatchUpScreen
 import com.nourtube.app.iptv.IptvPlaybackService
 import com.nourtube.app.iptv.IptvEpgScreen
 import com.nourtube.app.iptv.IptvHomeScreen
+import com.nourtube.app.iptv.IptvLiveScreen
 import com.nourtube.app.iptv.IptvLoginForm
 import com.nourtube.app.iptv.IptvMasterSearchScreen
 import com.nourtube.app.iptv.IptvMovieDetailScreen
@@ -115,6 +116,7 @@ private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_IPTV = "iptv"
 private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}"
+private const val ROUTE_IPTV_LIVE = "iptvLive"
 private const val ROUTE_IPTV_MASTER_SEARCH = "iptvMasterSearch"
 private const val ROUTE_IPTV_EPG = "iptvEpg"
 private const val ROUTE_IPTV_MULTI = "iptvMultiScreen"
@@ -478,13 +480,28 @@ private fun NourTubeScaffold(
                     IptvLoginForm(iptvVm)
                 } else {
                     IptvHomeScreen(
-                        onOpenSection = { section -> navController.navigate(iptvBrowseRoute(section)) },
+                        // Round 11: Live opens the Nova quality-tier layout; Movies/Series keep the
+                        // two-pane browser.
+                        onOpenSection = { section ->
+                            if (section == "live") navController.navigate(ROUTE_IPTV_LIVE)
+                            else navController.navigate(iptvBrowseRoute(section))
+                        },
                         onMasterSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
                         onEpg = { navController.navigate(ROUTE_IPTV_EPG) },
                         onMultiScreen = { navController.navigate(ROUTE_IPTV_MULTI) },
                         onCatchUp = { navController.navigate(ROUTE_IPTV_CATCH_UP) },
                     )
                 }
+            }
+            composable(ROUTE_IPTV_LIVE) {
+                // Round 11: Nova-style Live layout — quality-tier categories + mini preview.
+                IptvLiveScreen(
+                    onBack = { navController.popBackStack() },
+                    onPlayChannel = { streamId, title ->
+                        navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
+                    },
+                    onSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
+                )
             }
             composable(
                 route = ROUTE_IPTV_BROWSE,
