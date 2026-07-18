@@ -27,6 +27,8 @@ fun AccountSheet(
     profile: UserProfile?,
     onVipSettingsClick: () -> Unit,
     onDownloadsClick: () -> Unit,
+    onBackupClick: () -> Unit,
+    onRestoreClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -50,6 +52,16 @@ fun AccountSheet(
             ListItem(
                 headlineContent = { Text("Downloads") },
                 modifier = Modifier.clickable(onClick = onDownloadsClick),
+            )
+            ListItem(
+                headlineContent = { Text("Backup my data") },
+                supportingContent = { Text("Saves subscriptions, history, IPTV login and favorites to Downloads") },
+                modifier = Modifier.clickable(onClick = onBackupClick),
+            )
+            ListItem(
+                headlineContent = { Text("Restore from backup") },
+                supportingContent = { Text("Pick a NourTube backup file — the app restarts after restoring") },
+                modifier = Modifier.clickable(onClick = onRestoreClick),
             )
         }
     }

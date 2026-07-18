@@ -99,7 +99,11 @@ import com.nourtube.app.startup.StartupWebsiteLauncher
 import com.nourtube.app.vip.ui.VipPaywallScreen
 import com.nourtube.app.vip.ui.VipSettingsScreen
 import java.net.URLEncoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.system.exitProcess
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_MUSIC = "music"
@@ -993,6 +997,29 @@ private fun NourTubeScaffold(
         }
     }
 
+    // Round 8 backup/restore: restore unpacks the picked zip over files/datastore and then kills
+    // the process — live DataStore instances cache their state, so only a fresh start reads the
+    // restored files cleanly. The snackbar shows first so the user knows the restart is deliberate.
+    val restoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            scaffoldCoroutineScope.launch {
+                val result = withContext(Dispatchers.IO) { AppBackup.restore(scaffoldContext, pickedUri) }
+                result.fold(
+                    onSuccess = {
+                        snackbarHostState.showSnackbar("Restored — restarting NourTube…")
+                        delay(1_200)
+                        exitProcess(0)
+                    },
+                    onFailure = { error ->
+                        snackbarHostState.showSnackbar(error.message ?: "Restore failed")
+                    },
+                )
+            }
+        }
+    }
+
     if (showAccountSheet) {
         AccountSheet(
             profile = profile,
@@ -1003,6 +1030,22 @@ private fun NourTubeScaffold(
             onDownloadsClick = {
                 showAccountSheet = false
                 navController.navigate(ROUTE_DOWNLOADS)
+            },
+            onBackupClick = {
+                showAccountSheet = false
+                scaffoldCoroutineScope.launch {
+                    val result = withContext(Dispatchers.IO) { AppBackup.backup(scaffoldContext) }
+                    snackbarHostState.showSnackbar(
+                        result.fold(
+                            onSuccess = { name -> "Backup saved to Downloads as $name" },
+                            onFailure = { error -> error.message ?: "Backup failed" },
+                        ),
+                    )
+                }
+            },
+            onRestoreClick = {
+                showAccountSheet = false
+                restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
             },
             onDismiss = { showAccountSheet = false },
         )
