@@ -47,8 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nourtube.app.iptv.SharedLibVlc
 import kotlinx.coroutines.delay
-import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -222,9 +222,10 @@ private fun TikTokPager(
 @Composable
 private fun TikTokVideoPlayer(url: String, isActive: Boolean) {
     val context = LocalContext.current
-    val libVLC = remember {
-        LibVLC(context, arrayListOf("--network-caching=1500", "--drop-late-frames", "--skip-frames", "--input-repeat=65535"))
-    }
+    // Round 12: shared engine (SharedLibVlc) — the pager keeps ~3 pages composed, and each page
+    // booting its own LibVLC was a triple native-engine cost. TikTok's loop-forever behaviour moved
+    // from an engine flag to the per-media ":input-repeat" option below.
+    val libVLC = remember { SharedLibVlc.get(context) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }
 
@@ -234,7 +235,6 @@ private fun TikTokVideoPlayer(url: String, isActive: Boolean) {
             mediaPlayer.stop()
             mediaPlayer.detachViews()
             mediaPlayer.release()
-            libVLC.release()
         }
     }
 
@@ -245,6 +245,8 @@ private fun TikTokVideoPlayer(url: String, isActive: Boolean) {
                 val media = Media(libVLC, Uri.parse(url)).apply {
                     setHWDecoderEnabled(true, false)
                     addOption(":network-caching=1500")
+                    // Loop the clip forever, TikTok-style (was an engine-wide flag pre-Round 12).
+                    addOption(":input-repeat=65535")
                 }
                 mediaPlayer.media = media
                 media.release()

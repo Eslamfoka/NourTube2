@@ -114,7 +114,8 @@ class IptvPlaybackService : Service() {
     private fun playStream(url: String, withVideo: Boolean) {
         teardown()
 
-        val vlc = LibVLC(this, arrayListOf("--network-caching=1500", "--drop-late-frames", "--skip-frames"))
+        // Round 12: shared app-wide engine (SharedLibVlc) — not owned or released by this service.
+        val vlc = SharedLibVlc.get(this)
         libVLC = vlc
         val player = MediaPlayer(vlc)
         mediaPlayer = player
@@ -419,7 +420,7 @@ class IptvPlaybackService : Service() {
             runCatching { player.release() }
         }
         mediaPlayer = null
-        runCatching { libVLC?.release() }
+        // Shared engine (SharedLibVlc): deliberately NOT released — other players may be using it.
         libVLC = null
         overlayView?.let { view ->
             runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }

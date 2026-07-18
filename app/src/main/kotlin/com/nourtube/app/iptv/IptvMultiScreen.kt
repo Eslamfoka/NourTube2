@@ -65,7 +65,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -472,9 +471,8 @@ private fun CellPlayer(
     isFocused: Boolean,
 ) {
     val context = LocalContext.current
-    val libVLC = remember {
-        LibVLC(context, arrayListOf("--network-caching=1500", "--drop-late-frames", "--skip-frames"))
-    }
+    // Round 12: shared engine — four per-cell LibVLC instances was a heavy native-memory hit.
+    val libVLC = remember { SharedLibVlc.get(context) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }
     var status by remember { mutableStateOf(CellStatus.Buffering) }
@@ -505,7 +503,6 @@ private fun CellPlayer(
             mediaPlayer.stop()
             mediaPlayer.detachViews()
             mediaPlayer.release()
-            libVLC.release()
         }
     }
 

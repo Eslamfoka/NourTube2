@@ -71,7 +71,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -156,13 +155,9 @@ fun IptvPlayerScreen(
     val episodeContext by vm.episodeContext.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    val libVLC = remember {
-        // Round 8 on-device fix: the old "--no-drop-late-frames --no-skip-frames" flags forced
-        // EVERY frame to render. On a phone that can't decode fast enough the video falls further
-        // and further behind while audio stays realtime — exactly the user-reported "sound is
-        // ahead of the picture, motion is slow" desync. Let VLC drop late frames (its default).
-        LibVLC(context, arrayListOf("--network-caching=1500", "--drop-late-frames", "--skip-frames"))
-    }
+    // Round 12: one shared engine for the whole app (see SharedLibVlc — the Round 8 drop/skip-frames
+    // desync fix lives in its args now). Never released here; only the MediaPlayer is.
+    val libVLC = remember { SharedLibVlc.get(context) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }
 
@@ -250,7 +245,6 @@ fun IptvPlayerScreen(
             mediaPlayer.stop()
             mediaPlayer.detachViews()
             mediaPlayer.release()
-            libVLC.release()
         }
     }
 

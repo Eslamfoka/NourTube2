@@ -52,7 +52,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -351,9 +350,8 @@ private fun LivePreview(channel: IptvChannel, onFullscreen: () -> Unit) {
 @Composable
 private fun LivePreviewPlayer(url: String) {
     val context = LocalContext.current
-    val libVLC = remember {
-        LibVLC(context, arrayListOf("--network-caching=1500", "--drop-late-frames", "--skip-frames"))
-    }
+    // Round 12: shared engine (see SharedLibVlc) — the preview no longer boots its own libVLC.
+    val libVLC = remember { SharedLibVlc.get(context) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }
 
@@ -363,7 +361,6 @@ private fun LivePreviewPlayer(url: String) {
             mediaPlayer.stop()
             mediaPlayer.detachViews()
             mediaPlayer.release()
-            libVLC.release()
         }
     }
     // Round 12 (performance): the preview stops while the app is backgrounded — a hidden live
