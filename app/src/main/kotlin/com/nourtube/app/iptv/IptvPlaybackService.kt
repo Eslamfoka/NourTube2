@@ -70,6 +70,9 @@ class IptvPlaybackService : Service() {
     private var overlayView: FrameLayout? = null
     private var videoLayout: VLCVideoLayout? = null
 
+    /** The in-app player route to reopen from the floating window's expand button (Round 9). */
+    private var currentReopenRoute: String? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -93,6 +96,7 @@ class IptvPlaybackService : Service() {
         val url = intent.getStringExtra(EXTRA_IPTV_STREAM_URL)
         val title = intent.getStringExtra(EXTRA_IPTV_TITLE) ?: "IPTV"
         val reopenRoute = intent.getStringExtra(EXTRA_IPTV_REOPEN_ROUTE)
+        currentReopenRoute = reopenRoute
         startForegroundNotification(title, reopenRoute)
         if (url.isNullOrBlank()) {
             teardown()
@@ -158,6 +162,9 @@ class IptvPlaybackService : Service() {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
 
+        val buttonSize = (36 * density).roundToInt()
+
+        // Close (top-end): stop and dismiss.
         val closeButton = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
             setBackgroundColor(Color.TRANSPARENT)
@@ -167,11 +174,64 @@ class IptvPlaybackService : Service() {
                 stopSelf()
             }
         }
-        val closeSize = (36 * density).roundToInt()
-        container.addView(
-            closeButton,
-            FrameLayout.LayoutParams(closeSize, closeSize, Gravity.TOP or Gravity.END),
-        )
+        container.addView(closeButton, FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.TOP or Gravity.END))
+
+        // Expand (top-start, Round 9): close the popup and reopen the full in-app player for this
+        // content. Reuses the same reopen route + deep-link as the notification tap.
+        val expandButton = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_view)
+            setBackgroundColor(Color.TRANSPARENT)
+            setColorFilter(Color.WHITE)
+            setOnClickListener {
+                val route = currentReopenRoute
+                if (route != null) {
+                    runCatching {
+                        startActivity(
+                            Intent().apply {
+                                setClassName(this@IptvPlaybackService, "com.nourtube.app.MainActivity")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                putExtra(EXTRA_OPEN_IPTV_ROUTE, route)
+                            },
+                        )
+                    }
+                }
+                teardown()
+                stopSelf()
+            }
+        }
+        container.addView(expandButton, FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.TOP or Gravity.START))
+
+        // Resize handle (bottom-end, Round 9): drag to grow/shrink the window like other apps'
+        // floating players. Clamped to a sensible min/max so it can't vanish or fill the screen.
+        val minWidthPx = (160 * density).roundToInt()
+        val maxWidthPx = (resources.displayMetrics.widthPixels * 0.95f).roundToInt()
+        val resizeHandle = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_crop)
+            setBackgroundColor(Color.TRANSPARENT)
+            setColorFilter(Color.WHITE)
+        }
+        var resizeDownX = 0f
+        var resizeStartWidth = 0
+        resizeHandle.setOnTouchListener { _: View, event: MotionEvent ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    resizeDownX = event.rawX
+                    resizeStartWidth = params.width
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val newWidth = (resizeStartWidth + (event.rawX - resizeDownX)).roundToInt()
+                        .coerceIn(minWidthPx, maxWidthPx)
+                    params.width = newWidth
+                    // Keep the 16:9 aspect so the video isn't distorted as it resizes.
+                    params.height = (newWidth * 9f / 16f).roundToInt()
+                    runCatching { windowManager.updateViewLayout(container, params) }
+                    true
+                }
+                else -> false
+            }
+        }
+        container.addView(resizeHandle, FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.BOTTOM or Gravity.END))
 
         // Whole-window drag: track the finger delta and move the overlay with it.
         var downX = 0f
@@ -185,7 +245,7 @@ class IptvPlaybackService : Service() {
                     downY = event.rawY
                     startX = params.x
                     startY = params.y
-                    false // let taps reach the close button
+                    false // let taps reach the buttons
                 }
                 MotionEvent.ACTION_MOVE -> {
                     params.x = startX + (event.rawX - downX).roundToInt()
@@ -260,5 +320,6 @@ class IptvPlaybackService : Service() {
         }
         overlayView = null
         videoLayout = null
+        currentReopenRoute = null
     }
 }
