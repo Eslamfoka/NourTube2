@@ -249,7 +249,12 @@ fun parseXtreamSeries(json: String): List<IptvSeries> {
             coverUrl = obj["cover"].str().takeIf { it.isNotBlank() },
             plot = obj["plot"].str().takeIf { it.isNotBlank() },
             categoryId = obj["category_id"].str().takeIf { it.isNotBlank() },
-            releaseDate = obj["releaseDate"].str().takeIf { it.isNotBlank() },
+            // Panels spell this three ways in the wild; read them all (drives RECENTLY ADDED).
+            releaseDate = (
+                obj["releaseDate"].str()
+                    .ifBlank { obj["release_date"].str() }
+                    .ifBlank { obj["releasedate"].str() }
+                ).takeIf { it.isNotBlank() },
         )
     }
 }

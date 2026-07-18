@@ -37,8 +37,31 @@ android {
                 if (abi != null) "NourTubeV1-$abi.apk" else "NourTubeV1.apk"
         }
     }
+    // Self-signed release signing (personal-use app, sideloaded — not a store upload). The
+    // keystore lives in-repo so any machine can rebuild an installable release; the passwords
+    // protect nothing sensitive (the key only proves "same app" for upgrade installs).
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file("keystore/nourtube-release.jks")
+            storePassword = "nourtube2026"
+            keyAlias = "nourtube"
+            keyPassword = "nourtube2026"
+        }
+    }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            // R8 + resource shrinking: the debug APKs the user was installing were ~91 MB and
+            // felt slow — most of that is unminified debug dex + uncompressed native libs.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+    packaging {
+        // Compress the native libs inside the APK (libVLC + OpenVPN are the bulk of the file).
+        // Costs a one-time extraction at install; shrinks the sideloaded .apk dramatically.
+        jniLibs.useLegacyPackaging = true
     }
     compileOptions {
         // :extractor-impl enables core library desugaring (required by NewPipeExtractor on

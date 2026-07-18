@@ -97,7 +97,14 @@ class IptvMasterSearchViewModel @Inject constructor(
             val live = runCatching { repository.liveCatalog() }.getOrNull()
             val movies = runCatching { repository.movieCatalog() }.getOrNull()
             val series = runCatching { repository.seriesCatalog() }.getOrNull()
-            catalogs.value = Triple(live, movies, series)
+            // A total failure (e.g. a network blip on the very first search) must stay retryable:
+            // leave the cache null so the next keystroke re-fetches, instead of latching a
+            // permanently-empty search for the whole session (review finding).
+            catalogs.value = if (live == null && movies == null && series == null) {
+                null
+            } else {
+                Triple(live, movies, series)
+            }
             _isLoading.value = false
         }
     }

@@ -44,7 +44,10 @@ fun CatchupPresetMenu(
                 onClick = {
                     onDismiss()
                     val startUnixSeconds = System.currentTimeMillis() / 1000 - preset.offsetMinutes * 60L
-                    onPick(startUnixSeconds, CATCHUP_PLAYBACK_DURATION_MINUTES)
+                    // Never request a window past the live edge (review finding: "30 min ago" with
+                    // a fixed 120-min window asked the portal for 90 future minutes, which some
+                    // panels reject) — the window is capped at "from the offset up to now".
+                    onPick(startUnixSeconds, minOf(CATCHUP_PLAYBACK_DURATION_MINUTES, preset.offsetMinutes))
                 },
             )
         }

@@ -71,6 +71,9 @@ class IptvPlayerViewModel @Inject constructor(
     internal var nowProvider: () -> Long = System::currentTimeMillis
     private var lastSaveMs = 0L
 
+    /** Set on natural completion so a racing dispose-time save can't resurrect the removed entry. */
+    private var playbackEnded = false
+
     /** The playable URL for this [kind] of content, or null until (or unless) credentials are available. */
     val streamUrl: StateFlow<String?> = credentialStore.credentials
         .map { creds ->
@@ -123,16 +126,21 @@ class IptvPlayerViewModel @Inject constructor(
      * movie doesn't hammer DataStore; the store itself clears the entry at >=95% watched.
      */
     fun onProgress(positionMs: Long, durationMs: Long) {
-        if (!hasPosition || durationMs <= 0) return
+        if (!hasPosition || playbackEnded || durationMs <= 0 || positionMs < MIN_SAVE_POSITION_MS) return
         val now = nowProvider()
         if (now - lastSaveMs < SAVE_THROTTLE_MS) return
         lastSaveMs = now
         savePosition(positionMs, durationMs, now)
     }
 
-    /** Called when the player is torn down (back/dispose) — saves immediately, bypassing the throttle. */
+    /**
+     * Called when the player is torn down (back/dispose) — saves immediately, bypassing the
+     * throttle. Positions under [MIN_SAVE_POSITION_MS] aren't worth continuing (review finding:
+     * opening a movie for a second was cluttering CONTINUE WATCHING with position-zero entries),
+     * and a playback that already ENDED must not resurrect its just-removed entry (race fix).
+     */
     fun onStopped(positionMs: Long, durationMs: Long) {
-        if (!hasPosition || durationMs <= 0 || positionMs <= 0) return
+        if (!hasPosition || playbackEnded || durationMs <= 0 || positionMs < MIN_SAVE_POSITION_MS) return
         savePosition(positionMs, durationMs, nowProvider())
     }
 
@@ -154,6 +162,7 @@ class IptvPlayerViewModel @Inject constructor(
     /** Natural end of a movie/episode — nothing left to continue. */
     fun onPlaybackEnded() {
         if (!hasPosition) return
+        playbackEnded = true
         viewModelScope.launch { positionStore.remove(positionKey) }
     }
 
@@ -191,5 +200,8 @@ class IptvPlayerViewModel @Inject constructor(
 
     private companion object {
         const val SAVE_THROTTLE_MS = 10_000L
+
+        /** Watch at least 30s before a Continue Watching entry is worth creating. */
+        const val MIN_SAVE_POSITION_MS = 30_000L
     }
 }

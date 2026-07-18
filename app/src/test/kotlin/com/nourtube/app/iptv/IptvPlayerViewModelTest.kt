@@ -163,16 +163,16 @@ class IptvPlayerViewModelTest {
         var fakeNow = 100_000L
         vm.nowProvider = { fakeNow }
 
-        vm.onProgress(1_000, 600_000)
+        vm.onProgress(31_000, 600_000)
         fakeNow += 1_000
-        vm.onProgress(2_000, 600_000)   // throttled
+        vm.onProgress(32_000, 600_000)  // throttled
         var saved = positions.positions.first()
-        assertEquals(1_000L, saved.single().positionMs)
+        assertEquals(31_000L, saved.single().positionMs)
 
         fakeNow += 11_000
-        vm.onProgress(30_000, 600_000)  // past the throttle window
+        vm.onProgress(60_000, 600_000)  // past the throttle window
         saved = positions.positions.first()
-        assertEquals(30_000L, saved.single().positionMs)
+        assertEquals(60_000L, saved.single().positionMs)
         assertEquals("series:e2", saved.single().key)
         assertEquals("99", saved.single().seriesId)
     }
@@ -183,11 +183,14 @@ class IptvPlayerViewModelTest {
         val vm = seriesVm("e2", positions)
         vm.nowProvider = { 100_000L }
 
-        vm.onProgress(1_000, 600_000)
+        vm.onProgress(31_000, 600_000)
         vm.onStopped(50_000, 600_000)   // immediately after — still saved
         assertEquals(50_000L, positions.positions.first().single().positionMs)
 
         vm.onPlaybackEnded()
+        assertTrue(positions.positions.first().isEmpty())
+        // The ended flag also blocks a late dispose-time save from resurrecting the entry.
+        vm.onStopped(50_000, 600_000)
         assertTrue(positions.positions.first().isEmpty())
     }
 

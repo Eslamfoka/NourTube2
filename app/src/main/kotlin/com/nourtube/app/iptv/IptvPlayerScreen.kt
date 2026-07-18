@@ -65,6 +65,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -142,6 +143,9 @@ fun IptvPlayerScreen(
     val videoLayout = remember { VLCVideoLayout(context) }
 
     var status by remember { mutableStateOf(VlcStatus.Buffering) }
+    // True while the user is dragging the seek bar: the 500ms position poll must not overwrite
+    // the thumb mid-drag (review finding: scrubbing snapped back every half second).
+    var isScrubbing by remember { mutableStateOf(false) }
     // True once the stream has actually started playing at least once. Live streams emit repeated
     // Buffering events mid-playback; without this flag every transient rebuffer would slam the
     // full-screen spinner back over already-playing video (the "loading circle on top of the match").
@@ -196,11 +200,6 @@ fun IptvPlayerScreen(
                     hasStarted = true
                     status = VlcStatus.Playing
                     isPlaying = true
-                    if (!resumeApplied) {
-                        resumeApplied = true
-                        val resumeAt = vm.resumeFromMs.value
-                        if (vm.isSeekable && resumeAt > 0) mediaPlayer.time = resumeAt
-                    }
                 }
                 MediaPlayer.Event.Paused -> isPlaying = false
                 MediaPlayer.Event.Buffering ->
@@ -255,14 +254,30 @@ fun IptvPlayerScreen(
     }
 
     // Position/duration poll (seekable kinds): feeds the seek bar and the Continue Watching store
-    // (the ViewModel throttles actual persistence to every 10s).
+    // (the ViewModel throttles actual persistence to every 10s). Paused while the user scrubs.
     LaunchedEffect(status) {
         if (status == VlcStatus.Playing && vm.isSeekable) {
             while (true) {
-                positionMs = mediaPlayer.time
-                durationMs = mediaPlayer.length
-                vm.onProgress(positionMs, durationMs)
+                if (!isScrubbing) {
+                    positionMs = mediaPlayer.time
+                    durationMs = mediaPlayer.length
+                    vm.onProgress(positionMs, durationMs)
+                }
                 delay(500)
+            }
+        }
+    }
+
+    // Continue Watching resume (review fix: don't race the DataStore read against a fast stream
+    // start — once playback begins, wait up to 2s for a saved position to load, then seek once).
+    LaunchedEffect(hasStarted) {
+        if (hasStarted && vm.isSeekable && !resumeApplied) {
+            val resumeAt = kotlinx.coroutines.withTimeoutOrNull(2_000) {
+                vm.resumeFromMs.first { it > 0 }
+            } ?: 0L
+            if (resumeAt > 0 && !resumeApplied) {
+                resumeApplied = true
+                mediaPlayer.time = resumeAt
             }
         }
     }
@@ -282,6 +297,9 @@ fun IptvPlayerScreen(
         mediaPlayer.media = media
         media.release()
         mediaPlayer.play()
+        // Re-apply the user's chosen speed after any media rebuild (Retry/URL change) — libVLC
+        // resets the rate to 1x per media (review finding: label said 1.5x, playback ran 1x).
+        if (playbackRate != 1f) mediaPlayer.rate = playbackRate
         // Stall watchdog: a dead/offline channel can buffer forever without ever emitting an error,
         // leaving an endless spinner on a black screen. If playback hasn't started within the timeout,
         // surface the error + Retry overlay instead.
@@ -344,6 +362,15 @@ fun IptvPlayerScreen(
                 TextButton(onClick = onBack) { Text("Back", color = Color.White) }
             }
             VlcStatus.Playing -> Unit
+        }
+
+        // Always-reachable Back while the control scrim isn't on screen (review finding: the old
+        // screen's unconditional back button was lost — Error/Buffering states had no exit).
+        // Deliberately hidden in locked mode: lock means no accidental touches, incl. Back.
+        if (!isLocked && !(status == VlcStatus.Playing && controlsVisible)) {
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+            }
         }
 
         // Locked mode: the only thing a tap reveals is the unlock button.
@@ -506,10 +533,14 @@ fun IptvPlayerScreen(
                         Slider(
                             value = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
                             onValueChange = { fraction ->
+                                isScrubbing = true
                                 positionMs = (fraction * durationMs).toLong()
                                 interactionTick++
                             },
-                            onValueChangeFinished = { mediaPlayer.time = positionMs },
+                            onValueChangeFinished = {
+                                mediaPlayer.time = positionMs
+                                isScrubbing = false
+                            },
                             colors = SliderDefaults.colors(
                                 thumbColor = IptvPalette.AccentRed,
                                 activeTrackColor = IptvPalette.AccentRed,
