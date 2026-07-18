@@ -69,6 +69,7 @@ import com.nourtube.app.feature.library.PlaylistDetailScreen
 import com.nourtube.app.feature.library.PlaylistsScreen
 import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.iptv.IptvBrowseScreen
+import com.nourtube.app.iptv.IptvCatchUpScreen
 import com.nourtube.app.iptv.IptvEpgScreen
 import com.nourtube.app.iptv.IptvHomeScreen
 import com.nourtube.app.iptv.IptvLoginForm
@@ -104,6 +105,7 @@ private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}"
 private const val ROUTE_IPTV_MASTER_SEARCH = "iptvMasterSearch"
 private const val ROUTE_IPTV_EPG = "iptvEpg"
 private const val ROUTE_IPTV_MULTI = "iptvMultiScreen"
+private const val ROUTE_IPTV_CATCH_UP = "iptvCatchUp"
 private const val ROUTE_IPTV_PLAYER =
     "iptvPlayer/{kind}/{id}/{ext}/{title}?seriesId={seriesId}&season={season}"
 private const val ROUTE_IPTV_SERIES = "iptvSeries/{seriesId}/{name}?cover={cover}"
@@ -441,17 +443,12 @@ private fun NourTubeScaffold(
                 if (iptvCredentials == null) {
                     IptvLoginForm(iptvVm)
                 } else {
-                    fun comingNext(feature: String) {
-                        scaffoldCoroutineScope.launch {
-                            snackbarHostState.showSnackbar("$feature opens after the next update step")
-                        }
-                    }
                     IptvHomeScreen(
                         onOpenSection = { section -> navController.navigate(iptvBrowseRoute(section)) },
                         onMasterSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
                         onEpg = { navController.navigate(ROUTE_IPTV_EPG) },
                         onMultiScreen = { navController.navigate(ROUTE_IPTV_MULTI) },
-                        onCatchUp = { comingNext("Catch Up") },
+                        onCatchUp = { navController.navigate(ROUTE_IPTV_CATCH_UP) },
                     )
                 }
             }
@@ -481,6 +478,15 @@ private fun NourTubeScaffold(
                             iptvSeriesRoute(series.seriesId, series.name, series.coverUrl.orEmpty()),
                         )
                     },
+                    onPlayCatchup = { streamId, startUnixSeconds, durationMinutes, title ->
+                        navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
+                    },
+                )
+            }
+            composable(ROUTE_IPTV_CATCH_UP) {
+                // Catch Up (redesign T16): archive-capable channels → preset → timeshift playback.
+                IptvCatchUpScreen(
+                    onBack = { navController.popBackStack() },
                     onPlayCatchup = { streamId, startUnixSeconds, durationMinutes, title ->
                         navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
                     },
