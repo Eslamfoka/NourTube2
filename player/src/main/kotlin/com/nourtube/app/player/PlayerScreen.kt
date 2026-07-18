@@ -142,6 +142,7 @@ fun PlayerScreen(
     isStartingScreenRecord: Boolean = false,
     onToggleScreenRecord: () -> Unit = {},
     queuedVideos: List<Video> = emptyList(),
+    onPlayQueued: (Video) -> Unit = {},
     onRemoveQueued: (String) -> Unit = {},
     onMoveQueuedUp: (String) -> Unit = {},
     onMoveQueuedDown: (String) -> Unit = {},
@@ -261,6 +262,20 @@ fun PlayerScreen(
                 is PlayerUiEvent.Message -> snackbarHostState.showSnackbar(event.text)
             }
         }
+    }
+
+    // Round 9 resume-on-rewatch: persist the playback position every few seconds while the player
+    // is open, and once more when it leaves composition (back/auto-advance), so reopening the video
+    // resumes where the user stopped. The store clears the entry near completion (see
+    // ResumePositionSource) so a finished video never reappears as "resume".
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(5_000)
+            viewModel.saveProgress()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { viewModel.saveProgress() }
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { innerPadding ->
@@ -706,6 +721,7 @@ fun PlayerScreen(
                         if (!isFullscreen && queuedVideos.isNotEmpty()) {
                             QueueSection(
                                 queuedVideos = queuedVideos,
+                                onPlayQueued = onPlayQueued,
                                 onRemoveQueued = onRemoveQueued,
                                 onMoveQueuedUp = onMoveQueuedUp,
                                 onMoveQueuedDown = onMoveQueuedDown,
@@ -1178,6 +1194,7 @@ private fun SpeedChip(speed: Float, onSelect: (Float) -> Unit, modifier: Modifie
 @Composable
 private fun QueueSection(
     queuedVideos: List<Video>,
+    onPlayQueued: (Video) -> Unit,
     onRemoveQueued: (String) -> Unit,
     onMoveQueuedUp: (String) -> Unit,
     onMoveQueuedDown: (String) -> Unit,
@@ -1189,6 +1206,7 @@ private fun QueueSection(
         queuedVideos.forEachIndexed { index, video ->
             QueueRow(
                 video = video,
+                onPlay = { onPlayQueued(video) },
                 onRemove = { onRemoveQueued(video.id) },
                 canMoveUp = index > 0,
                 onMoveUp = { onMoveQueuedUp(video.id) },
@@ -1208,6 +1226,7 @@ private fun QueueSection(
 @Composable
 private fun QueueRow(
     video: Video,
+    onPlay: () -> Unit,
     onRemove: () -> Unit,
     canMoveUp: Boolean,
     onMoveUp: () -> Unit,
@@ -1219,6 +1238,8 @@ private fun QueueRow(
         modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Round 9: tapping the thumbnail or title jumps straight to playing this queued video,
+        // instead of the queue rows only supporting reorder/remove.
         AsyncImage(
             model = video.thumbnailUrl,
             contentDescription = null,
@@ -1226,7 +1247,8 @@ private fun QueueRow(
             modifier = Modifier
                 .width(QUEUE_THUMBNAIL_WIDTH)
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(4.dp)),
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(onClick = onPlay),
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
@@ -1234,7 +1256,7 @@ private fun QueueRow(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).clickable(onClick = onPlay),
         )
         IconButton(onClick = onMoveUp, enabled = canMoveUp) {
             Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up in queue")

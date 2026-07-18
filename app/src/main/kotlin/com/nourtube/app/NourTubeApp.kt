@@ -856,6 +856,12 @@ private fun NourTubeScaffold(
                     isRecording = isRecording,
                     isStartingScreenRecord = isStartingScreenRecord,
                     queuedVideos = queuedVideos,
+                    // Round 9: tapping a queued row plays it now — remove it from the queue, then
+                    // reuse the same rich record-and-navigate path related videos use.
+                    onPlayQueued = { queued ->
+                        libraryBridge.removeQueued(queued.id)
+                        videoActionsViewModel.recordAndPlay(queued)
+                    },
                     onRemoveQueued = libraryBridge::removeQueued,
                     onMoveQueuedUp = libraryBridge::moveQueuedUp,
                     onMoveQueuedDown = libraryBridge::moveQueuedDown,

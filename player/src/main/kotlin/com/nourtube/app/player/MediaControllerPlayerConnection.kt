@@ -237,6 +237,18 @@ class MediaControllerPlayerConnection @Inject constructor(
 
     override fun getPlaybackSpeed(): Float = controller?.playbackParameters?.speed ?: 1f
 
+    override fun seekTo(positionMs: Long) {
+        controller?.seekTo(positionMs)
+    }
+
+    override fun currentPositionMs(): Long = controller?.currentPosition ?: 0L
+
+    override fun durationMs(): Long {
+        val duration = controller?.duration ?: 0L
+        // Media3 reports C.TIME_UNSET (a large negative) before the media is prepared.
+        return if (duration > 0L) duration else 0L
+    }
+
     private fun buildMediaItem(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>): MediaItem {
         val builder = MediaItem.Builder()
             .setMediaId(videoId)

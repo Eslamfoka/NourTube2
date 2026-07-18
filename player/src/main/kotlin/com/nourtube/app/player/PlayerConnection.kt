@@ -227,4 +227,17 @@ interface PlayerConnection {
      * speed.
      */
     fun getPlaybackSpeed(): Float
+
+    /**
+     * Seeks the connected session to [positionMs] (Round 9 resume-on-rewatch). Default no-op so
+     * test fakes need no update; the real [MediaControllerPlayerConnection] overrides it. Safe to
+     * call right after [playStream] -- Media3 applies it as the start position once prepared.
+     */
+    fun seekTo(positionMs: Long) {}
+
+    /** Current playback position in ms (Round 9). Default 0 for fakes; real impl reads the controller. */
+    fun currentPositionMs(): Long = 0
+
+    /** Current media duration in ms, or 0 if unknown (Round 9). Default 0 for fakes. */
+    fun durationMs(): Long = 0
 }

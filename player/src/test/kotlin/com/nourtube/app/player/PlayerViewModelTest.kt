@@ -118,6 +118,14 @@ class PlayerViewModelTest {
         var pauseCallCount = 0
         var playCallCount = 0
 
+        // Round 9 resume-on-rewatch.
+        var seekedToMs: Long? = null
+        var stubCurrentPositionMs: Long = 0
+        var stubDurationMs: Long = 0
+        override fun seekTo(positionMs: Long) { seekedToMs = positionMs }
+        override fun currentPositionMs(): Long = stubCurrentPositionMs
+        override fun durationMs(): Long = stubDurationMs
+
         /**
          * Doubles as both [setVideoTrackDisabled]'s recorded value and [isVideoTrackDisabled]'s
          * backing state -- the same single-field "pre-existing session state, also updated by
@@ -247,17 +255,81 @@ class PlayerViewModelTest {
         override fun observeUnlocked(feature: Feature): Flow<Boolean> = MutableStateFlow(unlocked)
     }
 
+    private class FakeResumePositionSource(
+        private val positions: MutableMap<String, Long> = mutableMapOf(),
+    ) : ResumePositionSource {
+        val saved = mutableListOf<Triple<String, Long, Long>>()
+        override suspend fun positionFor(videoId: String): Long = positions[videoId] ?: 0L
+        override suspend fun save(videoId: String, positionMs: Long, durationMs: Long) {
+            saved += Triple(videoId, positionMs, durationMs)
+        }
+    }
+
     private fun newViewModel(
         videoId: String = "big-buck-bunny",
         streamResolver: StreamResolver,
         playerConnection: PlayerConnection = FakePlayerConnection(),
         featureGate: FeatureGate = FakeFeatureGate(unlocked = false),
+        resumePositions: ResumePositionSource = NoOpResumePositionSource,
     ) = PlayerViewModel(
         savedStateHandle = SavedStateHandle(mapOf("videoId" to videoId)),
         streamResolver = streamResolver,
         playerConnection = playerConnection,
         featureGate = featureGate,
+        resumePositions = resumePositions,
     )
+
+    @Test
+    fun `a fresh open with a saved position seeks to it after playStream`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val resume = FakeResumePositionSource(mutableMapOf("big-buck-bunny" to 42_000L))
+        newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+            resumePositions = resume,
+        )
+        assertEquals(42_000L, playerConnection.seekedToMs)
+    }
+
+    @Test
+    fun `a fresh open with no saved position does not seek`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+            resumePositions = FakeResumePositionSource(),
+        )
+        assertNull(playerConnection.seekedToMs)
+    }
+
+    @Test
+    fun `saveProgress persists the current position and duration`() = runTest {
+        val playerConnection = FakePlayerConnection().apply {
+            stubCurrentPositionMs = 30_000
+            stubDurationMs = 120_000
+        }
+        val resume = FakeResumePositionSource()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+            resumePositions = resume,
+        )
+        viewModel.saveProgress()
+        assertEquals(Triple("big-buck-bunny", 30_000L, 120_000L), resume.saved.single())
+    }
+
+    @Test
+    fun `saveProgress is a no-op when position or duration is not meaningful yet`() = runTest {
+        val playerConnection = FakePlayerConnection() // position/duration both 0
+        val resume = FakeResumePositionSource()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+            resumePositions = resume,
+        )
+        viewModel.saveProgress()
+        assertTrue(resume.saved.isEmpty())
+    }
 
     @Test
     fun `uiState starts Loading then becomes Ready once the stream resolves`() = runTest {

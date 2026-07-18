@@ -35,6 +35,7 @@ class PlayerViewModel @Inject constructor(
     private val streamResolver: StreamResolver,
     val playerConnection: PlayerConnection,
     featureGate: FeatureGate,
+    private val resumePositions: ResumePositionSource = NoOpResumePositionSource,
 ) : ViewModel() {
 
     private val videoId: String = checkNotNull(savedStateHandle[NAV_ARG_VIDEO_ID]) {
@@ -230,6 +231,12 @@ class PlayerViewModel @Inject constructor(
                         options.channelName,
                         options.subtitles,
                     )
+                    // Round 9 resume-on-rewatch: a video watched partway and left incomplete
+                    // resumes where the user stopped instead of restarting. Only on a fresh open
+                    // (the reattach branch above returns early), and only when there's a saved
+                    // position; seekTo right after playStream sets the start position in Media3.
+                    val resumeMs = resumePositions.positionFor(videoId)
+                    if (resumeMs > 0) playerConnection.seekTo(resumeMs)
                     // Reset the player-level settings a *previous* video may have left on the singleton
                     // controller (mute, Music-player video-track-disable, speed), so a fresh video never
                     // silently inherits them -- the single authoritative reset point (Round 5 Task 8/9 +
@@ -409,6 +416,18 @@ class PlayerViewModel @Inject constructor(
             playerConnection.pause()
             _sleepTimerMinutes.value = null
         }
+    }
+
+    /**
+     * Saves the current playback position for resume-on-rewatch (Round 9). Called periodically by
+     * [PlayerScreen] and once on dispose; the store clears the entry near completion so a finished
+     * video doesn't reappear as "resume". A no-op while the position/duration aren't meaningful yet.
+     */
+    fun saveProgress() {
+        val positionMs = playerConnection.currentPositionMs()
+        val durationMs = playerConnection.durationMs()
+        if (durationMs <= 0 || positionMs <= 0) return
+        viewModelScope.launch { resumePositions.save(videoId, positionMs, durationMs) }
     }
 
     /** Guards against overlapping captures if the screenshot button is double-tapped. */
