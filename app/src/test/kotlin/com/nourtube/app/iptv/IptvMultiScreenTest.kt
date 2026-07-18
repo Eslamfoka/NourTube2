@@ -17,12 +17,12 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class IptvMultiScreenTest {
 
-    private fun channel(id: String) = IptvChannel(id, "Ch $id", null, null)
+    private fun item(id: String) = MultiScreenItem(id, "Item $id", "http://x/$id")
 
     @Test
-    fun `withChannel fills a slot and focused only lands on filled slots`() {
-        var slots = MultiScreenSlots().withChannel(1, channel("a"))
-        assertEquals(listOf(null, "a", null, null), slots.slots.map { it?.streamId })
+    fun `withItem fills a slot and focused only lands on filled slots`() {
+        var slots = MultiScreenSlots().withItem(1, item("a"))
+        assertEquals(listOf(null, "a", null, null), slots.slots.map { it?.id })
 
         slots = slots.focused(1)
         assertEquals(1, slots.focusedIndex)
@@ -31,21 +31,21 @@ class IptvMultiScreenTest {
     }
 
     @Test
-    fun `removing the focused slot moves focus to the first remaining channel`() {
+    fun `removing the focused slot moves focus to the first remaining item`() {
         val slots = MultiScreenSlots()
-            .withChannel(0, channel("a"))
-            .withChannel(2, channel("b"))
+            .withItem(0, item("a"))
+            .withItem(2, item("b"))
             .focused(0)
             .without(0)
         assertNull(slots.slots[0])
         assertEquals(2, slots.focusedIndex)
-        // Removing the last channel falls back to slot 0.
+        // Removing the last item falls back to slot 0.
         assertEquals(0, slots.without(2).focusedIndex)
     }
 
     @Test
     fun `out-of-range indices are no-ops`() {
-        val slots = MultiScreenSlots().withChannel(7, channel("a")).without(-1).focused(9)
+        val slots = MultiScreenSlots().withItem(7, item("a")).without(-1).focused(9)
         assertEquals(MultiScreenSlots(), slots)
     }
 
@@ -65,41 +65,91 @@ class IptvMultiScreenTest {
             listOf(IptvChannel("1", "One", null, null))
         override fun liveStreamUrl(channel: IptvChannel) = ""
         override suspend fun vodCategories(): List<IptvCategory> = emptyList()
-        override suspend fun vodStreams(categoryId: String?): List<IptvMovie> = emptyList()
+        override suspend fun vodStreams(categoryId: String?): List<IptvMovie> =
+            listOf(
+                IptvMovie("m1", "Alpha", null, null, "mp4"),
+                IptvMovie("m2", "After Dark", null, null, "mp4", isAdult = true),
+            )
         override suspend fun seriesCategories(): List<IptvCategory> = emptyList()
-        override suspend fun seriesList(categoryId: String?): List<IptvSeries> = emptyList()
-        override suspend fun seriesInfo(seriesId: String) = IptvSeriesInfo(emptyList(), emptyMap())
+        override suspend fun seriesList(categoryId: String?): List<IptvSeries> =
+            listOf(IptvSeries("s1", "Docs", null, null, null))
+        override suspend fun seriesInfo(seriesId: String) = IptvSeriesInfo(
+            seasons = listOf(IptvSeason("1", "Season 1", 2)),
+            episodesBySeason = mapOf(
+                "1" to listOf(
+                    IptvEpisode("e2", 2, "E2", "1", "m3u8"),
+                    IptvEpisode("e1", 1, "E1", "1", "m3u8"),
+                ),
+            ),
+        )
         override fun movieUrl(movie: IptvMovie) = ""
         override fun episodeUrl(episode: IptvEpisode) = ""
     }
 
-    private fun vm(store: FakeStore = FakeStore()): IptvMultiScreenViewModel {
+    private fun vm(
+        store: FakeStore = FakeStore(),
+        parental: IptvParentalStore = InMemoryIptvParentalStore(),
+        session: IptvParentalSession = IptvParentalSession(),
+    ): IptvMultiScreenViewModel {
         val factory = object : IptvSourceFactory {
             override fun create(credentials: IptvCredentials): IptvSource = FakeSource()
         }
-        return IptvMultiScreenViewModel(IptvCatalogRepository(factory, store), store)
+        return IptvMultiScreenViewModel(
+            IptvCatalogRepository(factory, store), store, factory, parental, session,
+        )
     }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun `assign fills the slot, focuses it, and remove clears it`() = runTest {
+    fun `assignChannel fills the slot with a live url and focuses it`() = runTest {
         val viewModel = vm()
-        viewModel.assign(2, channel("x"))
-        assertEquals("x", viewModel.slots.value.slots[2]?.streamId)
+        viewModel.assignChannel(2, IptvChannel("9", "News", null, null))
+        val slot = viewModel.slots.value.slots[2]!!
+        assertEquals("9", slot.id)
+        assertEquals("http://x/live/u/p/9.ts", slot.url)
         assertEquals(2, viewModel.slots.value.focusedIndex)
         viewModel.remove(2)
         assertNull(viewModel.slots.value.slots[2])
     }
 
     @Test
-    fun `picker loads the live list and streamUrl needs credentials`() = runTest {
+    fun `assignMovie and assignEpisode build the right urls`() = runTest {
         val viewModel = vm()
-        assertEquals(listOf("1"), viewModel.pickerChannels.value.map { it.streamId })
-        assertEquals("http://x/live/u/p/9.ts", viewModel.streamUrl(channel("9")))
+        viewModel.assignMovie(0, IptvMovie("m1", "Alpha", null, null, "mp4"))
+        assertEquals("http://x/movie/u/p/m1.mp4", viewModel.slots.value.slots[0]!!.url)
 
-        val loggedOut = vm(FakeStore(initial = null))
-        assertNull(loggedOut.streamUrl(channel("9")))
+        viewModel.assignEpisode(
+            1,
+            IptvSeries("s1", "Docs", null, null, null),
+            IptvEpisode("e1", 1, "E1", "1", "m3u8"),
+        )
+        val slot = viewModel.slots.value.slots[1]!!
+        assertEquals("http://x/series/u/p/e1.m3u8", slot.url)
+        assertEquals("Docs E1", slot.name)
+    }
+
+    @Test
+    fun `pickers load all three catalogs and respect the parental rule`() = runTest {
+        val parental = InMemoryIptvParentalStore()
+        val viewModel = vm(parental = parental)
+        assertEquals(listOf("1"), viewModel.pickerChannels.value.map { it.streamId })
+        assertEquals(listOf("m1", "m2"), viewModel.pickerMovies.value.map { it.streamId })
+        assertEquals(listOf("s1"), viewModel.pickerSeries.value.map { it.seriesId })
+
+        parental.setPin("1234")
+        assertEquals(listOf("m1"), viewModel.pickerMovies.value.map { it.streamId })
+    }
+
+    @Test
+    fun `openSeriesInPicker loads episodes sorted by season then episode`() = runTest {
+        val viewModel = vm()
+        viewModel.openSeriesInPicker(IptvSeries("s1", "Docs", null, null, null))
+        val (series, episodes) = viewModel.pickerEpisodes.value!!
+        assertEquals("s1", series.seriesId)
+        assertEquals(listOf("e1", "e2"), episodes.map { it.id })
+        viewModel.closeSeriesInPicker()
+        assertNull(viewModel.pickerEpisodes.value)
     }
 }
