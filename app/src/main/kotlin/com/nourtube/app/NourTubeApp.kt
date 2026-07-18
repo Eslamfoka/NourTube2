@@ -716,9 +716,14 @@ private fun NourTubeScaffold(
 
                 // Back from the IPTV player auto-continues in a floating window (Round 11) when the
                 // overlay permission is granted; otherwise it just leaves the player.
+                //
+                // Round 12 exception: LIVE channels pop back to the Nova list+preview screen, whose
+                // mini preview immediately resumes this same channel — starting a floating window
+                // too would decode it twice with doubled audio. Home/app-switch (ON_STOP) still
+                // floats live content via onBackgroundedWhilePlaying below.
                 fun backToFloatingOrPop() {
                     val url = iptvStreamUrl
-                    if (url != null) {
+                    if (url != null && iptvPlayerVm.kind != "live") {
                         com.nourtube.app.iptv.startIptvPipIfPossible(
                             context,
                             com.nourtube.app.iptv.IptvPipContent(url, iptvPlayerVm.title, iptvPipRoute),
