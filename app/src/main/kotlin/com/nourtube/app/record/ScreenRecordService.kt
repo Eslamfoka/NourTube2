@@ -133,6 +133,15 @@ class ScreenRecordService : Service() {
     private var expectedTrackCount = 1
     private var addedTrackCount = 0
 
+    /**
+     * First-seen presentation timestamp per muxer track (Round 8 on-device fix). The surface-fed
+     * video encoder stamps frames with the device's UPTIME clock (nanoTime-based) while the audio
+     * track counts samples from zero — muxing them raw produced files whose duration equalled the
+     * phone's uptime (the user's gallery showed "240:36:12") and whose video "started" hours after
+     * the audio. Subtracting each track's own first timestamp re-bases both tracks to start at 0.
+     */
+    private val basePtsUsByTrack = HashMap<Int, Long>()
+
     @Volatile
     private var stopRequested = false
 
@@ -235,6 +244,7 @@ class ScreenRecordService : Service() {
         addedTrackCount = 0
         videoTrackIndex = -1
         audioTrackIndex = -1
+        basePtsUsByTrack.clear()
 
         val resolver = contentResolver
         val contentValues = ContentValues().apply {
@@ -458,6 +468,9 @@ class ScreenRecordService : Service() {
         if (bufferInfo.size <= 0) return
         synchronized(muxerLock) {
             if (!muxerStarted || trackIndex < 0) return
+            // Re-base this track's clock to its first written sample (see basePtsUsByTrack's doc).
+            val base = basePtsUsByTrack.getOrPut(trackIndex) { bufferInfo.presentationTimeUs }
+            bufferInfo.presentationTimeUs = (bufferInfo.presentationTimeUs - base).coerceAtLeast(0)
             encoded.position(bufferInfo.offset)
             encoded.limit(bufferInfo.offset + bufferInfo.size)
             muxer?.writeSampleData(trackIndex, encoded, bufferInfo)
@@ -515,6 +528,7 @@ class ScreenRecordService : Service() {
             addedTrackCount = 0
             videoTrackIndex = -1
             audioTrackIndex = -1
+            basePtsUsByTrack.clear()
         }
 
         runCatching { outputParcelFileDescriptor?.close() }

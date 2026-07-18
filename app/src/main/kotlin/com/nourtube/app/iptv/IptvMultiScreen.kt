@@ -300,7 +300,9 @@ private fun CellPlayer(
     isFocused: Boolean,
 ) {
     val context = LocalContext.current
-    val libVLC = remember { LibVLC(context, arrayListOf("--network-caching=1500")) }
+    val libVLC = remember {
+        LibVLC(context, arrayListOf("--network-caching=1500", "--drop-late-frames", "--skip-frames"))
+    }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }
     var status by remember { mutableStateOf(CellStatus.Buffering) }

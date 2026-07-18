@@ -137,7 +137,11 @@ fun IptvPlayerScreen(
     val context = LocalContext.current
 
     val libVLC = remember {
-        LibVLC(context, arrayListOf("--network-caching=1500", "--no-drop-late-frames", "--no-skip-frames"))
+        // Round 8 on-device fix: the old "--no-drop-late-frames --no-skip-frames" flags forced
+        // EVERY frame to render. On a phone that can't decode fast enough the video falls further
+        // and further behind while audio stays realtime — exactly the user-reported "sound is
+        // ahead of the picture, motion is slow" desync. Let VLC drop late frames (its default).
+        LibVLC(context, arrayListOf("--network-caching=1500", "--drop-late-frames", "--skip-frames"))
     }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }

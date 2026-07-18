@@ -49,21 +49,34 @@ class IptvCatalogRepository @Inject constructor(
     private val movieMutex = Mutex()
     private val seriesMutex = Mutex()
 
+    // Every list is deduped by its id (Round 8 crash fix): real portals DO return duplicate
+    // category ids and duplicate stream ids in their full listings, and Compose's lazy lists
+    // hard-crash the app on a duplicate item key — the user-reported "tap a row and the app
+    // closes". Dedup at the single choke point every screen reads from.
     suspend fun liveCatalog(force: Boolean = false): LiveCatalog = liveMutex.withLock {
         loadSection(IptvSection.Live, force, cached = { liveCache }, store = { liveCache = it }) { source ->
-            LiveCatalog(source.liveCategories(), source.liveStreams(null))
+            LiveCatalog(
+                source.liveCategories().distinctBy { it.id },
+                source.liveStreams(null).distinctBy { it.streamId },
+            )
         }
     }
 
     suspend fun movieCatalog(force: Boolean = false): MovieCatalog = movieMutex.withLock {
         loadSection(IptvSection.Movies, force, cached = { movieCache }, store = { movieCache = it }) { source ->
-            MovieCatalog(source.vodCategories(), source.vodStreams(null))
+            MovieCatalog(
+                source.vodCategories().distinctBy { it.id },
+                source.vodStreams(null).distinctBy { it.streamId },
+            )
         }
     }
 
     suspend fun seriesCatalog(force: Boolean = false): SeriesCatalog = seriesMutex.withLock {
         loadSection(IptvSection.Series, force, cached = { seriesCache }, store = { seriesCache = it }) { source ->
-            SeriesCatalog(source.seriesCategories(), source.seriesList(null))
+            SeriesCatalog(
+                source.seriesCategories().distinctBy { it.id },
+                source.seriesList(null).distinctBy { it.seriesId },
+            )
         }
     }
 

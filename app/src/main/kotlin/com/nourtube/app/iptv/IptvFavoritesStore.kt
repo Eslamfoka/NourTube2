@@ -48,7 +48,9 @@ class DataStoreIptvFavoritesStore @Inject constructor(
     private val store = context.iptvFavoritesDataStore
 
     override val favorites: Flow<List<IptvChannel>> = store.data.map { prefs ->
-        prefs[KEY_FAVORITES]?.let { parseXtreamLiveStreams(it) } ?: emptyList()
+        // distinctBy: defensive against older persisted data — a duplicate streamId would crash
+        // the browse grid's keyed lazy items (Round 8 crash fix).
+        (prefs[KEY_FAVORITES]?.let { parseXtreamLiveStreams(it) } ?: emptyList()).distinctBy { it.streamId }
     }
 
     override suspend fun toggle(channel: IptvChannel) {
