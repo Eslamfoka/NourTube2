@@ -135,16 +135,19 @@ class IptvPlaybackService : Service() {
         player.play()
     }
 
-    @SuppressLint("ClickableViewAccessibility") // drag handle; popup also has an explicit close button
+    @SuppressLint("ClickableViewAccessibility") // drag/resize handles; overlay also has explicit buttons
     private fun addOverlayWindow(player: MediaPlayer) {
         val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val density = resources.displayMetrics.density
-        val widthPx = (320 * density).roundToInt()
-        val heightPx = (180 * density).roundToInt()
+        val screenWidthPx = resources.displayMetrics.widthPixels
+        val screenHeightPx = resources.displayMetrics.heightPixels
+
+        val minWidthPx = (140 * density).roundToInt()
+        val maxWidthPx = (screenWidthPx * 0.98f).roundToInt()
 
         val params = WindowManager.LayoutParams(
-            widthPx,
-            heightPx,
+            (320 * density).roundToInt(),
+            (180 * density).roundToInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
@@ -162,12 +165,21 @@ class IptvPlaybackService : Service() {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
 
-        val buttonSize = (36 * density).roundToInt()
+        val buttonSize = (40 * density).roundToInt()
+
+        // Round 10 fullscreen: the overlay itself grows to fill the screen (edge-to-edge) WITHOUT
+        // leaving to the in-app player; toggling again restores the previous floating size/position.
+        var isFullscreen = false
+        var savedWidth = params.width
+        var savedHeight = params.height
+        var savedX = params.x
+        var savedY = params.y
+        lateinit var fullscreenButton: ImageButton
 
         // Close (top-end): stop and dismiss.
         val closeButton = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            setBackgroundColor(Color.TRANSPARENT)
+            setBackgroundColor(Color.parseColor("#66000000"))
             setColorFilter(Color.WHITE)
             setOnClickListener {
                 teardown()
@@ -176,11 +188,46 @@ class IptvPlaybackService : Service() {
         }
         container.addView(closeButton, FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.TOP or Gravity.END))
 
-        // Expand (top-start, Round 9): close the popup and reopen the full in-app player for this
-        // content. Reuses the same reopen route + deep-link as the notification tap.
-        val expandButton = ImageButton(this).apply {
+        // Fullscreen toggle (top-end, left of Close): grow the floating window to the whole screen
+        // and back, staying an overlay.
+        fullscreenButton = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_view)
-            setBackgroundColor(Color.TRANSPARENT)
+            setBackgroundColor(Color.parseColor("#66000000"))
+            setColorFilter(Color.WHITE)
+            setOnClickListener {
+                if (isFullscreen) {
+                    params.width = savedWidth
+                    params.height = savedHeight
+                    params.x = savedX
+                    params.y = savedY
+                    isFullscreen = false
+                    setImageResource(android.R.drawable.ic_menu_view)
+                } else {
+                    savedWidth = params.width
+                    savedHeight = params.height
+                    savedX = params.x
+                    savedY = params.y
+                    params.width = screenWidthPx
+                    params.height = screenHeightPx
+                    params.x = 0
+                    params.y = 0
+                    isFullscreen = true
+                    setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+                }
+                runCatching { windowManager.updateViewLayout(container, params) }
+            }
+        }
+        container.addView(
+            fullscreenButton,
+            FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.TOP or Gravity.END).apply {
+                marginEnd = buttonSize + (4 * density).roundToInt()
+            },
+        )
+
+        // Open-in-app (top-start): close the popup and reopen the full in-app player for this content.
+        val openInAppButton = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_revert)
+            setBackgroundColor(Color.parseColor("#66000000"))
             setColorFilter(Color.WHITE)
             setOnClickListener {
                 val route = currentReopenRoute
@@ -199,15 +246,14 @@ class IptvPlaybackService : Service() {
                 stopSelf()
             }
         }
-        container.addView(expandButton, FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.TOP or Gravity.START))
+        container.addView(openInAppButton, FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.TOP or Gravity.START))
 
-        // Resize handle (bottom-end, Round 9): drag to grow/shrink the window like other apps'
-        // floating players. Clamped to a sensible min/max so it can't vanish or fill the screen.
-        val minWidthPx = (160 * density).roundToInt()
-        val maxWidthPx = (resources.displayMetrics.widthPixels * 0.95f).roundToInt()
+        // Resize handle (bottom-end, Round 10): a BIG, visible grip — drag to shrink/grow the window
+        // in place, 16:9-locked. Bigger than before (56dp, semi-transparent chip) so it's easy to grab.
+        val handleSize = (56 * density).roundToInt()
         val resizeHandle = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_crop)
-            setBackgroundColor(Color.TRANSPARENT)
+            setBackgroundColor(Color.parseColor("#66000000"))
             setColorFilter(Color.WHITE)
         }
         var resizeDownX = 0f
@@ -223,15 +269,20 @@ class IptvPlaybackService : Service() {
                     val newWidth = (resizeStartWidth + (event.rawX - resizeDownX)).roundToInt()
                         .coerceIn(minWidthPx, maxWidthPx)
                     params.width = newWidth
-                    // Keep the 16:9 aspect so the video isn't distorted as it resizes.
+                    // Keep 16:9 so the video isn't distorted as it resizes.
                     params.height = (newWidth * 9f / 16f).roundToInt()
+                    // Resizing takes it out of fullscreen conceptually.
+                    if (isFullscreen) {
+                        isFullscreen = false
+                        fullscreenButton.setImageResource(android.R.drawable.ic_menu_view)
+                    }
                     runCatching { windowManager.updateViewLayout(container, params) }
                     true
                 }
                 else -> false
             }
         }
-        container.addView(resizeHandle, FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.BOTTOM or Gravity.END))
+        container.addView(resizeHandle, FrameLayout.LayoutParams(handleSize, handleSize, Gravity.BOTTOM or Gravity.END))
 
         // Whole-window drag: track the finger delta and move the overlay with it.
         var downX = 0f
@@ -248,9 +299,11 @@ class IptvPlaybackService : Service() {
                     false // let taps reach the buttons
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = startX + (event.rawX - downX).roundToInt()
-                    params.y = startY + (event.rawY - downY).roundToInt()
-                    runCatching { windowManager.updateViewLayout(container, params) }
+                    if (!isFullscreen) {
+                        params.x = startX + (event.rawX - downX).roundToInt()
+                        params.y = startY + (event.rawY - downY).roundToInt()
+                        runCatching { windowManager.updateViewLayout(container, params) }
+                    }
                     true
                 }
                 else -> false
