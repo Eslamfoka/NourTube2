@@ -186,6 +186,10 @@ class IptvPlaybackService : Service() {
                 stopSelf()
             }
         }
+        // Round 11: controls are HIDDEN by default (so the video shows clean, like Nova) and toggled
+        // by tapping the window. Collect them so they can be shown/hidden together.
+        val controls = mutableListOf<View>()
+        controls += closeButton
         container.addView(closeButton, FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.TOP or Gravity.END))
 
         // Fullscreen toggle (top-end, left of Close): grow the floating window to the whole screen
@@ -217,6 +221,7 @@ class IptvPlaybackService : Service() {
                 runCatching { windowManager.updateViewLayout(container, params) }
             }
         }
+        controls += fullscreenButton
         container.addView(
             fullscreenButton,
             FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.TOP or Gravity.END).apply {
@@ -246,6 +251,7 @@ class IptvPlaybackService : Service() {
                 stopSelf()
             }
         }
+        controls += openInAppButton
         container.addView(openInAppButton, FrameLayout.LayoutParams(buttonSize, buttonSize, Gravity.TOP or Gravity.START))
 
         // Resize handle (bottom-end, Round 10): a BIG, visible grip — drag to shrink/grow the window
@@ -282,13 +288,24 @@ class IptvPlaybackService : Service() {
                 else -> false
             }
         }
+        controls += resizeHandle
         container.addView(resizeHandle, FrameLayout.LayoutParams(handleSize, handleSize, Gravity.BOTTOM or Gravity.END))
 
-        // Whole-window drag: track the finger delta and move the overlay with it.
+        // Controls hidden by default — clean video like Nova; a tap reveals them.
+        fun setControlsVisible(visible: Boolean) {
+            controls.forEach { it.visibility = if (visible) View.VISIBLE else View.GONE }
+        }
+        setControlsVisible(false)
+
+        // Container touch: distinguish a TAP (toggle controls) from a DRAG (move the window). A
+        // small movement threshold (touch slop) separates the two so a tap never nudges the window.
+        val touchSlop = (8 * density)
         var downX = 0f
         var downY = 0f
         var startX = 0
         var startY = 0
+        var moved = false
+        var controlsShown = false
         container.setOnTouchListener { _: View, event: MotionEvent ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -296,15 +313,26 @@ class IptvPlaybackService : Service() {
                     downY = event.rawY
                     startX = params.x
                     startY = params.y
-                    false // let taps reach the buttons
+                    moved = false
+                    false // let taps reach the buttons when they're visible
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!isFullscreen) {
-                        params.x = startX + (event.rawX - downX).roundToInt()
-                        params.y = startY + (event.rawY - downY).roundToInt()
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (!moved && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) moved = true
+                    if (moved && !isFullscreen) {
+                        params.x = startX + dx.roundToInt()
+                        params.y = startY + dy.roundToInt()
                         runCatching { windowManager.updateViewLayout(container, params) }
                     }
-                    true
+                    moved
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        controlsShown = !controlsShown
+                        setControlsVisible(controlsShown)
+                    }
+                    false
                 }
                 else -> false
             }
