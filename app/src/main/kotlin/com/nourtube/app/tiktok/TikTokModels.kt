@@ -18,9 +18,11 @@ data class TikTokVideo(
     val author: String,
     val playUrl: String,
     val coverUrl: String?,
+    /** The original page URL for non-TikTok videos (Round 13 universal resolver); null = TikTok. */
+    val sourceUrl: String? = null,
 ) {
     /** The canonical web URL for this video (for share + re-open). */
-    val webUrl: String get() = "https://www.tiktok.com/@$author/video/$id"
+    val webUrl: String get() = sourceUrl ?: "https://www.tiktok.com/@$author/video/$id"
 }
 
 private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -155,6 +157,71 @@ private fun String.absoluteTikwmUrlOrNull(): String? = when {
     startsWith("http") -> this
     startsWith("/") -> "https://www.tikwm.com$this"
     else -> null
+}
+
+/**
+ * Parses tikwm's LIST responses (Round 13 — real keyword search/user/hashtag/trending):
+ * /api/feed/search, /api/user/posts, /api/challenge/posts and /api/feed/list all share the shape
+ * `{"code":0,"data":{"videos":[...]}}`, each item mirroring the single-video resolver fields.
+ */
+fun parseResolverSearchResponse(json: String): List<TikTokVideo> {
+    val root = runCatching { lenientJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return emptyList()
+    if ((root["code"] as? JsonPrimitive)?.contentOrNull != "0") return emptyList()
+    val data = root["data"] as? JsonObject ?: return emptyList()
+    val videos = data["videos"] as? JsonArray ?: return emptyList()
+    return videos.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val playUrl = listOf("hdplay", "play", "wmplay")
+            .firstNotNullOfOrNull { key -> obj[key].str().absoluteTikwmUrlOrNull() }
+            ?: return@mapNotNull null
+        val id = obj["video_id"].str().ifBlank { obj["id"].str() }
+        if (id.isBlank()) return@mapNotNull null
+        val author = (obj["author"] as? JsonObject)
+            ?.let { it["unique_id"].str().ifBlank { it["nickname"].str() } }
+            .orEmpty()
+        TikTokVideo(
+            id = id,
+            description = obj["title"].str(),
+            author = author,
+            playUrl = playUrl,
+            coverUrl = (obj["cover"] ?: obj["origin_cover"]).str().absoluteTikwmUrlOrNull(),
+        )
+    }
+}
+
+/**
+ * Round 13 UNIVERSAL resolver: pulls a direct video out of ANY page's Open Graph / Twitter meta
+ * tags (og:video / og:video:url / og:video:secure_url / twitter:player:stream). Works for many
+ * public Facebook and other sites' videos. Sites that hide video behind login (Instagram usually)
+ * simply carry no such tag → null, and the caller reports that honestly.
+ */
+fun parseOgVideo(html: String, pageUrl: String): TikTokVideo? {
+    val videoUrl = listOf("og:video:secure_url", "og:video:url", "og:video", "twitter:player:stream")
+        .firstNotNullOfOrNull { key -> metaContent(html, key)?.takeIf { it.startsWith("http") } }
+        ?: return null
+    return TikTokVideo(
+        id = "og-" + pageUrl.hashCode().toUInt().toString(16),
+        description = metaContent(html, "og:title") ?: pageUrl,
+        author = metaContent(html, "og:site_name").orEmpty(),
+        playUrl = videoUrl,
+        coverUrl = metaContent(html, "og:image"),
+        sourceUrl = pageUrl,
+    )
+}
+
+/** `<meta property|name="key" content="...">` in either attribute order; HTML-entity-decoded. */
+private fun metaContent(html: String, key: String): String? {
+    val tag = Regex(
+        """<meta[^>]+(?:property|name)\s*=\s*["']${Regex.escape(key)}["'][^>]*>""",
+        RegexOption.IGNORE_CASE,
+    ).find(html)?.value
+        // content= may precede property= in the tag.
+        ?: return null
+    val content = Regex("""content\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+        .find(tag)?.groupValues?.get(1) ?: return null
+    return content
+        .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+        .trim().takeIf { it.isNotBlank() }
 }
 
 private fun JsonElement?.str(): String = when (this) {

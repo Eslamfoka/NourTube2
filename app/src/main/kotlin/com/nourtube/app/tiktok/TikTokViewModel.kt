@@ -51,9 +51,9 @@ class TikTokViewModel @Inject constructor(
         // open — instead prompt the reliable path: paste a link. The "For you" tab still tries
         // trending best-effort if the user taps it.
         _uiState.value = TikTokUiState.Empty(
-            "Paste a TikTok video link in the search box above to play it and download it without a " +
-                "watermark.\n\nTikTok blocks anonymous browsing, so the endless feed isn't available — " +
-                "but any video link works, and you can favorite what you save.",
+            "Search TikTok by keyword, @user or #hashtag — or paste a video link from TikTok, " +
+                "Facebook, X or any public site to play + download it.\n\nTikTok downloads come " +
+                "without the watermark. Tap For You for a trending feed.",
         )
     }
 
@@ -67,18 +67,25 @@ class TikTokViewModel @Inject constructor(
     fun loadSearch(query: String) = load(TikTokFeedKind.Search) { source.search(query) }
 
     /**
-     * Resolves a pasted/shared TikTok LINK to a single playable no-watermark video (Round 11) — the
-     * reliable path, since TikTok blocks anonymous feed scraping. Shows it as a one-item feed.
+     * Resolves a pasted/shared video LINK to a single playable video (Round 11, universal in Round
+     * 13): TikTok links go through the no-watermark resolver; ANY other link (Facebook, X, public
+     * sites) through the page's own Open Graph video tags. Shows it as a one-item feed.
      */
     fun resolveLink(url: String) {
         _feedKind.value = TikTokFeedKind.Search
         _uiState.value = TikTokUiState.Loading
         viewModelScope.launch {
-            val video = runCatching { source.resolveUrl(url) }.getOrNull()
+            val video = runCatching {
+                if (url.contains("tiktok.com")) source.resolveUrl(url) else source.resolveGenericUrl(url)
+            }.getOrNull()
             _uiState.value = if (video != null) {
                 TikTokUiState.Content(listOf(video))
             } else {
-                TikTokUiState.Empty("Couldn't resolve that link. Paste a full TikTok video URL (tiktok.com/@user/video/…).")
+                TikTokUiState.Empty(
+                    "Couldn't get a video from that link.\n\nTikTok links: make sure it's a full " +
+                        "video URL. Other sites: only PUBLIC videos work — pages that need a login " +
+                        "(most Instagram, private Facebook) don't expose their video anonymously.",
+                )
             }
         }
     }

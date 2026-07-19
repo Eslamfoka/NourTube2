@@ -21,23 +21,56 @@ import javax.inject.Singleton
 @Singleton
 class TikTokSource @Inject constructor() {
 
-    /** A specific creator's recent videos: `tiktok.com/@handle`. */
-    suspend fun userVideos(handle: String): List<TikTokVideo> =
-        fetchAndParse("https://www.tiktok.com/@${handle.removePrefix("@").trim()}")
+    /**
+     * A specific creator's recent videos. Round 13: served by the tikwm resolver's list API (the
+     * only thing that actually worked on-device — TikTok's own pages are WAF-walled), with the old
+     * page scrape kept as a last-ditch fallback.
+     */
+    suspend fun userVideos(handle: String): List<TikTokVideo> {
+        val clean = handle.removePrefix("@").trim()
+        return tikwmList("https://www.tikwm.com/api/user/posts?unique_id=$clean&count=30")
+            .ifEmpty { fetchAndParse("https://www.tiktok.com/@$clean") }
+    }
 
-    /** Videos under a hashtag: `tiktok.com/tag/name`. */
-    suspend fun hashtagVideos(tag: String): List<TikTokVideo> =
-        fetchAndParse("https://www.tiktok.com/tag/${tag.removePrefix("#").trim()}")
-
-    /** Search results (best-effort; TikTok gates search heavily). */
-    suspend fun search(query: String): List<TikTokVideo> =
-        fetchAndParse("https://www.tiktok.com/search?q=${URLEncoder.encode(query.trim(), "UTF-8")}")
+    /** Videos under a hashtag, via tikwm's challenge API (page-scrape fallback). */
+    suspend fun hashtagVideos(tag: String): List<TikTokVideo> {
+        val clean = tag.removePrefix("#").trim()
+        return tikwmList(
+            "https://www.tikwm.com/api/challenge/posts?challenge_name=${URLEncoder.encode(clean, "UTF-8")}&count=30",
+        ).ifEmpty { fetchAndParse("https://www.tiktok.com/tag/$clean") }
+    }
 
     /**
-     * Best-effort "trending": the Explore page. NOT a personalized For-You feed (impossible without
-     * login) — the caller re-ranks by local activity and labels it honestly.
+     * Keyword search, via tikwm's search API (Round 13 — this makes search REALLY work; the
+     * previous TikTok-page scrape always hit the WAF and returned nothing).
      */
-    suspend fun trending(): List<TikTokVideo> = fetchAndParse("https://www.tiktok.com/explore")
+    suspend fun search(query: String): List<TikTokVideo> =
+        tikwmList(
+            "https://www.tikwm.com/api/feed/search?keywords=${URLEncoder.encode(query.trim(), "UTF-8")}&count=30",
+        )
+
+    /**
+     * Trending via tikwm's feed API (Explore-page scrape fallback). Still NOT a personalized
+     * For-You feed — that needs a logged-in account.
+     */
+    suspend fun trending(): List<TikTokVideo> =
+        tikwmList("https://www.tikwm.com/api/feed/list?count=30")
+            .ifEmpty { fetchAndParse("https://www.tiktok.com/explore") }
+
+    private suspend fun tikwmList(api: String): List<TikTokVideo> = withContext(Dispatchers.IO) {
+        get(api)?.let { parseResolverSearchResponse(it) } ?: emptyList()
+    }
+
+    /**
+     * Round 13 UNIVERSAL resolver: any non-TikTok video page (Facebook, X, public sites…) via
+     * its Open Graph tags. Instagram and other login-walled pages carry no og:video for anonymous
+     * visitors — degrades to null and the UI says so honestly.
+     */
+    suspend fun resolveGenericUrl(url: String): TikTokVideo? = withContext(Dispatchers.IO) {
+        val clean = Regex("""https?://\S+""").find(url)?.value ?: return@withContext null
+        val html = get(clean) ?: return@withContext null
+        parseOgVideo(html, clean)
+    }
 
     /**
      * Resolves a single pasted/shared TikTok video URL to its no-watermark playable video (Round

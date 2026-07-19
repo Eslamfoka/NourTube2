@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -120,16 +123,42 @@ fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
                 }
             }
             if (showSearch) {
+                // Round 13: searches run on the keyboard's Search action, not on every keystroke
+                // (the old 600ms debounce fired a network call per typed character). Pasted LINKS
+                // still auto-resolve below — pasting is a single event, not typing.
+                fun runQuery() {
+                    val q = query.trim()
+                    if (q.length < 2) return
+                    when {
+                        q.contains("http") || q.contains("tiktok.com") -> viewModel.resolveLink(q)
+                        q.startsWith("@") -> viewModel.loadUser(q)
+                        q.startsWith("#") -> viewModel.loadHashtag(q)
+                        else -> viewModel.loadSearch(q)
+                    }
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Paste a TikTok link, or @user / #hashtag", color = Color.White.copy(alpha = 0.6f)) },
+                    placeholder = {
+                        Text(
+                            "Search TikTok, or paste any video link",
+                            color = Color.White.copy(alpha = 0.6f),
+                        )
+                    },
                     singleLine = true,
+                    shape = RoundedCornerShape(24.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { runQuery() }),
+                    trailingIcon = {
+                        IconButton(onClick = { runQuery() }) {
+                            Icon(Icons.Filled.Search, "Go", tint = Color.White)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "Paste a video link to play + download it. @user / #hashtag / search are best-effort " +
-                        "(TikTok often blocks them).",
+                    "Keyword / @user / #hashtag search TikTok. Links from TikTok, Facebook, X or " +
+                        "any public site play + download here.",
                     color = Color.White.copy(alpha = 0.6f),
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 4.dp),
@@ -138,18 +167,13 @@ fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
         }
     }
 
-    // Search-on-type (debounced): a pasted TikTok link resolves to a single video (the reliable
-    // path); @user / #hashtag / free-text are best-effort scrapes.
-    LaunchedEffect(query, showSearch) {
-        if (!showSearch) return@LaunchedEffect
+    // Pasted links auto-resolve (a paste lands as one big onValueChange, so this fires once);
+    // typed text waits for the explicit Search action above.
+    LaunchedEffect(query) {
         val q = query.trim()
-        if (q.length < 2) return@LaunchedEffect
-        delay(600)
-        when {
-            q.contains("tiktok.com") -> viewModel.resolveLink(q)
-            q.startsWith("@") -> viewModel.loadUser(q)
-            q.startsWith("#") -> viewModel.loadHashtag(q)
-            else -> viewModel.loadSearch(q)
+        if (q.startsWith("http") || q.contains("tiktok.com/")) {
+            delay(400)
+            viewModel.resolveLink(q)
         }
     }
 }

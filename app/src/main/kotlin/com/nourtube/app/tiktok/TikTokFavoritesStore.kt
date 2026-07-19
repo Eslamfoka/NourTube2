@@ -39,6 +39,7 @@ fun encodeTikTokVideos(videos: List<TikTokVideo>): String = buildJsonArray {
                 put("author", v.author)
                 put("playUrl", v.playUrl)
                 v.coverUrl?.let { put("cover", it) }
+                v.sourceUrl?.let { put("srcUrl", it) }
             },
         )
     }
@@ -55,6 +56,7 @@ fun parseTikTokVideos(raw: String): List<TikTokVideo> {
             author = obj["author"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             playUrl = obj["playUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             coverUrl = obj["cover"]?.jsonPrimitive?.contentOrNull,
+            sourceUrl = obj["srcUrl"]?.jsonPrimitive?.contentOrNull,
         )
     }
 }

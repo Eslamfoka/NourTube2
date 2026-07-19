@@ -124,6 +124,48 @@ class TikTokModelsTest {
     }
 
     @Test
+    fun `resolver search list parses videos with mixed url forms`() {
+        val json = """{"code":0,"data":{"videos":[
+            {"video_id":"1","title":"first","play":"/video/media/play/a.mp4","author":{"unique_id":"u1"}},
+            {"id":"2","title":"second","hdplay":"https://v/hd.mp4","cover":"https://p/c.jpg","author":{"nickname":"Nick"}},
+            {"id":"3","title":"no play url at all"}
+        ]}}"""
+        val videos = parseResolverSearchResponse(json)
+        assertEquals(2, videos.size)
+        assertEquals("https://www.tikwm.com/video/media/play/a.mp4", videos[0].playUrl)
+        assertEquals("u1", videos[0].author)
+        assertEquals("https://v/hd.mp4", videos[1].playUrl)
+        assertEquals("Nick", videos[1].author)
+    }
+
+    @Test
+    fun `resolver search list empty on error or garbage`() {
+        assertTrue(parseResolverSearchResponse("""{"code":-1,"msg":"rate limit"}""").isEmpty())
+        assertTrue(parseResolverSearchResponse("nope").isEmpty())
+        assertTrue(parseResolverSearchResponse("""{"code":0,"data":{}}""").isEmpty())
+    }
+
+    @Test
+    fun `og resolver pulls video from meta tags either attribute order`() {
+        val html = """<html><head>
+            <meta property="og:title" content="A public clip"/>
+            <meta content="https://cdn.site/v.mp4?a=1&amp;b=2" property="og:video:secure_url"/>
+            <meta property="og:image" content="https://cdn.site/c.jpg"/>
+            <meta property="og:site_name" content="Facebook"/>
+        </head></html>"""
+        val v = parseOgVideo(html, "https://www.facebook.com/watch/?v=123")!!
+        assertEquals("https://cdn.site/v.mp4?a=1&b=2", v.playUrl) // entity-decoded
+        assertEquals("A public clip", v.description)
+        assertEquals("Facebook", v.author)
+        assertEquals("https://www.facebook.com/watch/?v=123", v.webUrl) // shares the page, not a fake tiktok url
+    }
+
+    @Test
+    fun `og resolver null when page has no video tag (login-walled)`() {
+        assertNull(parseOgVideo("<html><meta property=\"og:title\" content=\"Login\"></html>", "https://x/1"))
+    }
+
+    @Test
     fun `resolver returns null on error code or garbage`() {
         assertNull(parseResolverResponse("""{"code":-1,"msg":"fail"}"""))
         assertNull(parseResolverResponse("""{"code":0,"data":{"id":"1"}}""")) // no play url
