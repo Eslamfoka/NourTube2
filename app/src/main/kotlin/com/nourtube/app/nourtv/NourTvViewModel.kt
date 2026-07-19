@@ -3,12 +3,15 @@ package com.nourtube.app.nourtv
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.iptv.IptvChannel
+import com.nourtube.app.iptv.IptvCredentialStore
+import com.nourtube.app.iptv.xtreamM3uUrl
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -38,10 +41,17 @@ class NourTvViewModel @Inject constructor(
     private val store: NourTvStore,
     private val customStore: NourTvCustomStore,
     private val eventsRepository: NourTvEventsRepository,
+    private val credentialStore: IptvCredentialStore,
 ) : ViewModel() {
 
     private val _tab = MutableStateFlow(NourTvTab.LiveTv)
     val tab: StateFlow<NourTvTab> = _tab.asStateFlow()
+
+    /** A one-shot toast message (import result), consumed by the screen. */
+    private val _toast = MutableStateFlow<String?>(null)
+    val toast: StateFlow<String?> = _toast.asStateFlow()
+
+    fun consumeToast() { _toast.value = null }
 
     /** The user's own added playlists, reactive. */
     val customSections: StateFlow<List<NourTvSection>> = customStore.sections
@@ -158,6 +168,26 @@ class NourTvViewModel @Inject constructor(
 
     fun addCustomPlaylist(name: String, url: String) {
         viewModelScope.launch { customStore.add(name, url) }
+    }
+
+    /**
+     * Round 18 one-tap import: pulls the user's OWN IPTV subscription (their saved Xtream login,
+     * e.g. nv2egy) into Nour TV as a playlist, so their real beIN/sports lineup shows up without
+     * typing a URL. No login stored → tells them to sign in on the Live TV tab first. This is the
+     * legitimate path to premium channels: the user's paid portal, not a pirate backend.
+     */
+    fun importFromSubscription() {
+        viewModelScope.launch {
+            val creds = credentialStore.credentials.first()
+            if (creds == null) {
+                _toast.value = "Sign in to your IPTV portal on the Live TV tab first, then import."
+                return@launch
+            }
+            val label = "My subscription — ${creds.username}"
+            customStore.add(label, xtreamM3uUrl(creds))
+            selectTab(NourTvTab.LiveTv)
+            _toast.value = "Imported your subscription. Open \"$label\" to watch your channels."
+        }
     }
 
     fun removeCustomPlaylist(sectionId: String) {

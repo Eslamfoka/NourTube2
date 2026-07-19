@@ -1,5 +1,6 @@
 package com.nourtube.app.nourtv
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -46,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,9 +90,19 @@ fun NourTvScreen(
     val vm: NourTvViewModel = hiltViewModel()
     val tab by vm.tab.collectAsStateWithLifecycle()
     val openSectionId by vm.openSectionId.collectAsStateWithLifecycle()
+    val toast by vm.toast.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     // Hoisted so both LIVE TV ("Add playlist" row) and LIVE EVENT ("add your sports playlist to
     // watch" banner) open the same dialog.
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+
+    // One-shot import result → Android toast.
+    LaunchedEffect(toast) {
+        toast?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            vm.consumeToast()
+        }
+    }
 
     IptvGradientBackground {
         Column(Modifier.fillMaxSize()) {
@@ -98,11 +112,16 @@ fun NourTvScreen(
             } else {
                 NourTvTopBar(tab = tab, onSelectTab = vm::selectTab)
                 when (tab) {
-                    NourTvTab.LiveTv -> LiveTvList(vm = vm, onAddPlaylist = { showAddDialog = true })
+                    NourTvTab.LiveTv -> LiveTvList(
+                        vm = vm,
+                        onAddPlaylist = { showAddDialog = true },
+                        onImportSubscription = vm::importFromSubscription,
+                    )
                     NourTvTab.LiveEvent -> LiveEventList(
                         vm = vm,
                         onOpenSports = vm::openSportsFromEvent,
                         onAddPlaylist = { showAddDialog = true },
+                        onImportSubscription = vm::importFromSubscription,
                     )
                 }
             }
@@ -186,7 +205,11 @@ private fun NourTvTabChip(
 
 /** The flat Yacine-style category list: Favorites/Recents, built-in playlists, the user's own, + Add. */
 @Composable
-private fun LiveTvList(vm: NourTvViewModel, onAddPlaylist: () -> Unit) {
+private fun LiveTvList(
+    vm: NourTvViewModel,
+    onAddPlaylist: () -> Unit,
+    onImportSubscription: () -> Unit,
+) {
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val recents by vm.recents.collectAsStateWithLifecycle()
     val customSections by vm.customSections.collectAsStateWithLifecycle()
@@ -198,12 +221,15 @@ private fun LiveTvList(vm: NourTvViewModel, onAddPlaylist: () -> Unit) {
     ) {
         item(key = "note") {
             Text(
-                "Free & open live TV — no account. Some free channels come and go; add your own " +
-                    "playlist for the most reliable list.",
+                "Free & open live TV — no account. For your paid channels (beIN, sports…), import " +
+                    "your own IPTV subscription below — no typing.",
                 color = IptvPalette.TextSecondary,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(bottom = 4.dp),
             )
+        }
+        item(key = "import") {
+            ImportSubscriptionRow(onClick = onImportSubscription)
         }
         item(key = NOUR_TV_FAVORITES_ID) {
             CategoryRow(
@@ -308,6 +334,41 @@ private fun CategoryRow(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = IptvPalette.TextSecondary,
+                )
+            }
+        }
+    }
+}
+
+/** One-tap: pull the user's own paid IPTV subscription in (nv2egy) — the legit path to beIN. */
+@Composable
+private fun ImportSubscriptionRow(onClick: () -> Unit) {
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(IptvPalette.AccentGold.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.CloudDownload, null, tint = IptvPalette.AccentGold, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Import my channels from my subscription",
+                    color = IptvPalette.TextPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Uses your saved IPTV login — one tap, no URL",
+                    color = IptvPalette.TextSecondary,
+                    style = MaterialTheme.typography.labelSmall,
                 )
             }
         }
@@ -554,6 +615,7 @@ private fun LiveEventList(
     vm: NourTvViewModel,
     onOpenSports: () -> Unit,
     onAddPlaylist: () -> Unit,
+    onImportSubscription: () -> Unit,
 ) {
     val eventsState by vm.eventsState.collectAsStateWithLifecycle()
     when (val state = eventsState) {
@@ -589,7 +651,7 @@ private fun LiveEventList(
             // Honest banner: matches are a schedule; watching needs a channel source the user
             // is entitled to (free lists don't carry beIN).
             item(key = "watch_note") {
-                WatchNoteBanner(onAddPlaylist = onAddPlaylist)
+                WatchNoteBanner(onAddPlaylist = onAddPlaylist, onImportSubscription = onImportSubscription)
             }
             items(state.events, key = { it.id }) { event ->
                 MatchCard(event, onClick = onOpenSports)
@@ -600,18 +662,21 @@ private fun LiveEventList(
 
 /** Explains — honestly — how to actually WATCH the listed matches. */
 @Composable
-private fun WatchNoteBanner(onAddPlaylist: () -> Unit) {
+private fun WatchNoteBanner(onAddPlaylist: () -> Unit, onImportSubscription: () -> Unit) {
     IptvFrostedCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Text(
-                "Today's matches. To watch, open a sports channel — tap a match for the Sports " +
-                    "list. beIN and premium sports aren't in free lists: add your own playlist " +
-                    "(e.g. from your IPTV subscription) to get them.",
+                "Today's matches. beIN and premium sports aren't in free lists — import your own " +
+                    "IPTV subscription (one tap, uses your saved login) to watch them, or tap a " +
+                    "match to browse the free Sports channels.",
                 color = IptvPalette.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(10.dp))
-            IptvPrimaryButton("Add your playlist", onClick = onAddPlaylist)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IptvPrimaryButton("Import my subscription", onClick = onImportSubscription)
+                IptvPrimaryButton("Add URL", onClick = onAddPlaylist)
+            }
         }
     }
 }

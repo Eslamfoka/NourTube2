@@ -462,6 +462,18 @@ fun xtreamApiUrl(
 }
 
 /**
+ * The Xtream portal's full-lineup M3U export (`get.php?type=m3u_plus`) for these credentials —
+ * the standard one-URL playlist every Xtream Codes portal serves. Round 18: this is how the Nour TV
+ * "Import my channels" button pulls the user's OWN paid subscription (nv2egy) into Nour TV without
+ * any typing, so their real beIN/sports lineup shows up through the source they're entitled to.
+ * `output=ts` matches [xtreamLiveStreamUrl]'s default container (libVLC-native, works on nv2egy).
+ */
+fun xtreamM3uUrl(credentials: IptvCredentials): String =
+    "${credentials.serverUrl}/get.php" +
+        "?username=${credentials.username.urlEncoded()}&password=${credentials.password.urlEncoded()}" +
+        "&type=m3u_plus&output=ts"
+
+/**
  * The playable URL for a live channel. Defaults to `.ts` (MPEG-TS), which libVLC plays natively;
  * some portals also serve HLS (`.m3u8`) via an explicit [extension] override.
  */

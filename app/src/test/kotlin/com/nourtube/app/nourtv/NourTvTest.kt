@@ -1,8 +1,10 @@
 package com.nourtube.app.nourtv
 
 import com.nourtube.app.iptv.IptvChannel
+import com.nourtube.app.iptv.IptvCredentials
 import com.nourtube.app.iptv.decodeDirectStreamId
 import com.nourtube.app.iptv.encodeDirectStreamId
+import com.nourtube.app.iptv.xtreamM3uUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -102,5 +104,17 @@ class NourTvTest {
     fun `sports events skip rows missing team names`() {
         val json = """{"events":[{"idEvent":"9","strHomeTeam":"","strAwayTeam":"X"}]}"""
         assertTrue(parseSportsDbEvents(json).isEmpty())
+    }
+
+    @Test
+    fun `subscription M3U url is the standard xtream get_php export`() {
+        val creds = IptvCredentials("http://nv2egy.com", "ui1535300", "pa ss/1")
+        val url = xtreamM3uUrl(creds)
+        assertTrue(url.startsWith("http://nv2egy.com/get.php?"))
+        assertTrue(url.contains("username=ui1535300"))
+        assertTrue(url.contains("type=m3u_plus"))
+        assertTrue(url.contains("output=ts"))
+        // Special characters in the password are URL-encoded (space -> %20, slash -> %2F).
+        assertTrue(url.contains("password=pa%20ss%2F1"))
     }
 }
