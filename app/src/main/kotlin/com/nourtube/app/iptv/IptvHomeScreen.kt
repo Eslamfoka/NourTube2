@@ -1,6 +1,7 @@
 package com.nourtube.app.iptv
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GridView
@@ -45,11 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -209,9 +213,12 @@ fun IptvHomeScreen(
                 }
             }
 
+            // Round 14 "Into the Theatre": the lobby's marquee sign above the greeting.
+            Spacer(Modifier.height(14.dp))
+            IptvMarqueeHeader("Now Showing")
             // Round 12 polish: a personal greeting hero — the dashboard says hello instead of
             // dropping straight into cards.
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = "${greetingForHour(nowMs)}${accountInfo?.username?.let { ", $it" } ?: ""}",
                 color = IptvPalette.TextPrimary,
@@ -373,12 +380,17 @@ private fun HomeSectionCard(
     modifier: Modifier = Modifier,
 ) {
     IptvFrostedCard(onClick = onClick, modifier = modifier) {
-        // Signature-color glow washing up from the card's foot.
+        // Round 14: the signature glow becomes a projector spot radiating from behind the
+        // medallion (upper-center) instead of a wash from the card's foot.
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(
-                    Brush.verticalGradient(listOf(Color.Transparent, tint.copy(alpha = 0.30f))),
+                    Brush.radialGradient(
+                        colors = listOf(tint.copy(alpha = 0.35f), Color.Transparent),
+                        center = Offset(x = 300f, y = 210f),
+                        radius = 380f,
+                    ),
                 ),
         )
         Column(
@@ -386,15 +398,23 @@ private fun HomeSectionCard(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.weight(1f))
-            // Icon medallion: tinted disc behind the glyph.
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(tint.copy(alpha = 0.28f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, null, tint = IptvPalette.TextPrimary, modifier = Modifier.size(32.dp))
+            // Icon medallion inside a soft glow ring — the lobby door's light.
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .background(tint.copy(alpha = 0.15f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(tint.copy(alpha = 0.28f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, null, tint = IptvPalette.TextPrimary, modifier = Modifier.size(32.dp))
+                }
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -402,6 +422,7 @@ private fun HomeSectionCard(
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
             )
             Spacer(Modifier.weight(1f))
             Row(
@@ -465,6 +486,12 @@ private fun HomeFeaturePill(
     modifier: Modifier = Modifier,
 ) {
     IptvFrostedCard(onClick = onClick, modifier = modifier) {
+        // Round 14: gold hairline ties the pills to the marquee language.
+        Box(
+            Modifier
+                .matchParentSize()
+                .border(1.dp, IptvPalette.AccentGold.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+        )
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

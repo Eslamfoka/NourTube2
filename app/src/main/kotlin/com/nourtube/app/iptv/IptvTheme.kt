@@ -1,13 +1,19 @@
 package com.nourtube.app.iptv
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,14 +24,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /**
@@ -38,10 +48,10 @@ object IptvPalette {
     val AccentDeep = Color(0xFFB00610)
     /** Warm gold sibling accent (Round 12 polish): ratings, watched-progress, feature highlights. */
     val AccentGold = Color(0xFFFFC107)
-    val BgTop = Color(0xFF0B0B0F)
-    /** Mid stop for the Round 12 richer background (deep plum between near-black and crimson). */
-    val BgMid = Color(0xFF1A0D1E)
-    val BgBottom = Color(0xFF3A0A12)
+    // Round 14 "Into the Theatre": true OLED near-blacks — the room goes dark, the content glows.
+    val BgTop = Color(0xFF050507)
+    val BgMid = Color(0xFF0B0B10)
+    val BgBottom = Color(0xFF000000)
     val SidebarBlack = Color(0xFF000000)
     val CardWhite = Color.White.copy(alpha = 0.10f)
     /** Hairline stroke that gives frosted surfaces their glass edge (Round 12 polish). */
@@ -51,9 +61,10 @@ object IptvPalette {
 }
 
 /**
- * Full-screen cinematic backdrop every IPTV screen sits on (Round 12 polish): a three-stop
- * diagonal near-black→plum→crimson gradient with a soft red glow bleeding in from the top corner
- * — depth instead of the old flat two-stop wash, still cheap (two static brushes, no blur).
+ * Full-screen theatre backdrop every IPTV screen sits on (Round 14 "Into the Theatre"): a true
+ * OLED near-black room, a red PROJECTOR BEAM radiating from top-center, and a bottom vignette
+ * that sinks the floor into darkness — the light lives around the content, like a cinema hall.
+ * Still cheap: three static brushes, no blur, no animation.
  */
 @Composable
 fun IptvGradientBackground(
@@ -64,17 +75,79 @@ fun IptvGradientBackground(
         modifier = modifier
             .fillMaxSize()
             .background(
-                Brush.linearGradient(listOf(IptvPalette.BgTop, IptvPalette.BgMid, IptvPalette.BgBottom)),
+                Brush.verticalGradient(listOf(IptvPalette.BgTop, IptvPalette.BgMid, IptvPalette.BgBottom)),
             )
             .background(
                 Brush.radialGradient(
-                    colors = listOf(IptvPalette.AccentRed.copy(alpha = 0.16f), Color.Transparent),
-                    center = Offset(x = 0.85f * 1080f, y = 0f),
-                    radius = 900f,
+                    colors = listOf(IptvPalette.AccentRed.copy(alpha = 0.20f), Color.Transparent),
+                    center = Offset(x = 540f, y = 0f),
+                    radius = 1200f,
+                ),
+            )
+            .background(
+                Brush.verticalGradient(
+                    0.70f to Color.Transparent,
+                    1.0f to Color.Black.copy(alpha = 0.55f),
                 ),
             ),
         content = content,
     )
+}
+
+/**
+ * Tactile press feedback (Round 14): the element sinks slightly while pressed, like a physical
+ * cinema button. One float animation, only while interacting — costs nothing at rest.
+ */
+@Composable
+fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(durationMillis = 150),
+        label = "pressScale",
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/**
+ * Cinema marquee section header (Round 14): centered uppercase gold lettering between thin gold
+ * light-rules — the "NOW SHOWING" sign language used for section titles across the IPTV screens.
+ */
+@Composable
+fun IptvMarqueeHeader(text: String, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color.Transparent, IptvPalette.AccentGold.copy(alpha = 0.6f)),
+                    ),
+                ),
+        )
+        Text(
+            text = text.uppercase(),
+            color = IptvPalette.AccentGold,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 3.sp,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(IptvPalette.AccentGold.copy(alpha = 0.6f), Color.Transparent),
+                    ),
+                ),
+        )
+    }
 }
 
 /** The NourTube brand mark (red N tile + wordmark) — stands where Nova's logo stood in the reference UI. */
@@ -116,16 +189,26 @@ fun IptvFrostedCard(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(14.dp)
+    // Round 14: clickable cards sink slightly while pressed (cinema-button feel) — the press
+    // scale wraps the whole card, and the same interaction source still drives the ripple.
+    val pressModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        Modifier
+            .pressScale(interactionSource)
+            .clip(shape)
+            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
+    } else {
+        Modifier.clip(shape)
+    }
     Box(
         modifier = modifier
-            .clip(shape)
+            .then(pressModifier)
             .background(
                 Brush.verticalGradient(
                     listOf(Color.White.copy(alpha = 0.14f), IptvPalette.CardWhite),
                 ),
             )
-            .border(1.dp, IptvPalette.CardStroke, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .border(1.dp, IptvPalette.CardStroke, shape),
         content = content,
     )
 }

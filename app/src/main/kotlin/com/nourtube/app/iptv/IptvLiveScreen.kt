@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -164,11 +165,13 @@ fun IptvLiveScreen(
                                     tint = if (selectedIndex > 0) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
                                 )
                             }
+                            // Round 14: the selected tier reads as the hall's gold marquee sign.
                             Text(
                                 text = currentCategory?.name ?: "",
-                                color = IptvPalette.TextPrimary,
+                                color = IptvPalette.AccentGold,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -349,7 +352,8 @@ private fun LivePreview(channel: IptvChannel, onFullscreen: () -> Unit) {
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, IptvPalette.CardStroke, RoundedCornerShape(10.dp))
+            // Round 14: red "on-air" edge — the little screen reads as a live monitor.
+            .border(1.dp, IptvPalette.AccentRed.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
             .background(Color.Black)
             .clickable(onClick = onFullscreen),
     ) {

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -158,6 +159,8 @@ fun IptvBrowseScreen(
                     },
                     onBack = onBack,
                     modifier = Modifier.fillMaxSize(),
+                    // Round 14: full-screen category step becomes a wall of "screening-room doors".
+                    doorGrid = true,
                 )
             }
         }
@@ -172,6 +175,7 @@ private fun SidebarPane(
     onSelectRow: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    doorGrid: Boolean = false,
 ) {
     Column(modifier.background(IptvPalette.SidebarBlack)) {
         Row(
@@ -208,51 +212,107 @@ private fun SidebarPane(
             is BrowseUiState.Content -> {
                 // Round 13: label where the special buckets end and the portal categories begin.
                 val firstPortalIndex = state.rows.indexOfFirst { !it.id.startsWith("__") }
-                LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(state.rows, key = { _, row -> row.id }) { index, row ->
-                        if (index == firstPortalIndex) {
-                            Text(
-                                text = "CATEGORIES",
-                                color = IptvPalette.TextSecondary,
-                                style = MaterialTheme.typography.labelSmall,
-                                letterSpacing = 2.sp,
-                                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
-                            )
-                        }
-                        val selected = row.id == state.selectedRowId
-                        // Rounded selection pill (inset) instead of a full-bleed red rectangle.
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) IptvPalette.AccentRed else Color.Transparent)
-                                .clickable { onSelectRow(row.id) }
-                                .padding(horizontal = 10.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = row.name,
-                                color = IptvPalette.TextPrimary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (selected) Color.Black.copy(alpha = 0.25f) else IptvPalette.CardWhite,
+                if (doorGrid) {
+                    // Round 14 "screening-room doors": the phone's full-screen category step is a
+                    // 2-column wall of icon door-tiles instead of a text list.
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        state.rows.forEachIndexed { index, row ->
+                            if (index == firstPortalIndex) {
+                                item(key = "__categories_header__", span = { GridItemSpan(maxLineSpan) }) {
+                                    IptvMarqueeHeader(
+                                        "Categories",
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                                     )
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = row.count.toString(),
-                                    color = if (selected) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
-                                    style = MaterialTheme.typography.labelSmall,
+                                }
+                            }
+                            item(key = row.id) {
+                                CategoryDoorTile(
+                                    row = row,
+                                    selected = row.id == state.selectedRowId,
+                                    onClick = { onSelectRow(row.id) },
                                 )
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        itemsIndexed(state.rows, key = { _, row -> row.id }) { index, row ->
+                            if (index == firstPortalIndex) {
+                                IptvMarqueeHeader(
+                                    "Categories",
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                            val selected = row.id == state.selectedRowId
+                            val visual = categoryVisual(row.id, row.name)
+                            // Rounded selection pill; Round 14 adds the tinted icon medallion.
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (selected) {
+                                            Modifier.background(
+                                                Brush.horizontalGradient(
+                                                    listOf(IptvPalette.AccentRed, IptvPalette.AccentDeep),
+                                                ),
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .clickable { onSelectRow(row.id) }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (selected) Color.Black.copy(alpha = 0.25f)
+                                            else visual.tint.copy(alpha = 0.20f),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = visual.icon,
+                                        contentDescription = null,
+                                        tint = if (selected) IptvPalette.TextPrimary else visual.tint,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = row.name,
+                                    color = IptvPalette.TextPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            if (selected) Color.Black.copy(alpha = 0.25f) else IptvPalette.CardWhite,
+                                        )
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = row.count.toString(),
+                                        color = if (selected) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
                             }
                         }
                     }
@@ -262,6 +322,91 @@ private fun SidebarPane(
                 if (state is BrowseUiState.Loading) {
                     CircularProgressIndicator(color = IptvPalette.AccentRed)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * One "screening-room door" (Round 14): a frosted tile with a glowing tinted icon medallion, the
+ * category name, and a count chip. The selected door glows red like the lit door of the hall
+ * you're already in.
+ */
+@Composable
+private fun CategoryDoorTile(
+    row: IptvSidebarRow,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val visual = categoryVisual(row.id, row.name)
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.aspectRatio(1.45f)) {
+        if (selected) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                IptvPalette.AccentRed.copy(alpha = 0.30f),
+                                IptvPalette.AccentDeep.copy(alpha = 0.16f),
+                            ),
+                        ),
+                    ),
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxSize().padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                // Soft glow ring behind the medallion — the door's little marquee light.
+                Box(
+                    Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(visual.tint.copy(alpha = 0.12f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(
+                            if (selected) IptvPalette.AccentRed else visual.tint.copy(alpha = 0.22f),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = visual.icon,
+                        contentDescription = null,
+                        tint = if (selected) IptvPalette.TextPrimary else visual.tint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = row.name,
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(IptvPalette.CardWhite)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = row.count.toString(),
+                    color = IptvPalette.TextSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
         }
     }
@@ -293,28 +438,11 @@ private fun GridPane(
             ) {
                 val selectedRow = (state as? BrowseUiState.Content)
                     ?.let { content -> content.rows.firstOrNull { it.id == content.selectedRowId } }
-                // Round 13: the category title sits in a frosted pill with its count ("… · 9").
-                Box(
+                // Round 14: the category title becomes a gold marquee header — the hall's sign.
+                IptvMarqueeHeader(
+                    text = selectedRow?.let { "${it.name} · ${it.count}" } ?: "",
                     modifier = Modifier.weight(1f).padding(start = 48.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black.copy(alpha = 0.35f))
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = selectedRow?.let { "${it.name} · ${it.count}" } ?: "",
-                            color = IptvPalette.TextPrimary,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                )
                 IconButton(onClick = { showGridSearch = !showGridSearch }) {
                     Icon(Icons.Filled.Search, "Search this category", tint = IptvPalette.TextPrimary)
                 }
