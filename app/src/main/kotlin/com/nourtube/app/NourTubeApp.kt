@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ConnectedTv
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.MusicVideo
 import androidx.compose.material.icons.filled.Public
@@ -117,6 +118,8 @@ private const val ROUTE_SUBSCRIPTIONS = "subscriptions"
 private const val ROUTE_LIBRARY = "library"
 private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_IPTV = "iptv"
+// Round 16: free/open live TV (iptv-org playlists, no accounts) — separate from the Xtream section.
+private const val ROUTE_NOUR_TV = "nourTv"
 private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}"
 private const val ROUTE_IPTV_LIVE = "iptvLive?categoryId={categoryId}&streamId={streamId}"
 private const val ROUTE_IPTV_MASTER_SEARCH = "iptvMasterSearch"
@@ -509,6 +512,23 @@ private fun NourTubeScaffold(
                         onCatchUp = { navController.navigate(ROUTE_IPTV_CATCH_UP) },
                     )
                 }
+            }
+            composable(ROUTE_NOUR_TV) {
+                // Round 16: free/open live TV — iptv-org playlists, no login. A channel tap goes
+                // through the SAME IPTV player via the credential-free "direct" kind (the channel's
+                // streamId IS its URL in M3U-land, Base64-packed into the id nav arg).
+                com.nourtube.app.nourtv.NourTvScreen(
+                    onPlayChannel = { channel ->
+                        navController.navigate(
+                            iptvPlayerRoute(
+                                "direct",
+                                com.nourtube.app.iptv.encodeDirectStreamId(channel.streamId),
+                                "m3u8",
+                                channel.name,
+                            ),
+                        )
+                    },
+                )
             }
             composable(
                 route = ROUTE_IPTV_LIVE,
@@ -1267,6 +1287,13 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
             onClick = { navigateToTab(ROUTE_IPTV) },
             icon = { Icon(Icons.Filled.LiveTv, contentDescription = "Live TV") },
             label = { tabLabel("Live TV") },
+            colors = navItemColors,
+        )
+        NavigationBarItem(
+            selected = currentRoute == ROUTE_NOUR_TV,
+            onClick = { navigateToTab(ROUTE_NOUR_TV) },
+            icon = { Icon(Icons.Filled.ConnectedTv, contentDescription = "Nour TV") },
+            label = { tabLabel("Nour TV") },
             colors = navItemColors,
         )
     }

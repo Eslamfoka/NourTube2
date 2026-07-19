@@ -41,7 +41,11 @@ class IptvPlayerViewModel @Inject constructor(
     private val catalogRepository: IptvCatalogRepository? = null,
 ) : ViewModel() {
 
-    /** One of "live" | "movie" | "series" | "catchup" -- see [iptvPlayerRoute][com.nourtube.app.iptvPlayerRoute]. */
+    /**
+     * One of "live" | "movie" | "series" | "catchup" | "direct" -- see
+     * [iptvPlayerRoute][com.nourtube.app.iptvPlayerRoute]. "direct" (Round 16, Nour TV) carries a
+     * Base64-encoded raw stream URL in [id] and needs NO portal credentials.
+     */
     val kind: String = checkNotNull(savedStateHandle["kind"]) { "kind nav arg missing" }
     val id: String = checkNotNull(savedStateHandle["id"]) { "id nav arg missing" }
     val ext: String = savedStateHandle["ext"] ?: "ts"
@@ -60,7 +64,7 @@ class IptvPlayerViewModel @Inject constructor(
      * unexpectedly is a failure -- a movie, episode, or catch-up window finishing is normal completion
      * (see [IptvPlayerScreen][com.nourtube.app.iptv.IptvPlayerScreen]'s handling of that event).
      */
-    val isLiveChannel: Boolean = kind == "live"
+    val isLiveChannel: Boolean = kind == "live" || kind == "direct"
 
     /** Whether this content kind supports seeking/positions (movies, episodes, catch-up windows). */
     val isSeekable: Boolean = kind == "movie" || kind == "series" || kind == "catchup"
@@ -75,15 +79,21 @@ class IptvPlayerViewModel @Inject constructor(
     /** Set on natural completion so a racing dispose-time save can't resurrect the removed entry. */
     private var playbackEnded = false
 
-    /** The playable URL for this [kind] of content, or null until (or unless) credentials are available. */
+    /**
+     * The playable URL for this [kind] of content, or null until (or unless) credentials are
+     * available. The "direct" kind (Nour TV) decodes its URL straight from the [id] nav arg and
+     * needs no credentials at all — Nour TV has no login.
+     */
     val streamUrl: StateFlow<String?> = credentialStore.credentials
         .map { creds ->
-            creds?.let {
-                when (kind) {
-                    "movie" -> xtreamMovieUrl(it, id, ext)
-                    "series" -> xtreamSeriesEpisodeUrl(it, id, ext)
-                    "catchup" -> catchupUrlFromEncodedId(it)
-                    else -> xtreamLiveStreamUrl(it, id) // "live"
+            when {
+                kind == "direct" -> decodeDirectStreamId(id)
+                creds == null -> null
+                else -> when (kind) {
+                    "movie" -> xtreamMovieUrl(creds, id, ext)
+                    "series" -> xtreamSeriesEpisodeUrl(creds, id, ext)
+                    "catchup" -> catchupUrlFromEncodedId(creds)
+                    else -> xtreamLiveStreamUrl(creds, id) // "live"
                 }
             }
         }
@@ -227,3 +237,15 @@ class IptvPlayerViewModel @Inject constructor(
         const val MIN_SAVE_POSITION_MS = 30_000L
     }
 }
+
+/**
+ * Round 16 (Nour TV): packs a raw stream URL into the player route's `id` nav arg for the
+ * "direct" kind. URL-safe Base64 without padding is nav-path-safe (only [A-Za-z0-9_-]), unlike
+ * the URL itself (slashes/colons would break route matching).
+ */
+fun encodeDirectStreamId(streamUrl: String): String =
+    java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(streamUrl.toByteArray(Charsets.UTF_8))
+
+/** Counterpart to [encodeDirectStreamId]; null for an id that isn't valid Base64. */
+fun decodeDirectStreamId(encodedId: String): String? =
+    runCatching { String(java.util.Base64.getUrlDecoder().decode(encodedId), Charsets.UTF_8) }.getOrNull()
