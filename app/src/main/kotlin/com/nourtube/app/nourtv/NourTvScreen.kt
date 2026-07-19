@@ -15,19 +15,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -36,10 +43,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -65,201 +75,330 @@ import com.nourtube.app.iptv.IptvPrimaryButton
 import com.nourtube.app.iptv.categoryVisual
 
 /**
- * Round 16 "Nour TV": free open live TV — a wall of section doors (iptv-org playlists + local
- * Favorites/Recents), a channel grid per section, and the existing IPTV player behind every tap.
- * No login, no accounts, no subscription. Full theatre design language (Round 14).
+ * Round 17: Nour TV in Yacine's shape — a flat bold category list under LIVE TV / LIVE EVENT tabs,
+ * "Add your own playlist" so the owner can plug in a working source, and the existing IPTV player
+ * behind every channel. Rendered in our cinema design language (Round 14). No login, ever.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NourTvScreen(
     onPlayChannel: (channel: IptvChannel) -> Unit,
 ) {
     val vm: NourTvViewModel = hiltViewModel()
+    val tab by vm.tab.collectAsStateWithLifecycle()
     val openSectionId by vm.openSectionId.collectAsStateWithLifecycle()
-    val channelsState by vm.channelsState.collectAsStateWithLifecycle()
-    val favoriteUrls by vm.favoriteUrls.collectAsStateWithLifecycle()
-    val favorites by vm.favorites.collectAsStateWithLifecycle()
-    val recents by vm.recents.collectAsStateWithLifecycle()
-    val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
 
     IptvGradientBackground {
-        val sectionId = openSectionId
-        if (sectionId == null) {
-            SectionWall(
-                sections = vm.sections,
-                favoritesCount = favorites.size,
-                recentsCount = recents.size,
-                onOpenSection = vm::openSection,
+        Column(Modifier.fillMaxSize()) {
+            val sectionId = openSectionId
+            if (sectionId != null) {
+                OpenSectionPane(vm = vm, sectionId = sectionId, onPlayChannel = onPlayChannel)
+            } else {
+                NourTvTopBar(tab = tab, onSelectTab = vm::selectTab)
+                when (tab) {
+                    NourTvTab.LiveTv -> LiveTvList(vm = vm)
+                    NourTvTab.LiveEvent -> LiveEventList(vm = vm)
+                }
+            }
+        }
+    }
+}
+
+/** Yacine's top chrome: the "Nour TV" title, and LIVE TV / LIVE EVENT segmented tabs. */
+@Composable
+private fun NourTvTopBar(tab: NourTvTab, onSelectTab: (NourTvTab) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        IptvMarqueeHeader("Nour TV", modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NourTvTabChip(
+                label = "LIVE TV",
+                icon = Icons.Filled.LiveTv,
+                selected = tab == NourTvTab.LiveTv,
+                onClick = { onSelectTab(NourTvTab.LiveTv) },
+                modifier = Modifier.weight(1f),
             )
-        } else {
-            BackHandler { vm.closeSection() }
-            ChannelPane(
-                title = when (sectionId) {
-                    NOUR_TV_FAVORITES_ID -> "Favorites"
-                    NOUR_TV_RECENTS_ID -> "Recently watched"
-                    else -> vm.sections.firstOrNull { it.id == sectionId }?.name.orEmpty()
-                },
-                state = channelsState,
-                favoriteUrls = favoriteUrls,
-                isRefreshing = isRefreshing,
-                onRefresh = vm::refresh,
-                onRetry = vm::retry,
-                onBack = vm::closeSection,
-                onToggleFavorite = vm::toggleFavorite,
-                onPlay = { channel ->
-                    vm.recordWatched(channel)
-                    onPlayChannel(channel)
-                },
+            NourTvTabChip(
+                label = "LIVE EVENT",
+                icon = Icons.Filled.SportsSoccer,
+                selected = tab == NourTvTab.LiveEvent,
+                onClick = { onSelectTab(NourTvTab.LiveEvent) },
+                modifier = Modifier.weight(1f),
             )
         }
     }
 }
 
-/** The section wall: marquee header + free-TV note + a 2-column grid of glowing door tiles. */
 @Composable
-private fun SectionWall(
-    sections: List<NourTvSection>,
-    favoritesCount: Int,
-    recentsCount: Int,
-    onOpenSection: (String) -> Unit,
+private fun NourTvTabChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+                if (selected) {
+                    Modifier.background(
+                        Brush.horizontalGradient(listOf(IptvPalette.AccentRed, IptvPalette.AccentDeep)),
+                    )
+                } else {
+                    Modifier.background(IptvPalette.CardWhite)
+                },
+            )
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = IptvPalette.TextPrimary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label,
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+            )
+        }
+    }
+}
+
+/** The flat Yacine-style category list: Favorites/Recents, built-in playlists, the user's own, + Add. */
+@Composable
+private fun LiveTvList(vm: NourTvViewModel) {
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val recents by vm.recents.collectAsStateWithLifecycle()
+    val customSections by vm.customSections.collectAsStateWithLifecycle()
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "__header__", span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                IptvMarqueeHeader("Nour TV", modifier = Modifier.padding(top = 8.dp))
-                Text(
-                    text = "Free & open live TV — no account, no subscription. Community " +
-                        "playlists: some channels may be offline or geo-blocked.",
-                    color = IptvPalette.TextSecondary,
-                    style = MaterialTheme.typography.labelSmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
-                )
-            }
+        item(key = "note") {
+            Text(
+                "Free & open live TV — no account. Some free channels come and go; add your own " +
+                    "playlist for the most reliable list.",
+                color = IptvPalette.TextSecondary,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
         }
         item(key = NOUR_TV_FAVORITES_ID) {
-            NourTvDoorTile(
+            CategoryRow(
                 name = "Favorites",
-                count = favoritesCount,
                 visual = CategoryVisual(Icons.Filled.Star, IptvPalette.AccentGold),
-                onClick = { onOpenSection(NOUR_TV_FAVORITES_ID) },
+                trailing = favorites.size.toString(),
+                onClick = { vm.openSection(NOUR_TV_FAVORITES_ID) },
             )
         }
         item(key = NOUR_TV_RECENTS_ID) {
-            NourTvDoorTile(
+            CategoryRow(
                 name = "Recently watched",
-                count = recentsCount,
                 visual = CategoryVisual(Icons.Filled.History, Color(0xFF29B6F6)),
-                onClick = { onOpenSection(NOUR_TV_RECENTS_ID) },
+                trailing = recents.size.toString(),
+                onClick = { vm.openSection(NOUR_TV_RECENTS_ID) },
             )
         }
-        items(sections, key = { it.id }) { section ->
-            NourTvDoorTile(
+        if (customSections.isNotEmpty()) {
+            item(key = "my_header") {
+                IptvMarqueeHeader("My playlists", modifier = Modifier.padding(vertical = 6.dp))
+            }
+            items(customSections, key = { it.id }) { section ->
+                CategoryRow(
+                    name = section.name,
+                    visual = categoryVisual(section.id, section.name),
+                    onClick = { vm.openSection(section.id) },
+                    onDelete = { vm.removeCustomPlaylist(section.id) },
+                )
+            }
+        }
+        item(key = "add") {
+            AddPlaylistRow(onClick = { showAddDialog = true })
+        }
+        item(key = "channels_header") {
+            IptvMarqueeHeader("Channels", modifier = Modifier.padding(vertical = 6.dp))
+        }
+        items(vm.builtInSections, key = { it.id }) { section ->
+            CategoryRow(
                 name = section.name,
-                count = null,
                 visual = categoryVisual(section.id, section.name),
-                onClick = { onOpenSection(section.id) },
+                onClick = { vm.openSection(section.id) },
             )
         }
     }
+
+    if (showAddDialog) {
+        AddPlaylistDialog(
+            onDismiss = { showAddDialog = false },
+            onAdd = { name, url ->
+                vm.addCustomPlaylist(name, url)
+                showAddDialog = false
+            },
+        )
+    }
 }
 
-/** One glowing "screening-room door" (Round 14 language), count chip optional. */
+/** A full-width bold category button (Yacine's flat list, in our frosted cinema style). */
 @Composable
-private fun NourTvDoorTile(
+private fun CategoryRow(
     name: String,
-    count: Int?,
     visual: CategoryVisual,
     onClick: () -> Unit,
+    trailing: String? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
-    IptvFrostedCard(onClick = onClick, modifier = Modifier.aspectRatio(1.45f)) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(visual.tint.copy(alpha = 0.12f)),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(visual.tint.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = visual.icon,
-                        contentDescription = null,
-                        tint = visual.tint,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(visual.tint.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(visual.icon, null, tint = visual.tint, modifier = Modifier.size(22.dp))
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.width(14.dp))
             Text(
                 text = name,
                 color = IptvPalette.TextPrimary,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f),
             )
-            if (count != null) {
-                Spacer(Modifier.height(4.dp))
+            if (trailing != null) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(IptvPalette.CardWhite)
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 ) {
-                    Text(
-                        text = count.toString(),
-                        color = IptvPalette.TextSecondary,
-                        style = MaterialTheme.typography.labelSmall,
+                    Text(trailing, color = IptvPalette.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                }
+                Spacer(Modifier.width(6.dp))
+            }
+            if (onDelete != null) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = "Remove playlist",
+                        tint = IptvPalette.TextSecondary,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
+            } else {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = IptvPalette.TextSecondary,
+                )
             }
         }
     }
 }
 
-/** One open section: back + marquee title + search, then the channel grid (pull-to-refresh). */
+@Composable
+private fun AddPlaylistRow(onClick: () -> Unit) {
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(IptvPalette.AccentRed.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Add, null, tint = IptvPalette.AccentRed, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Text(
+                text = "Add your own playlist (M3U URL)",
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChannelPane(
-    title: String,
-    state: NourTvChannelsState,
-    favoriteUrls: Set<String>,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
-    onRetry: () -> Unit,
-    onBack: () -> Unit,
-    onToggleFavorite: (IptvChannel) -> Unit,
-    onPlay: (IptvChannel) -> Unit,
+private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (name: String, url: String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add playlist") },
+        text = {
+            Column {
+                Text(
+                    "Paste any M3U/M3U8 playlist URL you're entitled to — a free-to-air provider, " +
+                        "or an M3U export from your own IPTV subscription.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("Playlist URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onAdd(name, url) }, enabled = url.isNotBlank()) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** One open section: back + title + search, then the channel grid (pull-to-refresh). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OpenSectionPane(
+    vm: NourTvViewModel,
+    sectionId: String,
+    onPlayChannel: (IptvChannel) -> Unit,
 ) {
+    val channelsState by vm.channelsState.collectAsStateWithLifecycle()
+    val favoriteUrls by vm.favoriteUrls.collectAsStateWithLifecycle()
+    val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+
+    BackHandler { vm.closeSection() }
+
     Column(Modifier.fillMaxSize()) {
-        var query by rememberSaveable { mutableStateOf("") }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = vm::closeSection) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
             }
-            IptvMarqueeHeader(title, modifier = Modifier.weight(1f).padding(end = 48.dp))
+            IptvMarqueeHeader(vm.sectionName(sectionId), modifier = Modifier.weight(1f).padding(end = 48.dp))
         }
         OutlinedTextField(
             value = query,
@@ -277,7 +416,7 @@ private fun ChannelPane(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )
 
-        when (state) {
+        when (val state = channelsState) {
             is NourTvChannelsState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = IptvPalette.AccentRed)
             }
@@ -286,13 +425,9 @@ private fun ChannelPane(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(
-                    state.message,
-                    color = IptvPalette.TextPrimary,
-                    textAlign = TextAlign.Center,
-                )
+                Text(state.message, color = IptvPalette.TextPrimary, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
-                IptvPrimaryButton("Retry", onClick = onRetry)
+                IptvPrimaryButton("Retry", onClick = vm::retry)
             }
             is NourTvChannelsState.Content -> {
                 val visible = state.channels.filter {
@@ -306,7 +441,7 @@ private fun ChannelPane(
                         )
                     }
                 } else {
-                    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh) {
+                    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = vm::refresh) {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 110.dp),
                             contentPadding = PaddingValues(12.dp),
@@ -318,8 +453,11 @@ private fun ChannelPane(
                                 NourTvChannelTile(
                                     channel = channel,
                                     isFavorite = channel.streamId in favoriteUrls,
-                                    onClick = { onPlay(channel) },
-                                    onToggleFavorite = { onToggleFavorite(channel) },
+                                    onClick = {
+                                        vm.recordWatched(channel)
+                                        onPlayChannel(channel)
+                                    },
+                                    onToggleFavorite = { vm.toggleFavorite(channel) },
                                 )
                             }
                         }
@@ -401,5 +539,126 @@ private fun NourTvChannelTile(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
         }
+    }
+}
+
+/** The LIVE EVENT tab: today's football fixtures as Yacine-style match cards. */
+@Composable
+private fun LiveEventList(vm: NourTvViewModel) {
+    val eventsState by vm.eventsState.collectAsStateWithLifecycle()
+    when (val state = eventsState) {
+        is NourTvEventsState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = IptvPalette.AccentRed)
+        }
+        is NourTvEventsState.Empty -> Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                Icons.Filled.SportsSoccer,
+                null,
+                tint = IptvPalette.TextSecondary,
+                modifier = Modifier.size(48.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "No football matches listed for today (or the free schedule is rate-limited). " +
+                    "Check back later.",
+                color = IptvPalette.TextSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
+            IptvPrimaryButton("Refresh", onClick = vm::loadEvents)
+        }
+        is NourTvEventsState.Content -> LazyColumn(
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(state.events, key = { it.id }) { event -> MatchCard(event) }
+        }
+    }
+}
+
+/** Yacine's LIVE EVENT card: home badge/name — status/time — away badge/name, league + broadcaster. */
+@Composable
+private fun MatchCard(event: NourTvEvent) {
+    IptvFrostedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TeamColumn(event.homeTeam, event.homeBadgeUrl, Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(IptvPalette.CardWhite)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        event.timeLabel.ifBlank { "vs" },
+                        color = IptvPalette.AccentGold,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                TeamColumn(event.awayTeam, event.awayBadgeUrl, Modifier.weight(1f))
+            }
+            if (event.league.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    event.league,
+                    color = IptvPalette.TextSecondary,
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (event.broadcaster.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.LiveTv,
+                        null,
+                        tint = IptvPalette.AccentRed,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        event.broadcaster,
+                        color = IptvPalette.TextPrimary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamColumn(name: String, badgeUrl: String?, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (badgeUrl != null) {
+            AsyncImage(
+                model = badgeUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(44.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+        Text(
+            name,
+            color = IptvPalette.TextPrimary,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }

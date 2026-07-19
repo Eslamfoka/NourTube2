@@ -30,30 +30,29 @@ class NourTvRepository @Inject constructor(
     private val api: M3uApi,
 ) {
 
+    // Keyed by playlist URL (not section id) so a user's custom playlist caches the same way the
+    // built-in sections do, and two sections sharing a URL share one fetch.
     private val cache = mutableMapOf<String, List<IptvChannel>>()
     private val mutex = Mutex()
 
-    val sections: List<NourTvSection> = NOUR_TV_SECTIONS
-
-    fun sectionById(id: String): NourTvSection? = sections.firstOrNull { it.id == id }
+    val builtInSections: List<NourTvSection> = NOUR_TV_SECTIONS
 
     /**
-     * The section's channels (cached after first load). Channels keep their playlist `group-title`
+     * The playlist's channels (cached after first load). Channels keep their playlist `group-title`
      * as [IptvChannel.categoryId]; [IptvChannel.streamId] IS the stream URL (M3U convention — see
      * [parseM3uPlaylist]).
      */
-    suspend fun channels(sectionId: String, force: Boolean = false): List<IptvChannel> {
-        val section = sectionById(sectionId) ?: return emptyList()
+    suspend fun channels(playlistUrl: String, force: Boolean = false): List<IptvChannel> {
         mutex.withLock {
-            if (!force) cache[sectionId]?.let { return it }
+            if (!force) cache[playlistUrl]?.let { return it }
         }
-        val fetched = api.fetchPlaylist(section.playlistUrl)?.let(::parseM3uPlaylist).orEmpty()
+        val fetched = api.fetchPlaylist(playlistUrl)?.let(::parseM3uPlaylist).orEmpty()
             // A playlist can list the same stream URL under several groups — one row each is enough.
             .distinctBy { it.streamId }
         mutex.withLock {
             // A failed refresh keeps the last good list rather than blanking the screen.
-            if (fetched.isNotEmpty() || cache[sectionId] == null) cache[sectionId] = fetched
-            return cache[sectionId].orEmpty()
+            if (fetched.isNotEmpty() || cache[playlistUrl] == null) cache[playlistUrl] = fetched
+            return cache[playlistUrl].orEmpty()
         }
     }
 }

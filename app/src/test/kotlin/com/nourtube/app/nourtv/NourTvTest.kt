@@ -51,4 +51,56 @@ class NourTvTest {
             assertTrue(section.playlistUrl.endsWith(".m3u"))
         }
     }
+
+    @Test
+    fun `custom section id is stable and derived from the url`() {
+        val url = "http://example.com/list.m3u"
+        assertEquals(customSectionId(url), customSectionId(url))
+        assertTrue(customSectionId(url).startsWith("custom_"))
+    }
+
+    @Test
+    fun `custom sections codec round-trips`() {
+        val sections = listOf(
+            NourTvSection(customSectionId("http://a/x.m3u"), "My Sports", "http://a/x.m3u"),
+            NourTvSection(customSectionId("http://b/y.m3u"), "My News", "http://b/y.m3u"),
+        )
+        assertEquals(sections, parseCustomSections(encodeCustomSections(sections)))
+    }
+
+    @Test
+    fun `custom sections codec survives corrupt json`() {
+        assertTrue(parseCustomSections("nonsense").isEmpty())
+    }
+
+    @Test
+    fun `parses TheSportsDB match events`() {
+        val json = """
+            {"events":[
+              {"idEvent":"1","strHomeTeam":"Spain","strAwayTeam":"Argentina",
+               "strLeague":"World Cup","strTime":"20:00:00","strTVStation":"beIN SPORTS 1",
+               "strHomeTeamBadge":"https://b/es.png","strAwayTeamBadge":"https://b/ar.png"}
+            ]}
+        """.trimIndent()
+        val events = parseSportsDbEvents(json)
+        assertEquals(1, events.size)
+        val e = events.single()
+        assertEquals("Spain", e.homeTeam)
+        assertEquals("Argentina", e.awayTeam)
+        assertEquals("World Cup", e.league)
+        assertEquals("20:00", e.timeLabel)
+        assertEquals("beIN SPORTS 1", e.broadcaster)
+    }
+
+    @Test
+    fun `sports events with no games that day parse to empty`() {
+        assertTrue(parseSportsDbEvents("""{"events":null}""").isEmpty())
+        assertTrue(parseSportsDbEvents("""{"events":[]}""").isEmpty())
+    }
+
+    @Test
+    fun `sports events skip rows missing team names`() {
+        val json = """{"events":[{"idEvent":"9","strHomeTeam":"","strAwayTeam":"X"}]}"""
+        assertTrue(parseSportsDbEvents(json).isEmpty())
+    }
 }
