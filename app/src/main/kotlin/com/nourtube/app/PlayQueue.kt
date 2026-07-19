@@ -89,4 +89,15 @@ class PlayQueue @Inject constructor() {
     fun clear() {
         _items.value = emptyList()
     }
+
+    /**
+     * Seeds the queue with [videos] saved from a previous app run (Round 15 — the queue used to be
+     * memory-only, so an app restart silently dropped everything the user had lined up). Only fills
+     * an EMPTY queue: if the user already queued something this session, their fresh choices win
+     * over the restored ones.
+     */
+    fun restore(videos: List<Video>) {
+        if (_items.value.isNotEmpty() || videos.isEmpty()) return
+        _items.value = videos.distinctBy { it.id }
+    }
 }

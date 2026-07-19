@@ -24,6 +24,50 @@ class PlayQueueTest {
     }
 
     @Test
+    fun `restore fills an empty queue`() {
+        val queue = PlayQueue()
+
+        queue.restore(listOf(video("v1"), video("v2"), video("v3")))
+
+        assertEquals(listOf("v1", "v2", "v3"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `restore never overwrites a queue the user already filled`() {
+        val queue = PlayQueue()
+        queue.add(video("fresh"))
+
+        queue.restore(listOf(video("old1"), video("old2")))
+
+        assertEquals(listOf("fresh"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `restore dedupes by id`() {
+        val queue = PlayQueue()
+
+        queue.restore(listOf(video("v1"), video("v1"), video("v2")))
+
+        assertEquals(listOf("v1", "v2"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `persistence codec round-trips a long queue in order`() {
+        val videos = (1..25).map { video("v$it") }
+
+        val decoded = parseQueuedVideos(encodeQueuedVideos(videos))
+
+        assertEquals(videos.map { it.id }, decoded.map { it.id })
+        assertEquals("Video v1", decoded.first().title)
+        assertEquals(100, decoded.first().durationSeconds)
+    }
+
+    @Test
+    fun `persistence codec survives corrupt json`() {
+        assertTrue(parseQueuedVideos("not json at all").isEmpty())
+    }
+
+    @Test
     fun `add appends to the end`() {
         val queue = PlayQueue()
 

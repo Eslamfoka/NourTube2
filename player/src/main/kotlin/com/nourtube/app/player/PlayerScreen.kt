@@ -1201,7 +1201,8 @@ private fun QueueSection(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(16.dp)) {
-        Text(text = "Queue", style = MaterialTheme.typography.titleMedium)
+        // Round 15: the count makes it obvious the WHOLE queue is here (scroll for the rest).
+        Text(text = "Queue · ${queuedVideos.size}", style = MaterialTheme.typography.titleMedium)
         Spacer(modifier = Modifier.height(8.dp))
         queuedVideos.forEachIndexed { index, video ->
             QueueRow(

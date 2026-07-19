@@ -30,6 +30,8 @@ class NourTubeApplication : Application(), Configuration.Provider {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
 
+    @Inject lateinit var playQueuePersistence: PlayQueuePersistence
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -38,6 +40,8 @@ class NourTubeApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         initOpenVpn()
+        // Round 15: bring back the play queue saved by the previous run, then keep mirroring it.
+        playQueuePersistence.start()
     }
 
     /**
