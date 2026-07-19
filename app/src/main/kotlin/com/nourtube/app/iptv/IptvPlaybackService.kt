@@ -158,12 +158,13 @@ class IptvPlaybackService : Service() {
             y = (96 * density).roundToInt()
         }
 
+        // clipChildren (default true) is what turns the oversized video layout below into a crop.
         val container = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val video = VLCVideoLayout(this)
         videoLayout = video
         container.addView(
             video,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
+            FrameLayout.LayoutParams(params.width, params.height, Gravity.CENTER),
         )
 
         val buttonSize = (40 * density).roundToInt()
@@ -172,17 +173,49 @@ class IptvPlaybackService : Service() {
         // leaving to the in-app player; toggling again restores the previous floating size/position.
         var isFullscreen = false
 
-        // Round 13 (on-device: the Round 12 aspect-ratio-string hack still left bars): use the same
-        // mechanism VLC's own app uses — MediaPlayer.videoScale. VLCVideoLayout re-applies the scale
-        // type itself on EVERY surface/layout change (it owns updateVideoSurfaces), which is exactly
-        // why manual setAspectRatio kept getting overridden after resizes. SURFACE_FILL makes the
-        // video cover the whole floating window (window is 16:9-locked, so 16:9 streams fit exactly);
-        // overlay-fullscreen switches to BEST_FIT so a portrait full screen doesn't distort the video.
+        // Round 14 (on-device: Round 13's SURFACE_FILL still left bars — VLC's changeMediaPlayerLayout
+        // no-ops while getCurrentVideoTrack() is null, and SD IPTV streams carry non-16:9 coded sizes
+        // whose SAR the fill path mishandles): stop asking VLC to crop at all. Instead, size the
+        // VLCVideoLayout itself LARGER than the window so the video covers it — plain view math the
+        // container clips (center-crop). Inside its own frame the video keeps BEST_FIT, and because
+        // the frame is computed to the video's display aspect, best-fit fills that frame exactly.
+        // Display aspect comes from the current video track (width/height corrected by SAR) once
+        // known; 16:9 until then, recomputed on Playing/Vout events. Overlay-fullscreen keeps an
+        // un-cropped best-fit (frame = window) so a portrait screen doesn't chop the sides off.
         fun applyVideoFill() {
             runCatching {
-                player.videoScale =
-                    if (isFullscreen) MediaPlayer.ScaleType.SURFACE_BEST_FIT
-                    else MediaPlayer.ScaleType.SURFACE_FILL
+                player.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
+                val winW = params.width
+                val winH = params.height
+                if (winW <= 0 || winH <= 0) return@runCatching
+                val lp: FrameLayout.LayoutParams
+                if (isFullscreen) {
+                    lp = FrameLayout.LayoutParams(winW, winH, Gravity.CENTER)
+                } else {
+                    val track = runCatching { player.currentVideoTrack }.getOrNull()
+                    var videoW = track?.width ?: 0
+                    var videoH = track?.height ?: 0
+                    if (track != null && track.sarNum > 0 && track.sarDen > 0) {
+                        videoW = videoW * track.sarNum / track.sarDen
+                    }
+                    if (videoW <= 0 || videoH <= 0) {
+                        videoW = 16
+                        videoH = 9
+                    }
+                    val cover = kotlin.math.max(winW.toFloat() / videoW, winH.toFloat() / videoH)
+                    lp = FrameLayout.LayoutParams(
+                        kotlin.math.ceil(videoW * cover).toInt(),
+                        kotlin.math.ceil(videoH * cover).toInt(),
+                        Gravity.CENTER,
+                    )
+                }
+                video.layoutParams = lp
+            }
+        }
+        // The track (real aspect ratio) only becomes known once decoding starts — recompute then.
+        player.setEventListener { event ->
+            when (event.type) {
+                MediaPlayer.Event.Playing, MediaPlayer.Event.Vout -> container.post { applyVideoFill() }
             }
         }
         var savedWidth = params.width
@@ -360,7 +393,7 @@ class IptvPlaybackService : Service() {
 
         // TextureView for the same capture/stacking reasons as the in-app player.
         player.attachViews(video, null, false, true)
-        // Fill from the first frame; VLCVideoLayout keeps re-applying this scale on later resizes.
+        // Initial cover sizing (16:9 assumption until the track event refines it).
         applyVideoFill()
     }
 
