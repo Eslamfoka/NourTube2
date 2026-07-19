@@ -172,26 +172,18 @@ class IptvPlaybackService : Service() {
         // leaving to the in-app player; toggling again restores the previous floating size/position.
         var isFullscreen = false
 
-        // Round 12: make the video FILL the floating window (no letterbox bars, like Nova). While
-        // floating the window is kept 16:9, so forcing libVLC's display aspect ratio to the window's
-        // pixel ratio makes a 16:9 stream cover it exactly (and only mildly stretches an odd-ratio
-        // one). In fullscreen the window takes the whole portrait screen, where that same trick would
-        // squash a 16:9 video badly — so there we fall back to fit (correct letterbox). Re-applied on
-        // every Vout because libVLC resets the aspect when a new video output starts.
+        // Round 13 (on-device: the Round 12 aspect-ratio-string hack still left bars): use the same
+        // mechanism VLC's own app uses — MediaPlayer.videoScale. VLCVideoLayout re-applies the scale
+        // type itself on EVERY surface/layout change (it owns updateVideoSurfaces), which is exactly
+        // why manual setAspectRatio kept getting overridden after resizes. SURFACE_FILL makes the
+        // video cover the whole floating window (window is 16:9-locked, so 16:9 streams fit exactly);
+        // overlay-fullscreen switches to BEST_FIT so a portrait full screen doesn't distort the video.
         fun applyVideoFill() {
             runCatching {
-                if (isFullscreen) {
-                    player.setAspectRatio(null)
-                } else {
-                    val w = params.width
-                    val h = params.height
-                    if (w > 0 && h > 0) player.setAspectRatio("$w:$h")
-                }
-                player.setScale(0f)
+                player.videoScale =
+                    if (isFullscreen) MediaPlayer.ScaleType.SURFACE_BEST_FIT
+                    else MediaPlayer.ScaleType.SURFACE_FILL
             }
-        }
-        player.setEventListener { event ->
-            if (event.type == MediaPlayer.Event.Vout && event.voutCount > 0) applyVideoFill()
         }
         var savedWidth = params.width
         var savedHeight = params.height
@@ -368,6 +360,8 @@ class IptvPlaybackService : Service() {
 
         // TextureView for the same capture/stacking reasons as the in-app player.
         player.attachViews(video, null, false, true)
+        // Fill from the first frame; VLCVideoLayout keeps re-applying this scale on later resizes.
+        applyVideoFill()
     }
 
     private fun startForegroundNotification(title: String, reopenRoute: String?) {
