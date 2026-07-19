@@ -72,7 +72,6 @@ import com.nourtube.app.feature.library.PlaylistsScreen
 import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.iptv.ACTION_IPTV_PLAYBACK_STOP
 import com.nourtube.app.iptv.ACTION_IPTV_PLAY_AUDIO
-import com.nourtube.app.iptv.ACTION_IPTV_PLAY_POPUP
 import com.nourtube.app.iptv.EXTRA_IPTV_REOPEN_ROUTE
 import com.nourtube.app.iptv.EXTRA_IPTV_STREAM_URL
 import com.nourtube.app.iptv.EXTRA_IPTV_TITLE
@@ -707,54 +706,35 @@ private fun NourTubeScaffold(
                     )
                 }
 
-                // Round 11 Picture-in-Picture: publish the currently-playing IPTV content to the
-                // process-wide holder so MainActivity.onUserLeaveHint can auto-float it when the
-                // user presses Home / switches apps. Cleared when the player is popped normally.
                 val iptvPlayerVm: com.nourtube.app.iptv.IptvPlayerViewModel = hiltViewModel()
-                val pipViewModel: com.nourtube.app.iptv.IptvPipViewModel = hiltViewModel()
                 val iptvStreamUrl by iptvPlayerVm.streamUrl.collectAsStateWithLifecycle()
-                val iptvPipRoute = iptvPlayerRoute(
+                val iptvReopenRoute = iptvPlayerRoute(
                     iptvPlayerVm.kind, iptvPlayerVm.id, iptvPlayerVm.ext, iptvPlayerVm.title,
                 )
-                DisposableEffect(iptvStreamUrl) {
-                    val url = iptvStreamUrl
-                    if (url != null) {
-                        pipViewModel.pipController.set(
-                            com.nourtube.app.iptv.IptvPipContent(url, iptvPlayerVm.title, iptvPipRoute),
-                        )
-                    }
-                    onDispose { pipViewModel.pipController.clear() }
-                }
 
-                // Back from the IPTV player auto-continues in a floating window (Round 11) when the
-                // overlay permission is granted; otherwise it just leaves the player.
-                //
-                // Round 12 exception: LIVE channels pop back to the Nova list+preview screen, whose
-                // mini preview immediately resumes this same channel — starting a floating window
-                // too would decode it twice with doubled audio. Home/app-switch (ON_STOP) still
-                // floats live content via onBackgroundedWhilePlaying below.
-                fun backToFloatingOrPop() {
-                    val url = iptvStreamUrl
-                    if (url != null && iptvPlayerVm.kind != "live") {
-                        com.nourtube.app.iptv.startIptvPipIfPossible(
-                            context,
-                            com.nourtube.app.iptv.IptvPipContent(url, iptvPlayerVm.title, iptvPipRoute),
-                        )
-                    }
-                    navController.popBackStack()
+                // Round 15: the floating window is gone (owner's call — it never rendered right on
+                // device). Leaving the app while playing (Home / screen lock / app switch = ON_STOP)
+                // continues this content as background AUDIO instead; the notification tap brings
+                // the in-app player back. Back inside the app is a deliberate exit — no auto-audio.
+                fun continueInBackgroundAudio(): Boolean {
+                    val url = iptvStreamUrl ?: return false
+                    ContextCompat.startForegroundService(
+                        context,
+                        Intent(context, IptvPlaybackService::class.java).apply {
+                            action = ACTION_IPTV_PLAY_AUDIO
+                            putExtra(EXTRA_IPTV_STREAM_URL, url)
+                            putExtra(EXTRA_IPTV_TITLE, iptvPlayerVm.title)
+                            putExtra(EXTRA_IPTV_REOPEN_ROUTE, iptvReopenRoute)
+                        },
+                    )
+                    return true
                 }
 
                 IptvPlayerScreen(
-                    onBack = { backToFloatingOrPop() },
+                    onBack = { navController.popBackStack() },
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
-                    onBackgroundedWhilePlaying = {
-                        val url = iptvStreamUrl
-                        url != null && com.nourtube.app.iptv.startIptvPipIfPossible(
-                            context,
-                            com.nourtube.app.iptv.IptvPipContent(url, iptvPlayerVm.title, iptvPipRoute),
-                        )
-                    },
+                    onBackgroundedWhilePlaying = { continueInBackgroundAudio() },
                     onPlayInBackground = { url, kind, id, ext, title ->
                         ContextCompat.startForegroundService(
                             context,
@@ -767,20 +747,6 @@ private fun NourTubeScaffold(
                             },
                         )
                         navController.popBackStack()
-                    },
-                    onPlayInPopup = { url, kind, id, ext, title ->
-                        requestOverlayPermission {
-                            ContextCompat.startForegroundService(
-                                context,
-                                Intent(context, IptvPlaybackService::class.java).apply {
-                                    action = ACTION_IPTV_PLAY_POPUP
-                                    putExtra(EXTRA_IPTV_STREAM_URL, url)
-                                    putExtra(EXTRA_IPTV_TITLE, title)
-                                    putExtra(EXTRA_IPTV_REOPEN_ROUTE, iptvPlayerRoute(kind, id, ext, title))
-                                },
-                            )
-                            navController.popBackStack()
-                        }
                     },
                     onOpenChannel = { streamId, title ->
                         // Switch to a sibling live channel, replacing the current player entry so

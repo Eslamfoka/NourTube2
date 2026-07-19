@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -135,15 +134,12 @@ fun IptvPlayerScreen(
     isFullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
     /**
-     * Round 11 PiP: called when the app is backgrounded (Home / app-switch) while a video is
-     * playing. Returns true if a floating window was started, in which case the in-app player stops
-     * (so audio doesn't double). Returns false (no overlay permission) → the in-app player keeps
-     * playing as before.
+     * Round 15: called when the app is backgrounded (Home / screen lock / app-switch) while a
+     * video is playing. Returns true if background AUDIO playback was started (the floating window
+     * is gone), in which case the in-app player stops so audio doesn't double.
      */
     onBackgroundedWhilePlaying: () -> Boolean = { false },
     onPlayInBackground: (url: String, kind: String, id: String, ext: String, title: String) -> Unit =
-        { _, _, _, _, _ -> },
-    onPlayInPopup: (url: String, kind: String, id: String, ext: String, title: String) -> Unit =
         { _, _, _, _, _ -> },
     onOpenEpisode: (episodeId: String, ext: String, title: String, seriesId: String, season: String) -> Unit =
         { _, _, _, _, _ -> },
@@ -485,13 +481,6 @@ fun IptvPlayerScreen(
                     },
                 ) {
                     Icon(Icons.Filled.Headphones, "Play in background (audio only)", tint = Color.White)
-                }
-                IconButton(
-                    onClick = {
-                        streamUrl?.let { onPlayInPopup(it, vm.kind, vm.id, vm.ext, vm.title) }
-                    },
-                ) {
-                    Icon(Icons.Filled.PictureInPictureAlt, "Play in floating window", tint = Color.White)
                 }
                 if (audioTracks.size >= 2) {
                     Box {
