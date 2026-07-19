@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -36,7 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -298,6 +301,15 @@ private fun NourTubeScaffold(
     // and onToggleFullscreen (its fullscreen button); everything Activity-level happens here.
     var isPlayerFullscreen by remember { mutableStateOf(false) }
     val activity = scaffoldContext as? Activity
+    // Round 13: pin the system bars to the dark identity (the theme no longer follows system
+    // light mode; without this the status/nav bars stayed pale over the dark app).
+    LaunchedEffect(Unit) {
+        activity?.window?.let { window ->
+            window.statusBarColor = android.graphics.Color.parseColor("#0F0F0F")
+            window.navigationBarColor = android.graphics.Color.parseColor("#141414")
+            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+        }
+    }
     // Leaving the player screen (back to a tab, auto-advance, popup expand, etc.) always exits
     // fullscreen so no other screen is ever stuck landscape with the bars hidden.
     LaunchedEffect(currentRoute) {
@@ -1235,42 +1247,61 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
         }
     }
 
-    NavigationBar {
+    // Round 13 design pass: dark bar matching the app's identity (was default pale Material),
+    // red-tinted selection, one-line labels ("Subscriptions" used to wrap to two lines).
+    val navItemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = Color(0xFFE53935),
+        selectedTextColor = Color(0xFFE53935),
+        indicatorColor = Color(0xFFE53935).copy(alpha = 0.18f),
+        unselectedIconColor = Color.White.copy(alpha = 0.65f),
+        unselectedTextColor = Color.White.copy(alpha = 0.65f),
+    )
+
+    @Composable
+    fun tabLabel(text: String) = Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+    NavigationBar(containerColor = Color(0xFF141414), contentColor = Color.White) {
         NavigationBarItem(
             selected = currentRoute == ROUTE_HOME,
             onClick = { navigateToTab(ROUTE_HOME) },
             icon = { Icon(Icons.Filled.Home, contentDescription = "Home") },
-            label = { Text("Home") },
+            label = { tabLabel("Home") },
+            colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_TIKTOK,
             onClick = { navigateToTab(ROUTE_TIKTOK) },
             icon = { Icon(Icons.Filled.MusicVideo, contentDescription = "TikTok") },
-            label = { Text("TikTok") },
+            label = { tabLabel("TikTok") },
+            colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_SUBSCRIPTIONS,
             onClick = { navigateToTab(ROUTE_SUBSCRIPTIONS) },
             icon = { Icon(Icons.Filled.Subscriptions, contentDescription = "Subscriptions") },
-            label = { Text("Subscriptions") },
+            label = { tabLabel("Subs") },
+            colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_LIBRARY,
             onClick = { navigateToTab(ROUTE_LIBRARY) },
             icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = "Library") },
-            label = { Text("Library") },
+            label = { tabLabel("Library") },
+            colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_BROWSER,
             onClick = { navigateToTab(ROUTE_BROWSER) },
             icon = { Icon(Icons.Filled.Public, contentDescription = "Browser") },
-            label = { Text("Browser") },
+            label = { tabLabel("Browser") },
+            colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_IPTV,
             onClick = { navigateToTab(ROUTE_IPTV) },
             icon = { Icon(Icons.Filled.LiveTv, contentDescription = "Live TV") },
-            label = { Text("Live TV") },
+            label = { tabLabel("Live TV") },
+            colors = navItemColors,
         )
     }
 }

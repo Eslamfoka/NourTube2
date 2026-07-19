@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,12 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -86,6 +90,12 @@ fun IptvBrowseScreen(
     val favoriteChannelIds by vm.favoriteChannelIds.collectAsStateWithLifecycle()
     val favoriteMovieIds by vm.favoriteMovieIds.collectAsStateWithLifecycle()
     val favoriteSeriesIds by vm.favoriteSeriesIds.collectAsStateWithLifecycle()
+    // Round 13: gold continue-watching bars on movie posters (same store the player resumes from).
+    val positions by vm.positions.collectAsStateWithLifecycle()
+    val movieProgress = remember(positions) {
+        positions.filter { it.kind == "movie" && it.durationMs > 0 }
+            .associate { it.contentId to (it.positionMs.toFloat() / it.durationMs.toFloat()).coerceIn(0f, 1f) }
+    }
 
     fun playChannel(channel: IptvChannel) {
         vm.recordChannelPlayed(channel)
@@ -111,6 +121,7 @@ fun IptvBrowseScreen(
                     favoriteChannelIds = favoriteChannelIds,
                     favoriteMovieIds = favoriteMovieIds,
                     favoriteSeriesIds = favoriteSeriesIds,
+                    movieProgress = movieProgress,
                     onPlayChannel = ::playChannel,
                     onOpenMovie = onOpenMovie,
                     onOpenSeries = onOpenSeries,
@@ -129,6 +140,7 @@ fun IptvBrowseScreen(
                     favoriteChannelIds = favoriteChannelIds,
                     favoriteMovieIds = favoriteMovieIds,
                     favoriteSeriesIds = favoriteSeriesIds,
+                    movieProgress = movieProgress,
                     onPlayChannel = ::playChannel,
                     onOpenMovie = onOpenMovie,
                     onOpenSeries = onOpenSeries,
@@ -193,31 +205,56 @@ private fun SidebarPane(
         )
 
         when (state) {
-            is BrowseUiState.Content -> LazyColumn(Modifier.fillMaxSize()) {
-                items(state.rows, key = { it.id }) { row ->
-                    val selected = row.id == state.selectedRowId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(if (selected) IptvPalette.AccentRed else Color.Transparent)
-                            .clickable { onSelectRow(row.id) }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = row.name,
-                            color = IptvPalette.TextPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = row.count.toString(),
-                            color = if (selected) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+            is BrowseUiState.Content -> {
+                // Round 13: label where the special buckets end and the portal categories begin.
+                val firstPortalIndex = state.rows.indexOfFirst { !it.id.startsWith("__") }
+                LazyColumn(Modifier.fillMaxSize()) {
+                    itemsIndexed(state.rows, key = { _, row -> row.id }) { index, row ->
+                        if (index == firstPortalIndex) {
+                            Text(
+                                text = "CATEGORIES",
+                                color = IptvPalette.TextSecondary,
+                                style = MaterialTheme.typography.labelSmall,
+                                letterSpacing = 2.sp,
+                                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                            )
+                        }
+                        val selected = row.id == state.selectedRowId
+                        // Rounded selection pill (inset) instead of a full-bleed red rectangle.
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) IptvPalette.AccentRed else Color.Transparent)
+                                .clickable { onSelectRow(row.id) }
+                                .padding(horizontal = 10.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = row.name,
+                                color = IptvPalette.TextPrimary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (selected) Color.Black.copy(alpha = 0.25f) else IptvPalette.CardWhite,
+                                    )
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = row.count.toString(),
+                                    color = if (selected) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -238,6 +275,7 @@ private fun GridPane(
     favoriteChannelIds: Set<String>,
     favoriteMovieIds: Set<String>,
     favoriteSeriesIds: Set<String>,
+    movieProgress: Map<String, Float>,
     onPlayChannel: (IptvChannel) -> Unit,
     onOpenMovie: (IptvMovie) -> Unit,
     onOpenSeries: (IptvSeries) -> Unit,
@@ -253,19 +291,30 @@ private fun GridPane(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val title = (state as? BrowseUiState.Content)
-                    ?.let { content -> content.rows.firstOrNull { it.id == content.selectedRowId }?.name }
-                    ?: ""
-                Text(
-                    text = title,
-                    color = IptvPalette.TextPrimary,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                val selectedRow = (state as? BrowseUiState.Content)
+                    ?.let { content -> content.rows.firstOrNull { it.id == content.selectedRowId } }
+                // Round 13: the category title sits in a frosted pill with its count ("… · 9").
+                Box(
                     modifier = Modifier.weight(1f).padding(start = 48.dp),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.35f))
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = selectedRow?.let { "${it.name} · ${it.count}" } ?: "",
+                            color = IptvPalette.TextPrimary,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 IconButton(onClick = { showGridSearch = !showGridSearch }) {
                     Icon(Icons.Filled.Search, "Search this category", tint = IptvPalette.TextPrimary)
                 }
@@ -348,6 +397,7 @@ private fun GridPane(
                                     isFavorite = movie.streamId in favoriteMovieIds,
                                     onClick = { onOpenMovie(movie) },
                                     onToggleFavorite = { vm.toggleMovieFavorite(movie.streamId) },
+                                    watchedProgress = movieProgress[movie.streamId],
                                 )
                             }
                             items(state.series, key = { "sr-${it.seriesId}" }) { series ->
@@ -383,6 +433,25 @@ private fun LiveTile(
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize().padding(8.dp),
         )
+        // Round 13: "● LIVE" chip — instantly reads as a live channel tile.
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(6.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color.Black.copy(alpha = 0.45f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(IptvPalette.AccentRed))
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "LIVE",
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+            )
+        }
         Row(modifier = Modifier.align(Alignment.TopEnd)) {
             if (channel.tvArchive && channel.tvArchiveDurationDays > 0) {
                 var catchupExpanded by remember { mutableStateOf(false) }
@@ -416,23 +485,30 @@ private fun LiveTile(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.6f))
+                .background(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))),
+                )
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             Text(
                 text = channel.name,
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
         }
     }
 }
 
-/** A movie/series poster card: 2:3 poster, name bar, heart toggle. */
+/**
+ * A movie/series poster card (Round 13 design pass): 2:3 poster under a bottom fade scrim (no more
+ * hard black bar), heart in a readable dark chip, and a gold watched-progress line when the user
+ * has partly watched it.
+ */
 @Composable
 private fun PosterCard(
     name: String,
@@ -440,41 +516,71 @@ private fun PosterCard(
     isFavorite: Boolean,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    watchedProgress: Float? = null,
 ) {
     IptvFrostedCard(onClick = onClick, modifier = Modifier.aspectRatio(2f / 3f)) {
         AsyncImage(
             model = posterUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),
         )
-        IconButton(
-            onClick = onToggleFavorite,
-            modifier = Modifier.align(Alignment.TopEnd).size(32.dp),
-        ) {
-            Icon(
-                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                tint = if (isFavorite) IptvPalette.AccentRed else IptvPalette.TextPrimary,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        // Bottom fade scrim: the title floats over the poster's lower third.
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.6f))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .background(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))),
+                )
+                .padding(horizontal = 6.dp, vertical = 6.dp),
         ) {
             Text(
                 text = name,
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
+        }
+        // Heart in a dark chip so it stays readable on bright posters.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.4f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                    tint = if (isFavorite) IptvPalette.AccentRed else IptvPalette.TextPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        // Continue-watching progress (movies with a saved position), same gold as episode cards.
+        if (watchedProgress != null && watchedProgress > 0f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(Color.Black.copy(alpha = 0.4f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(watchedProgress.coerceIn(0f, 1f))
+                        .height(4.dp)
+                        .background(IptvPalette.AccentGold),
+                )
+            }
         }
     }
 }

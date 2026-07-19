@@ -52,7 +52,20 @@ fun IptvLoginForm(vm: IptvViewModel) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Round 13: the login is the section's first impression — a welcoming frosted card
+            // instead of bare fields floating on the gradient. Same fields, same behavior.
+            IptvFrostedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
             NourTubeLogo()
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Sign in to your IPTV portal",
+                color = IptvPalette.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
             Spacer(Modifier.height(20.dp))
             IptvLoginField(server, { server = it }, "Server URL (e.g. http://host:8080)")
             Spacer(Modifier.height(8.dp))
@@ -76,6 +89,8 @@ fun IptvLoginForm(vm: IptvViewModel) {
             loginError?.let {
                 Spacer(Modifier.height(8.dp))
                 Text(it, color = MaterialTheme.colorScheme.error)
+            }
+                }
             }
         }
     }

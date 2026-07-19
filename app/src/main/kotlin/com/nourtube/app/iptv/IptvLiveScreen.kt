@@ -2,6 +2,7 @@ package com.nourtube.app.iptv
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +19,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -242,11 +245,20 @@ fun IptvLiveScreen(
                                             .padding(12.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(
-                                            "No TV guide info for this channel",
-                                            color = IptvPalette.TextSecondary,
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                Icons.Filled.Schedule,
+                                                contentDescription = null,
+                                                tint = IptvPalette.TextSecondary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                "No TV guide info for this channel",
+                                                color = IptvPalette.TextSecondary,
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -268,18 +280,29 @@ private fun LiveChannelRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .background(if (isSelected) IptvPalette.AccentRed.copy(alpha = 0.85f) else Color.Transparent)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = number.toString(),
-            color = if (isSelected) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(26.dp),
-        )
+        // Channel number in a subtle chip (Round 13).
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(if (isSelected) Color.Black.copy(alpha = 0.3f) else IptvPalette.CardWhite),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = number.toString(),
+                color = if (isSelected) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.width(6.dp))
         Box(
             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)).background(IptvPalette.CardWhite),
         ) {
@@ -325,7 +348,8 @@ private fun LivePreview(channel: IptvChannel, onFullscreen: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, IptvPalette.CardStroke, RoundedCornerShape(10.dp))
             .background(Color.Black)
             .clickable(onClick = onFullscreen),
     ) {
@@ -337,13 +361,42 @@ private fun LivePreview(channel: IptvChannel, onFullscreen: () -> Unit) {
                 modifier = Modifier.align(Alignment.Center).size(28.dp),
             )
         }
-        // Fullscreen affordance.
-        Icon(
-            Icons.Filled.Fullscreen,
-            contentDescription = "Fullscreen",
-            tint = Color.White,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).size(24.dp),
-        )
+        // "● LIVE" chip inside the preview (Round 13).
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(6.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color.Black.copy(alpha = 0.45f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(IptvPalette.AccentRed))
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "LIVE",
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        // Fullscreen affordance in a scrim chip.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(6.dp)
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.Fullscreen,
+                contentDescription = "Fullscreen",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

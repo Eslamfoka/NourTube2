@@ -251,29 +251,43 @@ private fun TikTokPager(
             Column(
                 Modifier.align(Alignment.CenterEnd).padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                // Round 13: rail icons sit in scrim circles so they stay readable over bright video.
+                @Composable
+                fun RailButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.35f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        IconButton(onClick = onClick) { content() }
+                    }
+                }
+
                 val isFav = video.id in favoriteIds
-                IconButton(onClick = { onToggleFavorite(video) }) {
+                RailButton(onClick = { onToggleFavorite(video) }) {
                     Icon(
                         if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         contentDescription = "Favorite",
-                        tint = if (isFav) Color.Red else Color.White,
-                        modifier = Modifier.size(32.dp),
+                        tint = if (isFav) Color(0xFFE53935) else Color.White,
+                        modifier = Modifier.size(26.dp),
                     )
                 }
-                IconButton(onClick = { onDownload(video) }) {
-                    Icon(Icons.Filled.Download, "Download", tint = Color.White, modifier = Modifier.size(32.dp))
+                RailButton(onClick = { onDownload(video) }) {
+                    Icon(Icons.Filled.Download, "Download", tint = Color.White, modifier = Modifier.size(26.dp))
                 }
                 val context = LocalContext.current
-                IconButton(onClick = {
+                RailButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, video.webUrl)
                     }
                     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }) {
-                    Icon(Icons.Filled.Share, "Share", tint = Color.White, modifier = Modifier.size(32.dp))
+                    Icon(Icons.Filled.Share, "Share", tint = Color.White, modifier = Modifier.size(26.dp))
                 }
             }
         }
