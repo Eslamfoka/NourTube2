@@ -85,6 +85,20 @@ class NourTvViewModel @Inject constructor(
         load(sectionId, force = false)
     }
 
+    /**
+     * Round 18: tapping a LIVE EVENT match jumps to the LIVE TV Sports section so the user can pick
+     * a channel to watch it on. The free schedule doesn't say which channel airs a match (and free
+     * lists don't carry beIN anyway), so this is the honest link: "here are your sports channels".
+     * Falls back to the first available section if the built-in sports id ever changes.
+     */
+    fun openSportsFromEvent() {
+        _tab.value = NourTvTab.LiveTv
+        val sportsId = builtInSections.firstOrNull { it.id == "sports" }?.id
+            ?: builtInSections.firstOrNull()?.id
+            ?: return
+        openSection(sportsId)
+    }
+
     fun closeSection() {
         loadJob?.cancel()
         _openSectionId.value = null

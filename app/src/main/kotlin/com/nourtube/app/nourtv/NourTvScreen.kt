@@ -86,6 +86,9 @@ fun NourTvScreen(
     val vm: NourTvViewModel = hiltViewModel()
     val tab by vm.tab.collectAsStateWithLifecycle()
     val openSectionId by vm.openSectionId.collectAsStateWithLifecycle()
+    // Hoisted so both LIVE TV ("Add playlist" row) and LIVE EVENT ("add your sports playlist to
+    // watch" banner) open the same dialog.
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
 
     IptvGradientBackground {
         Column(Modifier.fillMaxSize()) {
@@ -95,11 +98,25 @@ fun NourTvScreen(
             } else {
                 NourTvTopBar(tab = tab, onSelectTab = vm::selectTab)
                 when (tab) {
-                    NourTvTab.LiveTv -> LiveTvList(vm = vm)
-                    NourTvTab.LiveEvent -> LiveEventList(vm = vm)
+                    NourTvTab.LiveTv -> LiveTvList(vm = vm, onAddPlaylist = { showAddDialog = true })
+                    NourTvTab.LiveEvent -> LiveEventList(
+                        vm = vm,
+                        onOpenSports = vm::openSportsFromEvent,
+                        onAddPlaylist = { showAddDialog = true },
+                    )
                 }
             }
         }
+    }
+
+    if (showAddDialog) {
+        AddPlaylistDialog(
+            onDismiss = { showAddDialog = false },
+            onAdd = { name, url ->
+                vm.addCustomPlaylist(name, url)
+                showAddDialog = false
+            },
+        )
     }
 }
 
@@ -169,11 +186,10 @@ private fun NourTvTabChip(
 
 /** The flat Yacine-style category list: Favorites/Recents, built-in playlists, the user's own, + Add. */
 @Composable
-private fun LiveTvList(vm: NourTvViewModel) {
+private fun LiveTvList(vm: NourTvViewModel, onAddPlaylist: () -> Unit) {
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val recents by vm.recents.collectAsStateWithLifecycle()
     val customSections by vm.customSections.collectAsStateWithLifecycle()
-    var showAddDialog by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -219,7 +235,7 @@ private fun LiveTvList(vm: NourTvViewModel) {
             }
         }
         item(key = "add") {
-            AddPlaylistRow(onClick = { showAddDialog = true })
+            AddPlaylistRow(onClick = onAddPlaylist)
         }
         item(key = "channels_header") {
             IptvMarqueeHeader("Channels", modifier = Modifier.padding(vertical = 6.dp))
@@ -231,16 +247,6 @@ private fun LiveTvList(vm: NourTvViewModel) {
                 onClick = { vm.openSection(section.id) },
             )
         }
-    }
-
-    if (showAddDialog) {
-        AddPlaylistDialog(
-            onDismiss = { showAddDialog = false },
-            onAdd = { name, url ->
-                vm.addCustomPlaylist(name, url)
-                showAddDialog = false
-            },
-        )
     }
 }
 
@@ -544,7 +550,11 @@ private fun NourTvChannelTile(
 
 /** The LIVE EVENT tab: today's football fixtures as Yacine-style match cards. */
 @Composable
-private fun LiveEventList(vm: NourTvViewModel) {
+private fun LiveEventList(
+    vm: NourTvViewModel,
+    onOpenSports: () -> Unit,
+    onAddPlaylist: () -> Unit,
+) {
     val eventsState by vm.eventsState.collectAsStateWithLifecycle()
     when (val state = eventsState) {
         is NourTvEventsState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -563,7 +573,7 @@ private fun LiveEventList(vm: NourTvViewModel) {
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                "No football matches listed for today (or the free schedule is rate-limited). " +
+                "No football matches listed right now (or the free schedule is rate-limited). " +
                     "Check back later.",
                 color = IptvPalette.TextSecondary,
                 textAlign = TextAlign.Center,
@@ -576,15 +586,40 @@ private fun LiveEventList(vm: NourTvViewModel) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            items(state.events, key = { it.id }) { event -> MatchCard(event) }
+            // Honest banner: matches are a schedule; watching needs a channel source the user
+            // is entitled to (free lists don't carry beIN).
+            item(key = "watch_note") {
+                WatchNoteBanner(onAddPlaylist = onAddPlaylist)
+            }
+            items(state.events, key = { it.id }) { event ->
+                MatchCard(event, onClick = onOpenSports)
+            }
+        }
+    }
+}
+
+/** Explains — honestly — how to actually WATCH the listed matches. */
+@Composable
+private fun WatchNoteBanner(onAddPlaylist: () -> Unit) {
+    IptvFrostedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Text(
+                "Today's matches. To watch, open a sports channel — tap a match for the Sports " +
+                    "list. beIN and premium sports aren't in free lists: add your own playlist " +
+                    "(e.g. from your IPTV subscription) to get them.",
+                color = IptvPalette.TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(10.dp))
+            IptvPrimaryButton("Add your playlist", onClick = onAddPlaylist)
         }
     }
 }
 
 /** Yacine's LIVE EVENT card: home badge/name — status/time — away badge/name, league + broadcaster. */
 @Composable
-private fun MatchCard(event: NourTvEvent) {
-    IptvFrostedCard(modifier = Modifier.fillMaxWidth()) {
+private fun MatchCard(event: NourTvEvent, onClick: () -> Unit) {
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TeamColumn(event.homeTeam, event.homeBadgeUrl, Modifier.weight(1f))
