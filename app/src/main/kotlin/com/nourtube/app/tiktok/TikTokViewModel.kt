@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** Which feed the TikTok tab is showing. */
-enum class TikTokFeedKind { Trending, User, Hashtag, Search, Favorites }
+enum class TikTokFeedKind { Trending, User, Hashtag, Search, Favorites, Imported }
 
 /** The TikTok feed's UI state. */
 sealed interface TikTokUiState {
@@ -34,6 +34,7 @@ sealed interface TikTokUiState {
 class TikTokViewModel @Inject constructor(
     private val source: TikTokSource,
     private val favoritesStore: TikTokFavoritesStore = InMemoryTikTokFavoritesStore(),
+    private val importedStore: TikTokImportedStore = InMemoryTikTokImportedStore(),
     private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
 ) : ViewModel() {
 
@@ -79,6 +80,8 @@ class TikTokViewModel @Inject constructor(
                 if (url.contains("tiktok.com")) source.resolveUrl(url) else source.resolveGenericUrl(url)
             }.getOrNull()
             _uiState.value = if (video != null) {
+                // Round 14: every successfully pulled link is remembered in the Imported tab.
+                importedStore.add(video)
                 TikTokUiState.Content(listOf(video))
             } else {
                 TikTokUiState.Empty(
@@ -98,6 +101,22 @@ class TikTokViewModel @Inject constructor(
                 TikTokUiState.Empty("No favorites yet — tap the heart on a video to save it.")
             } else {
                 TikTokUiState.Content(favs)
+            }
+        }
+    }
+
+    /** The Imported tab (Round 14): every video ever pulled in by pasting a link, newest first. */
+    fun showImported() {
+        _feedKind.value = TikTokFeedKind.Imported
+        viewModelScope.launch {
+            val videos = importedStore.imported.first()
+            _uiState.value = if (videos.isEmpty()) {
+                TikTokUiState.Empty(
+                    "Nothing imported yet — paste a video link from TikTok, Facebook, X or any " +
+                        "public site and it will play here and stay saved in this tab.",
+                )
+            } else {
+                TikTokUiState.Content(videos)
             }
         }
     }

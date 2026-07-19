@@ -11,4 +11,7 @@ import dagger.hilt.components.SingletonComponent
 abstract class TikTokModule {
     @Binds
     abstract fun bindTikTokFavoritesStore(impl: DataStoreTikTokFavoritesStore): TikTokFavoritesStore
+
+    @Binds
+    abstract fun bindTikTokImportedStore(impl: DataStoreTikTokImportedStore): TikTokImportedStore
 }

@@ -102,13 +102,17 @@ fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TabRow(
-                    selectedTabIndex = if (feedKind == TikTokFeedKind.Favorites) 1 else 0,
+                    selectedTabIndex = when (feedKind) {
+                        TikTokFeedKind.Favorites -> 1
+                        TikTokFeedKind.Imported -> 2
+                        else -> 0
+                    },
                     containerColor = Color.Transparent,
                     contentColor = Color.White,
                     modifier = Modifier.weight(1f),
                 ) {
                     Tab(
-                        selected = feedKind != TikTokFeedKind.Favorites,
+                        selected = feedKind != TikTokFeedKind.Favorites && feedKind != TikTokFeedKind.Imported,
                         onClick = { viewModel.loadTrending() },
                         text = { Text("For you", color = Color.White) },
                     )
@@ -116,6 +120,12 @@ fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
                         selected = feedKind == TikTokFeedKind.Favorites,
                         onClick = { viewModel.showFavorites() },
                         text = { Text("Favorites", color = Color.White) },
+                    )
+                    // Round 14: everything ever pulled in by pasting a link, replayable anytime.
+                    Tab(
+                        selected = feedKind == TikTokFeedKind.Imported,
+                        onClick = { viewModel.showImported() },
+                        text = { Text("Imported", color = Color.White) },
                     )
                 }
                 IconButton(onClick = { showSearch = !showSearch }) {
