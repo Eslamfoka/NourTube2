@@ -50,6 +50,14 @@ class MediaControllerPlayerConnection @Inject constructor(
      */
     private var currentVideoId: String? = null
 
+    /**
+     * True while playback is paused because another app took audio focus (Round 15) — set by the
+     * listener below (Media3 reports the pause with reason AUDIO_FOCUS_LOSS), cleared by any other
+     * playWhenReady change (a user play/pause overrides it) and by [resumeIfPausedByAudioFocusLoss].
+     */
+    @Volatile
+    private var pausedByFocusLoss = false
+
     private val _isPlaying = MutableStateFlow(false)
     override val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
@@ -98,6 +106,11 @@ class MediaControllerPlayerConnection @Inject constructor(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 refreshNowPlaying()
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                pausedByFocusLoss = !playWhenReady &&
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS
             }
         })
         controller = newController
@@ -193,6 +206,12 @@ class MediaControllerPlayerConnection @Inject constructor(
     }
 
     override fun play() {
+        controller?.play()
+    }
+
+    override fun resumeIfPausedByAudioFocusLoss() {
+        if (!pausedByFocusLoss) return
+        pausedByFocusLoss = false
         controller?.play()
     }
 

@@ -2,6 +2,8 @@ package com.nourtube.app.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -51,7 +53,16 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this).build()
+        // Round 15: real audio-focus participation — when another app starts playing (a Facebook
+        // video, a call, another player), Media3 pauses this player instead of talking over it;
+        // transient losses (notification sounds) duck/resume automatically.
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+        val player = ExoPlayer.Builder(this)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus= */ true)
+            .build()
         player.addListener(object : Player.Listener {
             // Keep the notification tap pointed at whatever is actually playing now: setMediaItem
             // (a fresh video open or a quality-switch rebuild) fires this transition, so we rebuild

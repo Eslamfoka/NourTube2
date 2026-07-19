@@ -313,6 +313,8 @@ private fun TikTokVideoPlayer(url: String, isActive: Boolean) {
     val libVLC = remember { SharedLibVlc.get(context) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }
+    // Round 15: yield to other apps' audio (see VlcAudioFocus) — only the ACTIVE page holds focus.
+    val audioFocus = remember { com.nourtube.app.iptv.VlcAudioFocus(context) }
 
     DisposableEffect(Unit) {
         mediaPlayer.attachViews(videoLayout, null, false, true)
@@ -320,6 +322,7 @@ private fun TikTokVideoPlayer(url: String, isActive: Boolean) {
             mediaPlayer.stop()
             mediaPlayer.detachViews()
             mediaPlayer.release()
+            audioFocus.release()
         }
     }
 
@@ -337,8 +340,20 @@ private fun TikTokVideoPlayer(url: String, isActive: Boolean) {
                 media.release()
             }
             mediaPlayer.play()
+            audioFocus.acquire(
+                onLoss = {
+                    if (mediaPlayer.isPlaying) {
+                        runCatching { mediaPlayer.pause() }
+                        true
+                    } else {
+                        false
+                    }
+                },
+                onResume = { runCatching { mediaPlayer.play() } },
+            )
         } else {
             if (mediaPlayer.isPlaying) mediaPlayer.pause()
+            audioFocus.release()
         }
     }
 

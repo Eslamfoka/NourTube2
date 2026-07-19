@@ -50,6 +50,9 @@ class IptvPlaybackService : Service() {
     private var libVLC: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
 
+    /** Round 15: background audio also yields to other apps' audio and resumes after (transient). */
+    private val audioFocus by lazy { VlcAudioFocus(this) }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -100,6 +103,17 @@ class IptvPlaybackService : Service() {
         player.media = media
         media.release()
         player.play()
+        audioFocus.acquire(
+            onLoss = {
+                if (player.isPlaying) {
+                    runCatching { player.pause() }
+                    true
+                } else {
+                    false
+                }
+            },
+            onResume = { runCatching { player.play() } },
+        )
     }
 
     private fun startForegroundNotification(title: String, reopenRoute: String?) {
@@ -153,5 +167,6 @@ class IptvPlaybackService : Service() {
         mediaPlayer = null
         // Shared engine (SharedLibVlc): deliberately NOT released — other players may be using it.
         libVLC = null
+        audioFocus.release()
     }
 }

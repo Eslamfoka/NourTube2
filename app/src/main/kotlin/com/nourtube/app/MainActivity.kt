@@ -14,11 +14,27 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.nourtube.app.iptv.EXTRA_OPEN_IPTV_ROUTE
 import com.nourtube.app.player.EXTRA_OPEN_VIDEO_ID
+import com.nourtube.app.player.PlayerConnection
 import com.nourtube.app.popup.EXTRA_EXPAND_VIDEO_ID
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var playerConnection: PlayerConnection
+
+    /**
+     * Round 15: if the main player was auto-paused because another app took audio focus (e.g. a
+     * Facebook video), returning to this app resumes it — the user's "continue running after I
+     * leave the other video" ask. A user-initiated pause is untouched (the connection only resumes
+     * a focus-loss pause).
+     */
+    override fun onResume() {
+        super.onResume()
+        playerConnection.resumeIfPausedByAudioFocusLoss()
+    }
 
     // Must be registered unconditionally before the Activity reaches STARTED (the Activity Result
     // API's contract), even though it's only ever launched on API 33+ below.

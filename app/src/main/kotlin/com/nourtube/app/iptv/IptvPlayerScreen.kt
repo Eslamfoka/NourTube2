@@ -156,6 +156,8 @@ fun IptvPlayerScreen(
     val libVLC = remember { SharedLibVlc.get(context) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }
+    // Round 15: libVLC doesn't participate in Android audio focus by itself — this does.
+    val audioFocus = remember { VlcAudioFocus(context) }
 
     var status by remember { mutableStateOf(VlcStatus.Buffering) }
     // True while the user is dragging the seek bar: the 500ms position poll must not overwrite
@@ -241,6 +243,26 @@ fun IptvPlayerScreen(
             mediaPlayer.stop()
             mediaPlayer.detachViews()
             mediaPlayer.release()
+            audioFocus.release()
+        }
+    }
+
+    // Round 15 audio focus: pause when another app takes the audio output (a Facebook video, a
+    // call), auto-resume when it lets go (transient) — and see ON_RESUME below for the permanent
+    // case. Acquired once playback actually starts.
+    LaunchedEffect(status) {
+        if (status == VlcStatus.Playing) {
+            audioFocus.acquire(
+                onLoss = {
+                    if (mediaPlayer.isPlaying) {
+                        runCatching { mediaPlayer.pause() }
+                        true
+                    } else {
+                        false
+                    }
+                },
+                onResume = { runCatching { mediaPlayer.play() } },
+            )
         }
     }
 
@@ -296,17 +318,23 @@ fun IptvPlayerScreen(
         }
     }
 
-    // Round 11 PiP: when the app is backgrounded (Home / app-switch) while playing, hand playback
-    // off to the floating window and stop the in-app player so audio doesn't double. Only while
-    // actually playing and not in fullscreen; if no floating window started (no overlay
-    // permission), the in-app player keeps running as before.
+    // Round 15: leaving the app (Home / screen lock / app-switch = ON_STOP) while playing hands
+    // off to background AUDIO and stops the in-app player so audio doesn't double. Returning to
+    // the app (ON_RESUME) resumes playback that was paused by an audio-focus loss (the permanent
+    // loss case never gets a GAIN callback, so it must be handled on return).
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && status == VlcStatus.Playing) {
-                if (onBackgroundedWhilePlaying()) {
-                    runCatching { mediaPlayer.stop() }
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    if (status == VlcStatus.Playing && onBackgroundedWhilePlaying()) {
+                        runCatching { mediaPlayer.stop() }
+                    }
                 }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    audioFocus.resumeIfPausedByLoss { runCatching { mediaPlayer.play() } }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

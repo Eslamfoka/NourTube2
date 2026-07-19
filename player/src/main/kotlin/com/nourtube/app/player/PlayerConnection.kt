@@ -240,4 +240,12 @@ interface PlayerConnection {
 
     /** Current media duration in ms, or 0 if unknown (Round 9). Default 0 for fakes. */
     fun durationMs(): Long = 0
+
+    /**
+     * Resumes playback if (and only if) it was auto-paused by an audio-focus LOSS — i.e. another
+     * app (Facebook, a call, another player) took the audio output while we were playing (Round
+     * 15). Called when the user returns to the app, so their video picks back up without a manual
+     * tap. A user-initiated pause is respected and NOT resumed. Default no-op for fakes.
+     */
+    fun resumeIfPausedByAudioFocusLoss() {}
 }
