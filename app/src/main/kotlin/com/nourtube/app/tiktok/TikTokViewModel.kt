@@ -102,18 +102,25 @@ class TikTokViewModel @Inject constructor(
         }
     }
 
-    private fun load(kind: TikTokFeedKind, fetch: suspend () -> List<TikTokVideo>) {
+    private fun load(kind: TikTokFeedKind, fetch: suspend () -> TikTokListResult) {
         _feedKind.value = kind
         _uiState.value = TikTokUiState.Loading
         viewModelScope.launch {
-            val videos = runCatching { fetch() }.getOrDefault(emptyList())
+            val result = runCatching { fetch() }
+                .getOrElse { TikTokListResult(emptyList(), it.message ?: "unexpected error") }
             _uiState.value = when {
-                videos.isNotEmpty() -> TikTokUiState.Content(videos)
+                result.videos.isNotEmpty() -> TikTokUiState.Content(result.videos)
+                // Round 14: a failure now says WHY (rate limit / blocked network / resolver error)
+                // instead of a silent empty feed — that silence was the "search not working" report.
+                result.failure != null -> TikTokUiState.Error(
+                    "The TikTok resolver couldn't answer.\n\nReason: ${result.failure}\n\n" +
+                        "Try again in a few seconds — the free resolver allows 1 request per " +
+                        "second. If it keeps failing, your network may block www.tikwm.com; " +
+                        "pasting a video link can still work via each site's own page.",
+                )
                 else -> TikTokUiState.Empty(
-                    "TikTok blocks anonymous ${if (kind == TikTokFeedKind.Search) "keyword search" else "browsing"} " +
-                        "— that's TikTok's wall, not a bug.\n\nThe reliable path: open the video in " +
-                        "TikTok, tap Share → Copy link, and paste it here to play + download it " +
-                        "without a watermark.",
+                    "No results found — try different words, a @user, a #hashtag, or paste a " +
+                        "video link to play + download it without a watermark.",
                 )
             }
         }

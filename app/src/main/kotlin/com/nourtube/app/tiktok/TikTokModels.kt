@@ -190,6 +190,25 @@ fun parseResolverSearchResponse(json: String): List<TikTokVideo> {
 }
 
 /**
+ * Round 14: the resolver's own failure reason, so the UI can say WHY a search came back empty
+ * instead of a silent blank feed. Returns null when the response is a success (`code:0`) — the
+ * caller then knows an empty list is a genuine "no results". tikwm's free tier rate-limits to
+ * 1 request/second with `{"code":-1,"msg":"Free Api Limit ..."}` — exactly the shape that used
+ * to be swallowed as "empty".
+ */
+fun parseResolverFailureMessage(json: String): String? {
+    val root = runCatching { lenientJson.parseToJsonElement(json) as? JsonObject }.getOrNull()
+        ?: return "unexpected response (not JSON)"
+    val code = (root["code"] as? JsonPrimitive)?.contentOrNull ?: return "unexpected response (no code)"
+    if (code == "0") return null
+    return root["msg"].str().ifBlank { "resolver error (code $code)" }
+}
+
+/** True when a resolver failure message is the rate-limit kind — worth an automatic paced retry. */
+fun isResolverRateLimit(failure: String): Boolean =
+    failure.contains("limit", ignoreCase = true) || failure.contains("second", ignoreCase = true)
+
+/**
  * Round 13 UNIVERSAL resolver: pulls a direct video out of ANY page's Open Graph / Twitter meta
  * tags (og:video / og:video:url / og:video:secure_url / twitter:player:stream). Works for many
  * public Facebook and other sites' videos. Sites that hide video behind login (Instagram usually)

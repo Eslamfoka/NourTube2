@@ -29,6 +29,35 @@ class TikTokModelsTest {
     }
 
     @Test
+    fun `failure message is null for a success response`() {
+        assertNull(parseResolverFailureMessage("""{"code":0,"data":{"videos":[]}}"""))
+    }
+
+    @Test
+    fun `failure message surfaces the tikwm rate-limit msg`() {
+        val failure = parseResolverFailureMessage(
+            """{"code":-1,"msg":"Free Api Limit: 1 request/second","processed_time":0}""",
+        )
+        assertEquals("Free Api Limit: 1 request/second", failure)
+        assertTrue(isResolverRateLimit(failure!!))
+    }
+
+    @Test
+    fun `failure message falls back to the code when msg is absent`() {
+        assertEquals("resolver error (code -1)", parseResolverFailureMessage("""{"code":-1}"""))
+    }
+
+    @Test
+    fun `failure message reports non-JSON responses`() {
+        assertEquals("unexpected response (not JSON)", parseResolverFailureMessage("<html>WAF</html>"))
+    }
+
+    @Test
+    fun `non rate-limit failures are not retried as rate limits`() {
+        assertTrue(!isResolverRateLimit("url parse error"))
+    }
+
+    @Test
     fun `parses an itemStruct-shaped video regardless of nesting`() {
         val json = """
             {
