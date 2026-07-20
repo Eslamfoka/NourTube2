@@ -236,6 +236,11 @@ fun PlayerScreen(
     val screenshotSaver = remember { ScreenshotSaver(context.applicationContext) }
     val clipExporter = remember { ClipExporter(context.applicationContext) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    // Round 20: the custom overlay controls (top quality/CC/speed/settings/fullscreen row + the
+    // right-side action icons) used to always show. Now they follow the PlayerView's own
+    // tap-to-show/hide controller, so a tap on the video reveals/hides them together — a clean
+    // video by default. Starts visible (matches the controller's initial shown state).
+    var controlsVisible by remember { mutableStateOf(true) }
     // Owned locally, unlike every other settings-sheet value above: PlayerSettingsSheet itself
     // lives in :player (it needs no app-level data to exist), so its visibility never needs to
     // cross the :app boundary the way its rows' persisted values do.
@@ -433,6 +438,13 @@ fun PlayerScreen(
                                         PlayerView(androidContext).apply {
                                             player = viewModel.playerConnection.player
                                             playerView = this
+                                            // Sync our Compose overlays to this controller's own
+                                            // auto-hide/tap-to-show, so one tap toggles everything.
+                                            setControllerVisibilityListener(
+                                                PlayerView.ControllerVisibilityListener { visibility ->
+                                                    controlsVisible = visibility == android.view.View.VISIBLE
+                                                },
+                                            )
                                         }
                                     },
                                     update = { view ->
@@ -453,35 +465,37 @@ fun PlayerScreen(
                             }
 
                             // GreenTuber-style top overlay row: quality/speed/caption chips plus
-                            // queue/settings icons. Rendered unconditionally alongside the rest of
-                            // this Box's overlay controls (the screenshot/download/like/etc. icon
-                            // column below), which are themselves always visible rather than tied
-                            // to PlayerView's own native controller show/hide -- this row follows
-                            // that same established precedent rather than introducing a new
-                            // auto-hide mechanism.
-                            PlayerControlsTopBar(
-                                controlsUiState = controlsUiState,
-                                onSelectVariant = viewModel::selectVariant,
-                                onSelectSpeed = viewModel::selectSpeed,
-                                onSelectSubtitle = viewModel::selectSubtitle,
-                                hasQueue = queuedVideos.isNotEmpty(),
-                                onQueueClick = {
-                                    coroutineScope.launch { queueBringIntoViewRequester.bringIntoView() }
-                                },
-                                onOpenSettings = { showSettingsSheet = true },
-                                isFullscreen = isFullscreen,
-                                onToggleFullscreen = onToggleFullscreen,
-                                modifier = Modifier.align(Alignment.TopStart),
-                            )
+                            // queue/settings icons. Round 20: now follows the PlayerView controller's
+                            // show/hide (via controlsVisible) instead of always showing, so the video
+                            // is clean until tapped. Music mode has no PlayerView to tap, so its
+                            // controls stay visible.
+                            val overlayControlsVisible = isMusicPlayerMode || controlsVisible
+                            if (overlayControlsVisible) {
+                                PlayerControlsTopBar(
+                                    controlsUiState = controlsUiState,
+                                    onSelectVariant = viewModel::selectVariant,
+                                    onSelectSpeed = viewModel::selectSpeed,
+                                    onSelectSubtitle = viewModel::selectSubtitle,
+                                    hasQueue = queuedVideos.isNotEmpty(),
+                                    onQueueClick = {
+                                        coroutineScope.launch { queueBringIntoViewRequester.bringIntoView() }
+                                    },
+                                    onOpenSettings = { showSettingsSheet = true },
+                                    isFullscreen = isFullscreen,
+                                    onToggleFullscreen = onToggleFullscreen,
+                                    modifier = Modifier.align(Alignment.TopStart),
+                                )
+                            }
 
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    // Top-padded below PlayerControlsTopBar's row so the two
-                                    // overlays don't visually collide in the top-right corner.
-                                    .padding(top = 56.dp, end = 16.dp),
-                                horizontalAlignment = Alignment.End,
-                            ) {
+                            if (overlayControlsVisible) {
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        // Top-padded below PlayerControlsTopBar's row so the two
+                                        // overlays don't visually collide in the top-right corner.
+                                        .padding(top = 56.dp, end = 16.dp),
+                                    horizontalAlignment = Alignment.End,
+                                ) {
                                 IconButton(
                                     onClick = {
                                         val surfaceView = playerView?.videoSurfaceView as? SurfaceView
@@ -570,6 +584,7 @@ fun PlayerScreen(
                                         }
                                     }
                                 }
+                            }
                             }
 
                             // Round 6 Task 3: hidden by default -- only rendered once the download

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.player.PlayerConnection
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -47,7 +48,20 @@ fun youtubeThumbnailUrl(videoId: String): String = "https://i.ytimg.com/vi/$vide
 @HiltViewModel
 class MiniPlayerViewModel @Inject constructor(
     private val playerConnection: PlayerConnection,
+    private val autoAdvancer: QueueAutoAdvancer,
 ) : ViewModel() {
+
+    /**
+     * Round 20: the app-scoped "video finished" signal. The scaffold collects this and calls
+     * [advanceQueue], so queue auto-advance works even when the user has left the player screen
+     * (this ViewModel lives for the whole shell, unlike the player composable's old listener).
+     */
+    val playbackEnded: Flow<Unit> = playerConnection.playbackEndedSignal()
+
+    /** Advances to the next queued/auto-queued video, invoking [navigate] with its id if there is one. */
+    fun advanceQueue(navigate: (String) -> Unit) {
+        autoAdvancer.onPlaybackEnded { navigate(it.id) }
+    }
 
     val uiState: StateFlow<MiniPlayerUiState?> =
         combine(playerConnection.nowPlaying, playerConnection.isPlaying) { nowPlaying, isPlaying ->

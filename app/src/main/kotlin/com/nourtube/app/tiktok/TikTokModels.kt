@@ -228,6 +228,36 @@ fun parseOgVideo(html: String, pageUrl: String): TikTokVideo? {
     )
 }
 
+/**
+ * Round 20: pulls a playable video URL out of a public Facebook video page's HTML. Facebook embeds
+ * the mp4 in its inline JSON as `browser_native_hd_url` / `browser_native_sd_url` /
+ * `playable_url(_quality_hd)` or the older `hd_src` / `sd_src`, JSON-escaped (`\/`, `\uXXXX`).
+ * Prefers HD. Returns null when the page carries none — private videos and most `/share/v/` links
+ * are login-walled and expose nothing anonymously, so the caller reports that honestly.
+ */
+fun parseFacebookVideoUrl(html: String): String? {
+    val keys = listOf(
+        "browser_native_hd_url",
+        "playable_url_quality_hd",
+        "hd_src",
+        "browser_native_sd_url",
+        "playable_url",
+        "sd_src",
+    )
+    for (key in keys) {
+        val match = Regex(""""${Regex.escape(key)}"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"""").find(html) ?: continue
+        val url = jsonUnescape(match.groupValues[1])
+        if (url.startsWith("http")) return url
+    }
+    return null
+}
+
+/** Minimal JSON-string unescape for the FB URLs above: `\uXXXX` then `\/`. */
+private fun jsonUnescape(s: String): String {
+    val unicoded = Regex("""\\u([0-9a-fA-F]{4})""").replace(s) { it.groupValues[1].toInt(16).toChar().toString() }
+    return unicoded.replace("\\/", "/")
+}
+
 /** `<meta property|name="key" content="...">` in either attribute order; HTML-entity-decoded. */
 private fun metaContent(html: String, key: String): String? {
     val tag = Regex(

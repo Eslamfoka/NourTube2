@@ -293,6 +293,21 @@ private fun NourTubeScaffold(
     val miniPlayerViewModel: MiniPlayerViewModel = hiltViewModel()
     val miniPlayerState by miniPlayerViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Round 20: queue auto-advance driven at the SCAFFOLD level (app-scoped) so it fires whether or
+    // not the player screen is currently showing — the fix for "sometimes the next queued video
+    // plays, sometimes not" (the old trigger lived in the player composable + a player-scoped
+    // coroutine). The player route feeds QueueAutoAdvancer the current/related/auto-queue context.
+    LaunchedEffect(Unit) {
+        miniPlayerViewModel.playbackEnded.collect {
+            miniPlayerViewModel.advanceQueue { videoId ->
+                navController.navigate(playerRoute(videoId)) {
+                    popUpTo(ROUTE_PLAYER) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
     val scaffoldContext = LocalContext.current
     val scaffoldCoroutineScope = rememberCoroutineScope()
 
@@ -864,6 +879,10 @@ private fun NourTubeScaffold(
                 val isDownloadingFullVideo by bridge.isDownloadingFullVideo.collectAsStateWithLifecycle()
 
                 val libraryBridge: PlayerLibraryBridge = hiltViewModel()
+                // Round 20: feed the app-scoped auto-advancer this video's context so a queued/auto-
+                // queue next still plays even if the video ends while the user is off the player
+                // screen. The actual advance is driven by the scaffold's playbackEnded collector.
+                val autoAdvancer = hiltViewModel<AutoAdvanceHolderViewModel>().autoAdvancer
                 val isLiked by libraryBridge.isLiked.collectAsStateWithLifecycle()
                 val isInWatchLater by libraryBridge.isInWatchLater.collectAsStateWithLifecycle()
                 val isRecording by libraryBridge.isRecording.collectAsStateWithLifecycle()
@@ -904,6 +923,17 @@ private fun NourTubeScaffold(
                 val comments = (commentsState as? CommentsUiState.Success)?.comments
                 val isCommentsLoading = commentsState is CommentsUiState.Loading
                 val commentsErrorMessage = (commentsState as? CommentsUiState.Error)?.message
+
+                // Round 20: keep the app-scoped auto-advancer in sync with this screen's context so a
+                // queued/auto-queue next still plays even if the video ends off-screen. The scaffold's
+                // playbackEnded collector drives the actual advance.
+                LaunchedEffect(currentVideo?.id, videoDetails?.relatedVideos, autoQueueEnabled) {
+                    autoAdvancer.updateContext(
+                        currentVideoId = currentVideo?.id,
+                        relatedVideos = videoDetails?.relatedVideos.orEmpty(),
+                        autoQueueEnabled = autoQueueEnabled,
+                    )
+                }
 
                 // True from the moment the system capture-consent dialog is launched until its
                 // result callback fires -- guards against a rapid repeat tap on "Record screen"
@@ -1031,14 +1061,10 @@ private fun NourTubeScaffold(
                     // advanceToNext's doc for why it's plumbed in here rather than the bridge
                     // reaching into that ViewModel itself. Only ever consulted when the play queue
                     // above is empty and the Auto-queue toggle is on.
-                    onPlaybackEnded = {
-                        libraryBridge.advanceToNext(relatedVideos = videoDetails?.relatedVideos.orEmpty()) { next ->
-                            navController.navigate(playerRoute(next.id)) {
-                                popUpTo(ROUTE_PLAYER) { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        }
-                    },
+                    // Round 20: auto-advance moved to the scaffold's app-scoped playbackEnded
+                    // collector (works off-screen + can't be cancelled by leaving the player), so
+                    // the screen no longer triggers it — leaving it here too would double-advance.
+                    onPlaybackEnded = {},
                     onToggleScreenRecord = {
                         when {
                             isRecording -> context.startService(

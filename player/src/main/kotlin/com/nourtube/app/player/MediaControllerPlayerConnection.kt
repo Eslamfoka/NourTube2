@@ -11,8 +11,11 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.nourtube.app.core.model.SubtitleTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.guava.await
 import javax.inject.Inject
@@ -67,6 +70,15 @@ class MediaControllerPlayerConnection @Inject constructor(
     private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
     override val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying.asStateFlow()
 
+    // Round 20: emits once per genuine transition into STATE_ENDED (armed-flag guard below), so the
+    // app-level collector advances the queue exactly once per finished video — never repeatedly
+    // while it stays ended, and never while REPEAT_MODE_ONE keeps it from ever reaching STATE_ENDED.
+    private val _playbackEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override fun playbackEndedSignal(): Flow<Unit> = _playbackEnded.asSharedFlow()
+
+    @Volatile
+    private var playbackEndArmed = true
+
     override val player: Player?
         get() = controller
 
@@ -106,6 +118,15 @@ class MediaControllerPlayerConnection @Inject constructor(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 refreshNowPlaying()
+                // Fire the app-level auto-advance signal once per transition INTO ended.
+                if (playbackState == Player.STATE_ENDED) {
+                    if (playbackEndArmed) {
+                        playbackEndArmed = false
+                        _playbackEnded.tryEmit(Unit)
+                    }
+                } else {
+                    playbackEndArmed = true
+                }
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

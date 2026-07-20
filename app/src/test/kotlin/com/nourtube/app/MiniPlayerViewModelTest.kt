@@ -1,12 +1,17 @@
 package com.nourtube.app
 
 import androidx.media3.common.Player
+import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.model.SubtitleTrack
+import com.nourtube.app.library.api.HistoryEntry
+import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.player.NowPlaying
 import com.nourtube.app.player.PlayerConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -41,7 +46,7 @@ class MiniPlayerViewModelTest {
     @Test
     fun `uiState is null when nothing is playing`() {
         val connection = FakePlayerConnection()
-        val viewModel = MiniPlayerViewModel(connection)
+        val viewModel = MiniPlayerViewModel(connection, advancer())
 
         assertNull(viewModel.uiState.value)
     }
@@ -51,7 +56,7 @@ class MiniPlayerViewModelTest {
         val connection = FakePlayerConnection()
         connection.nowPlaying.value = NowPlaying(videoId = "vid42", title = "Big Buck Bunny", channelName = "Blender")
         connection.isPlaying.value = true
-        val viewModel = MiniPlayerViewModel(connection)
+        val viewModel = MiniPlayerViewModel(connection, advancer())
 
         val state = viewModel.uiState.value
         assertEquals("vid42", state?.videoId)
@@ -66,7 +71,7 @@ class MiniPlayerViewModelTest {
         val connection = FakePlayerConnection()
         connection.nowPlaying.value = NowPlaying(videoId = "vid42", title = "T", channelName = "C")
         connection.isPlaying.value = false
-        val viewModel = MiniPlayerViewModel(connection)
+        val viewModel = MiniPlayerViewModel(connection, advancer())
 
         assertEquals(false, viewModel.uiState.value?.isPlaying)
         connection.isPlaying.value = true
@@ -77,7 +82,7 @@ class MiniPlayerViewModelTest {
     fun `uiState clears to null when the session stops`() {
         val connection = FakePlayerConnection()
         connection.nowPlaying.value = NowPlaying(videoId = "vid42", title = "T", channelName = "C")
-        val viewModel = MiniPlayerViewModel(connection)
+        val viewModel = MiniPlayerViewModel(connection, advancer())
 
         assertEquals("vid42", viewModel.uiState.value?.videoId)
         connection.nowPlaying.value = null
@@ -87,7 +92,7 @@ class MiniPlayerViewModelTest {
     @Test
     fun `onPlayPause pauses when playing and plays when paused`() {
         val connection = FakePlayerConnection()
-        val viewModel = MiniPlayerViewModel(connection)
+        val viewModel = MiniPlayerViewModel(connection, advancer())
 
         connection.isPlaying.value = true
         viewModel.onPlayPause()
@@ -104,7 +109,7 @@ class MiniPlayerViewModelTest {
     fun `onClose stops the session`() {
         val connection = FakePlayerConnection()
         connection.nowPlaying.value = NowPlaying(videoId = "vid42", title = "T", channelName = "C")
-        val viewModel = MiniPlayerViewModel(connection)
+        val viewModel = MiniPlayerViewModel(connection, advancer())
 
         viewModel.onClose()
 
@@ -144,5 +149,15 @@ class MiniPlayerViewModelTest {
         override fun getVolume(): Float = 1f
         override fun isVideoTrackDisabled(): Boolean = false
         override fun getPlaybackSpeed(): Float = 1f
+    }
+
+    // Round 20: MiniPlayerViewModel now also takes the app-scoped QueueAutoAdvancer. These tests
+    // only exercise the mini-player projection/controls, so a no-op-history advancer is enough.
+    private fun advancer() = QueueAutoAdvancer(PlayQueue(), NoopWatchHistory())
+
+    private class NoopWatchHistory : WatchHistoryRepository {
+        override val history: Flow<List<HistoryEntry>> = flowOf(emptyList())
+        override suspend fun record(video: Video, watchedAtMillis: Long) = Unit
+        override suspend fun clear() = Unit
     }
 }

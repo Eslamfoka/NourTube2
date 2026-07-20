@@ -48,16 +48,15 @@ class TikTokSource @Inject constructor() {
      */
     suspend fun userVideos(handle: String): TikTokListResult {
         val clean = handle.removePrefix("@").trim()
-        return tikwmList("https://www.tikwm.com/api/user/posts?unique_id=$clean&count=30")
+        return tikwmList("/api/user/posts?unique_id=$clean&count=30")
             .withPageScrapeFallback("https://www.tiktok.com/@$clean")
     }
 
     /** Videos under a hashtag, via tikwm's challenge API (page-scrape fallback). */
     suspend fun hashtagVideos(tag: String): TikTokListResult {
         val clean = tag.removePrefix("#").trim()
-        return tikwmList(
-            "https://www.tikwm.com/api/challenge/posts?challenge_name=${URLEncoder.encode(clean, "UTF-8")}&count=30",
-        ).withPageScrapeFallback("https://www.tiktok.com/tag/$clean")
+        return tikwmList("/api/challenge/posts?challenge_name=${URLEncoder.encode(clean, "UTF-8")}&count=30")
+            .withPageScrapeFallback("https://www.tiktok.com/tag/$clean")
     }
 
     /**
@@ -65,16 +64,15 @@ class TikTokSource @Inject constructor() {
      * previous TikTok-page scrape always hit the WAF and returned nothing).
      */
     suspend fun search(query: String): TikTokListResult =
-        tikwmList(
-            "https://www.tikwm.com/api/feed/search?keywords=${URLEncoder.encode(query.trim(), "UTF-8")}&count=30",
-        )
+        tikwmList("/api/feed/search?keywords=${URLEncoder.encode(query.trim(), "UTF-8")}&count=30")
 
     /**
      * Trending via tikwm's feed API (Explore-page scrape fallback). Still NOT a personalized
-     * For-You feed — that needs a logged-in account.
+     * For-You feed — that needs a logged-in account. NOTE: tikwm's feed/list is region-gated and
+     * often returns "region empty" from some networks — the UI steers to search when it does.
      */
     suspend fun trending(): TikTokListResult =
-        tikwmList("https://www.tikwm.com/api/feed/list?count=30")
+        tikwmList("/api/feed/list?count=30")
             .withPageScrapeFallback("https://www.tiktok.com/explore")
 
     /** tikwm failed → try the old TikTok page scrape; keep tikwm's failure reason if both miss. */
@@ -84,36 +82,69 @@ class TikTokSource @Inject constructor() {
         return if (scraped.isNotEmpty()) TikTokListResult(scraped) else this
     }
 
-    private suspend fun tikwmList(api: String): TikTokListResult = withContext(Dispatchers.IO) {
+    /**
+     * Runs a tikwm list [path] (e.g. "/api/feed/search?...") against each mirror host in turn
+     * (Round 20): if the primary host is blocked/down on the user's network, the mirror may still
+     * answer. Returns as soon as a host yields videos; a genuine empty (code:0) short-circuits;
+     * otherwise keeps the most useful failure reason for the UI.
+     */
+    private suspend fun tikwmList(path: String): TikTokListResult = withContext(Dispatchers.IO) {
         var lastFailure: String? = null
-        repeat(TIKWM_ATTEMPTS) { attempt ->
-            val response = pacedGet(api)
-            val body = response.body
-            if (body == null) {
-                // Network-level failure (DNS/SSL/timeout/HTTP error) — retrying rarely helps.
-                return@withContext TikTokListResult(emptyList(), response.error ?: "network error")
+        for (host in TIKWM_HOSTS) {
+            var attempt = 0
+            while (attempt < TIKWM_ATTEMPTS) {
+                attempt++
+                val response = pacedGet(host + path)
+                val body = response.body
+                if (body == null) {
+                    lastFailure = response.error ?: "network error"
+                    break // this host is unreachable — fail over to the next mirror
+                }
+                val videos = parseResolverSearchResponse(body)
+                if (videos.isNotEmpty()) return@withContext TikTokListResult(videos)
+                val failure = parseResolverFailureMessage(body)
+                    ?: return@withContext TikTokListResult(emptyList()) // code:0 = genuinely no results
+                lastFailure = failure
+                if (isResolverRateLimit(failure) && attempt < TIKWM_ATTEMPTS) {
+                    delay(TIKWM_RATE_LIMIT_BACKOFF_MS) // wait out the 1 req/s window, retry same host
+                } else {
+                    break // not a rate limit (e.g. region-empty) — fail over to the next mirror
+                }
             }
-            val videos = parseResolverSearchResponse(body)
-            if (videos.isNotEmpty()) return@withContext TikTokListResult(videos)
-            val failure = parseResolverFailureMessage(body)
-                ?: return@withContext TikTokListResult(emptyList()) // code:0, genuinely no results
-            lastFailure = failure
-            // Rate-limited: wait out the window and try again (pacedGet adds its own spacing).
-            if (!isResolverRateLimit(failure) || attempt == TIKWM_ATTEMPTS - 1) {
-                return@withContext TikTokListResult(emptyList(), failure)
-            }
-            delay(TIKWM_RATE_LIMIT_BACKOFF_MS)
         }
         TikTokListResult(emptyList(), lastFailure)
     }
 
     /**
-     * Round 13 UNIVERSAL resolver: any non-TikTok video page (Facebook, X, public sites…) via
-     * its Open Graph tags. Instagram and other login-walled pages carry no og:video for anonymous
-     * visitors — degrades to null and the UI says so honestly.
+     * Round 13/20 UNIVERSAL resolver: any non-TikTok video page via its embedded media. Facebook
+     * (Round 20) is handled specially — it embeds the mp4 in its page JSON (browser_native_*_url),
+     * so we fetch the MOBILE host with a mobile UA (serves more to logged-out visitors) and pull
+     * that out, then fall back to Open Graph tags. Login-walled pages (private videos, most
+     * `/share/v/` links, Instagram) expose nothing anonymously — those degrade to null and the UI
+     * says so honestly.
      */
     suspend fun resolveGenericUrl(url: String): TikTokVideo? = withContext(Dispatchers.IO) {
         val clean = Regex("""https?://\S+""").find(url)?.value ?: return@withContext null
+        if (clean.contains("facebook.com") || clean.contains("fb.watch")) {
+            val mobileUrl = clean
+                .replace("://www.facebook.com", "://m.facebook.com")
+                .replace("://facebook.com", "://m.facebook.com")
+            val html = get(mobileUrl, MOBILE_UA).body ?: get(clean, MOBILE_UA).body
+            if (html != null) {
+                parseFacebookVideoUrl(html)?.let { fb ->
+                    return@withContext TikTokVideo(
+                        id = "fb-" + clean.hashCode().toUInt().toString(16),
+                        description = "Facebook video",
+                        author = "Facebook",
+                        playUrl = fb,
+                        coverUrl = null,
+                        sourceUrl = clean,
+                    )
+                }
+                parseOgVideo(html, clean)?.let { return@withContext it }
+            }
+            return@withContext null
+        }
         val html = get(clean).body ?: return@withContext null
         parseOgVideo(html, clean)
     }
@@ -121,19 +152,22 @@ class TikTokSource @Inject constructor() {
     /**
      * Resolves a single pasted/shared TikTok video URL to its no-watermark playable video (Round
      * 11). This is the RELIABLE path — TikTok's own site blocks anonymous scraping (WAF), but a
-     * public resolver takes a video link and returns the clean mp4. Third-party + best-effort:
-     * degrades to null if the resolver is down/rate-limited.
+     * public resolver takes a video link and returns the clean mp4. Round 20: tries each mirror
+     * host. Best-effort — degrades to null if every resolver is down/rate-limited.
      */
     suspend fun resolveUrl(url: String): TikTokVideo? = withContext(Dispatchers.IO) {
         // Share sheets paste text AROUND the link ("Check this! https://vt.tiktok.com/xyz/ #fun") —
         // extract the URL itself rather than sending the whole blob to the resolver.
         val clean = Regex("""https?://\S*tiktok\.com\S*""").find(url)?.value ?: return@withContext null
-        // hd=1 asks for the no-watermark HD rendition (and absolute URLs); plain retry without it
-        // covers videos where the HD variant is missing or the param is rejected.
-        listOf(
-            "https://www.tikwm.com/api/?url=${URLEncoder.encode(clean, "UTF-8")}&hd=1",
-            "https://www.tikwm.com/api/?url=${URLEncoder.encode(clean, "UTF-8")}",
-        ).firstNotNullOfOrNull { api -> pacedGet(api).body?.let { parseResolverResponse(it) } }
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        for (host in TIKWM_HOSTS) {
+            // hd=1 asks for the no-watermark HD rendition; the plain retry covers videos where the
+            // HD variant is missing or the param is rejected.
+            val resolved = listOf("$host/api/?url=$encoded&hd=1", "$host/api/?url=$encoded")
+                .firstNotNullOfOrNull { api -> pacedGet(api).body?.let { parseResolverResponse(it) } }
+            if (resolved != null) return@withContext resolved
+        }
+        null
     }
 
     private suspend fun fetchAndParse(url: String): List<TikTokVideo> = withContext(Dispatchers.IO) {
@@ -162,7 +196,7 @@ class TikTokSource @Inject constructor() {
         result
     }
 
-    private fun get(url: String): HttpResult {
+    private fun get(url: String, userAgent: String = DESKTOP_UA): HttpResult {
         val connection = runCatching { java.net.URL(url).openConnection() as HttpURLConnection }
             .getOrElse { return HttpResult(null, it.simpleReason()) }
         connection.apply {
@@ -170,12 +204,7 @@ class TikTokSource @Inject constructor() {
             connectTimeout = 15_000
             readTimeout = 20_000
             instanceFollowRedirects = true
-            // A real desktop browser UA gets the server-rendered page that embeds the video JSON.
-            setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
-                    "Chrome/120.0.0.0 Safari/537.36",
-            )
+            setRequestProperty("User-Agent", userAgent)
             setRequestProperty("Accept-Language", "en-US,en;q=0.9")
         }
         return try {
@@ -194,8 +223,20 @@ class TikTokSource @Inject constructor() {
         javaClass.simpleName + (message?.let { ": $it" } ?: "")
 
     private companion object {
+        // Round 20: mirror hosts — if one is blocked on the user's network the other may answer.
+        val TIKWM_HOSTS = listOf("https://www.tikwm.com", "https://tikwm.com")
         const val TIKWM_MIN_INTERVAL_MS = 1_100L
         const val TIKWM_RATE_LIMIT_BACKOFF_MS = 1_300L
         const val TIKWM_ATTEMPTS = 3
+
+        /** A real desktop browser UA gets the server-rendered page that embeds the video JSON. */
+        const val DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/120.0.0.0 Safari/537.36"
+
+        /** A mobile UA gets Facebook's m.facebook.com HTML, which embeds public videos' mp4 URLs. */
+        const val MOBILE_UA =
+            "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/120.0.0.0 Mobile Safari/537.36"
     }
 }

@@ -2,7 +2,9 @@ package com.nourtube.app.player
 
 import androidx.media3.common.Player
 import com.nourtube.app.core.model.SubtitleTrack
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * UI-side abstraction over the connection to [PlaybackService]'s [androidx.media3.session.MediaSession].
@@ -240,6 +242,16 @@ interface PlayerConnection {
 
     /** Current media duration in ms, or 0 if unknown (Round 9). Default 0 for fakes. */
     fun durationMs(): Long = 0
+
+    /**
+     * Emits once each time playback runs to its natural end ([Player.STATE_ENDED]). Round 20: drives
+     * queue auto-advance from an APP-scoped collector (the scaffold's mini-player) that outlives the
+     * player screen — the old trigger lived inside the player composable + a player-back-stack-scoped
+     * coroutine, so a video ending while the user had browsed away (mini-player) never advanced, and
+     * an advance racing the screen being torn down could be cancelled. This signal fixes that
+     * "sometimes the next video plays, sometimes not" intermittency. Default empty for test fakes.
+     */
+    fun playbackEndedSignal(): Flow<Unit> = emptyFlow()
 
     /**
      * Resumes playback if (and only if) it was auto-paused by an audio-focus LOSS — i.e. another

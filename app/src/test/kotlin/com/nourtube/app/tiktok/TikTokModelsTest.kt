@@ -58,6 +58,23 @@ class TikTokModelsTest {
     }
 
     @Test
+    fun `extracts facebook browser native HD url, unescaping slashes`() {
+        val html = """...,"browser_native_hd_url":"https:\/\/video.fb\/hd.mp4?e=1&3=x","browser_native_sd_url":"https:\/\/video.fb\/sd.mp4"..."""
+        assertEquals("https://video.fb/hd.mp4?e=1&3=x", parseFacebookVideoUrl(html))
+    }
+
+    @Test
+    fun `facebook falls back to sd url when no hd`() {
+        val html = """{"playable_url":"https:\/\/video.fb\/play.mp4"}"""
+        assertEquals("https://video.fb/play.mp4", parseFacebookVideoUrl(html))
+    }
+
+    @Test
+    fun `facebook returns null for a login-walled page with no video`() {
+        assertNull(parseFacebookVideoUrl("<html>You must log in to continue</html>"))
+    }
+
+    @Test
     fun `parses an itemStruct-shaped video regardless of nesting`() {
         val json = """
             {
