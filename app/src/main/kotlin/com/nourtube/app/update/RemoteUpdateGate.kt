@@ -30,19 +30,21 @@ import java.net.URL
 import kotlin.system.exitProcess
 
 /**
- * The owner-controlled config URL (Round 9, wired for real in Round 20). Points at a plain-URL JSON
- * the owner controls — here their GitHub repo's raw `update.json`. While it's reachable and says the
- * install is too old (or killed), the app is hard-blocked with an in-app "Update required" flow that
- * downloads + installs the new APK (Round 20). Fails OPEN: any network/parse failure or a config
- * that doesn't block simply lets the app run, so a connectivity blip can never lock the owner out.
+ * The owner-controlled config URL (Round 9, wired for real in Round 20, moved to a public host in
+ * Round 22). Points at raw `update.json` in the owner's PUBLIC `nourtubeapk` repo — the source repo
+ * is private, and the in-app updater fetches anonymously, so the config + APK must live somewhere
+ * publicly readable. While it's reachable and says the install is too old (or killed), the app is
+ * hard-blocked with an in-app "Update required" flow that downloads + installs the new APK. Fails
+ * OPEN: any network/parse failure or a config that doesn't block simply lets the app run, so a
+ * connectivity blip can never lock the owner out.
  *
- * To force-update a shared build: (1) build the new versionCode, (2) upload its APK to a GitHub
- * Release named `NourTubeV1-arm64-v8a.apk` (the `releases/latest/download/...` URL auto-resolves to
- * the newest release), (3) raise `min_version_code` in update.json to the new versionCode. Older
- * installs then block and update. `"kill": true` hard-disables every build.
+ * To force-update a shared build: (1) build the new versionCode, (2) upload its APK to a Release in
+ * the PUBLIC nourtubeapk repo named `NourTubeV1-arm64-v8a.apk` (the `releases/latest/download/...`
+ * URL auto-resolves to the newest release), (3) raise `min_version_code` in that repo's update.json
+ * to the new versionCode. Older installs then block and update. `"kill": true` hard-disables every build.
  */
 private const val UPDATE_CONFIG_URL =
-    "https://raw.githubusercontent.com/Eslamfoka/nourtube/master/update.json"
+    "https://raw.githubusercontent.com/Eslamfoka/nourtubeapk/main/update.json"
 
 private sealed interface UpdateUi {
     /** Blocking dialog shown, no download running yet. */
