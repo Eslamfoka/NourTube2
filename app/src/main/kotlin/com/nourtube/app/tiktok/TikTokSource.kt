@@ -48,39 +48,42 @@ class TikTokSource @Inject constructor() {
      */
     suspend fun userVideos(handle: String): TikTokListResult {
         val clean = handle.removePrefix("@").trim()
-        return tikwmList("/api/user/posts?unique_id=$clean&count=30")
-            .withPageScrapeFallback("https://www.tiktok.com/@$clean")
+        // Round 21: tikwm's user/posts is Cloudflare-challenged now (HTTP 403 "Just a moment"), so
+        // fall back to keyword search on the handle — the one tikwm endpoint that still answers.
+        return tikwmList("/api/user/posts?unique_id=$clean&count=30").orKeywordSearch(clean)
     }
 
-    /** Videos under a hashtag, via tikwm's challenge API (page-scrape fallback). */
+    /** Videos under a hashtag. Round 21: challenge/posts needs a challenge_id now, so fall back to search. */
     suspend fun hashtagVideos(tag: String): TikTokListResult {
         val clean = tag.removePrefix("#").trim()
         return tikwmList("/api/challenge/posts?challenge_name=${URLEncoder.encode(clean, "UTF-8")}&count=30")
-            .withPageScrapeFallback("https://www.tiktok.com/tag/$clean")
+            .orKeywordSearch(clean)
     }
 
     /**
-     * Keyword search, via tikwm's search API (Round 13 — this makes search REALLY work; the
-     * previous TikTok-page scrape always hit the WAF and returned nothing).
+     * Keyword search, via tikwm's search API — the one discovery endpoint that still answers
+     * reliably (user/posts is Cloudflare-challenged, challenge/posts changed, feed/list region-gated),
+     * so every other lookup falls back here.
      */
     suspend fun search(query: String): TikTokListResult =
         tikwmList("/api/feed/search?keywords=${URLEncoder.encode(query.trim(), "UTF-8")}&count=30")
 
     /**
-     * Trending via tikwm's feed API (Explore-page scrape fallback). Still NOT a personalized
-     * For-You feed — that needs a logged-in account. NOTE: tikwm's feed/list is region-gated and
-     * often returns "region empty" from some networks — the UI steers to search when it does.
+     * Trending. tikwm's feed/list is region-gated ("region empty") from many networks, so fall back
+     * to a generic keyword search so "For you" shows something rather than an empty wall. Still NOT a
+     * personalized For-You feed — that needs a logged-in account.
      */
-    suspend fun trending(): TikTokListResult =
-        tikwmList("/api/feed/list?count=30")
-            .withPageScrapeFallback("https://www.tiktok.com/explore")
-
-    /** tikwm failed → try the old TikTok page scrape; keep tikwm's failure reason if both miss. */
-    private suspend fun TikTokListResult.withPageScrapeFallback(pageUrl: String): TikTokListResult {
-        if (videos.isNotEmpty()) return this
-        val scraped = fetchAndParse(pageUrl)
-        return if (scraped.isNotEmpty()) TikTokListResult(scraped) else this
+    suspend fun trending(): TikTokListResult {
+        val feed = tikwmList("/api/feed/list?count=30")
+        return if (feed.videos.isNotEmpty()) feed else search("fyp")
     }
+
+    /**
+     * Round 21: the shared fallback to keyword [search] for the @user/#hashtag endpoints that tikwm
+     * no longer serves. Keeps the original result if it already has videos (or [term] is blank).
+     */
+    private suspend fun TikTokListResult.orKeywordSearch(term: String): TikTokListResult =
+        if (videos.isNotEmpty() || term.isBlank()) this else search(term)
 
     /**
      * Runs a tikwm list [path] (e.g. "/api/feed/search?...") against each mirror host in turn
@@ -168,11 +171,6 @@ class TikTokSource @Inject constructor() {
             if (resolved != null) return@withContext resolved
         }
         null
-    }
-
-    private suspend fun fetchAndParse(url: String): List<TikTokVideo> = withContext(Dispatchers.IO) {
-        val html = get(url).body ?: return@withContext emptyList()
-        parseTikTokPage(html)
     }
 
     // ---- transport -----------------------------------------------------------------------------
