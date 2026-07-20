@@ -1,79 +1,151 @@
 package com.nourtube.app.update
 
 import android.app.Activity
-import android.content.Intent
 import android.content.pm.PackageInfo
-import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.system.exitProcess
 
 /**
- * The owner-controlled config URL (Round 9). Set this to a plain URL you control that serves the
- * [RemoteUpdateConfig] JSON — e.g. a GitHub raw file (`https://raw.githubusercontent.com/<you>/
- * <repo>/main/nourtube-update.json`) or a file on your website. While it's blank the whole gate is
- * DORMANT (no network call, app always opens) — that's the safe default until you host the JSON.
+ * The owner-controlled config URL (Round 9, wired for real in Round 20). Points at a plain-URL JSON
+ * the owner controls — here their GitHub repo's raw `update.json`. While it's reachable and says the
+ * install is too old (or killed), the app is hard-blocked with an in-app "Update required" flow that
+ * downloads + installs the new APK (Round 20). Fails OPEN: any network/parse failure or a config
+ * that doesn't block simply lets the app run, so a connectivity blip can never lock the owner out.
  *
- * To force-update a shared build: raise `min_version_code` in that JSON above the old build's
- * versionCode (bump the app's `versionCode` in build.gradle.kts on every build you share). To kill
- * a build entirely, set `"kill": true`.
+ * To force-update a shared build: (1) build the new versionCode, (2) upload its APK to a GitHub
+ * Release named `NourTubeV1-arm64-v8a.apk` (the `releases/latest/download/...` URL auto-resolves to
+ * the newest release), (3) raise `min_version_code` in update.json to the new versionCode. Older
+ * installs then block and update. `"kill": true` hard-disables every build.
  */
-private const val UPDATE_CONFIG_URL = ""
+private const val UPDATE_CONFIG_URL =
+    "https://raw.githubusercontent.com/Eslamfoka/nourtube/master/update.json"
+
+private sealed interface UpdateUi {
+    /** Blocking dialog shown, no download running yet. */
+    data class Prompt(val config: RemoteUpdateConfig) : UpdateUi
+
+    /** Downloading the APK; [progress] is 0f..1f, or -1f for indeterminate. */
+    data class Downloading(val config: RemoteUpdateConfig, val progress: Float) : UpdateUi
+
+    /** Download/install failed; let the user retry or exit. */
+    data class Failed(val config: RemoteUpdateConfig) : UpdateUi
+}
 
 /**
- * Blocks the app on launch with an "Update required" dialog when the owner's [RemoteUpdateConfig]
- * says this install is too old or killed (Round 9). Fails OPEN: a blank [UPDATE_CONFIG_URL], any
- * network/parse failure, or a config that doesn't block simply renders nothing and the app runs
- * normally — so a connectivity problem can never lock the owner out of their own app.
+ * Hard-blocks the app on launch with an "Update required" dialog + in-app updater when the owner's
+ * [RemoteUpdateConfig] says this install is too old or killed. See [UPDATE_CONFIG_URL] for the
+ * fail-open guarantee.
  */
 @Composable
 fun RemoteUpdateGate() {
     val context = LocalContext.current
-    var config by remember { mutableStateOf<RemoteUpdateConfig?>(null) }
+    val scope = rememberCoroutineScope()
+    var ui by remember { mutableStateOf<UpdateUi?>(null) }
+    var progress by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
         if (UPDATE_CONFIG_URL.isBlank()) return@LaunchedEffect
         val installedVersion = installedVersionCode(context)
         val fetched = fetchRemoteConfig()
-        if (fetched != null && fetched.blocks(installedVersion)) config = fetched
+        if (fetched != null && fetched.blocks(installedVersion)) ui = UpdateUi.Prompt(fetched)
     }
 
-    val blocking = config ?: return
+    val state = ui ?: return
+    val config = when (state) {
+        is UpdateUi.Prompt -> state.config
+        is UpdateUi.Downloading -> state.config
+        is UpdateUi.Failed -> state.config
+    }
+
+    fun startDownload() {
+        val url = config.downloadUrl
+        if (url.isBlank()) return
+        ui = UpdateUi.Downloading(config, 0f)
+        scope.launch {
+            val apk = ApkUpdateInstaller.download(context, url) { p ->
+                progress = p
+                ui = UpdateUi.Downloading(config, p)
+            }
+            if (apk == null) {
+                ui = UpdateUi.Failed(config)
+                return@launch
+            }
+            // install() may bounce to the "allow unknown sources" settings screen and return false;
+            // keep the prompt up so the user comes back and taps update again to actually install.
+            if (!ApkUpdateInstaller.install(context, apk)) ui = UpdateUi.Prompt(config)
+        }
+    }
+
     AlertDialog(
         onDismissRequest = { /* non-dismissable: this is a hard gate */ },
         title = { Text("Update required") },
-        text = { Text(blocking.message) },
-        confirmButton = {
-            if (blocking.downloadUrl.isNotBlank()) {
-                TextButton(onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(blocking.downloadUrl))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    when (state) {
+                        is UpdateUi.Failed -> "Download failed. Check your connection and try again."
+                        else -> config.message
+                    },
+                )
+                if (state is UpdateUi.Downloading) {
+                    val p = state.progress
+                    val pct = if (p >= 0f) " ${(p * 100).toInt()}%" else ""
+                    Text(
+                        text = "Downloading…$pct",
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    if (p >= 0f) {
+                        LinearProgressIndicator(
+                            progress = { p },
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(6.dp),
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(6.dp),
                         )
                     }
-                }) { Text("Download") }
+                }
+            }
+        },
+        confirmButton = {
+            // No download button while a download is already running.
+            if (state !is UpdateUi.Downloading && config.downloadUrl.isNotBlank()) {
+                TextButton(onClick = { startDownload() }) {
+                    Text(if (state is UpdateUi.Failed) "Retry" else "Download & install")
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = {
-                // Refusing the update closes the app.
-                (context as? Activity)?.finishAffinity()
-                exitProcess(0)
-            }) { Text("Exit") }
+            if (state !is UpdateUi.Downloading) {
+                TextButton(onClick = {
+                    (context as? Activity)?.finishAffinity()
+                    exitProcess(0)
+                }) { Text("Exit") }
+            }
         },
     )
 }

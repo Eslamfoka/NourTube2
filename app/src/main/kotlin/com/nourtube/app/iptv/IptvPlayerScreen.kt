@@ -1,6 +1,7 @@
 package com.nourtube.app.iptv
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -158,6 +160,8 @@ fun IptvPlayerScreen(
     val videoLayout = remember { VLCVideoLayout(context) }
     // Round 15: libVLC doesn't participate in Android audio focus by itself — this does.
     val audioFocus = remember { VlcAudioFocus(context) }
+    // Round 20: Back asks "keep playing in background or close" instead of silently closing.
+    var showBackChoice by remember { mutableStateOf(false) }
 
     var status by remember { mutableStateOf(VlcStatus.Buffering) }
     // True while the user is dragging the seek bar: the 500ms position poll must not overwrite
@@ -339,6 +343,32 @@ fun IptvPlayerScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Round 20: intercept Back while playing to offer "keep playing in background" vs "close".
+    // Disabled in fullscreen so the scaffold's fullscreen-exit Back still wins there; if nothing is
+    // playing yet there's nothing to background, so it just leaves.
+    BackHandler(enabled = !isFullscreen) {
+        if (status == VlcStatus.Playing && streamUrl != null) showBackChoice = true else onBack()
+    }
+    if (showBackChoice) {
+        AlertDialog(
+            onDismissRequest = { showBackChoice = false },
+            title = { Text("Leave the player?") },
+            text = { Text("Keep playing in the background as audio, or close it?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBackChoice = false
+                    streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title) }
+                }) { Text("Keep playing") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showBackChoice = false
+                    onBack()
+                }) { Text("Close") }
+            },
+        )
     }
 
     LaunchedEffect(streamUrl, playToken) {

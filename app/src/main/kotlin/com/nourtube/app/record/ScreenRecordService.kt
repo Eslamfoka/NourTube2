@@ -61,8 +61,31 @@ private const val RECORDINGS_SUBDIRECTORY = "NourTube"
 
 private const val VIDEO_MIME = "video/avc"
 private const val VIDEO_FRAME_RATE = 30
-private const val VIDEO_BITRATE_BPS = 8_000_000
-private const val VIDEO_I_FRAME_INTERVAL = 1
+private const val VIDEO_I_FRAME_INTERVAL = 2
+
+/**
+ * Round 20: cap the capture's long edge at ~720p. On device (a 1080×2340 Huawei) capturing at the
+ * full native resolution overloaded the H.264 encoder — it dropped frames (recordings looked slow /
+ * juddery) and fought the video decoder for the chip (live/movie playback stuttered while
+ * recording). ~720p roughly halves the pixels, so the encoder keeps up and playback breathes.
+ */
+private const val VIDEO_MAX_LONG_EDGE = 1280
+
+/**
+ * Even, aspect-preserving capture size whose long edge is ≤ [maxLongEdge] (never upscaling small
+ * screens). Even dimensions because H.264 requires them. Pure + unit-tested.
+ */
+fun cappedCaptureSize(width: Int, height: Int, maxLongEdge: Int = VIDEO_MAX_LONG_EDGE): Pair<Int, Int> {
+    if (width <= 0 || height <= 0) return 2 to 2
+    val longEdge = maxOf(width, height)
+    val scale = if (longEdge > maxLongEdge) maxLongEdge.toFloat() / longEdge else 1f
+    fun even(v: Int) = (v.coerceAtLeast(1)).let { if (it % 2 == 0) it else it - 1 }.coerceAtLeast(2)
+    return even((width * scale).toInt()) to even((height * scale).toInt())
+}
+
+/** Bitrate scaled to the (capped) capture resolution — ~4 Mbps at 720p, clamped to a sane band. */
+fun captureBitrateBps(width: Int, height: Int): Int =
+    (width.toLong() * height * 6).toInt().coerceIn(2_000_000, 8_000_000)
 
 private const val AUDIO_MIME = "audio/mp4a-latm"
 private const val AUDIO_SAMPLE_RATE = 44_100
@@ -267,6 +290,11 @@ class ScreenRecordService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+        // Round 20: capture at a capped resolution (the encoder can't sustain full native res on a
+        // mid device); the virtual display scales the mirror down and its density scales with it.
+        val (captureWidth, captureHeight) = cappedCaptureSize(metrics.widthPixels, metrics.heightPixels)
+        val captureDensity = (metrics.densityDpi.toLong() * captureWidth / metrics.widthPixels.coerceAtLeast(1))
+            .toInt().coerceAtLeast(1)
 
         val muxer = MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         this.muxer = muxer
@@ -289,11 +317,14 @@ class ScreenRecordService : Service() {
         expectedTrackCount = if (audioReady) 2 else 1
 
         // Required video path: a surface-input encoder fed by the projection's virtual display.
-        val videoFormat = MediaFormat.createVideoFormat(VIDEO_MIME, metrics.widthPixels, metrics.heightPixels).apply {
+        val videoFormat = MediaFormat.createVideoFormat(VIDEO_MIME, captureWidth, captureHeight).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE_BPS)
+            setInteger(MediaFormat.KEY_BIT_RATE, captureBitrateBps(captureWidth, captureHeight))
             setInteger(MediaFormat.KEY_FRAME_RATE, VIDEO_FRAME_RATE)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, VIDEO_I_FRAME_INTERVAL)
+            // Ask the encoder to run in real-time priority so it keeps pace with live playback
+            // (0 = realtime) rather than best-quality-but-slow.
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
         }
         val vEncoder = MediaCodec.createEncoderByType(VIDEO_MIME)
         vEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -303,9 +334,9 @@ class ScreenRecordService : Service() {
 
         virtualDisplay = projection.createVirtualDisplay(
             VIRTUAL_DISPLAY_NAME,
-            metrics.widthPixels,
-            metrics.heightPixels,
-            metrics.densityDpi,
+            captureWidth,
+            captureHeight,
+            captureDensity,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             inputSurface,
             null,
