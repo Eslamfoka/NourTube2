@@ -2,6 +2,7 @@ package com.nourtube.app
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AddToQueue
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Headphones
@@ -53,6 +54,9 @@ import javax.inject.Inject
  */
 sealed class VideoActionEvent {
     data class NavigateToPlayer(val videoId: String) : VideoActionEvent()
+
+    /** Round 24: open the uploader's channel instead of playing the video. */
+    data class NavigateToChannel(val channelId: String) : VideoActionEvent()
     data class ShowSnackbar(val message: String) : VideoActionEvent()
     data class ShowPlaylistPicker(val video: Video) : VideoActionEvent()
     data object RequirePaywall : VideoActionEvent()
@@ -180,6 +184,9 @@ class VideoActionsViewModel @Inject constructor(
         val video = _activeVideo.value ?: return
         when (key) {
             "play" -> recordAndPlay(video)
+            "go_to_channel" -> video.channelId?.takeIf { it.isNotBlank() }?.let {
+                emitEvent(VideoActionEvent.NavigateToChannel(it))
+            }
             "download" -> download(video)
             "add_playlist" -> addToPlaylist(video)
             "background" -> playInBackground(video)
@@ -437,6 +444,13 @@ class VideoActionsViewModel @Inject constructor(
         val options = mutableListOf(
             VideoOption("play", "Play", Icons.Filled.PlayArrow),
             VideoOption("download", "Download", Icons.Filled.Download),
+        )
+        // Round 24: "Go to channel" — open the uploader's channel instead of playing (only when we
+        // know the channel id).
+        if (!video.channelId.isNullOrBlank()) {
+            options += VideoOption("go_to_channel", "Go to channel", Icons.Filled.AccountCircle)
+        }
+        options += listOf(
             VideoOption("background", "Start playing in the background", Icons.Filled.Headphones),
             VideoOption("play_popup", "Start playing in a popup", Icons.Filled.PictureInPicture),
             VideoOption("add_playlist", "Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd),

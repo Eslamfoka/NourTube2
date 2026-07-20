@@ -1232,6 +1232,7 @@ private fun NourTubeScaffold(
     VideoOptionsHost(
         snackbarHostState = snackbarHostState,
         onNavigateToPlayer = { videoId -> navController.navigate(playerRoute(videoId)) },
+        onNavigateToChannel = { channelId -> navController.navigate(channelRoute(channelId)) },
         onPaywall = { navController.navigate(ROUTE_PAYWALL) },
         // Round 5 Task 11's "Start playing in a popup" sheet entry: check the overlay permission
         // first (matching the player panel's "Popup" button above), then actually start playback

@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 fun VideoOptionsHost(
     snackbarHostState: SnackbarHostState,
     onNavigateToPlayer: (String) -> Unit,
+    onNavigateToChannel: (String) -> Unit = {},
     onPaywall: () -> Unit,
     onRequestPopupPlayer: (Video) -> Unit,
     viewModel: VideoActionsViewModel = hiltViewModel(),
@@ -58,6 +59,7 @@ fun VideoOptionsHost(
         viewModel.events.collect { event ->
             when (event) {
                 is VideoActionEvent.NavigateToPlayer -> onNavigateToPlayer(event.videoId)
+                is VideoActionEvent.NavigateToChannel -> onNavigateToChannel(event.channelId)
                 is VideoActionEvent.ShowSnackbar ->
                     coroutineScope.launch { snackbarHostState.showSnackbar(event.message) }
                 is VideoActionEvent.ShowPlaylistPicker -> playlistPickerVideo = event.video
