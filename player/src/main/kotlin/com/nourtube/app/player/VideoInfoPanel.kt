@@ -56,6 +56,9 @@ import coil3.compose.AsyncImage
 import com.nourtube.app.core.model.CommentItem
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.model.VideoDetails
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import com.nourtube.app.core.ui.components.formatVideoDuration
 import com.nourtube.app.core.ui.components.formatViewCount
 import com.nourtube.app.vip.ui.LockedFeatureGate
 
@@ -558,15 +561,35 @@ private fun RelatedVideoRow(
         modifier = modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        AsyncImage(
-            model = video.thumbnailUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        // Round 24: thumbnail with a duration badge, like the home cards + YouTube.
+        Box(
             modifier = Modifier
                 .width(RELATED_THUMBNAIL_WIDTH)
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(4.dp)),
-        )
+        ) {
+            AsyncImage(
+                model = video.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (video.durationSeconds > 0) {
+                Text(
+                    text = formatVideoDuration(video.durationSeconds),
+                    color = androidx.compose.ui.graphics.Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.75f),
+                            RoundedCornerShape(4.dp),
+                        )
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
