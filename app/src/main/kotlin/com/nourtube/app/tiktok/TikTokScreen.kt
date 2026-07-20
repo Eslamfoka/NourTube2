@@ -3,6 +3,8 @@ package com.nourtube.app.tiktok
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.foundation.text.KeyboardActions
@@ -233,8 +236,40 @@ private fun TikTokPager(
     VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
         val video = videos[page]
         val isActive = pagerState.currentPage == page
+        // Round 23: tap the video to pause/resume. Reset to playing whenever the active page changes
+        // so a new swiped-to video always starts playing.
+        var userPaused by remember(page) { mutableStateOf(false) }
+        LaunchedEffect(isActive) { if (!isActive) userPaused = false }
         Box(Modifier.fillMaxSize()) {
-            TikTokVideoPlayer(url = video.playUrl, isActive = isActive)
+            TikTokVideoPlayer(url = video.playUrl, isActive = isActive, paused = userPaused)
+
+            // Tap-to-toggle pause layer (under the action rail/caption, which take their own taps).
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { userPaused = !userPaused },
+            )
+            // Big play glyph while paused (TikTok-style).
+            if (isActive && userPaused) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "Play",
+                        tint = Color.White,
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+            }
 
             // Bottom-left caption / author.
             Column(
@@ -305,7 +340,7 @@ private fun TikTokPager(
 }
 
 @Composable
-private fun TikTokVideoPlayer(url: String, isActive: Boolean) {
+private fun TikTokVideoPlayer(url: String, isActive: Boolean, paused: Boolean) {
     val context = LocalContext.current
     // Round 12: shared engine (SharedLibVlc) — the pager keeps ~3 pages composed, and each page
     // booting its own LibVLC was a triple native-engine cost. TikTok's loop-forever behaviour moved
@@ -326,9 +361,10 @@ private fun TikTokVideoPlayer(url: String, isActive: Boolean) {
         }
     }
 
-    // Only the on-screen page plays; others pause to save CPU/battery/data.
-    LaunchedEffect(isActive, url) {
-        if (isActive) {
+    // Only the on-screen page plays; others pause to save CPU/battery/data. Round 23: a user pause
+    // (tap) keeps the active page loaded but paused.
+    LaunchedEffect(isActive, url, paused) {
+        if (isActive && !paused) {
             if (mediaPlayer.media == null) {
                 val media = Media(libVLC, Uri.parse(url)).apply {
                     setHWDecoderEnabled(true, false)
@@ -349,11 +385,11 @@ private fun TikTokVideoPlayer(url: String, isActive: Boolean) {
                         false
                     }
                 },
-                onResume = { runCatching { mediaPlayer.play() } },
+                onResume = { runCatching { if (!paused) mediaPlayer.play() } },
             )
         } else {
             if (mediaPlayer.isPlaying) mediaPlayer.pause()
-            audioFocus.release()
+            if (!isActive) audioFocus.release()
         }
     }
 

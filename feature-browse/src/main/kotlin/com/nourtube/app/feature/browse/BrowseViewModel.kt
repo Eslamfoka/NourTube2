@@ -23,14 +23,23 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Max number of most-recently-subscribed channels whose uploads feed the "From your subscriptions" section. */
-private const val MAX_SUBSCRIBED_CHANNELS = 8
+/**
+ * Max number of most-recently-subscribed channels whose uploads feed the "From your subscriptions"
+ * section. Round 23: widened 8 -> 15 so newer uploads from more of the user's channels reach Home
+ * (they were only appearing on the Subscriptions page before).
+ */
+private const val MAX_SUBSCRIBED_CHANNELS = 15
 
 /**
- * Overall cap on the "From your subscriptions" section. With the caps above this can never
- * exceed [MAX_SUBSCRIBED_CHANNELS] * [MAX_VIDEOS_PER_CHANNEL] (= 15) anyway; it's kept as an
- * explicit, independent limit per the task brief rather than relied upon implicitly.
+ * Round 23: the recency-sorted POOL the shown feed is drawn from. Home displays a random
+ * [MAX_SUBSCRIPTIONS_SECTION_VIDEOS] out of this freshest pool and reshuffles on every refresh — so
+ * the feed visibly changes each pull (the owner's "fixed even on refresh" complaint) while staying
+ * recent. The newest-upload timestamp for the bell-dot cache is taken from the full pool, not the
+ * shuffled subset, so a new upload is never missed just because the shuffle didn't surface it.
  */
+private const val SUBSCRIPTIONS_RECENT_POOL = 45
+
+/** How many videos the "From your subscriptions" section shows at once (a random draw from the pool). */
 private const val MAX_SUBSCRIPTIONS_SECTION_VIDEOS = 15
 
 /** Cap on how many interest keywords drive the "For you" ranking (Round 6 Task 8) -- enough to cover a user's top topics without long-tail noise. */
@@ -117,7 +126,13 @@ class BrowseViewModel @Inject constructor(
         // Re-fetched every time the subscription list changes (subscribe/unsubscribe) or
         // [refresh] is called, not just once on init.
         val subscriptionsFeedFlow = combine(subscriptionsRepository.subscriptions, refreshSignal) { subscriptions, _ -> subscriptions }
-            .map { subscriptions -> fetchSubscriptionsFeed(subscriptions).also { subscriptionsFeedCache.recordFeed(it) } }
+            .map { subscriptions ->
+                // Fetch the recency-sorted pool, record its newest upload for the bell dot, then show
+                // a fresh random draw (Round 23) so Home varies on every refresh.
+                val pool = fetchSubscriptionsFeed(subscriptions)
+                subscriptionsFeedCache.recordFeed(pool)
+                recencyShuffledFeed(pool)
+            }
 
         // The "For you" signals (interest keywords + subscribed-channel ids), recomputed whenever any
         // signal source changes (a new watch, a new search, a subscribe/unsubscribe). No network --
@@ -213,6 +228,16 @@ class BrowseViewModel @Inject constructor(
             .filterIsInstance<AppResult.Success<ChannelContent>>()
             .flatMap { success -> success.value.videos.sortedByUploadDateDescNullsLast().take(MAX_VIDEOS_PER_CHANNEL) }
             .sortedByUploadDateDescNullsLast()
-            .take(MAX_SUBSCRIPTIONS_SECTION_VIDEOS)
+            .take(SUBSCRIPTIONS_RECENT_POOL)
     }
 }
+
+/**
+ * Round 23: the shown "From your subscriptions" list — a random [MAX_SUBSCRIPTIONS_SECTION_VIDEOS]
+ * drawn from the freshest [pool], reshuffled on every call (every refresh) so the order visibly
+ * changes while staying recent. Pure + seedable for tests.
+ */
+internal fun recencyShuffledFeed(
+    pool: List<Video>,
+    random: kotlin.random.Random = kotlin.random.Random.Default,
+): List<Video> = pool.shuffled(random).take(MAX_SUBSCRIPTIONS_SECTION_VIDEOS)

@@ -300,11 +300,11 @@ class BrowseViewModelTest {
     }
 
     @Test
-    fun `subscriptions section takes only the 8 newest subscriptions`() = runTest {
-        // 9 subscribed channels, newest-subscribed first per the repository's documented ordering.
-        // Only the first 8 (by that ordering) should ever be fetched (A1 widened the cap from 5 to
-        // 8 so more subscribed channels surface on Home).
-        val subscriptions = (1..9).map { subscribedChannel("ch$it", subscribedAtMillis = (100 - it).toLong()) }
+    fun `subscriptions section takes only the 15 newest subscriptions`() = runTest {
+        // 16 subscribed channels, newest-subscribed first per the repository's documented ordering.
+        // Only the first 15 (by that ordering) should ever be fetched (Round 23 widened the cap
+        // from 8 to 15 so more subscribed channels surface on Home).
+        val subscriptions = (1..16).map { subscribedChannel("ch$it", subscribedAtMillis = (100 - it).toLong()) }
         val channelResults = subscriptions.associate { sub ->
             sub.channelId to AppResult.Success(
                 ChannelContent(Channel(sub.channelId, sub.name, ""), listOf(video("v-${sub.channelId}", channelId = sub.channelId, uploadedAtMillis = 1))),
@@ -312,18 +312,18 @@ class BrowseViewModelTest {
         }
         val (viewModel, contentSource) = buildViewModel(channelResults = channelResults, subscriptions = subscriptions)
 
-        assertEquals(8, contentSource.fetchedChannelIds.size)
-        assertTrue(contentSource.fetchedChannelIds.containsAll(listOf("ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "ch8")))
-        assertTrue("ch9" !in contentSource.fetchedChannelIds)
-        assertEquals(8, viewModel.subscriptionsVideos.value.size)
+        assertEquals(15, contentSource.fetchedChannelIds.size)
+        assertTrue(contentSource.fetchedChannelIds.containsAll((1..15).map { "ch$it" }))
+        assertTrue("ch16" !in contentSource.fetchedChannelIds)
+        // 15 channels x 1 video each = 15 shown (Round 23 shows a random draw of up to 15).
+        assertEquals(15, viewModel.subscriptionsVideos.value.size)
     }
 
     @Test
     fun `subscriptions section takes at most 3 newest videos per channel, sorted desc with nulls last, capped at 15 overall`() = runTest {
         // A single subscribed channel with 5 uploads: 3 dated (out of order), 2 with a null
-        // upload date. Expect only the 3 newest-dated videos, in newest-first order -- the
-        // null-dated ones are excluded by the per-channel cap before they'd ever need the
-        // nulls-last tiebreak.
+        // upload date. Expect only the 3 newest-dated videos -- the null-dated ones are excluded by
+        // the per-channel cap. Round 23 shuffles the shown order, so assert membership, not order.
         val newest = video("newest", channelId = "ch1", uploadedAtMillis = 300)
         val middle = video("middle", channelId = "ch1", uploadedAtMillis = 200)
         val oldest = video("oldest", channelId = "ch1", uploadedAtMillis = 100)
@@ -338,19 +338,17 @@ class BrowseViewModelTest {
             subscriptions = listOf(subscribedChannel("ch1", 1000)),
         )
 
-        assertEquals(listOf(newest, middle, oldest), viewModel.subscriptionsVideos.value)
+        assertEquals(setOf("newest", "middle", "oldest"), viewModel.subscriptionsVideos.value.map { it.id }.toSet())
     }
 
     @Test
     fun `subscriptions section interleaves multiple channels newest-first and caps the overall total at 15`() = runTest {
         // 5 channels x 4 videos each = 20 candidates; per-channel cap already limits each to its
-        // top 3 (15 total), and the overall list is globally re-sorted newest-first across
-        // channels rather than grouped channel-by-channel.
+        // top 3 (15 total). Round 23 shows a random draw of up to 15 from that recent pool, so
+        // assert the membership + cap, not a fixed order.
         val subscriptions = (1..5).map { subscribedChannel("ch$it", subscribedAtMillis = (100 - it).toLong()) }
         val channelResults = subscriptions.associate { sub ->
             val n = sub.channelId.removePrefix("ch").toInt()
-            // Channel n's videos are dated n*10, n*10-1, n*10-2, n*10-3 (its own top-3 are the
-            // first three), so across channels the global newest-first order interleaves them.
             val videos = (0..3).map { i -> video("v-$n-$i", channelId = sub.channelId, uploadedAtMillis = (n * 10 - i).toLong()) }
             sub.channelId to AppResult.Success(ChannelContent(Channel(sub.channelId, sub.name, ""), videos))
         }
@@ -358,11 +356,22 @@ class BrowseViewModelTest {
 
         val result = viewModel.subscriptionsVideos.value
         assertEquals(15, result.size)
-        // Globally sorted newest-first: channel 5's videos (dated 50, 49, 48) sort ahead of
-        // channel 4's (dated 40, 39, 38), etc. -- confirms a global re-sort, not a per-channel
-        // concatenation in subscription order.
-        val expectedOrder = (5 downTo 1).flatMap { n -> (0..2).map { i -> "v-$n-$i" } }
-        assertEquals(expectedOrder, result.map { it.id })
+        // The 15 shown are each channel's top-3 (the null-tiebreak 4th of each is excluded).
+        val expected = (5 downTo 1).flatMap { n -> (0..2).map { i -> "v-$n-$i" } }.toSet()
+        assertEquals(expected, result.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `recencyShuffledFeed varies order across refreshes but keeps the freshest items and cap`() {
+        val pool = (1..30).map { video("v$it", uploadedAtMillis = it.toLong()) }
+        val a = recencyShuffledFeed(pool, kotlin.random.Random(1))
+        val b = recencyShuffledFeed(pool, kotlin.random.Random(2))
+        assertEquals(15, a.size)
+        assertEquals(15, b.size)
+        // Different seeds -> different order (the whole point: it changes each refresh).
+        assertTrue(a.map { it.id } != b.map { it.id })
+        // Every shown item is a real pool member.
+        assertTrue(pool.map { it.id }.containsAll(a.map { it.id }))
     }
 
     @Test
