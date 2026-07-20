@@ -12,6 +12,7 @@ import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -44,6 +45,22 @@ private const val MAX_SUBSCRIPTIONS_SECTION_VIDEOS = 15
 
 /** Cap on how many interest keywords drive the "For you" ranking (Round 6 Task 8) -- enough to cover a user's top topics without long-tail noise. */
 private const val MAX_INTEREST_KEYWORDS = 15
+
+/**
+ * Round 24: the YouTube-style filter chips on Home. ALL is the default two-section feed; NEW shows
+ * the newest subscription uploads; DOWNLOADS is handled by the screen (navigates to the Downloads
+ * page); the rest run a category search and re-rank it by the user's interests + subscriptions.
+ */
+enum class HomeFilter { ALL, NEW, LIVE, PODCASTS, FOOTBALL, RELIGIOUS, DOWNLOADS }
+
+/** The search query each category chip runs (bilingual terms so it works for Arabic + English content). */
+internal fun homeFilterQuery(filter: HomeFilter): String = when (filter) {
+    HomeFilter.LIVE -> "بث مباشر live"
+    HomeFilter.PODCASTS -> "بودكاست podcast"
+    HomeFilter.FOOTBALL -> "كرة القدم مباراة football"
+    HomeFilter.RELIGIOUS -> "قرآن خطبة محاضرة اسلامية"
+    else -> ""
+}
 
 /**
  * Home tab's view model: a personalized, two-section feed.
@@ -111,6 +128,21 @@ class BrowseViewModel @Inject constructor(
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    // Round 24: the selected Home filter chip + the videos it produces (for non-ALL/DOWNLOADS chips).
+    private val _selectedFilter = MutableStateFlow(HomeFilter.ALL)
+    val selectedFilter: StateFlow<HomeFilter> = _selectedFilter.asStateFlow()
+
+    private val _filterVideos = MutableStateFlow<List<Video>>(emptyList())
+    val filterVideos: StateFlow<List<Video>> = _filterVideos.asStateFlow()
+
+    private val _isFilterLoading = MutableStateFlow(false)
+    val isFilterLoading: StateFlow<Boolean> = _isFilterLoading.asStateFlow()
+
+    /** Latest personalization signals, snapshotted from the main combine so [selectFilter] can rank. */
+    @Volatile
+    private var latestSignals = ForYouSignals(emptyList(), emptySet(), emptySet())
+    private var filterJob: Job? = null
+
     /**
      * Bumped by [refresh] to force both [homeResultFlow] and the subscriptions feed below to
      * re-fetch. `combine()`'s other upstream flows only emit reactively on a genuine change
@@ -165,6 +197,7 @@ class BrowseViewModel @Inject constructor(
                 hiddenContentRepository.hiddenChannelIds,
                 forYouSignalsFlow,
             ) { homeResult, subscriptionsFeed, hiddenVideoIds, hiddenChannelIds, signals ->
+                latestSignals = signals // Round 24: keep for the filter-chip ranking.
                 fun isVisible(video: Video) =
                     video.id !in hiddenVideoIds && (video.channelId == null || video.channelId !in hiddenChannelIds)
 
@@ -193,6 +226,34 @@ class BrowseViewModel @Inject constructor(
                 }
                 _isRefreshing.value = false
             }.collect {}
+        }
+    }
+
+    /**
+     * Round 24: switch the Home filter chip. ALL/DOWNLOADS produce no filter list here (ALL shows
+     * the normal two-section feed; DOWNLOADS is a navigation the screen handles). NEW mirrors the
+     * newest-subscriptions block; the category chips run a search re-ranked by the user's interests
+     * + subscriptions, so the results lean toward channels/topics the user cares about.
+     */
+    fun selectFilter(filter: HomeFilter) {
+        _selectedFilter.value = filter
+        filterJob?.cancel()
+        _isFilterLoading.value = false
+        when (filter) {
+            HomeFilter.ALL, HomeFilter.DOWNLOADS -> _filterVideos.value = emptyList()
+            HomeFilter.NEW -> _filterVideos.value = _subscriptionsVideos.value
+            else -> {
+                _isFilterLoading.value = true
+                filterJob = viewModelScope.launch {
+                    val result = runCatching { contentSource.search(homeFilterQuery(filter)) }.getOrNull()
+                    val videos = (result as? AppResult.Success)?.value.orEmpty()
+                    val signals = latestSignals
+                    _filterVideos.value = rankByInterest(
+                        videos, signals.keywords, signals.subscribedChannelIds, signals.watchedVideoIds,
+                    )
+                    _isFilterLoading.value = false
+                }
+            }
         }
     }
 

@@ -484,6 +484,7 @@ private fun NourTubeScaffold(
                 BrowseScreen(
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
                     onVideoOptions = videoActionsViewModel::open,
+                    onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
                 )
             }
             composable(ROUTE_TIKTOK) {
