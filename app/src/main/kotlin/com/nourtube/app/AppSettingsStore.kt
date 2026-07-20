@@ -1,0 +1,65 @@
+package com.nourtube.app
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Round 23: app theme mode. Default DARK preserves the pre-R23 pinned-dark identity. */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** Round 23: app language. Default ENGLISH so the forced 0.17.0 looks unchanged until the user opts into Arabic. */
+enum class AppLanguage(val tag: String) { SYSTEM("system"), ENGLISH("en"), ARABIC("ar") }
+
+/** SharedPreferences file/keys — read both from the Hilt store AND synchronously in [AppLocale] (before Hilt exists). */
+const val SETTINGS_PREFS = "nourtube_settings"
+const val KEY_THEME = "theme_mode"
+const val KEY_LANGUAGE = "language"
+
+/**
+ * Round 23: user settings for theme + language. Backed by [android.content.SharedPreferences] (not
+ * DataStore) precisely because the language must be readable SYNCHRONOUSLY in
+ * `MainActivity.attachBaseContext` — which runs before Hilt injection and can't await a Flow. The
+ * theme is exposed as a [StateFlow] so toggling it recomposes the app immediately (no restart);
+ * a language change needs an Activity recreate to re-wrap the locale.
+ */
+@Singleton
+class AppSettingsStore @Inject constructor(
+    @ApplicationContext context: Context,
+) {
+    private val prefs = context.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+
+    private val _themeMode = MutableStateFlow(readTheme())
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _language = MutableStateFlow(readLanguage())
+    val language: StateFlow<AppLanguage> = _language.asStateFlow()
+
+    private fun readTheme(): ThemeMode =
+        runCatching { ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.DARK.name)!!) }.getOrDefault(ThemeMode.DARK)
+
+    private fun readLanguage(): AppLanguage =
+        AppLanguage.entries.firstOrNull { it.tag == prefs.getString(KEY_LANGUAGE, AppLanguage.ENGLISH.tag) }
+            ?: AppLanguage.ENGLISH
+
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString(KEY_THEME, mode.name).apply()
+        _themeMode.value = mode
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        prefs.edit().putString(KEY_LANGUAGE, language.tag).apply()
+        _language.value = language
+    }
+}
+
+/** Exposes [AppSettingsStore] to composables. */
+@HiltViewModel
+class AppSettingsViewModel @Inject constructor(
+    val store: AppSettingsStore,
+) : ViewModel()

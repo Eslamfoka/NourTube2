@@ -2,6 +2,7 @@ package com.nourtube.app.core.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 
 private val DarkColors = darkColorScheme(
@@ -11,13 +12,26 @@ private val DarkColors = darkColorScheme(
     surface = NourTubeSurface,
 )
 
+// Round 23: a light scheme for the new Light theme option. The brand red carries over; surfaces
+// become near-white. Only the Material-driven screens (Home/Subs/Library/Search/player info) follow
+// this — the cinema sections (IPTV/TikTok/Nour TV) keep their own OLED-dark palette by design.
+private val LightColors = lightColorScheme(
+    primary = NourTubeRed,
+    secondary = NourTubeRedDark,
+    background = NourTubeLightBackground,
+    surface = NourTubeLightSurface,
+)
+
 /**
- * NourTube is a dark-identity video app (OTT screens, black TikTok feed, crimson IPTV) — Round 13
- * pins the DARK scheme unconditionally. Following the system light mode painted default pale
- * Material surfaces (lavender nav bar, purple status bar) under the dark content, the single
- * loudest visual inconsistency on device.
+ * NourTube's theme. Round 13 pinned dark; Round 23 makes it selectable (System/Light/Dark) via the
+ * [darkTheme] flag the app resolves from the user's setting. Defaults to dark so any caller that
+ * doesn't pass it keeps the original dark identity.
  */
 @Composable
-fun NourTubeTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = DarkColors, typography = NourTubeTypography, content = content)
+fun NourTubeTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = if (darkTheme) DarkColors else LightColors,
+        typography = NourTubeTypography,
+        content = content,
+    )
 }

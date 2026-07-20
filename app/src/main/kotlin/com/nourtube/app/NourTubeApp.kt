@@ -10,6 +10,8 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.res.stringResource
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -102,7 +104,6 @@ import com.nourtube.app.record.ScreenRecordService
 import com.nourtube.app.startup.StartupWebsiteLauncher
 import com.nourtube.app.update.RemoteUpdateGate
 import com.nourtube.app.vip.ui.VipPaywallScreen
-import com.nourtube.app.vip.ui.VipSettingsScreen
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -205,7 +206,15 @@ fun NourTubeApp(
     pendingIptvRoute: String? = null,
     onIptvRouteConsumed: () -> Unit = {},
 ) {
-    NourTubeTheme {
+    // Round 23: resolve the user's theme choice (System/Light/Dark) into the actual dark flag.
+    val appSettingsViewModel: AppSettingsViewModel = hiltViewModel()
+    val themeMode by appSettingsViewModel.store.themeMode.collectAsStateWithLifecycle()
+    val darkTheme = when (themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    NourTubeTheme(darkTheme = darkTheme) {
         val appShellViewModel: AppShellViewModel = hiltViewModel()
         val profile by appShellViewModel.profile.collectAsStateWithLifecycle()
         val loaded by appShellViewModel.loaded.collectAsStateWithLifecycle()
@@ -217,6 +226,7 @@ fun NourTubeApp(
             profile == null -> OnboardingScreen()
             else -> NourTubeScaffold(
                 profile = profile,
+                darkTheme = darkTheme,
                 pendingExpandVideoId = pendingExpandVideoId,
                 onExpandVideoIdConsumed = onExpandVideoIdConsumed,
                 pendingIptvRoute = pendingIptvRoute,
@@ -277,6 +287,7 @@ private fun Activity.applyPlayerFullscreen(fullscreen: Boolean) {
 @Composable
 private fun NourTubeScaffold(
     profile: UserProfile?,
+    darkTheme: Boolean = true,
     pendingExpandVideoId: String? = null,
     onExpandVideoIdConsumed: () -> Unit = {},
     pendingIptvRoute: String? = null,
@@ -320,11 +331,20 @@ private fun NourTubeScaffold(
     val activity = scaffoldContext as? Activity
     // Round 13: pin the system bars to the dark identity (the theme no longer follows system
     // light mode; without this the status/nav bars stayed pale over the dark app).
-    LaunchedEffect(Unit) {
+    // Round 23: system bars follow the theme (dark bars + light icons for dark; light bars + dark
+    // icons for light) instead of the pinned-dark of Round 13.
+    LaunchedEffect(darkTheme) {
         activity?.window?.let { window ->
-            window.statusBarColor = android.graphics.Color.parseColor("#0F0F0F")
-            window.navigationBarColor = android.graphics.Color.parseColor("#141414")
-            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+            if (darkTheme) {
+                window.statusBarColor = android.graphics.Color.parseColor("#0F0F0F")
+                window.navigationBarColor = android.graphics.Color.parseColor("#141414")
+            } else {
+                window.statusBarColor = android.graphics.Color.parseColor("#FAFAFA")
+                window.navigationBarColor = android.graphics.Color.parseColor("#FFFFFF")
+            }
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
         }
     }
     // Leaving the player screen (back to a tab, auto-advance, popup expand, etc.) always exits
@@ -868,7 +888,7 @@ private fun NourTubeScaffold(
             composable(ROUTE_DOWNLOADS) {
                 DownloadsScreen(onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) })
             }
-            composable(ROUTE_SETTINGS) { VipSettingsScreen() }
+            composable(ROUTE_SETTINGS) { AppSettingsScreen() }
             composable(ROUTE_PAYWALL) { VipPaywallScreen(onDone = { navController.popBackStack() }) }
             composable(
                 route = ROUTE_PLAYER,
@@ -1277,49 +1297,49 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
             selected = currentRoute == ROUTE_HOME,
             onClick = { navigateToTab(ROUTE_HOME) },
             icon = { Icon(Icons.Filled.Home, contentDescription = "Home") },
-            label = { tabLabel("Home") },
+            label = { tabLabel(stringResource(R.string.nav_home)) },
             colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_TIKTOK,
             onClick = { navigateToTab(ROUTE_TIKTOK) },
             icon = { Icon(Icons.Filled.MusicVideo, contentDescription = "TikTok") },
-            label = { tabLabel("TikTok") },
+            label = { tabLabel(stringResource(R.string.nav_tiktok)) },
             colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_SUBSCRIPTIONS,
             onClick = { navigateToTab(ROUTE_SUBSCRIPTIONS) },
             icon = { Icon(Icons.Filled.Subscriptions, contentDescription = "Subscriptions") },
-            label = { tabLabel("Subs") },
+            label = { tabLabel(stringResource(R.string.nav_subs)) },
             colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_LIBRARY,
             onClick = { navigateToTab(ROUTE_LIBRARY) },
             icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = "Library") },
-            label = { tabLabel("Library") },
+            label = { tabLabel(stringResource(R.string.nav_library)) },
             colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_BROWSER,
             onClick = { navigateToTab(ROUTE_BROWSER) },
             icon = { Icon(Icons.Filled.Public, contentDescription = "Browser") },
-            label = { tabLabel("Browser") },
+            label = { tabLabel(stringResource(R.string.nav_browser)) },
             colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_IPTV,
             onClick = { navigateToTab(ROUTE_IPTV) },
             icon = { Icon(Icons.Filled.LiveTv, contentDescription = "Live TV") },
-            label = { tabLabel("Live TV") },
+            label = { tabLabel(stringResource(R.string.nav_live_tv)) },
             colors = navItemColors,
         )
         NavigationBarItem(
             selected = currentRoute == ROUTE_NOUR_TV,
             onClick = { navigateToTab(ROUTE_NOUR_TV) },
             icon = { Icon(Icons.Filled.ConnectedTv, contentDescription = "Nour TV") },
-            label = { tabLabel("Nour TV") },
+            label = { tabLabel(stringResource(R.string.nav_nour_tv)) },
             colors = navItemColors,
         )
     }

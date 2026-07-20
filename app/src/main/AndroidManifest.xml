@@ -26,6 +26,7 @@
     <application
         android:name=".NourTubeApplication"
         android:allowBackup="true"
+        android:supportsRtl="true"
         android:icon="@mipmap/ic_launcher"
         android:label="NourTube"
         android:roundIcon="@mipmap/ic_launcher_round"

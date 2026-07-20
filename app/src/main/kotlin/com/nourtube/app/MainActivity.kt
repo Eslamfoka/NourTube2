@@ -22,6 +22,12 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    // Round 23: apply the user's chosen language by wrapping the base context in the picked locale.
+    // Runs before Hilt, so it reads the setting straight from SharedPreferences (see AppLocale).
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     @Inject
     lateinit var playerConnection: PlayerConnection
 

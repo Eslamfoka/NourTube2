@@ -1,0 +1,104 @@
+package com.nourtube.app
+
+import android.app.Activity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Language
+
+/**
+ * Round 23: app settings — Theme (System/Light/Dark) and Language (System/English/Arabic). Theme
+ * applies instantly (StateFlow-driven recompose); a language change persists then recreates the
+ * Activity so `attachBaseContext` re-wraps the locale.
+ */
+@Composable
+fun AppSettingsScreen() {
+    val vm: AppSettingsViewModel = hiltViewModel()
+    val theme by vm.store.themeMode.collectAsStateWithLifecycle()
+    val language by vm.store.language.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(R.string.settings_title),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+        )
+
+        SettingSectionHeader(Icons.Filled.DarkMode, stringResource(R.string.settings_theme))
+        RadioRow(stringResource(R.string.settings_theme_system), theme == ThemeMode.SYSTEM) { vm.store.setThemeMode(ThemeMode.SYSTEM) }
+        RadioRow(stringResource(R.string.settings_theme_light), theme == ThemeMode.LIGHT) { vm.store.setThemeMode(ThemeMode.LIGHT) }
+        RadioRow(stringResource(R.string.settings_theme_dark), theme == ThemeMode.DARK) { vm.store.setThemeMode(ThemeMode.DARK) }
+        Text(
+            stringResource(R.string.settings_theme_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        )
+
+        SettingSectionHeader(Icons.Filled.Language, stringResource(R.string.settings_language))
+        fun pickLanguage(lang: AppLanguage) {
+            if (lang == language) return
+            vm.store.setLanguage(lang)
+            (context as? Activity)?.recreate()
+        }
+        RadioRow(stringResource(R.string.settings_language_system), language == AppLanguage.SYSTEM) { pickLanguage(AppLanguage.SYSTEM) }
+        RadioRow(stringResource(R.string.settings_language_english), language == AppLanguage.ENGLISH) { pickLanguage(AppLanguage.ENGLISH) }
+        RadioRow(stringResource(R.string.settings_language_arabic), language == AppLanguage.ARABIC) { pickLanguage(AppLanguage.ARABIC) }
+        Text(
+            stringResource(R.string.settings_language_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        )
+    }
+}
+
+@Composable
+private fun SettingSectionHeader(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
+        Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onSelect: () -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, onClick = onSelect)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
