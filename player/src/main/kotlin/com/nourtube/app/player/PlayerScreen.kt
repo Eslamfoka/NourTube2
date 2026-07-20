@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ThumbUp
@@ -128,6 +129,8 @@ fun PlayerScreen(
     // toggle button; see NourTubeApp.kt's applyPlayerFullscreen for the Activity-level half.
     isFullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
+    // Round 24: search from the player (a slim bar above the video) without leaving playback.
+    onSearch: () -> Unit = {},
     isDownloadingFullVideo: Boolean = false,
     onDownloadFullVideo: () -> Unit = {},
     // N6: download a specific chosen quality variant (by stream URL), or the audio track only.
@@ -382,6 +385,30 @@ fun PlayerScreen(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                         },
                     ) {
+                        // Round 24: a slim search bar above the video (hidden in fullscreen). Tapping
+                        // it opens search; the mini-player keeps this video playing meanwhile.
+                        if (!isFullscreen) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onSearch)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Filled.Search,
+                                    contentDescription = "Search",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "Search",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
                         Box(
                             modifier = if (isFullscreen) {
                                 Modifier.fillMaxSize()

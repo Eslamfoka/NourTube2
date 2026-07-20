@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,6 +47,7 @@ fun ChannelScreen(
     onVideoClick: (String) -> Unit,
     onVideoOptions: (Video) -> Unit,
     onBack: () -> Unit,
+    onSearch: () -> Unit = {},
 ) {
     val channel by viewModel.channel.collectAsStateWithLifecycle()
     val videos by viewModel.videos.collectAsStateWithLifecycle()
@@ -56,8 +58,18 @@ fun ChannelScreen(
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Spacer(Modifier.weight(1f))
+                // Round 24: search from inside a channel page.
+                IconButton(onClick = onSearch) {
+                    Icon(Icons.Filled.Search, contentDescription = "Search")
+                }
             }
         }
         val loadedChannel = channel

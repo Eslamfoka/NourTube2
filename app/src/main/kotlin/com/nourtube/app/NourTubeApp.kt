@@ -507,6 +507,7 @@ private fun NourTubeScaffold(
                     onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
                     onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
+                    onSearch = { navController.navigate(ROUTE_SEARCH) },
                 )
             }
             composable(ROUTE_LIBRARY) {
@@ -1010,6 +1011,7 @@ private fun NourTubeScaffold(
                 PlayerScreen(
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
+                    onSearch = { navController.navigate(ROUTE_SEARCH) },
                     isDownloadingFullVideo = isDownloadingFullVideo,
                     onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },
                     onDownloadVideoQuality = { url -> videoId?.let { bridge.downloadVideoQuality(it, it, url) } },
