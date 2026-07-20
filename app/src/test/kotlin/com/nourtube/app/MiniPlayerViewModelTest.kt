@@ -1,8 +1,13 @@
 package com.nourtube.app
 
 import androidx.media3.common.Player
+import com.nourtube.app.core.common.AppError
+import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.model.Stream
+import com.nourtube.app.core.model.StreamOptions
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.model.SubtitleTrack
+import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.library.api.HistoryEntry
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.player.NowPlaying
@@ -153,11 +158,18 @@ class MiniPlayerViewModelTest {
 
     // Round 20: MiniPlayerViewModel now also takes the app-scoped QueueAutoAdvancer. These tests
     // only exercise the mini-player projection/controls, so a no-op-history advancer is enough.
-    private fun advancer() = QueueAutoAdvancer(PlayQueue(), NoopWatchHistory())
+    private fun advancer() = QueueAutoAdvancer(PlayQueue(), NoopWatchHistory(), NoopStreamResolver(), FakePlayerConnection())
 
     private class NoopWatchHistory : WatchHistoryRepository {
         override val history: Flow<List<HistoryEntry>> = flowOf(emptyList())
         override suspend fun record(video: Video, watchedAtMillis: Long) = Unit
         override suspend fun clear() = Unit
+    }
+
+    private class NoopStreamResolver : StreamResolver {
+        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
+            AppResult.Failure(AppError("noop"))
+        override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> =
+            AppResult.Failure(AppError("noop"))
     }
 }

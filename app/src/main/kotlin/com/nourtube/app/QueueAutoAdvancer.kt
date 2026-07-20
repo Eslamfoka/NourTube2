@@ -1,8 +1,11 @@
 package com.nourtube.app
 
 import androidx.lifecycle.ViewModel
+import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.library.api.WatchHistoryRepository
+import com.nourtube.app.player.PlayerConnection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +35,8 @@ import javax.inject.Singleton
 class QueueAutoAdvancer @Inject constructor(
     private val playQueue: PlayQueue,
     private val watchHistoryRepository: WatchHistoryRepository,
+    private val streamResolver: StreamResolver,
+    private val playerConnection: PlayerConnection,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -68,6 +73,16 @@ class QueueAutoAdvancer @Inject constructor(
                 watchHistoryRepository.record(next, System.currentTimeMillis())
             }
             if (queuedNext != null) playQueue.remove(next.id)
+            // Round 24: start the next video DIRECTLY on the session (resolve its stream + playStream)
+            // so it plays even when the app is backgrounded. The old path only navigated, and Compose
+            // pauses recomposition in the background, so the navigation-driven playStream didn't fire
+            // until the user reopened the app (the reported bug). Foreground still navigates; the
+            // player screen then reattaches to this already-playing session (no double-play — see
+            // PlayerViewModel.init's currentMediaId/isIdleOrEnded reattach check).
+            val resolved = runCatching { streamResolver.resolveStream(next.id) }.getOrNull()
+            if (resolved is AppResult.Success) {
+                playerConnection.playStream(resolved.value.streamUrl, next.id, next.title, next.channelName)
+            }
             navigate(next)
         }
     }
