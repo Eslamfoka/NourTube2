@@ -15,8 +15,8 @@ android {
         targetSdk = 34
         // Bump on every build shared with others so the Round 9 remote-update gate can compare
         // "installed vs required" (RemoteUpdateGate / RemoteUpdateConfig.min_version_code).
-        versionCode = 16
-        versionName = "0.16.0"
+        versionCode = 17
+        versionName = "0.17.0"
     }
     buildFeatures { compose = true }
     // Split the APK per ABI so each install carries only one architecture's native libraries
