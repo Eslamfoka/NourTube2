@@ -18,6 +18,7 @@ import javax.inject.Singleton
 @Singleton
 class WorkManagerDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val registry: DownloadRegistry,
 ) : DownloadManager {
 
     private val workManager: WorkManager
@@ -40,6 +41,8 @@ class WorkManagerDownloadManager @Inject constructor(
             )
             .build()
         workManager.enqueue(request)
+        // Round 21: remember it for the Download Manager screen.
+        registry.record(request.id, videoTitle, if (audioOnly) DownloadKind.AUDIO else DownloadKind.VIDEO)
         return request.id
     }
 

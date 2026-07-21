@@ -1,8 +1,10 @@
 package com.nourtube.app.feature.downloads
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,13 +23,25 @@ import com.nourtube.app.core.model.Video
 import com.nourtube.app.vip.ui.LockedFeatureGate
 
 @Composable
-fun DownloadsScreen(onUpgradeClick: () -> Unit, viewModel: DownloadsViewModel = hiltViewModel()) {
+fun DownloadsScreen(
+    onUpgradeClick: () -> Unit,
+    onOpenManager: () -> Unit = {},
+    viewModel: DownloadsViewModel = hiltViewModel(),
+) {
     val unlocked by viewModel.downloadsUnlocked.collectAsStateWithLifecycle()
     val videos by viewModel.videos.collectAsStateWithLifecycle()
     val statusByKey by viewModel.downloadStatusByKey.collectAsStateWithLifecycle()
 
     Column(modifier = Modifier.padding(16.dp)) {
-        Text("Downloads", style = MaterialTheme.typography.titleLarge)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Downloads", style = MaterialTheme.typography.titleLarge)
+            // Round 21: jump to the unified Download Manager (all downloads + status + cancel/remove).
+            TextButton(onClick = onOpenManager) { Text("Manage") }
+        }
         LockedFeatureGate(unlocked = unlocked, onLockedClick = onUpgradeClick) {
             LazyColumn {
                 items(videos, key = { it.id }) { video ->

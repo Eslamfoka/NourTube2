@@ -63,6 +63,7 @@ import com.nourtube.app.feature.browse.ChannelScreen
 import com.nourtube.app.feature.browse.NotificationsScreen
 import com.nourtube.app.feature.browse.SearchScreen
 import com.nourtube.app.feature.browse.SubscriptionsScreen
+import com.nourtube.app.feature.downloads.DownloadManagerScreen
 import com.nourtube.app.feature.downloads.DownloadsScreen
 import com.nourtube.app.feature.library.HistoryScreen
 import com.nourtube.app.feature.library.LibraryScreen
@@ -131,6 +132,7 @@ private const val ROUTE_IPTV_MOVIE = "iptvMovie/{streamId}/{ext}/{name}?poster={
 private const val ROUTE_SEARCH = "search"
 private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_DOWNLOADS = "downloads"
+private const val ROUTE_DOWNLOAD_MANAGER = "downloadManager"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_PAYWALL = "paywall"
 private const val ROUTE_PLAYER = "player/{videoId}"
@@ -930,7 +932,13 @@ private fun NourTubeScaffold(
                 )
             }
             composable(ROUTE_DOWNLOADS) {
-                DownloadsScreen(onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) })
+                DownloadsScreen(
+                    onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) },
+                    onOpenManager = { navController.navigate(ROUTE_DOWNLOAD_MANAGER) },
+                )
+            }
+            composable(ROUTE_DOWNLOAD_MANAGER) {
+                DownloadManagerScreen(onBack = { navController.popBackStack() })
             }
             composable(ROUTE_SETTINGS) { AppSettingsScreen() }
             composable(ROUTE_PAYWALL) { VipPaywallScreen(onDone = { navController.popBackStack() }) }

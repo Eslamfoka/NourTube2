@@ -7,6 +7,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.nourtube.app.feature.downloads.DownloadKind
+import com.nourtube.app.feature.downloads.DownloadRegistry
 import com.nourtube.app.feature.downloads.DownloadStatus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -50,6 +52,7 @@ interface IptvDownloadManager {
 @Singleton
 class WorkManagerIptvDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val registry: DownloadRegistry,
 ) : IptvDownloadManager {
 
     private val workManager: WorkManager
@@ -71,6 +74,8 @@ class WorkManagerIptvDownloadManager @Inject constructor(
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
         workManager.enqueue(request)
+        // Round 21: an HLS/movie/episode stream download — remember it for the Download Manager.
+        registry.record(request.id, title, DownloadKind.STREAM)
         return request.id
     }
 
@@ -86,6 +91,8 @@ class WorkManagerIptvDownloadManager @Inject constructor(
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
         workManager.enqueue(request)
+        // Round 21: a direct-file download (TikTok / external resolver) — remember it too.
+        registry.record(request.id, title, DownloadKind.FILE)
         return request.id
     }
 
