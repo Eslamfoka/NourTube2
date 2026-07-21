@@ -54,6 +54,36 @@ class ResolverEngineTest {
     }
 
     @Test
+    fun `picker with only photos resolves to null (no video to play)`() {
+        assertNull(
+            parseCobaltResponse(
+                """{"status":"picker","picker":[
+                    {"type":"photo","url":"https://x/1.jpg"},
+                    {"type":"photo","url":"https://x/2.jpg"}
+                ]}""",
+                src,
+            ),
+        )
+    }
+
+    @Test
+    fun `picker with a mix returns the video, not the leading photo`() {
+        val v = parseCobaltResponse(
+            """{"status":"picker","picker":[
+                {"type":"photo","url":"https://x/1.jpg"},
+                {"type":"video","url":"https://x/v.mp4"}
+            ]}""",
+            src,
+        )
+        assertEquals("https://x/v.mp4", v?.playUrl)
+    }
+
+    @Test
+    fun `a redirect straight to an image file resolves to null`() {
+        assertNull(parseCobaltResponse("""{"status":"redirect","url":"https://cdn/photo.jpg?token=1"}""", src))
+    }
+
+    @Test
     fun `non-http media url is rejected`() {
         assertNull(parseCobaltResponse("""{"status":"tunnel","url":"blob:https://x/abc"}""", src))
     }

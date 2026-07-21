@@ -86,7 +86,7 @@ private val cobaltJson = Json { ignoreUnknownKeys = true; isLenient = true }
 fun parseCobaltResponse(json: String, sourceUrl: String): TikTokVideo? {
     val root = runCatching { cobaltJson.parseToJsonElement(json).jsonObject }.getOrNull() ?: return null
     val mediaUrl = (directUrl(root) ?: pickerVideoUrl(root) ?: localProcessingUrl(root))
-        ?.takeIf { it.startsWith("http") } ?: return null
+        ?.takeIf { it.startsWith("http") && !isImageUrl(it) } ?: return null
     val filename = root["filename"]?.jsonPrimitive?.contentOrNull
         ?: (root["output"] as? JsonObject)?.get("filename")?.jsonPrimitive?.contentOrNull
     return TikTokVideo(
@@ -102,17 +102,31 @@ fun parseCobaltResponse(json: String, sourceUrl: String): TikTokVideo? {
 /** tunnel / redirect (and older stream|success) all put the media URL at the top level `url`. */
 private fun directUrl(root: JsonObject): String? = root["url"]?.jsonPrimitive?.contentOrNull
 
-/** `picker`: prefer the first `type == "video"` item, else the first item with a url. */
+/**
+ * `picker`: return the first VIDEO (or gif) item's url. Deliberately does NOT fall back to a photo
+ * item — a photo-only post (e.g. an Instagram image carousel) has no video, and handing the video
+ * player a JPG would render a black/error frame instead of the honest "couldn't get a video" state.
+ */
 private fun pickerVideoUrl(root: JsonObject): String? {
     val items = root["picker"] as? JsonArray ?: return null
-    val objects = items.mapNotNull { it as? JsonObject }
-    val video = objects.firstOrNull { it["type"]?.jsonPrimitive?.contentOrNull == "video" }
-    return (video ?: objects.firstOrNull())?.get("url")?.jsonPrimitive?.contentOrNull
+    return items.mapNotNull { it as? JsonObject }
+        .firstOrNull { it["type"]?.jsonPrimitive?.contentOrNull.let { t -> t == "video" || t == "gif" } }
+        ?.get("url")?.jsonPrimitive?.contentOrNull
 }
 
 /** `local-processing`: the `tunnel[]` array of source URLs; take the first (best-effort). */
 private fun localProcessingUrl(root: JsonObject): String? =
     (root["tunnel"] as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull
+
+/**
+ * Whether a resolved media URL points straight at a STATIC image file (a photo post, not a video).
+ * `.gif` is deliberately excluded — it's animated and the video player plays it (cobalt also often
+ * re-encodes gifs to mp4), and the picker path accepts `type == "gif"`.
+ */
+private fun isImageUrl(url: String): Boolean {
+    val path = url.substringBefore('?').lowercase()
+    return listOf(".jpg", ".jpeg", ".png", ".webp", ".heic").any { path.endsWith(it) }
+}
 
 /** A short human label for the source (the host, `www.` stripped), used as the "author" line. */
 private fun hostLabel(url: String): String =
