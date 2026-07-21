@@ -16,17 +16,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.ConnectedTv
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.MusicVideo
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Subscriptions
-import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.ConnectedTv
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.MusicVideo
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Subscriptions
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -1289,68 +1286,21 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
         }
     }
 
-    // Round 13 design pass: dark bar matching the app's identity (was default pale Material),
-    // red-tinted selection, one-line labels ("Subscriptions" used to wrap to two lines).
-    val navItemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = Color(0xFFE53935),
-        selectedTextColor = Color(0xFFE53935),
-        indicatorColor = Color(0xFFE53935).copy(alpha = 0.18f),
-        unselectedIconColor = Color.White.copy(alpha = 0.65f),
-        unselectedTextColor = Color.White.copy(alpha = 0.65f),
+    // Round 25 "NOUR Light Family" bottom bar (see NourNavBar): نور = light, so each tab is a source
+    // of light and the selected one lights up as a red lamp (glow + rounded lightbox + Nour spark).
+    // navigateToTab (the save/restore-state wiring) and currentRoute stay here; NourNavBar is purely
+    // presentational and just renders the resolved tab list.
+    NourNavBar(
+        currentRoute = currentRoute,
+        onNavigate = { navigateToTab(it) },
+        tabs = listOf(
+            NourNavTab(ROUTE_HOME, Icons.Rounded.Home, stringResource(R.string.nav_home), "Home"),
+            NourNavTab(ROUTE_TIKTOK, Icons.Rounded.MusicVideo, stringResource(R.string.nav_tiktok), "TikTok"),
+            NourNavTab(ROUTE_SUBSCRIPTIONS, Icons.Rounded.Subscriptions, stringResource(R.string.nav_subs), "Subscriptions"),
+            NourNavTab(ROUTE_LIBRARY, Icons.Rounded.VideoLibrary, stringResource(R.string.nav_library), "Library"),
+            NourNavTab(ROUTE_BROWSER, Icons.Rounded.Public, stringResource(R.string.nav_browser), "Browser"),
+            NourNavTab(ROUTE_IPTV, Icons.Rounded.LiveTv, stringResource(R.string.nav_live_tv), "Live TV"),
+            NourNavTab(ROUTE_NOUR_TV, Icons.Rounded.ConnectedTv, stringResource(R.string.nav_nour_tv), "Nour TV"),
+        ),
     )
-
-    @Composable
-    fun tabLabel(text: String) = Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-
-    NavigationBar(containerColor = Color(0xFF141414), contentColor = Color.White) {
-        NavigationBarItem(
-            selected = currentRoute == ROUTE_HOME,
-            onClick = { navigateToTab(ROUTE_HOME) },
-            icon = { Icon(Icons.Filled.Home, contentDescription = "Home") },
-            label = { tabLabel(stringResource(R.string.nav_home)) },
-            colors = navItemColors,
-        )
-        NavigationBarItem(
-            selected = currentRoute == ROUTE_TIKTOK,
-            onClick = { navigateToTab(ROUTE_TIKTOK) },
-            icon = { Icon(Icons.Filled.MusicVideo, contentDescription = "TikTok") },
-            label = { tabLabel(stringResource(R.string.nav_tiktok)) },
-            colors = navItemColors,
-        )
-        NavigationBarItem(
-            selected = currentRoute == ROUTE_SUBSCRIPTIONS,
-            onClick = { navigateToTab(ROUTE_SUBSCRIPTIONS) },
-            icon = { Icon(Icons.Filled.Subscriptions, contentDescription = "Subscriptions") },
-            label = { tabLabel(stringResource(R.string.nav_subs)) },
-            colors = navItemColors,
-        )
-        NavigationBarItem(
-            selected = currentRoute == ROUTE_LIBRARY,
-            onClick = { navigateToTab(ROUTE_LIBRARY) },
-            icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = "Library") },
-            label = { tabLabel(stringResource(R.string.nav_library)) },
-            colors = navItemColors,
-        )
-        NavigationBarItem(
-            selected = currentRoute == ROUTE_BROWSER,
-            onClick = { navigateToTab(ROUTE_BROWSER) },
-            icon = { Icon(Icons.Filled.Public, contentDescription = "Browser") },
-            label = { tabLabel(stringResource(R.string.nav_browser)) },
-            colors = navItemColors,
-        )
-        NavigationBarItem(
-            selected = currentRoute == ROUTE_IPTV,
-            onClick = { navigateToTab(ROUTE_IPTV) },
-            icon = { Icon(Icons.Filled.LiveTv, contentDescription = "Live TV") },
-            label = { tabLabel(stringResource(R.string.nav_live_tv)) },
-            colors = navItemColors,
-        )
-        NavigationBarItem(
-            selected = currentRoute == ROUTE_NOUR_TV,
-            onClick = { navigateToTab(ROUTE_NOUR_TV) },
-            icon = { Icon(Icons.Filled.ConnectedTv, contentDescription = "Nour TV") },
-            label = { tabLabel(stringResource(R.string.nav_nour_tv)) },
-            colors = navItemColors,
-        )
-    }
 }
