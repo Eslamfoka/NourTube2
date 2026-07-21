@@ -121,7 +121,9 @@ private fun NourNavItem(
         modifier = modifier
             .fillMaxHeight()
             .clickable(role = Role.Tab, onClick = onClick)
-            .semantics { this.selected = selected },
+            // Merge the icon + label into one node so TalkBack reads the tab as a single unit
+            // ("Home, Tab, Selected") the way Material's NavigationBarItem did.
+            .semantics(mergeDescendants = true) { this.selected = selected },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

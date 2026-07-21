@@ -77,10 +77,14 @@ class NewVideoNotificationWorker @AssistedInject constructor(
     }
 
     private suspend fun channelVideos(channelId: String): List<Video> =
-        when (val result = contentSource.fetchChannel(channelId)) {
-            is AppResult.Success -> result.value.videos
-            is AppResult.Failure -> emptyList()
-        }
+        // Tolerate a channel that fails to resolve OR throws outright (a network/extractor blip):
+        // it just contributes nothing, rather than failing the whole run's awaitAll.
+        runCatching {
+            when (val result = contentSource.fetchChannel(channelId)) {
+                is AppResult.Success -> result.value.videos
+                is AppResult.Failure -> emptyList()
+            }
+        }.getOrDefault(emptyList())
 
     private fun postNotifications(videos: List<Video>) {
         val manager = NotificationManagerCompat.from(applicationContext)
@@ -122,7 +126,12 @@ class NewVideoNotificationWorker @AssistedInject constructor(
     /** Tapping opens (or brings to front) the app and deep-links to this video's player. */
     private fun openVideoIntent(videoId: String): PendingIntent {
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            // FLAG_ACTIVITY_NEW_TASK is REQUIRED when a PendingIntent launches an Activity from a
+            // non-Activity context (a notification): without it, tapping the notification while the
+            // app has no running task throws AndroidRuntimeException. SINGLE_TOP reuses the running
+            // MainActivity via onNewIntent when it's already up (both read EXTRA_OPEN_VIDEO_ID) --
+            // the same flag pair PlaybackService/IptvPlaybackService use for their deep links.
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_OPEN_VIDEO_ID, videoId)
         }
         return PendingIntent.getActivity(

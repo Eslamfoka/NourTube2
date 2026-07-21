@@ -160,42 +160,47 @@ class PlayerViewModel @Inject constructor(
     val isMusicPlayerMode: StateFlow<Boolean> = _isMusicPlayerMode.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            // playerConnection.connect() (MediaController.Builder(...).buildAsync().await() in the
-            // real implementation) can fail — session-connect failure, OEM restriction, security
-            // exception — and viewModelScope has no installed CoroutineExceptionHandler, so an
-            // uncaught throw here would crash the process. Caught the same way ClipExporter.
-            // exportClip guards its own suspending work: rethrow CancellationException so structured
-            // concurrency still sees cancellation, but turn any real failure into the same Error
-            // state the stream-resolution failure path below already uses.
-            try {
-                playerConnection.connect()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.value = PlayerUiState.Error("Couldn't connect to the player")
-                return@launch
-            }
-            loadOptions()
-        }
+        viewModelScope.launch { connectThenLoad() }
     }
 
     /**
-     * Re-runs stream resolution after a failure -- the Error screen's "Retry" action. A transient
-     * network blip, an age-gate that a later cookie clears, or a video that was momentarily
-     * unavailable can all succeed on a second try, so the dead-end Error screen offers this instead
-     * of forcing the user to back all the way out. Returns to [PlayerUiState.Loading] first so the
-     * spinner shows while the retry is in flight. Assumes the player is already connected (init does
-     * that once); a connect failure is its own separate Error path that this doesn't re-attempt.
+     * Re-runs the whole open after a failure -- the Error screen's "Retry" action. A transient
+     * network blip, an age-gate that a later cookie clears, a momentarily-unavailable video, OR a
+     * failed initial session connect can all succeed on a second try, so the dead-end Error screen
+     * offers this instead of forcing the user to back all the way out. Returns to
+     * [PlayerUiState.Loading] first so the spinner shows while the retry is in flight, then goes
+     * through [connectThenLoad] -- including the connect step -- because the Error might be the
+     * "Couldn't connect" one, in which case retrying stream resolution alone (on a still-absent
+     * connection) would never recover. [PlayerConnection.connect] is idempotent, so re-running it
+     * when already connected is a cheap no-op.
      */
     fun retry() {
         _uiState.value = PlayerUiState.Loading
-        viewModelScope.launch { loadOptions() }
+        viewModelScope.launch { connectThenLoad() }
+    }
+
+    /** Connects (guarding a connect failure into the Error state) then runs [loadOptions]. */
+    private suspend fun connectThenLoad() {
+        // playerConnection.connect() (MediaController.Builder(...).buildAsync().await() in the real
+        // implementation) can fail — session-connect failure, OEM restriction, security exception —
+        // and viewModelScope has no installed CoroutineExceptionHandler, so an uncaught throw here
+        // would crash the process. Caught the same way ClipExporter.exportClip guards its own
+        // suspending work: rethrow CancellationException so structured concurrency still sees
+        // cancellation, but turn any real failure into the same Error state stream-resolution uses.
+        try {
+            playerConnection.connect()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.value = PlayerUiState.Error("Couldn't connect to the player")
+            return
+        }
+        loadOptions()
     }
 
     /**
-     * The reattach-or-fresh-open stream-resolution sequence, extracted from [init] so [retry] can
-     * re-run it without re-connecting. Assumes [playerConnection] is already connected.
+     * The reattach-or-fresh-open stream-resolution sequence, extracted so both the initial open and
+     * [retry] reach it through [connectThenLoad]. Assumes [playerConnection] is already connected.
      */
     private suspend fun loadOptions() {
             // Reattach check (Round 5 Task 9 review, Critical finding): init runs on *every*
