@@ -45,8 +45,10 @@ class CobaltResolver @Inject constructor(
         return try {
             connection.apply {
                 requestMethod = "POST"
-                connectTimeout = 15_000
-                readTimeout = 25_000
+                // Short connect timeout so a dead instance in the fallback list fails fast instead of
+                // stalling the whole resolve; the read timeout is longer for the extraction itself.
+                connectTimeout = 8_000
+                readTimeout = 20_000
                 doOutput = true
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "application/json")
