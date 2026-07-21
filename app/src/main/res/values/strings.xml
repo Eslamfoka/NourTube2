@@ -21,4 +21,7 @@
     <string name="settings_language_arabic">العربية</string>
     <string name="settings_language_note">Changing the language restarts the app. Some screens are still being translated.</string>
     <string name="settings_theme_note">Light/Dark applies to the main screens; the cinema sections (Live TV, Nour TV, TikTok) stay dark by design.</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_new_videos">New videos from your subscriptions</string>
+    <string name="settings_notifications_note">Get a phone notification when a channel you subscribe to uploads a new video (checked in the background every few hours, last 24 hours only). Tap it to open the video.</string>
 </resources>

@@ -20,6 +20,7 @@ enum class AppLanguage(val tag: String) { SYSTEM("system"), ENGLISH("en"), ARABI
 const val SETTINGS_PREFS = "nourtube_settings"
 const val KEY_THEME = "theme_mode"
 const val KEY_LANGUAGE = "language"
+const val KEY_NEW_VIDEO_NOTIFICATIONS = "new_video_notifications"
 
 /**
  * Round 23: user settings for theme + language. Backed by [android.content.SharedPreferences] (not
@@ -30,7 +31,7 @@ const val KEY_LANGUAGE = "language"
  */
 @Singleton
 class AppSettingsStore @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
 ) {
     private val prefs = context.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
 
@@ -39,6 +40,15 @@ class AppSettingsStore @Inject constructor(
 
     private val _language = MutableStateFlow(readLanguage())
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
+
+    /**
+     * Round 25: whether new-video phone notifications for subscribed channels are on (default on).
+     * Toggling it (re)schedules or cancels the periodic background check right away, so the change
+     * takes effect without an app restart. Startup re-applies the schedule from this value too (see
+     * [com.nourtube.app.NourTubeApplication.onCreate]).
+     */
+    private val _newVideoNotifications = MutableStateFlow(prefs.getBoolean(KEY_NEW_VIDEO_NOTIFICATIONS, true))
+    val newVideoNotifications: StateFlow<Boolean> = _newVideoNotifications.asStateFlow()
 
     private fun readTheme(): ThemeMode =
         runCatching { ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.DARK.name)!!) }.getOrDefault(ThemeMode.DARK)
@@ -55,6 +65,12 @@ class AppSettingsStore @Inject constructor(
     fun setLanguage(language: AppLanguage) {
         prefs.edit().putString(KEY_LANGUAGE, language.tag).apply()
         _language.value = language
+    }
+
+    fun setNewVideoNotifications(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NEW_VIDEO_NOTIFICATIONS, enabled).apply()
+        _newVideoNotifications.value = enabled
+        com.nourtube.app.notify.applyNewVideosSchedule(context, enabled)
     }
 }
 

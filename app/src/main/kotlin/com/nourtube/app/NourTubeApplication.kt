@@ -32,6 +32,8 @@ class NourTubeApplication : Application(), Configuration.Provider {
 
     @Inject lateinit var playQueuePersistence: PlayQueuePersistence
 
+    @Inject lateinit var appSettingsStore: AppSettingsStore
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -42,6 +44,10 @@ class NourTubeApplication : Application(), Configuration.Provider {
         initOpenVpn()
         // Round 15: bring back the play queue saved by the previous run, then keep mirroring it.
         playQueuePersistence.start()
+        // Round 25: register the new-videos notification channel and (re)apply the periodic check
+        // from the persisted toggle, so the background alert survives reboots/updates when it's on.
+        com.nourtube.app.notify.createNewVideosNotificationChannel(this)
+        com.nourtube.app.notify.applyNewVideosSchedule(this, appSettingsStore.newVideoNotifications.value)
     }
 
     /**

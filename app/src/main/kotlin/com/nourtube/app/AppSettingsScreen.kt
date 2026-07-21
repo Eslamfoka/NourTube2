@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Notifications
 
 /**
  * Round 23: app settings — Theme (System/Light/Dark) and Language (System/English/Arabic). Theme
@@ -37,6 +39,7 @@ fun AppSettingsScreen() {
     val vm: AppSettingsViewModel = hiltViewModel()
     val theme by vm.store.themeMode.collectAsStateWithLifecycle()
     val language by vm.store.language.collectAsStateWithLifecycle()
+    val newVideoNotifications by vm.store.newVideoNotifications.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     Column(
@@ -73,6 +76,32 @@ fun AppSettingsScreen() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
+
+        SettingSectionHeader(Icons.Filled.Notifications, stringResource(R.string.settings_notifications))
+        SwitchRow(
+            label = stringResource(R.string.settings_notifications_new_videos),
+            checked = newVideoNotifications,
+            onCheckedChange = { vm.store.setNewVideoNotifications(it) },
+        )
+        Text(
+            stringResource(R.string.settings_notifications_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = checked, onClick = { onCheckedChange(!checked) })
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
