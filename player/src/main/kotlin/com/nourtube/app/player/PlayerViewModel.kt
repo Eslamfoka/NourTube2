@@ -176,7 +176,28 @@ class PlayerViewModel @Inject constructor(
                 _uiState.value = PlayerUiState.Error("Couldn't connect to the player")
                 return@launch
             }
+            loadOptions()
+        }
+    }
 
+    /**
+     * Re-runs stream resolution after a failure -- the Error screen's "Retry" action. A transient
+     * network blip, an age-gate that a later cookie clears, or a video that was momentarily
+     * unavailable can all succeed on a second try, so the dead-end Error screen offers this instead
+     * of forcing the user to back all the way out. Returns to [PlayerUiState.Loading] first so the
+     * spinner shows while the retry is in flight. Assumes the player is already connected (init does
+     * that once); a connect failure is its own separate Error path that this doesn't re-attempt.
+     */
+    fun retry() {
+        _uiState.value = PlayerUiState.Loading
+        viewModelScope.launch { loadOptions() }
+    }
+
+    /**
+     * The reattach-or-fresh-open stream-resolution sequence, extracted from [init] so [retry] can
+     * re-run it without re-connecting. Assumes [playerConnection] is already connected.
+     */
+    private suspend fun loadOptions() {
             // Reattach check (Round 5 Task 9 review, Critical finding): init runs on *every*
             // PlayerViewModel construction, including re-navigating to a video already playing on
             // the connected session -- backgrounding and returning, tapping the mini-player, or
@@ -203,7 +224,7 @@ class PlayerViewModel @Inject constructor(
                 _controlsUiState.value = _controlsUiState.value.copy(speed = playerConnection.getPlaybackSpeed())
                 _uiState.value = PlayerUiState.Ready
                 loadStreamOptionsInBackground()
-                return@launch
+                return
             }
 
             // Fresh open: resolveOptions (not resolveStream) so the quality/caption selectors have
@@ -250,7 +271,6 @@ class PlayerViewModel @Inject constructor(
                     _uiState.value = PlayerUiState.Error(result.error.message)
                 }
             }
-        }
     }
 
     /**

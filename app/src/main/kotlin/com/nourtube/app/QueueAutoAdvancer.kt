@@ -57,34 +57,56 @@ class QueueAutoAdvancer @Inject constructor(
     }
 
     /**
-     * Picks the next video — the play-queue head, else (auto-queue on) the first related video that
-     * isn't the one that just finished — records it into watch history, removes it from the queue if
-     * it came from there, and navigates. Mirrors [PlayerLibraryBridge.advanceToNext]'s precedence,
-     * but in an app-scoped coroutine with a [NonCancellable] history write so it can't be torn apart.
-     * A no-op (no navigate) when there's nothing to advance to.
+     * Advances to the next PLAYABLE video, skipping any that won't resolve. Candidate order mirrors
+     * [PlayerLibraryBridge.advanceToNext]'s precedence: queued items first (in order), then — only
+     * when auto-queue is on — related videos (excluding the one that just finished). The first
+     * candidate whose stream resolves is recorded into watch history, removed from the queue if it
+     * came from there, started directly on the session, and navigated to.
+     *
+     * Round 25: a candidate that fails to resolve (deleted / private / age- or region-restricted —
+     * e.g. YouTube's "unavailable" videos) is SKIPPED rather than navigated to. The old path always
+     * navigated to whatever it picked, so an unresolvable next video dropped the raw
+     * "Failed to resolve stream options for videoId=…" Error screen (the reported dead-end) and, worse,
+     * left that bad item at the head of the queue so every future advance jammed on it. Now each
+     * unresolvable queued item is dropped from the queue as it's skipped, and when nothing resolves we
+     * simply don't navigate (no dead-end). Runs in an app-scoped coroutine with a [NonCancellable]
+     * history write so the advance can't be torn apart by the player screen going away.
      */
     fun onPlaybackEnded(navigate: (Video) -> Unit) {
-        val queuedNext = playQueue.items.value.firstOrNull()
-        val next = queuedNext
-            ?: relatedVideos.takeIf { autoQueueEnabled }?.firstOrNull { it.id != currentVideoId }
-            ?: return
+        // Snapshots taken up front; iterating these immutable lists stays safe while we mutate the
+        // underlying queue via playQueue.remove(...) inside the loop.
+        val queued = playQueue.items.value
+        val related = if (autoQueueEnabled) relatedVideos.filter { it.id != currentVideoId } else emptyList()
+        if (queued.isEmpty() && related.isEmpty()) return
         scope.launch {
-            withContext(NonCancellable) {
-                watchHistoryRepository.record(next, System.currentTimeMillis())
+            for (candidate in queued) {
+                if (tryPlay(candidate, fromQueue = true, navigate)) return@launch
+                // Resolve failed: drop the bad item so the queue doesn't stick on it, then keep going.
+                playQueue.remove(candidate.id)
             }
-            if (queuedNext != null) playQueue.remove(next.id)
-            // Round 24: start the next video DIRECTLY on the session (resolve its stream + playStream)
-            // so it plays even when the app is backgrounded. The old path only navigated, and Compose
-            // pauses recomposition in the background, so the navigation-driven playStream didn't fire
-            // until the user reopened the app (the reported bug). Foreground still navigates; the
-            // player screen then reattaches to this already-playing session (no double-play — see
-            // PlayerViewModel.init's currentMediaId/isIdleOrEnded reattach check).
-            val resolved = runCatching { streamResolver.resolveStream(next.id) }.getOrNull()
-            if (resolved is AppResult.Success) {
-                playerConnection.playStream(resolved.value.streamUrl, next.id, next.title, next.channelName)
+            for (candidate in related) {
+                if (tryPlay(candidate, fromQueue = false, navigate)) return@launch
             }
-            navigate(next)
+            // Nothing playable — leave the session stopped instead of opening a dead-end Error screen.
         }
+    }
+
+    /**
+     * Resolves [candidate]'s stream and, on success, records it, removes it from the queue (when
+     * [fromQueue]), starts it directly on the session (so it plays even backgrounded — Compose pauses
+     * recomposition in the background, so a navigation-driven playStream wouldn't fire until reopen),
+     * and navigates. Returns whether it started playing; `false` means the caller should skip it.
+     */
+    private suspend fun tryPlay(candidate: Video, fromQueue: Boolean, navigate: (Video) -> Unit): Boolean {
+        val resolved = runCatching { streamResolver.resolveStream(candidate.id) }.getOrNull()
+        if (resolved !is AppResult.Success) return false
+        withContext(NonCancellable) {
+            watchHistoryRepository.record(candidate, System.currentTimeMillis())
+        }
+        if (fromQueue) playQueue.remove(candidate.id)
+        playerConnection.playStream(resolved.value.streamUrl, candidate.id, candidate.title, candidate.channelName)
+        navigate(candidate)
+        return true
     }
 }
 

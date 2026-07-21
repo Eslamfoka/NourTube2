@@ -92,9 +92,63 @@ class QueueAutoAdvancerTest {
         assertEquals(listOf("next"), navigated)
     }
 
-    private class FakeStreamResolver : StreamResolver {
+    @Test
+    fun `skips an unresolvable queued head and advances to the next playable item`() {
+        // "bad" is a deleted/private/region-locked video that fails to resolve; the queue must not
+        // jam on it or navigate to a dead-end -- it skips to the next playable item.
+        val queue = PlayQueue().apply { add(video("bad")); add(video("good")) }
+        val history = FakeHistory()
+        val conn = FakeConn()
+        val advancer = QueueAutoAdvancer(queue, history, FakeStreamResolver(failIds = setOf("bad")), conn)
+        val navigated = mutableListOf<String>()
+
+        advancer.onPlaybackEnded { navigated += it.id }
+
+        assertEquals(listOf("good"), navigated)
+        assertEquals("good", conn.lastPlayedVideoId)
+        // Only the one that actually played is recorded to history; the skipped bad one is not.
+        assertEquals(listOf("good"), history.recorded)
+        // Both leave the queue: "bad" skipped-and-dropped, "good" consumed.
+        assertTrue(queue.items.value.isEmpty())
+    }
+
+    @Test
+    fun `does not navigate to a dead-end when no queued item resolves`() {
+        val queue = PlayQueue().apply { add(video("bad1")); add(video("bad2")) }
+        val conn = FakeConn()
+        val advancer = QueueAutoAdvancer(queue, FakeHistory(), FakeStreamResolver(failIds = setOf("bad1", "bad2")), conn)
+        val navigated = mutableListOf<String>()
+
+        advancer.onPlaybackEnded { navigated += it.id }
+
+        assertTrue(navigated.isEmpty())
+        assertEquals(null, conn.lastPlayedVideoId)
+        // Every unresolvable item is skipped out of the queue rather than left to jam it.
+        assertTrue(queue.items.value.isEmpty())
+    }
+
+    @Test
+    fun `skips an unresolvable related video and advances to the next playable related`() {
+        val advancer = QueueAutoAdvancer(PlayQueue(), FakeHistory(), FakeStreamResolver(failIds = setOf("badrel")), FakeConn())
+        advancer.updateContext(
+            currentVideoId = "cur",
+            relatedVideos = listOf(video("cur"), video("badrel"), video("goodrel")),
+            autoQueueEnabled = true,
+        )
+        val navigated = mutableListOf<String>()
+
+        advancer.onPlaybackEnded { navigated += it.id }
+
+        assertEquals(listOf("goodrel"), navigated)
+    }
+
+    private class FakeStreamResolver(private val failIds: Set<String> = emptySet()) : StreamResolver {
         override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
-            AppResult.Success(Stream(videoId, "https://stream/$videoId.mp4", "video/mp4", audioOnly))
+            if (videoId in failIds) {
+                AppResult.Failure(AppError("unresolvable videoId=$videoId"))
+            } else {
+                AppResult.Success(Stream(videoId, "https://stream/$videoId.mp4", "video/mp4", audioOnly))
+            }
         override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> =
             AppResult.Failure(AppError("not needed in tests"))
     }
