@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.iptv.IptvDownloadManager
 import com.nourtube.app.iptv.InMemoryIptvDownloadManager
+import com.nourtube.app.resolver.ResolverEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,6 +34,7 @@ sealed interface TikTokUiState {
 @HiltViewModel
 class TikTokViewModel @Inject constructor(
     private val source: TikTokSource,
+    private val resolver: ResolverEngine,
     private val favoritesStore: TikTokFavoritesStore = InMemoryTikTokFavoritesStore(),
     private val importedStore: TikTokImportedStore = InMemoryTikTokImportedStore(),
     private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
@@ -68,26 +70,26 @@ class TikTokViewModel @Inject constructor(
     fun loadSearch(query: String) = load(TikTokFeedKind.Search) { source.search(query) }
 
     /**
-     * Resolves a pasted/shared video LINK to a single playable video (Round 11, universal in Round
-     * 13): TikTok links go through the no-watermark resolver; ANY other link (Facebook, X, public
-     * sites) through the page's own Open Graph video tags. Shows it as a one-item feed.
+     * Resolves a pasted/shared video LINK to a single playable video through the [ResolverEngine]
+     * (Round 25): TikTok → tikwm no-watermark; Facebook Reels / Instagram / X / other public sites →
+     * the cobalt-style server-side engine (with an Open-Graph scrape fallback). Shows it as a
+     * one-item feed and remembers it in the External Reels tab.
      */
     fun resolveLink(url: String) {
         _feedKind.value = TikTokFeedKind.Search
         _uiState.value = TikTokUiState.Loading
         viewModelScope.launch {
-            val video = runCatching {
-                if (url.contains("tiktok.com")) source.resolveUrl(url) else source.resolveGenericUrl(url)
-            }.getOrNull()
+            val video = runCatching { resolver.resolve(url) }.getOrNull()
             _uiState.value = if (video != null) {
-                // Round 14: every successfully pulled link is remembered in the Imported tab.
+                // Every successfully pulled link is remembered in the External Reels tab.
                 importedStore.add(video)
                 TikTokUiState.Content(listOf(video))
             } else {
                 TikTokUiState.Empty(
-                    "Couldn't get a video from that link.\n\nTikTok links: make sure it's a full " +
-                        "video URL. Other sites: only PUBLIC videos work — pages that need a login " +
-                        "(most Instagram, private Facebook) don't expose their video anonymously.",
+                    "Couldn't get a video from that link.\n\nOnly PUBLIC, non-DRM videos work. If " +
+                        "public links keep failing, the resolver instance may be down — set your own " +
+                        "in Settings ▸ Resolver (you can self-host one). Private/login-only videos " +
+                        "(most private Facebook/Instagram) can't be resolved.",
                 )
             }
         }

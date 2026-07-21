@@ -1,0 +1,117 @@
+package com.nourtube.app.resolver
+
+import com.nourtube.app.tiktok.TikTokVideo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Cobalt-style resolver client — the "server-side extraction engine" the Telegram FB/reel bots use,
+ * called as an API. POSTs the page URL to a cobalt instance (imputnet/cobalt API) and reads back a
+ * direct, PUBLIC, non-DRM media URL; cobalt refuses DRM/private content by design, which matches the
+ * owner's personal-use, public-only intent. Tries each configured instance until one answers (the
+ * same mirror-fallback the TikTok tikwm path uses).
+ *
+ * The parsing ([parseCobaltResponse]) is a pure function so the tunnel/redirect/picker/local-
+ * processing response shapes are unit-tested without a network.
+ */
+@Singleton
+class CobaltResolver @Inject constructor(
+    private val settings: ResolverSettingsStore,
+) {
+    suspend fun resolve(url: String): TikTokVideo? = withContext(Dispatchers.IO) {
+        val apiKey = settings.apiKey
+        for (instance in settings.instances()) {
+            val body = post(instance, url, apiKey) ?: continue
+            parseCobaltResponse(body, url)?.let { return@withContext it }
+        }
+        null
+    }
+
+    private fun post(instance: String, url: String, apiKey: String): String? {
+        val connection = runCatching { URL(instance).openConnection() as HttpURLConnection }.getOrNull() ?: return null
+        return try {
+            connection.apply {
+                requestMethod = "POST"
+                connectTimeout = 15_000
+                readTimeout = 25_000
+                doOutput = true
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Content-Type", "application/json")
+                if (apiKey.isNotBlank()) setRequestProperty("Authorization", "Api-Key $apiKey")
+                setRequestProperty("User-Agent", "NourTube")
+            }
+            val payload = buildJsonObject {
+                put("url", url)
+                put("downloadMode", "auto")
+                put("videoQuality", "1080")
+                put("filenameStyle", "basic")
+            }.toString()
+            connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            // cobalt returns JSON with error details on 4xx too, so read errorStream on failure.
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            stream?.bufferedReader()?.use { it.readText() }
+        } catch (e: Exception) {
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+private val cobaltJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+/**
+ * Parses a cobalt API response into a playable [TikTokVideo], or null on error/unknown. Version-
+ * robust: any status that carries a top-level `url` (tunnel / redirect / and older stream|success)
+ * yields that direct/proxied media URL; `picker` yields the first video item; `local-processing`
+ * yields the first `tunnel[]` source (best-effort). Pure.
+ */
+fun parseCobaltResponse(json: String, sourceUrl: String): TikTokVideo? {
+    val root = runCatching { cobaltJson.parseToJsonElement(json).jsonObject }.getOrNull() ?: return null
+    val mediaUrl = (directUrl(root) ?: pickerVideoUrl(root) ?: localProcessingUrl(root))
+        ?.takeIf { it.startsWith("http") } ?: return null
+    val filename = root["filename"]?.jsonPrimitive?.contentOrNull
+        ?: (root["output"] as? JsonObject)?.get("filename")?.jsonPrimitive?.contentOrNull
+    return TikTokVideo(
+        id = "res-" + sourceUrl.hashCode().toUInt().toString(16),
+        description = (filename?.substringBeforeLast('.')).orEmpty().ifBlank { "External video" },
+        author = hostLabel(sourceUrl),
+        playUrl = mediaUrl,
+        coverUrl = null,
+        sourceUrl = sourceUrl,
+    )
+}
+
+/** tunnel / redirect (and older stream|success) all put the media URL at the top level `url`. */
+private fun directUrl(root: JsonObject): String? = root["url"]?.jsonPrimitive?.contentOrNull
+
+/** `picker`: prefer the first `type == "video"` item, else the first item with a url. */
+private fun pickerVideoUrl(root: JsonObject): String? {
+    val items = root["picker"] as? JsonArray ?: return null
+    val objects = items.mapNotNull { it as? JsonObject }
+    val video = objects.firstOrNull { it["type"]?.jsonPrimitive?.contentOrNull == "video" }
+    return (video ?: objects.firstOrNull())?.get("url")?.jsonPrimitive?.contentOrNull
+}
+
+/** `local-processing`: the `tunnel[]` array of source URLs; take the first (best-effort). */
+private fun localProcessingUrl(root: JsonObject): String? =
+    (root["tunnel"] as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull
+
+/** A short human label for the source (the host, `www.` stripped), used as the "author" line. */
+private fun hostLabel(url: String): String =
+    runCatching { URI(url).host?.removePrefix("www.").orEmpty() }.getOrDefault("")
