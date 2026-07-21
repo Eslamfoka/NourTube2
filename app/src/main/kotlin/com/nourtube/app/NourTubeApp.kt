@@ -791,7 +791,23 @@ private fun NourTubeScaffold(
                 }
 
                 IptvPlayerScreen(
-                    onBack = { navController.popBackStack() },
+                    onBack = {
+                        // Owner request: leaving the IPTV player (the back dialog's "Close", the back
+                        // arrow, or phone Back) must FULLY stop playback and clear the notification —
+                        // not just pop the screen. The in-app libVLC player is released by the
+                        // screen's onDispose, but a background-audio IptvPlaybackService (started when
+                        // the app was minimized while playing) would otherwise keep running with its
+                        // notification until manually stopped. Only the explicit "Keep playing" choice
+                        // (onPlayInBackground, a separate path) keeps that service alive; every other
+                        // exit stops it here. Safe no-op when the service isn't running — same
+                        // ACTION_IPTV_PLAYBACK_STOP start the player-entry LaunchedEffect above uses.
+                        context.startService(
+                            Intent(context, IptvPlaybackService::class.java).apply {
+                                action = ACTION_IPTV_PLAYBACK_STOP
+                            },
+                        )
+                        navController.popBackStack()
+                    },
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
                     onBackgroundedWhilePlaying = { continueInBackgroundAudio() },
