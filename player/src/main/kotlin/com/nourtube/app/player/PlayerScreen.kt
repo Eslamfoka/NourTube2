@@ -351,6 +351,9 @@ fun PlayerScreen(
                     // ContentSource.
                     var durationMs by remember { mutableStateOf(0L) }
                     var clipRange by remember { mutableStateOf(0f..0f) }
+                    // Round 21: the seek-gesture preview delta (ms), non-null only while a horizontal
+                    // scrub drag is in progress — drives the centered "+Ns / -Ns" chip over the video.
+                    var seekPreviewDeltaMs by remember { mutableStateOf<Long?>(null) }
                     // Target for the top bar's queue icon: "scrolls/reveals the queue" is
                     // implemented as bringing the (already-rendered, further down this same
                     // scrollable Column) QueueSection into view, rather than a separate expand/
@@ -473,6 +476,19 @@ fun PlayerScreen(
                                         .videoSurfaceGestures(
                                             brightnessGestureEnabled = brightnessGestureEnabled,
                                             onSetBrightness = onSetBrightness,
+                                            // Round 21: always-on volume + seek gestures (per the
+                                            // owner's request). Volume rides the player's own 0..1
+                                            // level via PlayerConnection; seek reads the live player.
+                                            volumeGestureEnabled = true,
+                                            onGetVolume = { viewModel.playerConnection.getVolume() },
+                                            onSetVolume = { viewModel.playerConnection.setVolume(it) },
+                                            seekGestureEnabled = true,
+                                            onSeekPreview = { seekPreviewDeltaMs = it },
+                                            onSeekCommit = { deltaMs ->
+                                                viewModel.playerConnection.player?.let { player ->
+                                                    player.seekTo(seekTargetMs(player.currentPosition, deltaMs, player.duration))
+                                                }
+                                            },
                                             zoomGestureEnabled = zoomGestureEnabled,
                                             onPinchResize = { zoomIn ->
                                                 onSelectResizeMode(if (zoomIn) ResizeMode.ZOOM else ResizeMode.FIT)
@@ -525,6 +541,22 @@ fun PlayerScreen(
                                     // View that's about to be thrown away. The underlying
                                     // Player/session itself is untouched.
                                     onRelease = { view -> view.player = null },
+                                )
+                            }
+
+                            // Round 21: seek-gesture preview chip — the "+1:15 / -0:20" bubble shown
+                            // centered over the video while a horizontal scrub drag is in progress.
+                            seekPreviewDeltaMs?.let { delta ->
+                                val sign = if (delta >= 0) "+" else "-"
+                                Text(
+                                    text = "$sign${formatSeekMs(abs(delta))}",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.Black.copy(alpha = 0.6f))
+                                        .padding(horizontal = 18.dp, vertical = 10.dp),
                                 )
                             }
 
@@ -1358,7 +1390,10 @@ private fun ResizeMode.toPlayerViewResizeMode(): Int = when (this) {
 }
 
 /** Which of [videoSurfaceGestures]' three gestures a touch sequence has committed to, if any -- a fresh instance is tracked per gesture (per [awaitEachGesture] iteration), never shared across gestures. Not `private` (unlike the rest of this file's gesture internals) so [shouldStartPinch] is directly unit-testable. */
-internal enum class VideoGestureMode { NONE, BRIGHTNESS, PINCH, HOLD_SPEED }
+internal enum class VideoGestureMode { NONE, BRIGHTNESS, VOLUME, SEEK, PINCH, HOLD_SPEED }
+
+/** Round 21: full-width horizontal drag maps to this much seek time (edge-to-edge = ±this/2). */
+private const val SEEK_GESTURE_SPAN_MS = 120_000L
 
 /**
  * Whether a second pointer joining mid-gesture inside [videoSurfaceGestures]'s `awaitEachGesture`
@@ -1440,6 +1475,15 @@ internal fun isWithinDoubleTapWindow(lastTapUptimeMs: Long, thisDownUptimeMs: Lo
 private fun Modifier.videoSurfaceGestures(
     brightnessGestureEnabled: Boolean,
     onSetBrightness: (Float) -> Unit,
+    // Round 21: right-half vertical drag = player volume; horizontal drag = scrub-seek. onGetVolume
+    // seeds the drag from the current level (no jump); onSeekPreview drives the on-screen "+Ns" chip
+    // while dragging (null clears it); onSeekCommit applies the final seek on release.
+    volumeGestureEnabled: Boolean,
+    onGetVolume: () -> Float,
+    onSetVolume: (Float) -> Unit,
+    seekGestureEnabled: Boolean,
+    onSeekPreview: (deltaMs: Long?) -> Unit,
+    onSeekCommit: (deltaMs: Long) -> Unit,
     zoomGestureEnabled: Boolean,
     onPinchResize: (zoomIn: Boolean) -> Unit,
     holdSpeedMultiplier: Float?,
@@ -1447,13 +1491,18 @@ private fun Modifier.videoSurfaceGestures(
     onHoldSpeedStart: (multiplier: Float) -> Unit,
     onHoldSpeedEnd: () -> Unit,
     onDoubleTapSeek: (forward: Boolean) -> Unit,
-): Modifier = pointerInput(brightnessGestureEnabled, zoomGestureEnabled, holdSpeedMultiplier) {
+): Modifier = pointerInput(brightnessGestureEnabled, volumeGestureEnabled, seekGestureEnabled, zoomGestureEnabled, holdSpeedMultiplier) {
     // Persists across gestures within this same pointerInput instance (reset only when one of the
     // keys above changes) so a second drag continues from where the first left off, rather than
     // snapping back to the arbitrary 0.5f starting midpoint every time. There's no better initial
     // value to seed this from: onSetBrightness has no matching getter -- :player never reads the
     // Activity's actual current brightness, by design (see the class doc).
     var brightnessLevel = 0.5f
+    // Volume, unlike brightness, HAS a getter (onGetVolume), so seed the drag from the player's
+    // actual level so the first drag doesn't jump. Re-seeded at each gesture's start below.
+    var volumeLevel = onGetVolume()
+    // Accumulated horizontal-seek delta for the current SEEK gesture, committed on release.
+    var seekDeltaMs = 0L
 
     // Persist the last plain tap across gestures (within this same pointerInput instance) so the
     // next gesture can tell whether it's the second tap of a double-tap. `0L` = no pending first
@@ -1473,6 +1522,9 @@ private fun Modifier.videoSurfaceGestures(
             val down = awaitFirstDown(requireUnconsumed = false)
             val isLeftHalf = down.position.x < size.width / 2f
             val downForward = !isLeftHalf
+            // Re-seed the volume drag from the live level and clear the seek accumulator per gesture.
+            volumeLevel = onGetVolume()
+            seekDeltaMs = 0L
 
             // Fast path: this down lands within the double-tap window of a prior same-half tap, so
             // it's the second tap of a double-tap. Seek, consume this whole gesture (so PlayerView's
@@ -1563,17 +1615,46 @@ private fun Modifier.videoSurfaceGestures(
 
                         mode == VideoGestureMode.HOLD_SPEED -> changes.forEach { it.consume() }
 
-                        brightnessGestureEnabled && isLeftHalf && changes.size == 1 -> {
+                        // Round 21: a single-pointer drag commits to one of three axes on first
+                        // movement past slop — horizontal-dominant = SEEK, else left-half = BRIGHTNESS,
+                        // right-half = VOLUME (each gated by its own enable flag). Once committed, the
+                        // mode sticks for the rest of the gesture (no mid-drag axis flip-flop).
+                        changes.size == 1 -> {
                             val change = changes[0]
                             val dragY = change.positionChange().y
-                            if (mode == VideoGestureMode.NONE && abs(dragY) > viewConfiguration.touchSlop) {
-                                mode = VideoGestureMode.BRIGHTNESS
-                                longPressJob?.cancel()
+                            if (mode == VideoGestureMode.NONE) {
+                                val totalDx = change.position.x - down.position.x
+                                val totalDy = change.position.y - down.position.y
+                                val slop = viewConfiguration.touchSlop
+                                mode = when {
+                                    seekGestureEnabled && abs(totalDx) > abs(totalDy) && abs(totalDx) > slop ->
+                                        VideoGestureMode.SEEK
+                                    brightnessGestureEnabled && isLeftHalf && abs(totalDy) > slop ->
+                                        VideoGestureMode.BRIGHTNESS
+                                    volumeGestureEnabled && !isLeftHalf && abs(totalDy) > slop ->
+                                        VideoGestureMode.VOLUME
+                                    else -> VideoGestureMode.NONE
+                                }
+                                if (mode != VideoGestureMode.NONE) longPressJob?.cancel()
                             }
-                            if (mode == VideoGestureMode.BRIGHTNESS) {
-                                brightnessLevel = (brightnessLevel - dragY / size.height).coerceIn(0f, 1f)
-                                onSetBrightness(brightnessLevel)
-                                change.consume()
+                            when (mode) {
+                                VideoGestureMode.BRIGHTNESS -> {
+                                    brightnessLevel = (brightnessLevel - dragY / size.height).coerceIn(0f, 1f)
+                                    onSetBrightness(brightnessLevel)
+                                    change.consume()
+                                }
+                                VideoGestureMode.VOLUME -> {
+                                    volumeLevel = (volumeLevel - dragY / size.height).coerceIn(0f, 1f)
+                                    onSetVolume(volumeLevel)
+                                    change.consume()
+                                }
+                                VideoGestureMode.SEEK -> {
+                                    val totalDx = change.position.x - down.position.x
+                                    seekDeltaMs = (totalDx / size.width * SEEK_GESTURE_SPAN_MS).toLong()
+                                    onSeekPreview(seekDeltaMs)
+                                    change.consume()
+                                }
+                                else -> Unit
                             }
                         }
                     }
@@ -1588,6 +1669,11 @@ private fun Modifier.videoSurfaceGestures(
             } finally {
                 longPressJob?.cancel()
                 if (holdActive) onHoldSpeedEnd()
+                // Apply the accumulated horizontal-seek on release, then clear the preview chip.
+                if (mode == VideoGestureMode.SEEK) {
+                    onSeekCommit(seekDeltaMs)
+                    onSeekPreview(null)
+                }
             }
         }
     }
@@ -1595,3 +1681,9 @@ private fun Modifier.videoSurfaceGestures(
 
 /** Straight-line distance between two touch points -- used to tell a pinch-out (zoom in) from a pinch-in (zoom out) in [videoSurfaceGestures]. */
 private fun spanBetween(a: Offset, b: Offset): Float = hypot(a.x - b.x, a.y - b.y)
+
+/** Formats a seek-gesture delta (ms) as `M:SS` for the preview chip (Round 21). */
+private fun formatSeekMs(ms: Long): String {
+    val totalSeconds = ms / 1000
+    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
+}
