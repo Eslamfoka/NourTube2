@@ -56,8 +56,11 @@ sealed interface EpgEntryState {
     data object NotLoaded : EpgEntryState
     data object Loading : EpgEntryState
 
-    /** [nowPlaying] null = the portal has no data for this channel ("No program info"). */
-    data class Loaded(val nowPlaying: IptvEpgProgram?) : EpgEntryState
+    /**
+     * [nowPlaying] null = the portal has no data for this channel ("No program info"). [nextUp]
+     * (Round 21) is the following programme, null when nothing upcoming is known.
+     */
+    data class Loaded(val nowPlaying: IptvEpgProgram?, val nextUp: IptvEpgProgram? = null) : EpgEntryState
 }
 
 /**
@@ -116,7 +119,8 @@ class IptvEpgViewModel @Inject constructor(
                     ?: return@withPermit EpgEntryState.Loaded(null)
                 val programs = runCatching { sourceFactory.create(creds).shortEpg(streamId) }
                     .getOrDefault(emptyList())
-                EpgEntryState.Loaded(pickNowPlaying(programs, System.currentTimeMillis() / 1000))
+                val nowSec = System.currentTimeMillis() / 1000
+                EpgEntryState.Loaded(pickNowPlaying(programs, nowSec), pickNextUp(programs, nowSec))
             }
             _epgByStreamId.value = _epgByStreamId.value + (streamId to loaded)
         }
@@ -211,7 +215,7 @@ private fun EpgChannelRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(
                 text = channel.name,
                 color = IptvPalette.TextPrimary,
@@ -220,21 +224,47 @@ private fun EpgChannelRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val subtitle = when (entry) {
-                EpgEntryState.NotLoaded, EpgEntryState.Loading -> "Loading program…"
-                is EpgEntryState.Loaded -> entry.nowPlaying?.let { program ->
-                    val window = formatEpgWindow(program.startUnixSeconds, program.endUnixSeconds)
-                    if (window.isEmpty()) program.title else "$window  ${program.title}"
-                } ?: "No program info"
+            when (entry) {
+                EpgEntryState.NotLoaded, EpgEntryState.Loading ->
+                    Text(
+                        "Loading program…",
+                        color = IptvPalette.TextSecondary,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                is EpgEntryState.Loaded -> {
+                    // Round 21 Now/Next: current programme in accent, the following one dimmer below.
+                    val now = entry.nowPlaying
+                    if (now == null) {
+                        Text("No program info", color = IptvPalette.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    } else {
+                        EpgProgramLine("NOW", now, IptvPalette.AccentRed)
+                        entry.nextUp?.let { EpgProgramLine("NEXT", it, IptvPalette.TextSecondary) }
+                    }
+                }
             }
-            Text(
-                text = subtitle,
-                color = IptvPalette.TextSecondary,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
+    }
+}
+
+/** One "NOW/NEXT · HH:mm–HH:mm  Title" line in the EPG row (Round 21). */
+@Composable
+private fun EpgProgramLine(tag: String, program: IptvEpgProgram, tagColor: androidx.compose.ui.graphics.Color) {
+    val window = formatEpgWindow(program.startUnixSeconds, program.endUnixSeconds)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = tag,
+            color = tagColor,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = if (window.isEmpty()) program.title else "$window  ${program.title}",
+            color = IptvPalette.TextSecondary,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

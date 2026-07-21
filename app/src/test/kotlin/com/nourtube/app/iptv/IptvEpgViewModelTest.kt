@@ -33,6 +33,19 @@ class IptvEpgViewModelTest {
         assertEquals("x", pickNowPlaying(listOf(program("x", null, null)), now)?.id)
     }
 
+    @Test
+    fun `pickNextUp returns the earliest program starting after now`() {
+        val now = 1_000L
+        val soon = program("soon", 1_200, 1_400)
+        val later = program("later", 2_000, 2_500)
+        val past = program("past", 500, 900)
+        // Out of order in the list -> still picks the earliest FUTURE start.
+        assertEquals("soon", pickNextUp(listOf(later, past, soon), now)?.id)
+        // Nothing upcoming -> null.
+        assertNull(pickNextUp(listOf(past), now))
+        assertNull(pickNextUp(emptyList(), now))
+    }
+
     private class FakeStore : IptvCredentialStore {
         val state = MutableStateFlow<IptvCredentials?>(IptvCredentials("http://x", "u", "p"))
         override val credentials: Flow<IptvCredentials?> = state

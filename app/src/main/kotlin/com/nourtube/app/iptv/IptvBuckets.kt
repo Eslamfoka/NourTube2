@@ -142,6 +142,14 @@ fun pickNowPlaying(programs: List<IptvEpgProgram>, nowUnixSeconds: Long): IptvEp
         start != null && end != null && nowUnixSeconds in start..end
     } ?: programs.firstOrNull()
 
+/**
+ * Round 21 (EPG Now/Next): the next programme after [nowUnixSeconds] — the earliest-starting one
+ * whose start is strictly after now. Null when nothing upcoming is known (or no start times).
+ */
+fun pickNextUp(programs: List<IptvEpgProgram>, nowUnixSeconds: Long): IptvEpgProgram? =
+    programs.filter { (it.startUnixSeconds ?: Long.MIN_VALUE) > nowUnixSeconds }
+        .minByOrNull { it.startUnixSeconds ?: Long.MAX_VALUE }
+
 /** "Last updated: X" home-card label: "never" / "just now" / "N min ago" / "N h ago" / "N day(s) ago". */
 fun formatAgo(thenMs: Long?, nowMs: Long): String {
     if (thenMs == null) return "never"
