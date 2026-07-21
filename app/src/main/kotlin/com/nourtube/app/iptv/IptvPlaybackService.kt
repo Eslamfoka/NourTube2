@@ -71,6 +71,17 @@ class IptvPlaybackService : Service() {
         super.onDestroy()
     }
 
+    /**
+     * Round 25 (owner request): closing NourTube from the Android recent-apps/overview screen must
+     * fully stop background playback and remove the notification — so stop the libVLC player and
+     * [stopSelf] (which drops the foreground state + dismisses this service's notification).
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        teardown()
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     private fun start(intent: Intent) {
         val url = intent.getStringExtra(EXTRA_IPTV_STREAM_URL)
         val title = intent.getStringExtra(EXTRA_IPTV_TITLE) ?: "IPTV"

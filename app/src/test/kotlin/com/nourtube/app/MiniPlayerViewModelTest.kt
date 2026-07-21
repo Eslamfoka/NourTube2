@@ -122,6 +122,19 @@ class MiniPlayerViewModelTest {
         assertNull(connection.nowPlaying.value)
     }
 
+    @Test
+    fun `stopPlaybackForIptv stops any playing youtube session`() {
+        // Entering the IPTV section must stop a YouTube video still playing in NourTube.
+        val connection = FakePlayerConnection()
+        connection.nowPlaying.value = NowPlaying(videoId = "vid42", title = "T", channelName = "C")
+        val viewModel = MiniPlayerViewModel(connection, advancer())
+
+        viewModel.stopPlaybackForIptv()
+
+        assertEquals(1, connection.stopCount)
+        assertNull(connection.nowPlaying.value)
+    }
+
     private class FakePlayerConnection : PlayerConnection {
         override val isPlaying = MutableStateFlow(false)
         override val isConnected = MutableStateFlow(false)

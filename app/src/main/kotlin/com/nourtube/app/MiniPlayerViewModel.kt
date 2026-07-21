@@ -85,4 +85,14 @@ class MiniPlayerViewModel @Inject constructor(
     fun onClose() {
         playerConnection.stop()
     }
+
+    /**
+     * Round 25 (owner request): entering the IPTV section stops any YouTube video still playing in
+     * NourTube, so two NourTube videos never play at once. Same effect as [onClose] — stops the
+     * ExoPlayer, clears the session, and dismisses the media notification / [PlaybackService]'s
+     * foreground state — a no-op when nothing is playing. Named for the caller's intent.
+     */
+    fun stopPlaybackForIptv() {
+        playerConnection.stop()
+    }
 }

@@ -81,6 +81,24 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
+    /**
+     * Round 25 (owner request): when NourTube is swiped away / cleared from the Android
+     * recent-apps/overview screen, fully stop playback and tear the service down so the media
+     * notification is removed and no audio keeps running in the background. This deliberately
+     * overrides [MediaSessionService]'s default `onTaskRemoved`, which keeps a *currently playing*
+     * session alive on task removal (the usual "background playback survives" behaviour) — the owner
+     * wants closing from Recents to mean "stop everything", not "keep playing".
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        mediaSession?.player?.run {
+            stop()
+            clearMediaItems()
+        }
+        // stopSelf() -> onDestroy() releases the player/session, which dismisses the notification and
+        // drops the foreground state.
+        stopSelf()
+    }
+
     override fun onDestroy() {
         mediaSession?.run {
             player.release()

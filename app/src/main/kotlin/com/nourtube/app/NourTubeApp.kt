@@ -530,6 +530,9 @@ private fun NourTubeScaffold(
                 )
             }
             composable(ROUTE_IPTV) {
+                // Round 25 (owner request): opening the IPTV section stops any YouTube video still
+                // playing in NourTube, so two NourTube videos never play at the same time.
+                LaunchedEffect(Unit) { miniPlayerViewModel.stopPlaybackForIptv() }
                 // Nova redesign T10: the Live TV tab lands on the home dashboard (or the login
                 // form). Master Search / EPG / Multi-Screen / Catch Up wire up in T13-T16; until
                 // each lands its button reports that instead of doing nothing.
@@ -717,6 +720,9 @@ private fun NourTubeScaffold(
                     navArgument("season") { type = NavType.StringType; defaultValue = "" },
                 ),
             ) {
+                // Round 25 (owner request): starting IPTV / Nour TV playback stops any YouTube video
+                // still running in NourTube, so there's never double audio from two NourTube players.
+                LaunchedEffect(Unit) { miniPlayerViewModel.stopPlaybackForIptv() }
                 // Slim copy of the main player route's screen-record plumbing above (see its
                 // detailed comments) -- reuses the same content-agnostic ScreenRecordService, just
                 // scoped to this back-stack entry's own PlayerLibraryBridge/isRecording instance

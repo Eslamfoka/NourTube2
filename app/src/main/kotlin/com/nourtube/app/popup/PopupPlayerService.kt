@@ -160,6 +160,17 @@ class PopupPlayerService : Service() {
         super.onDestroy()
     }
 
+    /**
+     * Round 25 (owner request): swiping NourTube away from the Android recent-apps/overview screen
+     * fully stops the shared playback session (so no audio keeps running) and tears the popup down.
+     * [stopSelf] -> [onDestroy] removes the overlay window and this service's notification.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        runCatching { playerConnection.stop() }
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     private fun startForegroundNotification() {
         val notificationManager = getSystemService(NotificationManager::class.java)
         notificationManager.createNotificationChannel(
