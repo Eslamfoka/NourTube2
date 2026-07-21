@@ -70,13 +70,28 @@ import org.videolan.libvlc.util.VLCVideoLayout
  * states reflect TikTok's anti-scraping limits (see TikTokSource/TikTokViewModel).
  */
 @Composable
-fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
+fun TikTokScreen(
+    viewModel: TikTokViewModel = hiltViewModel(),
+    // Round 25: a URL shared into NourTube (Android share sheet) auto-runs the resolver here.
+    sharedUrl: String? = null,
+    onSharedUrlConsumed: () -> Unit = {},
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val feedKind by viewModel.feedKind.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
     // Round 11: the search box is open by default — pasting a TikTok link is the primary action.
     var showSearch by remember { mutableStateOf(true) }
+
+    // Round 25: resolve a shared URL exactly once per non-null value, then report back so the holder
+    // in NourTubeApp clears it and this doesn't re-fire on recomposition.
+    LaunchedEffect(sharedUrl) {
+        val url = sharedUrl
+        if (!url.isNullOrBlank()) {
+            viewModel.resolveLink(url)
+            onSharedUrlConsumed()
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when (val state = uiState) {
@@ -124,11 +139,12 @@ fun TikTokScreen(viewModel: TikTokViewModel = hiltViewModel()) {
                         onClick = { viewModel.showFavorites() },
                         text = { Text("Favorites", color = Color.White) },
                     )
-                    // Round 14: everything ever pulled in by pasting a link, replayable anytime.
+                    // Round 25: "Reels" — every external video pulled in by pasting or sharing a link
+                    // (Facebook Reels, Instagram, X, any public site), replayable + downloadable anytime.
                     Tab(
                         selected = feedKind == TikTokFeedKind.Imported,
                         onClick = { viewModel.showImported() },
-                        text = { Text("Imported", color = Color.White) },
+                        text = { Text("Reels", color = Color.White) },
                     )
                 }
                 IconButton(onClick = { showSearch = !showSearch }) {

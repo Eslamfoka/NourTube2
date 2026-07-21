@@ -24,4 +24,8 @@
     <string name="settings_notifications">Notifications</string>
     <string name="settings_notifications_new_videos">New videos from your subscriptions</string>
     <string name="settings_notifications_note">Get a phone notification when a channel you subscribe to uploads a new video (checked in the background every few hours, last 24 hours only). Tap it to open the video.</string>
+    <string name="settings_resolver">Link resolver (paste/share)</string>
+    <string name="settings_resolver_instances">Resolver instances (one per line)</string>
+    <string name="settings_resolver_api_key">API key (optional)</string>
+    <string name="settings_resolver_note">Pasting or sharing a video link (Facebook Reels, Instagram, TikTok, X…) uses a cobalt resolver to extract the public video. Public, non-DRM videos only. If links fail, an instance may be down — enter your own here (self-hosting cobalt is the most reliable). Leave blank to use the built-in defaults.</string>
 </resources>

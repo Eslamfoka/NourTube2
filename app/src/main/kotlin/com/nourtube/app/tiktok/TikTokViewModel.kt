@@ -107,15 +107,16 @@ class TikTokViewModel @Inject constructor(
         }
     }
 
-    /** The Imported tab (Round 14): every video ever pulled in by pasting a link, newest first. */
+    /** The Reels tab (Round 25): every external video pulled in by pasting/sharing a link, newest first. */
     fun showImported() {
         _feedKind.value = TikTokFeedKind.Imported
         viewModelScope.launch {
             val videos = importedStore.imported.first()
             _uiState.value = if (videos.isEmpty()) {
                 TikTokUiState.Empty(
-                    "Nothing imported yet — paste a video link from TikTok, Facebook, X or any " +
-                        "public site and it will play here and stay saved in this tab.",
+                    "No external Reels yet.\n\nShare a video from Facebook, Instagram, TikTok, X or " +
+                        "any public site to NourTube — or paste its link above — and it plays here and " +
+                        "stays saved for playback + download.",
                 )
             } else {
                 TikTokUiState.Content(videos)

@@ -11,11 +11,15 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Notifications
 
 /**
@@ -85,6 +90,31 @@ fun AppSettingsScreen() {
         )
         Text(
             stringResource(R.string.settings_notifications_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        )
+
+        SettingSectionHeader(Icons.Filled.Link, stringResource(R.string.settings_resolver))
+        // Local state seeded from the store; persisted on every edit (plain SharedPreferences, no flow).
+        var instances by remember { mutableStateOf(vm.resolverSettings.instancesRaw) }
+        var apiKey by remember { mutableStateOf(vm.resolverSettings.apiKey) }
+        OutlinedTextField(
+            value = instances,
+            onValueChange = { instances = it; vm.resolverSettings.instancesRaw = it },
+            label = { Text(stringResource(R.string.settings_resolver_instances)) },
+            placeholder = { Text("https://your-cobalt-instance.example") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 2,
+        )
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = { apiKey = it; vm.resolverSettings.apiKey = it },
+            label = { Text(stringResource(R.string.settings_resolver_api_key)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            stringResource(R.string.settings_resolver_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )

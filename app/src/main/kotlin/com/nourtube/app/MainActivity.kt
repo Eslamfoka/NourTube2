@@ -75,17 +75,27 @@ class MainActivity : ComponentActivity() {
      */
     private var pendingIptvRoute by mutableStateOf<String?>(null)
 
+    /**
+     * Round 25: a URL shared to NourTube via the Android share sheet (ACTION_SEND text/plain — see
+     * the manifest). Surfaced to [NourTubeApp] the same plain-Compose-state way as
+     * [pendingExpandVideoId]; the TikTok route consumes it and auto-runs the resolver engine.
+     */
+    private var pendingSharedUrl by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestNotificationPermissionIfNeeded()
         pendingExpandVideoId = intent?.openOrExpandVideoId()
         pendingIptvRoute = intent?.getStringExtra(EXTRA_OPEN_IPTV_ROUTE)
+        pendingSharedUrl = intent?.sharedUrlOrNull()
         setContent {
             NourTubeApp(
                 pendingExpandVideoId = pendingExpandVideoId,
                 onExpandVideoIdConsumed = { pendingExpandVideoId = null },
                 pendingIptvRoute = pendingIptvRoute,
                 onIptvRouteConsumed = { pendingIptvRoute = null },
+                pendingSharedUrl = pendingSharedUrl,
+                onSharedUrlConsumed = { pendingSharedUrl = null },
             )
         }
     }
@@ -100,6 +110,17 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         pendingExpandVideoId = intent.openOrExpandVideoId()
         pendingIptvRoute = intent.getStringExtra(EXTRA_OPEN_IPTV_ROUTE)
+        pendingSharedUrl = intent.sharedUrlOrNull()
+    }
+
+    /**
+     * The URL shared into NourTube: for ACTION_SEND text/plain, the first http(s) link inside
+     * EXTRA_TEXT (share sheets add surrounding text, so extract the link). Null for any other intent.
+     */
+    private fun Intent.sharedUrlOrNull(): String? {
+        if (action != Intent.ACTION_SEND) return null
+        val text = getStringExtra(Intent.EXTRA_TEXT) ?: return null
+        return Regex("""https?://\S+""").find(text)?.value
     }
 
     /**

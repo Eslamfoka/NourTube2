@@ -74,8 +74,9 @@ class AppSettingsStore @Inject constructor(
     }
 }
 
-/** Exposes [AppSettingsStore] to composables. */
+/** Exposes [AppSettingsStore] + the resolver config to composables. */
 @HiltViewModel
 class AppSettingsViewModel @Inject constructor(
     val store: AppSettingsStore,
+    val resolverSettings: com.nourtube.app.resolver.ResolverSettingsStore,
 ) : ViewModel()

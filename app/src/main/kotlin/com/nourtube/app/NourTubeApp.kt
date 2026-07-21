@@ -202,6 +202,8 @@ fun NourTubeApp(
     onExpandVideoIdConsumed: () -> Unit = {},
     pendingIptvRoute: String? = null,
     onIptvRouteConsumed: () -> Unit = {},
+    pendingSharedUrl: String? = null,
+    onSharedUrlConsumed: () -> Unit = {},
 ) {
     // Round 23: resolve the user's theme choice (System/Light/Dark) into the actual dark flag.
     val appSettingsViewModel: AppSettingsViewModel = hiltViewModel()
@@ -228,6 +230,8 @@ fun NourTubeApp(
                 onExpandVideoIdConsumed = onExpandVideoIdConsumed,
                 pendingIptvRoute = pendingIptvRoute,
                 onIptvRouteConsumed = onIptvRouteConsumed,
+                pendingSharedUrl = pendingSharedUrl,
+                onSharedUrlConsumed = onSharedUrlConsumed,
             )
         }
         // Auto-opens the configured website in the browser on app start (see StartupWebsiteLauncher /
@@ -289,6 +293,8 @@ private fun NourTubeScaffold(
     onExpandVideoIdConsumed: () -> Unit = {},
     pendingIptvRoute: String? = null,
     onIptvRouteConsumed: () -> Unit = {},
+    pendingSharedUrl: String? = null,
+    onSharedUrlConsumed: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     var showAccountSheet by remember { mutableStateOf(false) }
@@ -434,6 +440,19 @@ private fun NourTubeScaffold(
         }
     }
 
+    // Round 25: a URL shared into NourTube via the Android share sheet (ACTION_SEND) opens the
+    // TikTok tab and is auto-run through the resolver engine. Held in this state (it can't be a nav
+    // arg -- it's a full URL with slashes/query chars) until TikTokScreen consumes it below.
+    var sharedUrlForTikTok by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingSharedUrl) {
+        val url = pendingSharedUrl
+        if (url != null) {
+            sharedUrlForTikTok = url
+            navController.navigate(ROUTE_TIKTOK) { launchSingleTop = true }
+            onSharedUrlConsumed()
+        }
+    }
+
     Scaffold(
         topBar = {
             if (currentRoute in TAB_ROUTES) {
@@ -487,7 +506,11 @@ private fun NourTubeScaffold(
             composable(ROUTE_TIKTOK) {
                 // Round 10: TikTok section replaces Music — vertical swipe feed with download/
                 // share/favorites. Honest anonymous scope (no real For-You algorithm).
-                com.nourtube.app.tiktok.TikTokScreen()
+                // Round 25: a URL shared into NourTube auto-resolves here (see sharedUrlForTikTok).
+                com.nourtube.app.tiktok.TikTokScreen(
+                    sharedUrl = sharedUrlForTikTok,
+                    onSharedUrlConsumed = { sharedUrlForTikTok = null },
+                )
             }
             composable(ROUTE_SUBSCRIPTIONS) {
                 SubscriptionsScreen(

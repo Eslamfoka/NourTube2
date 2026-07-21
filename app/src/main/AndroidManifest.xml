@@ -40,6 +40,18 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+              Round 25: NourTube as a SHARE TARGET. Tapping "Share" on a Facebook/Instagram/TikTok/X
+              video (or any app that shares a link as text) offers NourTube; the shared URL is read
+              from EXTRA_TEXT and auto-run through the resolver engine (see MainActivity's
+              pendingSharedUrl + NourTubeApp's TikTok route). text/plain only — this is the share
+              flow, not a browser/link-open hijack.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <service
