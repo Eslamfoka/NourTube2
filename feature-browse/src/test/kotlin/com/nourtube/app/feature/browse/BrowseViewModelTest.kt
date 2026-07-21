@@ -15,6 +15,7 @@ import com.nourtube.app.library.api.SearchHistoryRepository
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
+import com.nourtube.app.library.api.WatchProgressStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -112,6 +113,10 @@ class BrowseViewModelTest {
         }
     }
 
+    private class FakeWatchProgressStore(initial: Map<String, Long> = emptyMap()) : WatchProgressStore {
+        override val progress: Flow<Map<String, Long>> = MutableStateFlow(initial).asStateFlow()
+    }
+
     private class FakeHiddenContentRepository(
         hiddenVideoIds: Set<String> = emptySet(),
         hiddenChannelIds: Set<String> = emptySet(),
@@ -175,6 +180,7 @@ class BrowseViewModelTest {
             subscriptionsFeedCache = subscriptionsFeedCache,
             watchHistoryRepository = FakeWatchHistoryRepository(watchHistory),
             searchHistoryRepository = FakeSearchHistoryRepository(searchHistory),
+            watchProgressStore = FakeWatchProgressStore(),
         )
         return viewModel to contentSource
     }
@@ -450,6 +456,7 @@ class BrowseViewModelTest {
             subscriptionsFeedCache = cache,
             watchHistoryRepository = FakeWatchHistoryRepository(),
             searchHistoryRepository = FakeSearchHistoryRepository(),
+            watchProgressStore = FakeWatchProgressStore(),
         )
         assertEquals(listOf(video("stale")), viewModel.trendingVideos.value)
 

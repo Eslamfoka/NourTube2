@@ -11,7 +11,9 @@ import com.nourtube.app.library.api.SearchHistoryRepository
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
+import com.nourtube.app.library.api.WatchProgressStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -51,7 +53,7 @@ private const val MAX_INTEREST_KEYWORDS = 15
  * the newest subscription uploads; DOWNLOADS is handled by the screen (navigates to the Downloads
  * page); the rest run a category search and re-rank it by the user's interests + subscriptions.
  */
-enum class HomeFilter { ALL, NEW, LIVE, PODCASTS, FOOTBALL, RELIGIOUS, DOWNLOADS }
+enum class HomeFilter { ALL, CONTINUE, NEW, LIVE, PODCASTS, FOOTBALL, RELIGIOUS, DOWNLOADS }
 
 /** The search query each category chip runs (bilingual terms so it works for Arabic + English content). */
 internal fun homeFilterQuery(filter: HomeFilter): String = when (filter) {
@@ -95,6 +97,7 @@ class BrowseViewModel @Inject constructor(
     private val subscriptionsFeedCache: SubscriptionsFeedCache,
     private val watchHistoryRepository: WatchHistoryRepository,
     private val searchHistoryRepository: SearchHistoryRepository,
+    private val watchProgressStore: WatchProgressStore,
 ) : ViewModel() {
 
     private val _subscriptionsVideos = MutableStateFlow<List<Video>>(emptyList())
@@ -242,6 +245,18 @@ class BrowseViewModel @Inject constructor(
         when (filter) {
             HomeFilter.ALL, HomeFilter.DOWNLOADS -> _filterVideos.value = emptyList()
             HomeFilter.NEW -> _filterVideos.value = _subscriptionsVideos.value
+            // Round 21: "Continue watching" — videos the user started but hasn't finished. Purely
+            // local: watch-history videos (newest first) whose id still has a saved resume position
+            // (finished videos are cleared from the store, so every remaining id is resumable).
+            HomeFilter.CONTINUE -> {
+                _isFilterLoading.value = true
+                filterJob = viewModelScope.launch {
+                    val positions = watchProgressStore.progress.first()
+                    val history = watchHistoryRepository.history.first()
+                    _filterVideos.value = history.map { it.video }.filter { it.id in positions.keys }
+                    _isFilterLoading.value = false
+                }
+            }
             else -> {
                 _isFilterLoading.value = true
                 filterJob = viewModelScope.launch {

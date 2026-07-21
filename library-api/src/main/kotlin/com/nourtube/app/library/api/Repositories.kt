@@ -66,6 +66,17 @@ interface InboxStateRepository {
     suspend fun markOpened(nowMillis: Long)
 }
 
+/**
+ * Round 21: read-side view of saved playback positions, so the Home "Continue watching" section can
+ * find videos the user started but hasn't finished. The write side lives in `:player`'s
+ * `ResumePositionSource`; both are implemented by the same `:app` store (which owns the DataStore).
+ * A finished video (>=95% watched) has its entry cleared, so every id here is genuinely resumable.
+ */
+interface WatchProgressStore {
+    /** videoId -> last playback position in ms, for every not-yet-finished video. */
+    val progress: Flow<Map<String, Long>>
+}
+
 interface SearchHistoryRepository {
     val history: Flow<List<String>>            // newest-searched first, capped at 20
     suspend fun record(query: String)          // re-searching an existing query moves it to the front instead of duplicating

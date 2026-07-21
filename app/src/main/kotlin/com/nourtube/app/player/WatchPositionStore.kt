@@ -11,7 +11,10 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import com.nourtube.app.library.api.WatchProgressStore
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -30,9 +33,14 @@ import javax.inject.Singleton
 @Singleton
 class WatchPositionStore @Inject constructor(
     @ApplicationContext private val context: Context,
-) : ResumePositionSource {
+) : ResumePositionSource, WatchProgressStore {
 
     private val store = context.watchPositionsDataStore
+
+    /** Round 21: the whole saved-position map, for Home's "Continue watching" section. */
+    override val progress: Flow<Map<String, Long>> = store.data.map { prefs ->
+        prefs[KEY_POSITIONS]?.let(::parse) ?: emptyMap()
+    }
 
     override suspend fun positionFor(videoId: String): Long {
         val prefs = store.data.first()
@@ -75,4 +83,7 @@ private val Context.watchPositionsDataStore: DataStore<Preferences> by
 abstract class WatchPositionModule {
     @Binds
     abstract fun bindResumePositionSource(impl: WatchPositionStore): ResumePositionSource
+
+    @Binds
+    abstract fun bindWatchProgressStore(impl: WatchPositionStore): WatchProgressStore
 }

@@ -110,6 +110,7 @@ private fun FilterChipRow(
     ) {
         val chips = listOf(
             HomeFilter.ALL to "All",
+            HomeFilter.CONTINUE to "Continue",
             HomeFilter.NEW to "New",
             HomeFilter.LIVE to "Live",
             HomeFilter.PODCASTS to "Podcasts",
