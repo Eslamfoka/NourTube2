@@ -88,6 +88,13 @@ private const val CONTROLS_AUTO_HIDE_MS = 4_000L
 /** The ±10s skip buttons' step (redesign T11). */
 private const val SEEK_STEP_MS = 10_000L
 
+/**
+ * Round 25: seconds to wait on the "finished" card before auto-playing the next episode of a series.
+ * Short enough to feel like continuous binge-watching, long enough to cancel (Back) or skip ahead
+ * (Play now). Netflix/YouTube use a similar few-second countdown.
+ */
+private const val AUTO_NEXT_SECONDS = 5
+
 /** The playback-speed menu's options (redesign T11). */
 private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
@@ -308,6 +315,28 @@ fun IptvPlayerScreen(
         }
     }
 
+    // Round 25: auto-advance to the next episode when a series episode finishes (the owner's
+    // request: "after episode finish auto go to next episode"). onOpenEpisode replaces this player
+    // entry (popUpTo inclusive in NourTubeApp), so binging a season never stacks the back stack.
+    // The countdown gives a moment to cancel (Back) or jump ahead (Play now); it's driven off the
+    // Finished status and only fires when there IS a next episode (never for movies or a season's
+    // last episode). Keyed on episodeContext too, so it still fires if the episode list finishes
+    // loading after playback already reached the end.
+    var autoNextSeconds by remember { mutableStateOf(0) }
+    LaunchedEffect(status, episodeContext) {
+        val next = episodeContext?.next
+        if (status == VlcStatus.Finished && next != null) {
+            autoNextSeconds = AUTO_NEXT_SECONDS
+            while (autoNextSeconds > 0) {
+                delay(1_000)
+                autoNextSeconds--
+            }
+            onOpenEpisode(next.id, next.containerExtension, next.title, vm.seriesId, vm.seasonNumber)
+        } else {
+            autoNextSeconds = 0
+        }
+    }
+
     // Continue Watching resume (review fix: don't race the DataStore read against a fast stream
     // start — once playback begins, wait up to 2s for a saved position to load, then seek once).
     LaunchedEffect(hasStarted) {
@@ -437,18 +466,27 @@ fun IptvPlayerScreen(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                val next = episodeContext?.next
                 Text(
-                    text = "Finished playing \"${vm.title}\".",
+                    text = if (next != null) {
+                        "Next episode in ${autoNextSeconds}s\n\"${next.title}\""
+                    } else {
+                        "Finished playing \"${vm.title}\"."
+                    },
                     color = Color.White,
                     style = MaterialTheme.typography.bodyLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
-                val next = episodeContext?.next
                 if (next != null) {
+                    // "Play now" skips the countdown; "Back" leaves the player, cancelling the
+                    // auto-advance (leaving the screen disposes the countdown LaunchedEffect).
                     TextButton(
                         onClick = { onOpenEpisode(next.id, next.containerExtension, next.title, vm.seriesId, vm.seasonNumber) },
-                    ) { Text("Next episode", color = IptvPalette.AccentRed) }
+                    ) { Text("Play now", color = IptvPalette.AccentRed) }
                 }
-                TextButton(onClick = onBack) { Text("Back", color = Color.White) }
+                TextButton(onClick = onBack) {
+                    Text(if (next != null) "Cancel" else "Back", color = Color.White)
+                }
             }
             VlcStatus.Playing -> Unit
         }
