@@ -1,5 +1,11 @@
 # NourTube — Autonomous Work Progress
 
+> ⚠️ **For the CURRENT status, read [`HANDOFF.md`](HANDOFF.md) instead.** This file is the original
+> Round-6-era task log (July 2026) and is no longer maintained. `HANDOFF.md` is the up-to-date,
+> code-free snapshot of the app, the owner's way of working, the feature inventory, and the exact
+> build/release runbook.
+
+
 Spec received 2026-07-16 (owner asleep; full autonomous authorization: implement → test → commit each
 task, pick the clean/maintainable option without asking, continue until limit or done + new APK).
 

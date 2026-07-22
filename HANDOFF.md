@@ -1,0 +1,182 @@
+# NourTube — Session Handoff
+
+**Read this file first when resuming.** It's the current, code-free snapshot of the app, how the owner
+works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
+Round 6 era — not maintained). This file is the source of truth going forward.
+
+_Last updated: 0.19.4 (versionCode 23), 2026-07._
+
+---
+
+## 1. What NourTube is
+
+A **personal-use Android "super-app"** that aggregates video from many sources under one app:
+
+- **YouTube** (via NewPipeExtractor — no login, no ads) — Home feed, subscriptions, channels, player.
+- **IPTV / Live TV** (Xtream portal via libVLC) — live channels, movies + series (VOD), EPG, catch-up.
+  The owner uses their **own paid `nv2egy` Xtream subscription** (one-tap import).
+- **Nour TV** — free/open live TV (iptv-org playlists, no login), plays through the IPTV player.
+- **TikTok / Reels** — TikTok feed + a "paste/share any public video link" resolver (Facebook Reels,
+  Instagram, TikTok, X…) that surfaces resolved videos in the "Reels" tab.
+- **In-app browser**, **downloads + a unified Download Manager**, **VPN scaffold** (no real servers).
+
+Single owner, single build, Android (Kotlin/Compose). Not a Play Store app — **sideloaded** with a
+built-in **forced auto-update**.
+
+## 2. The owner + how they work
+
+- Owner git identity: **Eslam / "Eslamfoka"**. **Arabic speaker** (app is bilingual AR+EN; RTL supported).
+- Drives development in **feedback "rounds"**: installs a build, reports what's wrong / what they want
+  next, usually with screenshots. Expects the assistant to **work autonomously**: implement → test →
+  commit each item → gate on a green build → publish a forced update.
+- Tests on a **Huawei phone**. Cares a lot about: player UX, background playback, IPTV reliability,
+  the NOUR brand identity, and the app feeling fast (no lag).
+- Communication: give an **honest status** (what works, what's deferred, what has caveats). The owner
+  values being told "this part is a real conflict / can't be verified blind" over false confidence.
+
+## 3. Standing rules / decisions (DO NOT VIOLATE)
+
+- **NO piracy integrations.** The owner asked several times (Rounds 17–19, "for personal use") to wire
+  **Yacine TV's** private backend (`deft.yacinelive.com`, signed native token) to unlock beIN Sports /
+  Shahid VIP / premium channels. This was **firmly declined every time** — Yacine is a piracy
+  restreamer of premium copyrighted content; "personal use" doesn't change that. **This decline
+  stands.** Legitimate sources only: the owner's **own paid nv2egy** subscription + **free-to-air
+  iptv-org**. The paste/share **resolver is public + non-DRM only** (cobalt refuses DRM/private).
+- **Personal use, legal content.** Help with the owner's own subscription, public/free content, and
+  screen-record of what's on their own screen. Don't build tools to circumvent DRM or scrape
+  login-walled private content.
+- **Autonomous but honest.** Per-item commits, gate on a green build, then release. Flag real
+  conflicts / deferred work explicitly rather than cramming.
+
+## 4. Release model (how updates reach the phone)
+
+- **Source repo (private):** `github.com/Eslamfoka/nourtube` — this working copy. Push to `master`.
+- **Public repo (APK + update config):** `github.com/Eslamfoka/nourtubeapk` — hosts the release APK and
+  `update.json`. Must be public so anonymous raw + release-asset access works (a private source repo
+  gave 404s — that's why hosting moved here).
+- **In-app forced update:** `RemoteUpdateGate` fetches
+  `https://raw.githubusercontent.com/Eslamfoka/nourtubeapk/main/update.json` on launch. If the installed
+  `versionCode < min_version_code`, it forces an in-app download+install (FileProvider). **Fails OPEN**
+  (network error → app still works). `kill:true` would hard-stop old versions (never used).
+- **`update.json` shape:**
+  ```json
+  { "min_version_code": 23, "kill": false, "message": "<bilingual AR+EN what's-new>",
+    "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk" }
+  ```
+- **Current state:** versionCode **23** / versionName **0.19.4**; `min_version_code = 23`. Bump
+  `versionCode` (and `versionName`) in `app/build.gradle.kts` on every shared build.
+
+## 5. Build & release runbook (EXACT — Windows, these quirks matter)
+
+Environment: Windows + Git Bash available. Use `-Pkotlin.compiler.execution.strategy=in-process` (Kotlin
+daemon is flaky here) and `--no-daemon` on every gradle call.
+
+1. **Tests (gate):** `.\gradlew.bat testDebugUnitTest --no-daemon "-Pkotlin.compiler.execution.strategy=in-process"`
+2. **Bump version:** edit `versionCode`/`versionName` in `app/build.gradle.kts`. **Use the Edit tool, not
+   PowerShell `Set-Content -Encoding utf8`** — that corrupts the em-dashes (mojibake) + adds a BOM.
+3. **Release APK:** `.\gradlew.bat assembleRelease -x lintVitalRelease --no-daemon "-Pkotlin.compiler.execution.strategy=in-process"`
+   - `-x lintVitalRelease` because lint blows the background-task time cap.
+   - The **first release compile after code changes is slow (R8/minify)** and often exceeds the 10-min
+     foreground timeout → it gets moved to background and usually **killed by the cap**. Just **re-run
+     the same command**; it resumes from cache in ~1 min.
+   - Output: `app/build/outputs/apk/release/NourTubeV1-arm64-v8a.apk` (arm64 only is shipped). Verify
+     `versionCode` in `app/build/outputs/apk/release/output-metadata.json`.
+4. **Commit messages:** PowerShell here-strings mangle multi-line messages — **write the message to a
+   file and `git commit -F <file>`**. End with `Co-Authored-By: Claude ... <noreply@anthropic.com>`.
+5. **Push source:** `git push origin master`.
+6. **GitHub token:** `printf 'protocol=https\nhost=github.com\n\n' | git credential fill` — **in Git
+   Bash**, not PowerShell (PowerShell stdin mangles it → "missing protocol field").
+7. **Publish to nourtubeapk (via GitHub API, Git Bash + curl):** create the `vX.Y.Z` release, delete any
+   old `NourTubeV1-arm64-v8a.apk` asset, upload the new APK (`Content-Type: application/vnd.android.package-archive`).
+8. **Update `update.json`:** **build the JSON in Python + `urllib` and write the file in UTF-8** — a
+   naive `python -c "print(...)"` with emoji crashes on Windows cp1252 stdout (this once committed an
+   empty update.json). PUT it to the nourtubeapk `contents/update.json` (needs the current blob `sha`).
+   Mirror the same file into the source repo root (`update.json`) and commit it.
+9. **Verify anonymously:** the `latest/download` APK URL returns HTTP 200, and the raw `update.json`
+   serves the new `min_version_code` (the Fastly edge can lag a few minutes — poll until it clears).
+
+## 6. Modules (Gradle)
+
+`:app` (glue, IPTV, TikTok, browser, notifications, nav, services) · `:player` (ExoPlayer/Media3 +
+PlaybackService + PlayerScreen) · `:core-ui` `:core-model` `:core-common` · `:feature-browse` (Home,
+Subscriptions, Channel, Music) · `:feature-downloads` · `:feature-library` · `:library-api`/`:library-impl`
+(repos: watch history, subs, playlists, watch-later, liked, resume positions…) ·
+`:extractor-api`/`:extractor-impl` (NewPipe wrapper, StreamResolver, ExternalVideoRegistry) · `:vip-*`
+(feature gate; auto-unlocked for personal use).
+
+## 7. Feature inventory (what exists today)
+
+- **Home (YouTube):** personalized "For you" + "From your subscriptions"; **filter chips** (All /
+  Continue / New / Live / Podcasts / Football / Religious / Downloads). "Continue" = watch-history videos
+  with a saved resume position.
+- **Player (YouTube, `:player`):** ExoPlayer via `PlaybackService` (MediaSession foreground service).
+  Rich info panel, quality/caption/speed, screenshot, clip, download, enqueue, mini-player,
+  resume-on-rewatch, popup player, background audio. **Gestures:** left-vertical=brightness,
+  right-vertical=volume, horizontal=seek (+ preview chip), double-tap seek, pinch-zoom, long-press speed.
+  **Back → "Keep playing / Stop" dialog** (keep = mini-player continues from position).
+- **Subscriptions / Channel / Notifications inbox** + **new-video phone notifications** (WorkManager
+  every 3h, last-24h uploads from subscribed channels; tap opens the video; toggle in Settings).
+- **IPTV / Live / VOD (libVLC, `:app/iptv`):** Nova-style browser, one-tap `nv2egy` import, live +
+  movies + series, **auto-next-episode**, **EPG Now/Next**, catch-up/time-shift, per-category prev/next,
+  aspect/speed/subtitle/audio-track, screen-record, **lock (input-only, keeps playing)**, **swipe
+  gestures** (brightness/volume/seek), Continue Watching positions. **Background audio** on Home/screen-off
+  (foreground service + notification); **returning re-plays the in-app video from the bg position**
+  (frozen-frame fix, 0.19.4); VOD background **resumes from position**.
+- **Nour TV:** free iptv-org live channels, no login, plays via the IPTV "direct" player kind.
+- **TikTok / Reels + Resolver:** TikTok feed (vertical pager, tap-pause, **horizontal-swipe seek**);
+  **cobalt-style resolver engine** for paste/share of public links (FB Reels/IG/TikTok/X); **Android
+  Share target** (share a video to NourTube → auto-resolves); resolved videos saved in the **"Reels"
+  tab**; resolver instances configurable in **Settings ▸ Link resolver** (self-host cobalt = most
+  reliable).
+- **Downloads:** per-video download (video/audio/quality), IPTV VOD download, external/direct download,
+  and a **unified Download Manager** (all downloads + status + progress + cancel/remove).
+- **Bottom nav:** **six switchable "NOUR" (نور = light) styles** — Aurora / Lightbox / Thread(نور) /
+  Marquee / Ember / Filament — chosen in **Settings ▸ Bottom bar style** (default Lightbox).
+- **Settings:** theme (System/Light/Dark), language (System/EN/AR), notifications toggle, resolver
+  instances + API key, bottom-bar style.
+- **Browser** (site shortcuts, private mode, screen-record-any-web-video), **VPN scaffold** (UI only,
+  no live servers — honest).
+
+## 8. Recent rounds (newest first)
+
+- **0.19.4** — Fix: IPTV/VOD video no longer frozen on last frame after returning from background.
+- **0.19.3** — Global player gestures (IPTV/VOD), YouTube Back "keep playing/stop" dialog, IPTV lock =
+  input-only, screen-off/Home keep audio, TikTok horizontal seek, position-aware VOD background audio.
+- **0.19.2** — Six switchable NOUR bar styles + startup/nav perf fixes.
+- **0.19.1** — Fix IPTV "Close" crash (was closing the whole app) + NOUR wordmark (superseded by 0.19.2).
+- **0.19.0 (R21)** — Continue Watching, Download Manager, player gestures, EPG Now/Next.
+- **Resolver round** — cobalt resolver engine + Android Share target + External Reels + settings.
+- **R24 (0.18.0)** — duration badges, search everywhere, background queue advance, home filter chips,
+  religious section, go-to-channel, NOUR "light family" nav.
+
+## 9. Known caveats / verify-on-device / candidate next work
+
+- **Resolver instances:** the app ships a couple of **community cobalt instances** as defaults, but
+  their uptime can't be verified at build time. If paste/share fails on a public link, it's almost
+  always a **dead instance**, not a bug → owner sets their own (or self-hosts) in Settings ▸ Link
+  resolver. Offer to help stand up a self-hosted cobalt if links keep failing.
+- **YouTube frozen-frame:** believed unaffected (Media3 PlayerView auto-manages its SurfaceView). If the
+  owner ever reports YouTube also freezes on return, add a forced surface re-attach on ON_RESUME.
+- **TikTok/Reels background audio:** NOT built (screen-off stops TikTok playback). Vertical swipe there is
+  the feed's paging, so only horizontal seek was added. Background audio for TikTok would need its own
+  service — a separate, larger piece if requested.
+- **IPTV VOD background resume is approximate:** on return it seeks to `handoff position + time away`
+  (an estimate), not the exact millisecond — fine in practice.
+- **Deferred / possible future:** full YouTube-style **channel tabs** (Videos/Playlists/Live/Shorts via
+  real NewPipe channel-tab extraction); **EPG daily-grid** view; smarter interest ranking (explicitly
+  declined earlier as noisy); per-tab counters (data often unavailable).
+
+## 10. Key files (where to look)
+
+- Version/build: `app/build.gradle.kts`. Update config: `update.json` (repo root mirror).
+- Update gate: `app/.../update/RemoteUpdateGate.kt`, `ApkUpdateInstaller.kt`.
+- Nav shell + routes + wiring: `app/.../NourTubeApp.kt`. Nav bar styles: `app/.../NourNavBar.kt`.
+- YouTube player: `player/.../PlayerScreen.kt`, `PlayerViewModel.kt`, `PlaybackService.kt`,
+  `PlayerConnection.kt`. Resume positions: `app/.../player/WatchPositionStore.kt`.
+- IPTV: `app/iptv/IptvPlayerScreen.kt`, `IptvPlaybackService.kt`, `IptvPlayerViewModel.kt`,
+  `XtreamIptvSource.kt`, `IptvEpgScreen.kt`, `IptvBuckets.kt`.
+- TikTok + resolver: `app/tiktok/TikTokScreen.kt`, `TikTokSource.kt`; `app/resolver/CobaltResolver.kt`,
+  `ResolverEngine.kt`, `ResolverSettingsStore.kt`.
+- Downloads: `feature-downloads/.../DownloadManagerScreen.kt`, `DownloadRegistry.kt`.
+- Notifications: `app/notify/NewVideoNotificationWorker.kt`. Settings: `app/AppSettingsStore.kt`,
+  `AppSettingsScreen.kt`. Home feed: `feature-browse/.../BrowseViewModel.kt`, `BrowseScreen.kt`.
