@@ -72,11 +72,7 @@ fun NourNavBar(
             Modifier
                 .fillMaxWidth()
                 .height(1.5.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(Color.Transparent, NourNavColors.Accent.copy(alpha = 0.7f), Color.Transparent),
-                    ),
-                ),
+                .background(NavBeamBrush),
         )
         Surface(color = NourNavColors.Bar) {
             Column(Modifier.navigationBarsPadding()) {
@@ -125,10 +121,12 @@ private fun NourWordmark() {
             fontWeight = FontWeight.Black,
             letterSpacing = 7.sp,
             style = MaterialTheme.typography.labelLarge.copy(
+                // PERF (0.19.2): text-shadow blur cost scales ~radius², so a smaller radius is much
+                // cheaper to draw while still reading as a soft glow on the dark bar (was 18f).
                 shadow = Shadow(
-                    color = NourNavColors.Accent.copy(alpha = 0.75f),
+                    color = NourNavColors.Accent.copy(alpha = 0.8f),
                     offset = Offset.Zero,
-                    blurRadius = 18f,
+                    blurRadius = 7f,
                 ),
             ),
         )
@@ -178,11 +176,7 @@ private fun NourNavItem(
                     Modifier
                         .size(width = 46.dp, height = 34.dp)
                         .graphicsLayer { alpha = lit }
-                        .background(
-                            Brush.radialGradient(
-                                listOf(NourNavColors.Accent.copy(alpha = 0.55f), Color.Transparent),
-                            ),
-                        ),
+                        .background(NavGlowBrush),
                 )
             }
             // 2) The lamp itself — a rounded red lightbox that fades + scales up as it lights.
@@ -197,11 +191,7 @@ private fun NourNavItem(
                             scaleY = s
                         }
                         .clip(RoundedCornerShape(13.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(NourNavColors.Accent, NourNavColors.AccentDark),
-                            ),
-                        ),
+                        .background(NavLampBrush),
                 )
             }
             // 3) The glyph: white once lit (on the red lamp), dim-white when off.
@@ -274,3 +264,15 @@ object NourNavColors {
     val AccentDark = Color(0xFFB71C1C)
     val Inactive = Color.White.copy(alpha = 0.62f)
 }
+
+// PERF (0.19.2): the active-tab glow + lamp gradients are constant, so build each Brush ONCE at
+// file load instead of re-allocating them on every recomposition of the (always-on-screen) bar.
+private val NavGlowBrush = Brush.radialGradient(
+    listOf(NourNavColors.Accent.copy(alpha = 0.55f), Color.Transparent),
+)
+private val NavLampBrush = Brush.verticalGradient(
+    listOf(NourNavColors.Accent, NourNavColors.AccentDark),
+)
+private val NavBeamBrush = Brush.horizontalGradient(
+    listOf(Color.Transparent, NourNavColors.Accent.copy(alpha = 0.7f), Color.Transparent),
+)

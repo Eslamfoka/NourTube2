@@ -45,9 +45,17 @@ class NourTubeApplication : Application(), Configuration.Provider {
         // Round 15: bring back the play queue saved by the previous run, then keep mirroring it.
         playQueuePersistence.start()
         // Round 25: register the new-videos notification channel and (re)apply the periodic check
-        // from the persisted toggle, so the background alert survives reboots/updates when it's on.
-        com.nourtube.app.notify.createNewVideosNotificationChannel(this)
-        com.nourtube.app.notify.applyNewVideosSchedule(this, appSettingsStore.newVideoNotifications.value)
+        // from the persisted toggle. PERF (0.19.2): done OFF the main thread — applyNewVideosSchedule
+        // calls WorkManager.getInstance(), which eagerly initializes WorkManager (opens its Room DB
+        // on disk). Doing that in onCreate on the main thread added measurable cold-start jank (the
+        // manifest deliberately removed WorkManager's default startup initializer so it stays lazy;
+        // this brought the cost back). The schedule is idempotent (ExistingPeriodicWorkPolicy.KEEP),
+        // so applying it a beat later on a background thread is equivalent and keeps startup snappy.
+        val notificationsEnabled = appSettingsStore.newVideoNotifications.value
+        Thread {
+            com.nourtube.app.notify.createNewVideosNotificationChannel(this)
+            com.nourtube.app.notify.applyNewVideosSchedule(this, notificationsEnabled)
+        }.start()
     }
 
     /**
