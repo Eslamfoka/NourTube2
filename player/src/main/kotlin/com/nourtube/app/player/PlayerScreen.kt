@@ -290,6 +290,36 @@ fun PlayerScreen(
         onDispose { viewModel.saveProgress() }
     }
 
+    // Round 26: pressing Back while a video is playing asks "keep playing in the background or stop?"
+    // (matching the IPTV player). "Keep playing" pops the screen but leaves the PlaybackService
+    // session running — the mini-player continues from the SAME position (it's the same live
+    // session, not a restart). "Stop" tears the session down. Only intercepted when actually playing
+    // and not in fullscreen (the scaffold's fullscreen Back exits fullscreen there).
+    var showBackChoice by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = uiState is PlayerUiState.Ready && !isFullscreen) {
+        showBackChoice = true
+    }
+    if (showBackChoice) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showBackChoice = false },
+            title = { Text("Leave the player?") },
+            text = { Text("Keep playing in the background, or stop it?") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    showBackChoice = false
+                    onBackground()
+                }) { Text("Keep playing") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    showBackChoice = false
+                    viewModel.playerConnection.stop()
+                    onBackground()
+                }) { Text("Stop") }
+            },
+        )
+    }
+
     Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { innerPadding ->
         Box(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
