@@ -21,6 +21,7 @@ const val SETTINGS_PREFS = "nourtube_settings"
 const val KEY_THEME = "theme_mode"
 const val KEY_LANGUAGE = "language"
 const val KEY_NEW_VIDEO_NOTIFICATIONS = "new_video_notifications"
+const val KEY_NAV_STYLE = "nav_style"
 
 /**
  * Round 23: user settings for theme + language. Backed by [android.content.SharedPreferences] (not
@@ -50,6 +51,17 @@ class AppSettingsStore @Inject constructor(
     private val _newVideoNotifications = MutableStateFlow(prefs.getBoolean(KEY_NEW_VIDEO_NOTIFICATIONS, true))
     val newVideoNotifications: StateFlow<Boolean> = _newVideoNotifications.asStateFlow()
 
+    /**
+     * Round 26: which of the six NOUR bottom-bar styles is active. StateFlow-backed so switching it
+     * recomposes the bar instantly (no restart). Default LIGHTBOX — the clearest "see the letters" one.
+     */
+    private val _navStyle = MutableStateFlow(readNavStyle())
+    val navStyle: StateFlow<NavStyle> = _navStyle.asStateFlow()
+
+    private fun readNavStyle(): NavStyle =
+        runCatching { NavStyle.valueOf(prefs.getString(KEY_NAV_STYLE, NavStyle.LIGHTBOX.name)!!) }
+            .getOrDefault(NavStyle.LIGHTBOX)
+
     private fun readTheme(): ThemeMode =
         runCatching { ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.DARK.name)!!) }.getOrDefault(ThemeMode.DARK)
 
@@ -71,6 +83,11 @@ class AppSettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_NEW_VIDEO_NOTIFICATIONS, enabled).apply()
         _newVideoNotifications.value = enabled
         com.nourtube.app.notify.applyNewVideosSchedule(context, enabled)
+    }
+
+    fun setNavStyle(style: NavStyle) {
+        prefs.edit().putString(KEY_NAV_STYLE, style.name).apply()
+        _navStyle.value = style
     }
 }
 

@@ -26,4 +26,6 @@
     <string name="settings_resolver_instances">خوادم المحلّل (واحد في كل سطر)</string>
     <string name="settings_resolver_api_key">مفتاح API (اختياري)</string>
     <string name="settings_resolver_note">لصق أو مشاركة رابط فيديو (فيسبوك ريلز، إنستجرام، تيك توك، إكس…) يستخدم محلّل cobalt لاستخراج الفيديو العام. الفيديوهات العامة غير المحمية فقط. إذا فشلت الروابط فقد يكون الخادم متوقفًا — أدخل خادمك الخاص هنا (الاستضافة الذاتية لـ cobalt هي الأكثر موثوقية). اتركه فارغًا لاستخدام الإعدادات الافتراضية.</string>
+    <string name="settings_nav_style">نمط الشريط السفلي</string>
+    <string name="settings_nav_style_note">نور تعني «الضوء» — اختر كيف يعبّر الشريط السفلي عن ذلك ويضيء. تُطبَّق التغييرات فورًا.</string>
 </resources>

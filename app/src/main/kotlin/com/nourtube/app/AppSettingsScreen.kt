@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.ViewCarousel
 
 /**
  * Round 23: app settings — Theme (System/Light/Dark) and Language (System/English/Arabic). Theme
@@ -45,6 +46,7 @@ fun AppSettingsScreen() {
     val theme by vm.store.themeMode.collectAsStateWithLifecycle()
     val language by vm.store.language.collectAsStateWithLifecycle()
     val newVideoNotifications by vm.store.newVideoNotifications.collectAsStateWithLifecycle()
+    val navStyle by vm.store.navStyle.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     Column(
@@ -78,6 +80,16 @@ fun AppSettingsScreen() {
         RadioRow(stringResource(R.string.settings_language_arabic), language == AppLanguage.ARABIC) { pickLanguage(AppLanguage.ARABIC) }
         Text(
             stringResource(R.string.settings_language_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        )
+
+        SettingSectionHeader(Icons.Filled.ViewCarousel, stringResource(R.string.settings_nav_style))
+        NavStyle.entries.forEach { style ->
+            RadioRow(style.label, navStyle == style) { vm.store.setNavStyle(style) }
+        }
+        Text(
+            stringResource(R.string.settings_nav_style_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )

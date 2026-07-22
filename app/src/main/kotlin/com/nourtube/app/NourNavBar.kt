@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,18 +15,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -33,107 +34,35 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Icon
 
 /**
- * Round 25 — "The NOUR Light Family" bottom nav.
+ * Round 26 — the NOUR bottom bar, now with SIX switchable "light" styles (owner picks one in
+ * Settings ▸ Bottom bar style). نور (nour) = *light* in Arabic, so every style expresses light and
+ * makes the N-O-U-R letters legible in its own way, while all keep the seven icons + labels usable.
  *
- * نور (nour) means *light*, so the whole bar is unified by one idea: **each tab is a source of
- * light, and selecting one turns its light on.** A glowing **NOUR** wordmark ([NourWordmark]) sits
- * across the top of the bar so the brand reads at a glance (owner request); below it the selected
- * tab's icon sits inside a rounded red "lightbox" with a soft glow bloom and a small 4-point
- * [NourSpark], while unselected tabs are calm, dim-white glyphs. That wordmark + lamp-glow language
- * + the red brand color ties all seven differently-shaped tabs together as one designed family,
- * replacing the stock Material [androidx.compose.material3.NavigationBar].
- *
- * Purely presentational: navigation wiring (the save/restore-state `navigateToTab`, the selected
- * route) stays in `NourTubeApp`, which just hands this the resolved [tabs] + [currentRoute].
+ * [NourNavBar] is purely presentational: navigation wiring (the save/restore-state `navigateToTab`,
+ * the selected route, the persisted [NavStyle]) stays in `NourTubeApp`, which hands this the resolved
+ * [tabs] + [currentRoute] + [style].
  */
-@Composable
-fun NourNavBar(
-    tabs: List<NourNavTab>,
-    currentRoute: String?,
-    onNavigate: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier.fillMaxWidth()) {
-        // A thin "beam of light" hairline across the top: brand accent + separation from content.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.5.dp)
-                .background(NavBeamBrush),
-        )
-        Surface(color = NourNavColors.Bar) {
-            Column(Modifier.navigationBarsPadding()) {
-                // The glowing NOUR wordmark — the brand spelled out on the bar (owner request), so the
-                // identity reads at a glance above the (unchanged, clearly-iconed) tabs.
-                NourWordmark()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(60.dp)
-                        .selectableGroup(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    tabs.forEach { tab ->
-                        NourNavItem(
-                            tab = tab,
-                            selected = currentRoute == tab.route,
-                            onClick = { onNavigate(tab.route) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * The "NOUR" brand wordmark shown on the bar: the four letters in the brand red, widely tracked,
- * with a soft red glow (a [Shadow] blur — works on every API level, unlike Modifier.blur) and a
- * [NourSpark] flanking each side. This is the literal, always-legible expression of the brand the
- * owner asked for, sitting above the functional tab icons rather than replacing them.
- */
-@Composable
-private fun NourWordmark() {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        NourSpark(NourNavColors.Accent, Modifier.size(7.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = "NOUR",
-            color = NourNavColors.Accent,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 7.sp,
-            style = MaterialTheme.typography.labelLarge.copy(
-                // PERF (0.19.2): text-shadow blur cost scales ~radius², so a smaller radius is much
-                // cheaper to draw while still reading as a soft glow on the dark bar (was 18f).
-                shadow = Shadow(
-                    color = NourNavColors.Accent.copy(alpha = 0.8f),
-                    offset = Offset.Zero,
-                    blurRadius = 7f,
-                ),
-            ),
-        )
-        // A touch more leading balance for the trailing letter-spacing after the R.
-        Spacer(Modifier.width(4.dp))
-        NourSpark(NourNavColors.Accent, Modifier.size(7.dp))
-    }
+enum class NavStyle(val label: String) {
+    AURORA("Aurora Horizon — sunrise behind the tab"),
+    LIGHTBOX("Lightbox Letters — N O U R light up"),
+    THREAD("Nour Thread — نور glows, light pools"),
+    MARQUEE("Marquee NOUR — cinema letter rail"),
+    EMBER("Ember Underline — the letter slides"),
+    FILAMENT("Filament Bulbs — letters heat up"),
 }
 
 /** One tab's data. [label]/[contentDescription] are resolved by the caller (it has the resources). */
@@ -145,77 +74,71 @@ data class NourNavTab(
 )
 
 @Composable
-private fun NourNavItem(
+fun NourNavBar(
+    tabs: List<NourNavTab>,
+    currentRoute: String?,
+    onNavigate: (String) -> Unit,
+    style: NavStyle,
+    modifier: Modifier = Modifier,
+) {
+    Surface(color = NourNavColors.Bar, modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.navigationBarsPadding()) {
+            when (style) {
+                NavStyle.AURORA -> AuroraBar(tabs, currentRoute, onNavigate)
+                NavStyle.LIGHTBOX -> LightboxBar(tabs, currentRoute, onNavigate)
+                NavStyle.THREAD -> ThreadBar(tabs, currentRoute, onNavigate)
+                NavStyle.MARQUEE -> MarqueeBar(tabs, currentRoute, onNavigate)
+                NavStyle.EMBER -> EmberBar(tabs, currentRoute, onNavigate)
+                NavStyle.FILAMENT -> FilamentBar(tabs, currentRoute, onNavigate)
+            }
+        }
+    }
+}
+
+// ---- shared building blocks --------------------------------------------------------------------
+
+private fun activeIndex(tabs: List<NourNavTab>, route: String?): Int =
+    tabs.indexOfFirst { it.route == route }.coerceAtLeast(0)
+
+/** Bias (-1..1, left..right) of tab [i]'s centre within a full-width [Row] of [n] tabs. */
+private fun tabBias(i: Int, n: Int): Float = ((i + 0.5f) / n) * 2f - 1f
+
+/** A thin red "beam of light" hairline across the top of the bar. */
+@Composable
+private fun Beam() {
+    Box(Modifier.fillMaxWidth().height(1.5.dp).background(NavBeamBrush))
+}
+
+/**
+ * The base tab: icon + label with the shared animated 0..1 "lit" value, plus a per-style [behind]
+ * slot drawn behind the glyph (glow, letter, lamp…). Callers place it in a [Row] with `Modifier.weight`.
+ */
+@Composable
+private fun NavItem(
     tab: NourNavTab,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    activeLabelColor: Color = NourNavColors.Accent,
+    behind: @Composable BoxScope.(lit: Float) -> Unit = {},
 ) {
-    // Single 0f..1f "how lit is this tab" value drives every visual: glow alpha, lightbox fade/scale,
-    // icon/label colour, and the spark. Animating one value keeps the whole transition coherent.
-    val lit by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(durationMillis = 250),
-        label = "lit",
-    )
+    val lit by animateFloatAsState(if (selected) 1f else 0f, tween(250), label = "lit")
     Column(
         modifier = modifier
             .fillMaxHeight()
             .clickable(role = Role.Tab, onClick = onClick)
-            // Merge the icon + label into one node so TalkBack reads the tab as a single unit
-            // ("Home, Tab, Selected") the way Material's NavigationBarItem did.
             .semantics(mergeDescendants = true) { this.selected = selected },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        // Fixed-size icon area so the lightbox fading in/out never shifts the row's layout.
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 46.dp, height = 34.dp)) {
-            // 1) Soft red glow bloom behind the lamp.
-            if (lit > 0f) {
-                Box(
-                    Modifier
-                        .size(width = 46.dp, height = 34.dp)
-                        .graphicsLayer { alpha = lit }
-                        .background(NavGlowBrush),
-                )
-            }
-            // 2) The lamp itself — a rounded red lightbox that fades + scales up as it lights.
-            if (lit > 0f) {
-                Box(
-                    Modifier
-                        .size(width = 40.dp, height = 30.dp)
-                        .graphicsLayer {
-                            alpha = lit
-                            val s = 0.82f + 0.18f * lit
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(NavLampBrush),
-                )
-            }
-            // 3) The glyph: white once lit (on the red lamp), dim-white when off.
+            behind(lit)
             Icon(
                 imageVector = tab.icon,
                 contentDescription = tab.contentDescription,
                 tint = lerp(NourNavColors.Inactive, Color.White, lit),
                 modifier = Modifier.size(23.dp),
             )
-            // 4) The Nour spark — the shared brand token, sparks on with the lamp.
-            if (lit > 0f) {
-                NourSpark(
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-3).dp, y = 3.dp)
-                        .size(9.dp)
-                        .graphicsLayer {
-                            alpha = lit
-                            scaleX = lit
-                            scaleY = lit
-                        },
-                )
-            }
         }
         Spacer(Modifier.height(3.dp))
         Text(
@@ -225,16 +148,269 @@ private fun NourNavItem(
             style = MaterialTheme.typography.labelSmall,
             fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = lerp(NourNavColors.Inactive, NourNavColors.Accent, lit),
+            color = lerp(NourNavColors.Inactive, activeLabelColor, lit),
         )
     }
 }
 
-/**
- * The "Nour spark": a four-point light star drawn programmatically (no asset), used as the unifying
- * brand token that appears on the lit tab. Four points nods to NOUR's four letters without being a
- * literal N/O/U/R.
- */
+@Composable
+private fun NavTabRow(
+    tabs: List<NourNavTab>,
+    activeIdx: Int,
+    onNavigate: (String) -> Unit,
+    activeLabelColor: Color = NourNavColors.Accent,
+    behind: @Composable BoxScope.(index: Int, lit: Float) -> Unit = { _, _ -> },
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(60.dp).selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEachIndexed { i, tab ->
+            NavItem(
+                tab = tab,
+                selected = i == activeIdx,
+                onClick = { onNavigate(tab.route) },
+                modifier = Modifier.weight(1f),
+                activeLabelColor = activeLabelColor,
+                behind = { lit -> behind(i, lit) },
+            )
+        }
+    }
+}
+
+// ---- 1 · AURORA HORIZON ------------------------------------------------------------------------
+
+/** N,N,O,U,U,R,R — which NOUR letter the active tab is nearest to (reveals the word as you move). */
+private val AURORA_NEAREST = intArrayOf(0, 0, 1, 2, 2, 3, 3)
+
+@Composable
+private fun AuroraBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
+    val activeIdx = activeIndex(tabs, currentRoute)
+    val litLetter = AURORA_NEAREST.getOrElse(activeIdx) { 0 }
+    Beam()
+    Box(Modifier.fillMaxWidth()) {
+        // Faint NOUR watermark at four fixed anchors; the nearest one flares to warm light.
+        val anchors = floatArrayOf(-0.75f, -0.25f, 0.25f, 0.75f)
+        "NOUR".forEachIndexed { i, ch ->
+            val on = i == litLetter
+            Text(
+                text = ch.toString(),
+                modifier = Modifier.align(BiasAlignment(anchors[i], -0.5f)),
+                color = if (on) NourNavColors.AmberHot else NourNavColors.Ghost,
+                fontWeight = FontWeight.Black,
+                fontSize = 26.sp,
+                style = if (on) {
+                    TextStyle(shadow = Shadow(NourNavColors.Amber.copy(alpha = 0.9f), Offset.Zero, 14f))
+                } else {
+                    TextStyle.Default
+                },
+            )
+        }
+        NavTabRow(tabs, activeIdx, onNavigate) { _, lit ->
+            if (lit > 0f) {
+                Box(
+                    Modifier
+                        .size(width = 92.dp, height = 60.dp)
+                        .graphicsLayer { alpha = lit; translationY = (1f - lit) * 34f }
+                        .background(NavDawnBrush),
+                )
+            }
+        }
+    }
+}
+
+// ---- 2 · LIGHTBOX LETTERS ----------------------------------------------------------------------
+
+/** The four flagship tabs carry a NOUR letter (earned mapping); the rest are quiet utilities. */
+private val HERO_LETTER = mapOf(0 to "N", 1 to "O", 5 to "U", 6 to "R")
+
+@Composable
+private fun LightboxBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
+    val activeIdx = activeIndex(tabs, currentRoute)
+    Beam()
+    NavTabRow(tabs, activeIdx, onNavigate) { i, lit ->
+        val letter = HERO_LETTER[i]
+        if (letter != null) {
+            // Outlined red letter: dim at rest, brightening with a neon glow as it lights.
+            Text(
+                text = letter,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Black,
+                color = lerp(NourNavColors.Accent.copy(alpha = 0.45f), NourNavColors.Accent, lit),
+                style = TextStyle(
+                    drawStyle = Stroke(width = 1.4f + lit * 0.4f),
+                    shadow = if (lit > 0.05f) Shadow(NourNavColors.Accent.copy(alpha = lit * 0.8f), Offset.Zero, 18f) else null,
+                ),
+            )
+        } else if (lit > 0f) {
+            Box(
+                Modifier
+                    .size(width = 40.dp, height = 30.dp)
+                    .graphicsLayer { alpha = lit }
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(NavUtilGlowBrush),
+            )
+        }
+    }
+}
+
+// ---- 3 · NOUR THREAD (نور) ---------------------------------------------------------------------
+
+@Composable
+private fun ThreadBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
+    val activeIdx = activeIndex(tabs, currentRoute)
+    val poolBias by animateFloatAsState(tabBias(activeIdx, tabs.size), tween(340), label = "pool")
+    Beam()
+    Box(Modifier.fillMaxWidth()) {
+        // The Arabic word نور glows dim behind the whole row — one connected light, not 4 letters.
+        Text(
+            text = "نور",
+            modifier = Modifier.align(Alignment.Center),
+            color = NourNavColors.Accent.copy(alpha = 0.16f),
+            fontWeight = FontWeight.Bold,
+            fontSize = 46.sp,
+        )
+        NavTabRow(tabs, activeIdx, onNavigate)
+        // A small Latin "NOUR" at the leading edge for bilingual legibility.
+        Text(
+            text = "NOUR",
+            modifier = Modifier.align(BiasAlignment(-0.92f, 0.92f)).padding(start = 8.dp),
+            color = NourNavColors.Accent.copy(alpha = 0.7f),
+            fontWeight = FontWeight.Black,
+            fontSize = 9.sp,
+            letterSpacing = 3.sp,
+        )
+        // The bead of light that pools under the active tab (doubles as the active indicator).
+        Box(
+            Modifier
+                .align(BiasAlignment(poolBias, 0.96f))
+                .size(width = 46.dp, height = 4.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(NavPoolBrush),
+        )
+    }
+}
+
+// ---- 4 · MARQUEE NOUR --------------------------------------------------------------------------
+
+/** Which overhead letter each tab sits under: N,N,O,O,U,R,R. */
+private val MARQUEE_GROUP = intArrayOf(0, 0, 1, 1, 2, 3, 3)
+
+@Composable
+private fun MarqueeBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
+    val activeIdx = activeIndex(tabs, currentRoute)
+    val litGroup = MARQUEE_GROUP.getOrElse(activeIdx) { 0 }
+    // The neon N O U R rail; the active tab's group letter flares.
+    Box(Modifier.fillMaxWidth().height(24.dp)) {
+        val biases = floatArrayOf(-0.714f, -0.143f, 0.286f, 0.714f)
+        "NOUR".forEachIndexed { i, ch ->
+            val on = i == litGroup
+            Text(
+                text = ch.toString(),
+                modifier = Modifier.align(BiasAlignment(biases[i], 0f)),
+                color = if (on) NourNavColors.Accent else Color.White.copy(alpha = 0.16f),
+                fontWeight = FontWeight.Black,
+                fontSize = 15.sp,
+                letterSpacing = 2.sp,
+                style = if (on) TextStyle(shadow = Shadow(NourNavColors.Accent.copy(alpha = 0.85f), Offset.Zero, 14f)) else TextStyle.Default,
+            )
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+    NavTabRow(tabs, activeIdx, onNavigate) { _, lit ->
+        // A red tick under the active tab.
+        if (lit > 0f) {
+            Box(
+                Modifier
+                    .align(BiasAlignment(0f, 0.98f))
+                    .graphicsLayer { alpha = lit }
+                    .size(width = 22.dp, height = 3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(NourNavColors.Accent),
+            )
+        }
+    }
+}
+
+// ---- 5 · EMBER UNDERLINE -----------------------------------------------------------------------
+
+/** The letter shown by the sliding indicator at each tab: the word cycling across 7 positions. */
+private val EMBER_SEQ = listOf("N", "O", "U", "R", "N", "O", "U")
+
+@Composable
+private fun EmberBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
+    val activeIdx = activeIndex(tabs, currentRoute)
+    val indBias by animateFloatAsState(tabBias(activeIdx, tabs.size), tween(340), label = "ind")
+    Beam()
+    Box(Modifier.fillMaxWidth()) {
+        NavTabRow(tabs, activeIdx, onNavigate)
+        // Faint NOUR baseline: one dim letter under each tab.
+        Row(Modifier.align(BiasAlignment(0f, 0.98f)).fillMaxWidth()) {
+            EMBER_SEQ.forEach { l ->
+                Text(
+                    text = l,
+                    modifier = Modifier.weight(1f),
+                    color = Color.White.copy(alpha = 0.10f),
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+        // The bright active letter, sliding to the selected tab.
+        Text(
+            text = EMBER_SEQ.getOrElse(activeIdx) { "N" },
+            modifier = Modifier.align(BiasAlignment(indBias, 0.92f)),
+            color = NourNavColors.Accent,
+            fontWeight = FontWeight.Black,
+            fontSize = 15.sp,
+            style = TextStyle(shadow = Shadow(NourNavColors.Accent.copy(alpha = 0.85f), Offset.Zero, 12f)),
+        )
+    }
+}
+
+// ---- 6 · FILAMENT BULBS ------------------------------------------------------------------------
+
+@Composable
+private fun FilamentBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
+    val activeIdx = activeIndex(tabs, currentRoute)
+    Beam()
+    NavTabRow(tabs, activeIdx, onNavigate) { i, lit ->
+        // A soft "glass" envelope behind every glyph.
+        Box(
+            Modifier
+                .size(width = 38.dp, height = 30.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(NavGlassBrush),
+        )
+        val letter = HERO_LETTER[i]
+        if (letter != null) {
+            // Cold dark filament in the letter's shape; heats to glowing red-orange as it lights.
+            Text(
+                text = letter,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Black,
+                color = lerp(NourNavColors.FilamentCold, NourNavColors.Amber, lit),
+                style = TextStyle(
+                    drawStyle = Stroke(width = 1.6f),
+                    shadow = if (lit > 0.05f) Shadow(NourNavColors.Amber.copy(alpha = lit * 0.9f), Offset.Zero, 16f) else null,
+                ),
+            )
+        } else if (lit > 0f) {
+            Box(
+                Modifier
+                    .size(width = 34.dp, height = 26.dp)
+                    .graphicsLayer { alpha = lit }
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(NavEmberGlowBrush),
+            )
+        }
+    }
+}
+
+// ---- brand tokens + hoisted brushes (built once, not per recomposition) ------------------------
+
+/** The four-point "Nour spark" light star, drawn programmatically (no asset). */
 @Composable
 fun NourSpark(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
@@ -243,13 +419,13 @@ fun NourSpark(color: Color, modifier: Modifier = Modifier) {
         val outer = minOf(size.width, size.height) / 2f
         val inner = outer * 0.34f
         val path = Path().apply {
-            moveTo(cx, cy - outer)          // top point
+            moveTo(cx, cy - outer)
             lineTo(cx + inner, cy - inner)
-            lineTo(cx + outer, cy)          // right point
+            lineTo(cx + outer, cy)
             lineTo(cx + inner, cy + inner)
-            lineTo(cx, cy + outer)          // bottom point
+            lineTo(cx, cy + outer)
             lineTo(cx - inner, cy + inner)
-            lineTo(cx - outer, cy)          // left point
+            lineTo(cx - outer, cy)
             lineTo(cx - inner, cy - inner)
             close()
         }
@@ -257,22 +433,34 @@ fun NourSpark(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** The NOUR bar's colour tokens — dark surface, brand red as "light", calm dim-white for the rest. */
+/** The NOUR bar's colour tokens — dark surface, brand red as "light", warm ember, calm dim-white. */
 object NourNavColors {
     val Bar = Color(0xFF141414)
     val Accent = Color(0xFFE53935)
     val AccentDark = Color(0xFFB71C1C)
+    val Amber = Color(0xFFFF8A3D)
+    val AmberHot = Color(0xFFFFC08A)
+    val FilamentCold = Color(0xFF4A2420)
     val Inactive = Color.White.copy(alpha = 0.62f)
+    val Ghost = Color.White.copy(alpha = 0.085f)
 }
 
-// PERF (0.19.2): the active-tab glow + lamp gradients are constant, so build each Brush ONCE at
-// file load instead of re-allocating them on every recomposition of the (always-on-screen) bar.
-private val NavGlowBrush = Brush.radialGradient(
-    listOf(NourNavColors.Accent.copy(alpha = 0.55f), Color.Transparent),
-)
-private val NavLampBrush = Brush.verticalGradient(
-    listOf(NourNavColors.Accent, NourNavColors.AccentDark),
-)
 private val NavBeamBrush = Brush.horizontalGradient(
     listOf(Color.Transparent, NourNavColors.Accent.copy(alpha = 0.7f), Color.Transparent),
+)
+private val NavUtilGlowBrush = Brush.radialGradient(
+    listOf(NourNavColors.Accent.copy(alpha = 0.30f), Color.Transparent),
+)
+private val NavDawnBrush = Brush.radialGradient(
+    colors = listOf(NourNavColors.Accent.copy(alpha = 0.85f), NourNavColors.Amber.copy(alpha = 0.35f), Color.Transparent),
+    center = Offset(0.5f * 92f, 60f),
+)
+private val NavPoolBrush = Brush.horizontalGradient(
+    listOf(Color.Transparent, NourNavColors.Accent, Color.Transparent),
+)
+private val NavGlassBrush = Brush.verticalGradient(
+    listOf(Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.01f)),
+)
+private val NavEmberGlowBrush = Brush.radialGradient(
+    listOf(NourNavColors.Amber.copy(alpha = 0.28f), Color.Transparent),
 )

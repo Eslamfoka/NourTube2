@@ -1344,11 +1344,13 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
         }
     }
 
-    // Round 25 "NOUR Light Family" bottom bar (see NourNavBar): نور = light, so each tab is a source
-    // of light and the selected one lights up as a red lamp (glow + rounded lightbox + Nour spark).
-    // navigateToTab (the save/restore-state wiring) and currentRoute stay here; NourNavBar is purely
-    // presentational and just renders the resolved tab list.
+    // Round 26 NOUR bottom bar (see NourNavBar): نور = light. The user picks one of six light styles
+    // in Settings; read it here so switching recomposes the bar instantly. navigateToTab (the
+    // save/restore-state wiring) + currentRoute stay here; NourNavBar is purely presentational.
+    val settingsVm: AppSettingsViewModel = hiltViewModel()
+    val navStyle by settingsVm.store.navStyle.collectAsStateWithLifecycle()
     NourNavBar(
+        style = navStyle,
         currentRoute = currentRoute,
         onNavigate = { navigateToTab(it) },
         tabs = listOf(
