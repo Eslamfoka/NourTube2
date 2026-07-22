@@ -782,13 +782,16 @@ private fun NourTubeScaffold(
                 }
 
                 // Round 8: opening the in-app IPTV player stops any background/popup IPTV playback
-                // so the two never play over each other.
+                // so the two never play over each other. runCatching so a service-start quirk can
+                // never crash the player on open (same defensive guard as the onBack path below).
                 LaunchedEffect(Unit) {
-                    context.startService(
-                        Intent(context, IptvPlaybackService::class.java).apply {
-                            action = ACTION_IPTV_PLAYBACK_STOP
-                        },
-                    )
+                    runCatching {
+                        context.startService(
+                            Intent(context, IptvPlaybackService::class.java).apply {
+                                action = ACTION_IPTV_PLAYBACK_STOP
+                            },
+                        )
+                    }
                 }
 
                 val iptvPlayerVm: com.nourtube.app.iptv.IptvPlayerViewModel = hiltViewModel()
@@ -817,21 +820,29 @@ private fun NourTubeScaffold(
 
                 IptvPlayerScreen(
                     onBack = {
-                        // Owner request: leaving the IPTV player (the back dialog's "Close", the back
-                        // arrow, or phone Back) must FULLY stop playback and clear the notification —
-                        // not just pop the screen. The in-app libVLC player is released by the
-                        // screen's onDispose, but a background-audio IptvPlaybackService (started when
-                        // the app was minimized while playing) would otherwise keep running with its
-                        // notification until manually stopped. Only the explicit "Keep playing" choice
-                        // (onPlayInBackground, a separate path) keeps that service alive; every other
-                        // exit stops it here. Safe no-op when the service isn't running — same
-                        // ACTION_IPTV_PLAYBACK_STOP start the player-entry LaunchedEffect above uses.
-                        context.startService(
-                            Intent(context, IptvPlaybackService::class.java).apply {
-                                action = ACTION_IPTV_PLAYBACK_STOP
-                            },
-                        )
+                        // Leaving the IPTV player ("Close" in the back dialog, the back arrow, or
+                        // phone Back): go back to the previous screen AND stop any background-audio
+                        // service so its notification clears.
+                        //
+                        // BUGFIX (owner report: "Close closes the whole app"): navigate back FIRST,
+                        // then stop the service inside runCatching. Previously the service call ran
+                        // before popBackStack, so if startService threw (Android 14 can reject
+                        // starting a foreground-typed service from some states) the exception
+                        // propagated out of this click handler, popBackStack never ran, and the
+                        // Activity crashed — which looked exactly like the whole app closing instead
+                        // of returning to the last page. Popping first guarantees the user always
+                        // lands back on the previous screen; runCatching guarantees the best-effort
+                        // service stop can never crash the app. The in-app libVLC player itself is
+                        // stopped by the screen's onDispose either way. "Keep playing"
+                        // (onPlayInBackground) is the only path that keeps the service alive.
                         navController.popBackStack()
+                        runCatching {
+                            context.startService(
+                                Intent(context, IptvPlaybackService::class.java).apply {
+                                    action = ACTION_IPTV_PLAYBACK_STOP
+                                },
+                            )
+                        }
                     },
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
