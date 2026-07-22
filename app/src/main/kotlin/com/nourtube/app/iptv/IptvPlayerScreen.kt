@@ -1,5 +1,6 @@
 package com.nourtube.app.iptv
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -208,6 +209,14 @@ fun IptvPlayerScreen(
     var brightnessLevel by remember { mutableStateOf(0.6f) }
     var volumeLevel by remember { mutableStateOf(1f) }
     var gestureOverlay by remember { mutableStateOf<String?>(null) }
+    // Round 26 (frozen-frame fix): when the app is backgrounded, the in-app libVLC player is STOPPED
+    // and audio continues via IptvPlaybackService. Returning to the app must re-play the (frozen)
+    // in-app video and hand audio back. These track the handoff so the re-played video can seek to
+    // where the background audio actually reached (VOD), instead of leaving a frozen last frame.
+    var wasBackgrounded by remember { mutableStateOf(false) }
+    var bgHandoffMs by remember { mutableStateOf(0L) }
+    var bgHandoffWallClock by remember { mutableStateOf(0L) }
+    var pendingResumeSeekMs by remember { mutableStateOf<Long?>(null) }
     var audioTracks by remember { mutableStateOf(emptyList<MediaPlayer.TrackDescription>()) }
     var currentAudioTrackId by remember { mutableStateOf(-1) }
     var audioMenuExpanded by remember { mutableStateOf(false) }
@@ -364,6 +373,19 @@ fun IptvPlayerScreen(
         }
     }
 
+    // Round 26 (frozen-frame fix): after the app returns from background audio and re-plays the
+    // stream, seek the fresh playback to where the background audio had reached, so the video
+    // catches up instead of restarting. Applied once, on the first Playing of the re-play.
+    LaunchedEffect(hasStarted) {
+        if (hasStarted) {
+            val target = pendingResumeSeekMs
+            if (target != null) {
+                pendingResumeSeekMs = null
+                if (target > 0) runCatching { mediaPlayer.time = target }
+            }
+        }
+    }
+
     // Round 15: leaving the app (Home / screen lock / app-switch = ON_STOP) while playing hands
     // off to background AUDIO and stops the in-app player so audio doesn't double. Returning to
     // the app (ON_RESUME) resumes playback that was paused by an audio-focus loss (the permanent
@@ -373,14 +395,44 @@ fun IptvPlayerScreen(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
-                    if (status == VlcStatus.Playing &&
-                        onBackgroundedWhilePlaying(if (vm.isSeekable) mediaPlayer.time else 0L)
-                    ) {
-                        runCatching { mediaPlayer.stop() }
+                    if (status == VlcStatus.Playing) {
+                        val pos = if (vm.isSeekable) mediaPlayer.time else 0L
+                        if (onBackgroundedWhilePlaying(pos)) {
+                            // Handed off to background AUDIO — remember where/when so returning can
+                            // re-play the video (which we now stop, freezing its last frame) from
+                            // where the background audio has reached.
+                            wasBackgrounded = true
+                            bgHandoffMs = pos
+                            bgHandoffWallClock = System.currentTimeMillis()
+                            runCatching { mediaPlayer.stop() }
+                        }
                     }
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
-                    audioFocus.resumeIfPausedByLoss { runCatching { mediaPlayer.play() } }
+                    if (wasBackgrounded) {
+                        // FROZEN-FRAME FIX: hand playback back to the in-app player. Stop the
+                        // background-audio service (so audio doesn't double), then re-play the stopped
+                        // in-app stream — which unfreezes the video — seeking VOD to roughly where the
+                        // background audio reached (handoff position + time spent away). Live restarts
+                        // fresh (no meaningful position).
+                        wasBackgrounded = false
+                        runCatching {
+                            context.startService(
+                                Intent(context, IptvPlaybackService::class.java).apply {
+                                    action = ACTION_IPTV_PLAYBACK_STOP
+                                },
+                            )
+                        }
+                        pendingResumeSeekMs = if (vm.isSeekable) {
+                            (bgHandoffMs + (System.currentTimeMillis() - bgHandoffWallClock)).coerceAtLeast(0L)
+                        } else {
+                            null
+                        }
+                        resumeApplied = true // don't let Continue-Watching resume fight this seek
+                        playToken++ // re-runs the play LaunchedEffect → the video starts again
+                    } else {
+                        audioFocus.resumeIfPausedByLoss { runCatching { mediaPlayer.play() } }
+                    }
                 }
                 else -> Unit
             }
