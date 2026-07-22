@@ -154,9 +154,9 @@ fun IptvPlayerScreen(
      * video is playing. Returns true if background AUDIO playback was started (the floating window
      * is gone), in which case the in-app player stops so audio doesn't double.
      */
-    onBackgroundedWhilePlaying: () -> Boolean = { false },
-    onPlayInBackground: (url: String, kind: String, id: String, ext: String, title: String) -> Unit =
-        { _, _, _, _, _ -> },
+    onBackgroundedWhilePlaying: (positionMs: Long) -> Boolean = { false },
+    onPlayInBackground: (url: String, kind: String, id: String, ext: String, title: String, positionMs: Long) -> Unit =
+        { _, _, _, _, _, _ -> },
     onOpenEpisode: (episodeId: String, ext: String, title: String, seriesId: String, season: String) -> Unit =
         { _, _, _, _, _ -> },
     /** Round 11: open a sibling live channel (prev/next within the same category). */
@@ -373,7 +373,9 @@ fun IptvPlayerScreen(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
-                    if (status == VlcStatus.Playing && onBackgroundedWhilePlaying()) {
+                    if (status == VlcStatus.Playing &&
+                        onBackgroundedWhilePlaying(if (vm.isSeekable) mediaPlayer.time else 0L)
+                    ) {
                         runCatching { mediaPlayer.stop() }
                     }
                 }
@@ -401,7 +403,7 @@ fun IptvPlayerScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showBackChoice = false
-                    streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title) }
+                    streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title, if (vm.isSeekable) mediaPlayer.time else 0L) }
                 }) { Text("Keep playing") }
             },
             dismissButton = {
@@ -650,7 +652,7 @@ fun IptvPlayerScreen(
                 }
                 IconButton(
                     onClick = {
-                        streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title) }
+                        streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title, if (vm.isSeekable) mediaPlayer.time else 0L) }
                     },
                 ) {
                     Icon(Icons.Filled.Headphones, "Play in background (audio only)", tint = Color.White)

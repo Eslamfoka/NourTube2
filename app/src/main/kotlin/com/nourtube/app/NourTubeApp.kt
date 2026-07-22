@@ -73,6 +73,7 @@ import com.nourtube.app.feature.library.PlaylistsScreen
 import com.nourtube.app.feature.library.WatchLaterScreen
 import com.nourtube.app.iptv.ACTION_IPTV_PLAYBACK_STOP
 import com.nourtube.app.iptv.ACTION_IPTV_PLAY_AUDIO
+import com.nourtube.app.iptv.EXTRA_IPTV_POSITION_MS
 import com.nourtube.app.iptv.EXTRA_IPTV_REOPEN_ROUTE
 import com.nourtube.app.iptv.EXTRA_IPTV_STREAM_URL
 import com.nourtube.app.iptv.EXTRA_IPTV_TITLE
@@ -804,7 +805,7 @@ private fun NourTubeScaffold(
                 // device). Leaving the app while playing (Home / screen lock / app switch = ON_STOP)
                 // continues this content as background AUDIO instead; the notification tap brings
                 // the in-app player back. Back inside the app is a deliberate exit — no auto-audio.
-                fun continueInBackgroundAudio(): Boolean {
+                fun continueInBackgroundAudio(positionMs: Long): Boolean {
                     val url = iptvStreamUrl ?: return false
                     ContextCompat.startForegroundService(
                         context,
@@ -813,6 +814,9 @@ private fun NourTubeScaffold(
                             putExtra(EXTRA_IPTV_STREAM_URL, url)
                             putExtra(EXTRA_IPTV_TITLE, iptvPlayerVm.title)
                             putExtra(EXTRA_IPTV_REOPEN_ROUTE, iptvReopenRoute)
+                            // Round 26: hand off the VOD resume position so background audio continues
+                            // from where the in-app player was (0 for live channels → no seek).
+                            putExtra(EXTRA_IPTV_POSITION_MS, positionMs)
                         },
                     )
                     return true
@@ -855,8 +859,8 @@ private fun NourTubeScaffold(
                             window.attributes = attributes
                         }
                     },
-                    onBackgroundedWhilePlaying = { continueInBackgroundAudio() },
-                    onPlayInBackground = { url, kind, id, ext, title ->
+                    onBackgroundedWhilePlaying = { positionMs -> continueInBackgroundAudio(positionMs) },
+                    onPlayInBackground = { url, kind, id, ext, title, positionMs ->
                         ContextCompat.startForegroundService(
                             context,
                             Intent(context, IptvPlaybackService::class.java).apply {
@@ -865,6 +869,8 @@ private fun NourTubeScaffold(
                                 putExtra(EXTRA_IPTV_TITLE, title)
                                 // Round 9: notification tap reopens THIS content's in-app player.
                                 putExtra(EXTRA_IPTV_REOPEN_ROUTE, iptvPlayerRoute(kind, id, ext, title))
+                                // Round 26: VOD resume position (0 for live).
+                                putExtra(EXTRA_IPTV_POSITION_MS, positionMs)
                             },
                         )
                         navController.popBackStack()

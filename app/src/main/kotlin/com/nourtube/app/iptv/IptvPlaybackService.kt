@@ -25,6 +25,9 @@ const val ACTION_IPTV_PLAYBACK_STOP = "com.nourtube.app.iptv.action.STOP"
 const val EXTRA_IPTV_STREAM_URL = "streamUrl"
 const val EXTRA_IPTV_TITLE = "title"
 
+/** Round 26: resume position (ms) for VOD (movies/series) background audio; 0 = start/live (no seek). */
+const val EXTRA_IPTV_POSITION_MS = "positionMs"
+
 /** The in-app player route to reopen when the notification is tapped (Round 9). */
 const val EXTRA_IPTV_REOPEN_ROUTE = "reopenRoute"
 
@@ -86,16 +89,17 @@ class IptvPlaybackService : Service() {
         val url = intent.getStringExtra(EXTRA_IPTV_STREAM_URL)
         val title = intent.getStringExtra(EXTRA_IPTV_TITLE) ?: "IPTV"
         val reopenRoute = intent.getStringExtra(EXTRA_IPTV_REOPEN_ROUTE)
+        val positionMs = intent.getLongExtra(EXTRA_IPTV_POSITION_MS, 0L)
         startForegroundNotification(title, reopenRoute)
         if (url.isNullOrBlank()) {
             teardown()
             stopSelf()
             return
         }
-        playStream(url)
+        playStream(url, positionMs)
     }
 
-    private fun playStream(url: String) {
+    private fun playStream(url: String, resumeMs: Long) {
         teardown()
 
         // Round 12: shared app-wide engine (SharedLibVlc) — not owned or released by this service.
@@ -113,6 +117,18 @@ class IptvPlaybackService : Service() {
         }
         player.media = media
         media.release()
+        // Round 26: VOD (movies/series) resume — seek to the position handed off from the in-app
+        // player, exactly once on the first Playing event (libVLC can only seek a started stream).
+        // resumeMs is 0 for live channels, so this no-ops there.
+        if (resumeMs > 0) {
+            var seeked = false
+            player.setEventListener { event ->
+                if (!seeked && event.type == MediaPlayer.Event.Playing) {
+                    seeked = true
+                    runCatching { player.time = resumeMs }
+                }
+            }
+        }
         player.play()
         audioFocus.acquire(
             onLoss = {

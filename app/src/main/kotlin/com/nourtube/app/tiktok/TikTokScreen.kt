@@ -3,6 +3,8 @@ package com.nourtube.app.tiktok
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +48,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -409,5 +413,66 @@ private fun TikTokVideoPlayer(url: String, isActive: Boolean, paused: Boolean) {
         }
     }
 
-    AndroidView(factory = { videoLayout }, modifier = Modifier.fillMaxSize())
+    // Round 26: horizontal swipe = seek (the owner's choice). Vertical drags are deliberately NOT
+    // consumed, so the VerticalPager still pages between videos; a plain tap isn't consumed either,
+    // so the pause overlay still works. Only the active page seeks.
+    var seekChip by remember { mutableStateOf<String?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { videoLayout },
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(isActive) {
+                    if (!isActive) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var mode = 0 // 0 undecided · 1 horizontal-seek · 2 pass (vertical/tap)
+                        var accDx = 0f
+                        var accDy = 0f
+                        var startTime = 0L
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val d = change.positionChange()
+                            accDx += d.x; accDy += d.y
+                            if (mode == 0 && (kotlin.math.abs(accDx) > 30f || kotlin.math.abs(accDy) > 30f)) {
+                                // Require a clearly horizontal drag to claim seek; otherwise let the
+                                // pager/pause handle it.
+                                if (kotlin.math.abs(accDx) > kotlin.math.abs(accDy) * 1.3f) {
+                                    mode = 1
+                                    startTime = mediaPlayer.time
+                                } else {
+                                    mode = 2
+                                }
+                            }
+                            if (mode == 1) {
+                                change.consume()
+                                val len = mediaPlayer.length
+                                if (len > 0) {
+                                    val span = if (len < 60_000L) len else 30_000L
+                                    val delta = (accDx / size.width * span).toLong()
+                                    val target = (startTime + delta).coerceIn(0L, len)
+                                    mediaPlayer.time = target
+                                    val secs = delta / 1000
+                                    seekChip = (if (secs >= 0) "+" else "") + secs + "s"
+                                }
+                            }
+                        }
+                        if (mode == 1) seekChip = null
+                    }
+                },
+        )
+        seekChip?.let { chip ->
+            Text(
+                text = chip,
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+        }
+    }
 }
