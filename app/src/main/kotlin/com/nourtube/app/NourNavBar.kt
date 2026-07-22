@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -26,9 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,11 +49,12 @@ import androidx.compose.material3.Icon
  * Round 25 — "The NOUR Light Family" bottom nav.
  *
  * نور (nour) means *light*, so the whole bar is unified by one idea: **each tab is a source of
- * light, and selecting one turns its light on.** The selected tab's icon sits inside a rounded red
- * "lightbox" with a soft glow bloom behind it and a small 4-point [NourSpark] (a nod to NOUR's four
- * letters without being literal N/O/U/R); unselected tabs are calm, dim-white glyphs. That single
- * lamp-glow language + the red brand color is what ties all seven differently-shaped tabs together
- * as one designed family, replacing the stock Material [androidx.compose.material3.NavigationBar].
+ * light, and selecting one turns its light on.** A glowing **NOUR** wordmark ([NourWordmark]) sits
+ * across the top of the bar so the brand reads at a glance (owner request); below it the selected
+ * tab's icon sits inside a rounded red "lightbox" with a soft glow bloom and a small 4-point
+ * [NourSpark], while unselected tabs are calm, dim-white glyphs. That wordmark + lamp-glow language
+ * + the red brand color ties all seven differently-shaped tabs together as one designed family,
+ * replacing the stock Material [androidx.compose.material3.NavigationBar].
  *
  * Purely presentational: navigation wiring (the save/restore-state `navigateToTab`, the selected
  * route) stays in `NourTubeApp`, which just hands this the resolved [tabs] + [currentRoute].
@@ -74,24 +79,62 @@ fun NourNavBar(
                 ),
         )
         Surface(color = NourNavColors.Bar) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .height(64.dp)
-                    .selectableGroup(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tabs.forEach { tab ->
-                    NourNavItem(
-                        tab = tab,
-                        selected = currentRoute == tab.route,
-                        onClick = { onNavigate(tab.route) },
-                        modifier = Modifier.weight(1f),
-                    )
+            Column(Modifier.navigationBarsPadding()) {
+                // The glowing NOUR wordmark — the brand spelled out on the bar (owner request), so the
+                // identity reads at a glance above the (unchanged, clearly-iconed) tabs.
+                NourWordmark()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(60.dp)
+                        .selectableGroup(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabs.forEach { tab ->
+                        NourNavItem(
+                            tab = tab,
+                            selected = currentRoute == tab.route,
+                            onClick = { onNavigate(tab.route) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+/**
+ * The "NOUR" brand wordmark shown on the bar: the four letters in the brand red, widely tracked,
+ * with a soft red glow (a [Shadow] blur — works on every API level, unlike Modifier.blur) and a
+ * [NourSpark] flanking each side. This is the literal, always-legible expression of the brand the
+ * owner asked for, sitting above the functional tab icons rather than replacing them.
+ */
+@Composable
+private fun NourWordmark() {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NourSpark(NourNavColors.Accent, Modifier.size(7.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "NOUR",
+            color = NourNavColors.Accent,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 7.sp,
+            style = MaterialTheme.typography.labelLarge.copy(
+                shadow = Shadow(
+                    color = NourNavColors.Accent.copy(alpha = 0.75f),
+                    offset = Offset.Zero,
+                    blurRadius = 18f,
+                ),
+            ),
+        )
+        // A touch more leading balance for the trailing letter-spacing after the R.
+        Spacer(Modifier.width(4.dp))
+        NourSpark(NourNavColors.Accent, Modifier.size(7.dp))
     }
 }
 
