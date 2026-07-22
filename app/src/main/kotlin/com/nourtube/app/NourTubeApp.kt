@@ -846,6 +846,15 @@ private fun NourTubeScaffold(
                     },
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
+                    // Round 26: left-half vertical swipe controls screen brightness (same Activity-
+                    // window mechanism the YouTube player uses).
+                    onSetBrightness = { level ->
+                        activity?.window?.let { window ->
+                            val attributes = window.attributes
+                            attributes.screenBrightness = level.coerceIn(0f, 1f)
+                            window.attributes = attributes
+                        }
+                    },
                     onBackgroundedWhilePlaying = { continueInBackgroundAudio() },
                     onPlayInBackground = { url, kind, id, ext, title ->
                         ContextCompat.startForegroundService(

@@ -4,7 +4,9 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,6 +90,9 @@ private const val CONTROLS_AUTO_HIDE_MS = 4_000L
 /** The ±10s skip buttons' step (redesign T11). */
 private const val SEEK_STEP_MS = 10_000L
 
+/** Round 26: full-width horizontal seek-swipe maps to this much time (edge-to-edge = ±this/2). */
+private const val SWIPE_SEEK_SPAN_MS = 120_000L
+
 /**
  * Round 25: seconds to wait on the "finished" card before auto-playing the next episode of a series.
  * Short enough to feel like continuous binge-watching, long enough to cancel (Back) or skip ahead
@@ -142,6 +147,8 @@ fun IptvPlayerScreen(
     onToggleScreenRecord: () -> Unit = {},
     isFullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
+    /** Round 26: left-half vertical swipe adjusts the hosting Activity's screen brightness (0..1). */
+    onSetBrightness: (Float) -> Unit = {},
     /**
      * Round 15: called when the app is backgrounded (Home / screen lock / app-switch) while a
      * video is playing. Returns true if background AUDIO playback was started (the floating window
@@ -195,6 +202,12 @@ fun IptvPlayerScreen(
     var playbackRate by remember { mutableStateOf(1f) }
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
+    // Round 26: swipe gestures (brightness left / volume right / horizontal seek), matching the
+    // YouTube player. brightnessLevel/volumeLevel are 0..1; gestureOverlay is the on-screen feedback
+    // chip shown while a swipe is in progress (null = hidden). Volume rides libVLC's own 0..100.
+    var brightnessLevel by remember { mutableStateOf(0.6f) }
+    var volumeLevel by remember { mutableStateOf(1f) }
+    var gestureOverlay by remember { mutableStateOf<String?>(null) }
     var audioTracks by remember { mutableStateOf(emptyList<MediaPlayer.TrackDescription>()) }
     var currentAudioTrackId by remember { mutableStateOf(-1) }
     var audioMenuExpanded by remember { mutableStateOf(false) }
@@ -443,8 +456,72 @@ fun IptvPlayerScreen(
                             }
                         },
                     )
+                }
+                // Round 26: swipe gestures. Left-half vertical = brightness, right-half vertical =
+                // volume, horizontal = seek (seekable content only). Disabled while locked — the lock
+                // is an input lock, so accidental swipes are blocked but the stream keeps playing.
+                .pointerInput(isLocked) {
+                    if (isLocked) return@pointerInput
+                    var mode = 0 // 0 none · 1 brightness · 2 volume · 3 seek
+                    var startLeft = false
+                    var accDx = 0f
+                    var accDy = 0f
+                    var startTime = 0L
+                    detectDragGestures(
+                        onDragStart = { off ->
+                            mode = 0; accDx = 0f; accDy = 0f
+                            startLeft = off.x < size.width / 2f
+                            startTime = mediaPlayer.time
+                        },
+                        onDragEnd = { gestureOverlay = null },
+                        onDragCancel = { gestureOverlay = null },
+                        onDrag = { change, drag ->
+                            change.consume()
+                            accDx += drag.x; accDy += drag.y
+                            if (mode == 0 && (kotlin.math.abs(accDx) > 24f || kotlin.math.abs(accDy) > 24f)) {
+                                mode = when {
+                                    kotlin.math.abs(accDx) > kotlin.math.abs(accDy) -> if (vm.isSeekable) 3 else 0
+                                    startLeft -> 1
+                                    else -> 2
+                                }
+                            }
+                            when (mode) {
+                                1 -> {
+                                    brightnessLevel = (brightnessLevel - drag.y / size.height).coerceIn(0f, 1f)
+                                    onSetBrightness(brightnessLevel)
+                                    gestureOverlay = "☀  ${(brightnessLevel * 100).toInt()}%"
+                                }
+                                2 -> {
+                                    volumeLevel = (volumeLevel - drag.y / size.height).coerceIn(0f, 1f)
+                                    runCatching { mediaPlayer.volume = (volumeLevel * 100).toInt() }
+                                    gestureOverlay = "♪  ${(volumeLevel * 100).toInt()}%"
+                                }
+                                3 -> {
+                                    val deltaMs = (accDx / size.width * SWIPE_SEEK_SPAN_MS).toLong()
+                                    val target = (startTime + deltaMs).coerceAtLeast(0L)
+                                        .let { if (durationMs > 0) it.coerceAtMost(durationMs) else it }
+                                    mediaPlayer.time = target
+                                    val sign = if (deltaMs >= 0) "+" else "-"
+                                    gestureOverlay = "$sign${formatMs(kotlin.math.abs(deltaMs))}"
+                                }
+                            }
+                        },
+                    )
                 },
         )
+
+        // Round 26: swipe-gesture feedback chip (brightness / volume / seek).
+        gestureOverlay?.let { label ->
+            Text(
+                text = label,
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+        }
 
         when (status) {
             VlcStatus.Buffering -> CircularProgressIndicator(
