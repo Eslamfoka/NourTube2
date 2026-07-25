@@ -4,32 +4,53 @@ import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.net.VpnService
+import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.Toast
-import android.webkit.CookieManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DesktopWindows
@@ -38,27 +59,35 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.VpnKey
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -69,18 +98,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.delay
 import com.nourtube.app.record.ACTION_START_SCREEN_RECORD
 import com.nourtube.app.record.ACTION_STOP_SCREEN_RECORD
 import com.nourtube.app.record.EXTRA_SCREEN_RECORD_DATA
@@ -89,15 +127,21 @@ import com.nourtube.app.record.ScreenRecordService
 import com.nourtube.app.vpn.VpnConnectionState
 import com.nourtube.app.vpn.VpnCountry
 import com.nourtube.app.vpn.VpnServerConfig
+import kotlinx.coroutines.delay
+
+/** The NOUR "light" gradient — gold → ember → red. The browser's one piece of brand colour. */
+private val NourGold = Color(0xFFFFC46B)
+private val NourEmber = Color(0xFFFF7A45)
+private val NourRed = Color(0xFFE53935)
+private val NourLight = listOf(NourGold, NourEmber, NourRed)
+private val SecureGreen = Color(0xFF2E9E5B)
 
 /**
  * JS that returns the playable source of the video the user is actually watching (or "" if none).
  *
- * B5: the old version grabbed `document.querySelector('video')` — the *first* `<video>` in the DOM.
- * On feed sites (Facebook, Instagram, ...) that's frequently a stale/off-screen element with no
- * source, so every video after the first "wasn't found". This instead scans every `<video>` and
- * prefers the one that's currently *playing* (largest, if several), falling back to the largest
- * element that has any source — so each newly-opened video is picked up.
+ * Scans every `<video>` and prefers the one that's currently *playing* (largest, if several), falling
+ * back to the largest element that has any source — so on feed sites (Facebook, Instagram, …) each
+ * newly-opened video is picked up rather than a stale off-screen first element.
  */
 private const val GRAB_VIDEO_JS =
     "(function(){" +
@@ -113,66 +157,80 @@ private const val GRAB_VIDEO_JS =
     "})()"
 
 /**
- * The External Browser tab (Part B): an address bar + in-app [WebView], plus a "Play in NourTube"
- * action. YouTube pages open by video id; other pages are probed for a raw HTML5 `<video>` source
- * (via [GRAB_VIDEO_JS]) that -- when it's a direct URL, not a blob:/protected stream -- is registered
- * and opened in NourTube's real player with the full feature set (play/download/clip/screenshot/
- * enqueue) through the raw-URL player path. Sites that only expose blob:/DRM video (Facebook/
- * Instagram/TikTok) can't be pulled and fall back to screen record.
+ * The Browser tab, rebuilt as a real browser (Round 26).
  *
- * The WebView is the ViewModel's single persistent instance ([BrowserViewModel.webView]); this
- * composable just hosts it. Loads are driven from the ViewModel ([BrowserViewModel.loadUrl]), and its
- * own link navigation reports back via [BrowserViewModel.onPageUrlChanged] -- so tab switches reuse
- * the live WebView with no reload (N1/N2).
+ * What it now has that the single-WebView version didn't: multiple tabs with a switcher, an omnibox
+ * that suggests as you type, pull-to-refresh, a page-load progress line, one menu sheet instead of
+ * five crowded toolbar icons, find-in-page, bookmarks, a NOUR New Tab page, and a video pill that
+ * only appears when there's genuinely something to grab.
+ *
+ * The WebViews live in [BrowserViewModel.tabManager], not here — this composable hosts whichever one
+ * is active, which is what keeps returning to the browser instant with no reload.
  */
 @Composable
 fun BrowserScreen(
     onOpenVideo: (videoId: String) -> Unit,
     viewModel: BrowserViewModel = hiltViewModel(),
 ) {
-    val addressText by viewModel.addressText.collectAsStateWithLifecycle()
-    val detected by viewModel.detectedVideo.collectAsStateWithLifecycle()
-    val history by viewModel.history.collectAsStateWithLifecycle()
-    val isScreenRecording by viewModel.isScreenRecording.collectAsStateWithLifecycle()
-    val isPrivate by viewModel.isPrivate.collectAsStateWithLifecycle()
-    val isDesktopMode by viewModel.isDesktopMode.collectAsStateWithLifecycle()
+    val mode by viewModel.mode.collectAsStateWithLifecycle()
+    val tabs by viewModel.tabs.collectAsStateWithLifecycle()
+    val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
+    val currentUrl by viewModel.currentUrl.collectAsStateWithLifecycle()
+    val progress by viewModel.loadProgress.collectAsStateWithLifecycle()
     val canGoBack by viewModel.canGoBack.collectAsStateWithLifecycle()
-    val vpnState by viewModel.vpnState.collectAsStateWithLifecycle()
-    val vpnStatusMessage by viewModel.vpnStatusMessage.collectAsStateWithLifecycle()
-    val vpnSelectedServer by viewModel.vpnSelectedServer.collectAsStateWithLifecycle()
-    val vpnCountries by viewModel.vpnCountries.collectAsStateWithLifecycle()
-    val isLoadingVpnServers by viewModel.isLoadingVpnServers.collectAsStateWithLifecycle()
+    val canGoForward by viewModel.canGoForward.collectAsStateWithLifecycle()
+    val isPrivate by viewModel.isPrivate.collectAsStateWithLifecycle()
+    val isOnNewTabPage by viewModel.isOnNewTabPage.collectAsStateWithLifecycle()
+    val findQuery by viewModel.findQuery.collectAsStateWithLifecycle()
     val capturedMediaUrl by viewModel.capturedMediaUrl.collectAsStateWithLifecycle()
+    val isScreenRecording by viewModel.isScreenRecording.collectAsStateWithLifecycle()
 
-    // The one persistent WebView, owned by the ViewModel so it survives tab switches (N1/N2).
-    val webView = viewModel.webView
-    var historyExpanded by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val activeTab = tabs.firstOrNull { it.id == activeTabId }
+
+    var showMenu by remember { mutableStateOf(false) }
     var showVpnSheet by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
     var isStartingScreenRecord by remember { mutableStateOf(false) }
     var pageHasPullableVideo by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
 
-    // Auto-detect: while this tab is on screen, poll the page for a pullable <video> so the "Play in
-    // NourTube" button can badge itself when there's actually something to pull. Cancels when the tab
-    // leaves composition (no polling in the background). Light: one JS eval every ~1.5s.
-    LaunchedEffect(Unit) {
+    // Keep the omnibox's clipboard suggestion current whenever it opens.
+    LaunchedEffect(mode) {
+        if (mode == BrowserMode.OMNIBOX) {
+            viewModel.onClipboardAvailable(clipboard.getText()?.text)
+        }
+    }
+
+    // Poll the live page for a pullable <video> so the pill knows whether to appear. Only while a
+    // real page is on screen — no polling on the New Tab page, in the switcher, or in the background.
+    LaunchedEffect(activeTab, mode, isOnNewTabPage) {
+        if (mode != BrowserMode.PAGE || isOnNewTabPage) {
+            pageHasPullableVideo = false
+            return@LaunchedEffect
+        }
         while (true) {
-            webView.evaluateJavascript(GRAB_VIDEO_JS) { result ->
+            activeTab?.webView?.evaluateJavascript(GRAB_VIDEO_JS) { result ->
                 pageHasPullableVideo = isPullableVideoSrc(parseEvaluatedJsString(result))
             }
             delay(1_500)
         }
     }
-    // A YouTube page is always pullable (by id); other pages only when the poll found a direct source.
+
+    // Find-in-page results come from the WebView, so the listener is installed on whichever tab is
+    // active and torn down when it changes.
+    LaunchedEffect(activeTab) {
+        activeTab?.webView?.setFindListener { active, count, isDoneCounting ->
+            if (isDoneCounting) viewModel.onFindResults(active, count)
+        }
+    }
+
+    val detected = remember(currentUrl) { detectVideo(currentUrl) }
     val canPlayVideo = detected is DetectedVideo.YouTube || pageHasPullableVideo
-    // Round 10: the Download button also appears when the page's network requests exposed a real
-    // media URL (TikTok/FB/IG, whose <video> is a blob: the DOM grab can't pull).
     val canDownloadVideo = pageHasPullableVideo || capturedMediaUrl != null
 
-    // Screen-record consent (MediaProjection): capture ANY on-screen web video -- the universal
-    // fallback for sites NourTube can't extract (Facebook/Instagram/TikTok). Reuses the app's
-    // existing ScreenRecordService, same consent-then-start flow the player's "Record screen" uses.
+    // Screen-record consent (MediaProjection): capture ANY on-screen web video — the universal
+    // fallback for sites NourTube can't extract (Facebook/Instagram/TikTok).
     val screenCaptureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) { result ->
@@ -189,19 +247,16 @@ fun BrowserScreen(
             )
         }
     }
-    // B7: ask for RECORD_AUDIO before the capture consent so the recording carries the video's own
-    // audio. Already-granted fires the callback immediately (no dialog); audio is best-effort, so we
-    // proceed to the capture whether it's granted or denied (video-only if unavailable).
+    // Ask for RECORD_AUDIO before the capture consent so the recording carries the video's own
+    // audio. Audio is best-effort, so we proceed whether it's granted or denied.
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) {
         val projectionManager = context.getSystemService(MediaProjectionManager::class.java)
         screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
     }
-    // B6: VpnService consent + connect. openvpn_flutter (the working reference app) obtains the
-    // system VPN-consent dialog itself, then starts the tunnel via VPNLaunchHelper -- NourTube mirrors
-    // that here: VpnService.prepare returns a consent Intent the first time (null once granted); only
-    // after consent do we hand the config to the engine.
+    // VpnService consent + connect: VpnService.prepare returns a consent Intent the first time (null
+    // once granted); only after consent do we hand the config to the engine.
     var pendingVpnConfig by remember { mutableStateOf<VpnServerConfig?>(null) }
     val vpnConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -217,9 +272,6 @@ fun BrowserScreen(
         val consentIntent = VpnService.prepare(context)
         if (consentIntent != null) vpnConsentLauncher.launch(consentIntent) else viewModel.connectVpn(config)
     }
-    // Import a working .ovpn file and connect through it. The reference app's server API is a
-    // gated/obfuscated backend that can't be cleanly replicated, so importing a real config is the
-    // reliable path -- the engine (ics-openvpn) connects with any valid OpenVPN config.
     val importVpnConfigLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
     ) { uri ->
@@ -248,12 +300,13 @@ fun BrowserScreen(
     }
 
     // "Play in NourTube": a YouTube page opens by id; otherwise probe the page for a raw <video>
-    // source and, if it's a pullable direct URL, register + open it in the real player (raw-URL
-    // path). A blob:/protected source (FB/IG/TikTok) can't be pulled -> point the user at screen record.
+    // source and, if it's a pullable direct URL, open it in the real player. A blob:/protected
+    // source (FB/IG/TikTok) can't be pulled -> point the user at screen record.
     fun playInNourTube() {
-        val pageUrl = webView.url ?: addressText
+        val webView = activeTab?.webView
+        val pageUrl = webView?.url ?: currentUrl
         youtubeVideoIdOrNull(pageUrl)?.let { onOpenVideo(it); return }
-        webView.evaluateJavascript(GRAB_VIDEO_JS) { result ->
+        webView?.evaluateJavascript(GRAB_VIDEO_JS) { result ->
             val src = parseEvaluatedJsString(result)
             if (isPullableVideoSrc(src)) {
                 onOpenVideo(viewModel.registerExternal(src, webView.title ?: src))
@@ -267,19 +320,15 @@ fun BrowserScreen(
         }
     }
 
-    // Round 9: download the video the user is watching on this page directly to the gallery. Grabs
-    // the current <video> src at tap time (same detection as Play in NourTube); a YouTube page or a
-    // blob:/protected source can't be pulled -> point the user at the player download / screen record.
     fun downloadCurrentVideo() {
-        val pageUrl = webView.url ?: addressText
+        val webView = activeTab?.webView
+        val pageUrl = webView?.url ?: currentUrl
         if (youtubeVideoIdOrNull(pageUrl) != null) {
             Toast.makeText(context, "For YouTube, open it in the player and use its Download button", Toast.LENGTH_LONG).show()
             return
         }
-        webView.evaluateJavascript(GRAB_VIDEO_JS) { result ->
+        webView?.evaluateJavascript(GRAB_VIDEO_JS) { result ->
             val src = parseEvaluatedJsString(result)
-            // Prefer the DOM's direct <video> src; otherwise fall back to the media URL sniffed from
-            // the page's network requests (the TikTok/FB/IG path, where the DOM src is a blob:).
             val url = src.takeIf { isPullableVideoSrc(it) } ?: capturedMediaUrl
             if (url != null) {
                 viewModel.downloadDetectedVideo(url, webView.title ?: "NourTube Download")
@@ -294,292 +343,1158 @@ fun BrowserScreen(
         }
     }
 
-    // Android back walks the WebView's own history first, only falling through to leaving the tab
-    // once there's nothing left to go back to. `canGoBack` is observable state (B4) so this
-    // BackHandler re-arms as the user navigates in-page -- reading webView.canGoBack() directly here
-    // never recomposed, so Back used to jump straight out to Home/Music after the first navigation.
-    BackHandler(enabled = canGoBack) { viewModel.goBack() }
+    fun sharePage() {
+        val url = currentUrl.takeUnless(::isNewTabUrl) ?: return
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, url)
+        }
+        context.startActivity(Intent.createChooser(send, "Share link"))
+    }
+
+    // Back walks the browser's own layers first — omnibox, find bar, tab switcher, page history —
+    // and only falls through to leaving the tab when there's nothing left to unwind.
+    BackHandler(enabled = mode != BrowserMode.PAGE || findQuery != null || canGoBack) {
+        when {
+            mode == BrowserMode.OMNIBOX -> viewModel.dismissOmnibox()
+            mode == BrowserMode.TABS -> viewModel.showPage()
+            findQuery != null -> viewModel.closeFindInPage()
+            canGoBack -> viewModel.goBack()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box {
-                IconButton(onClick = { historyExpanded = true }) {
-                    Icon(Icons.Filled.History, contentDescription = "History")
-                }
-                DropdownMenu(expanded = historyExpanded, onDismissRequest = { historyExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text(if (isDesktopMode) "Desktop site: On" else "Desktop site: Off") },
-                        leadingIcon = { Icon(if (isDesktopMode) Icons.Filled.DesktopWindows else Icons.Filled.PhoneAndroid, contentDescription = null) },
-                        onClick = {
-                            historyExpanded = false
-                            viewModel.toggleDesktopMode()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (isPrivate) "Private browsing: On" else "Private browsing: Off") },
-                        leadingIcon = { Icon(if (isPrivate) Icons.Filled.Lock else Icons.Filled.LockOpen, contentDescription = null) },
-                        onClick = {
-                            historyExpanded = false
-                            viewModel.togglePrivate()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Clear cookies & cache") },
-                        leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
-                        onClick = {
-                            historyExpanded = false
-                            CookieManager.getInstance().removeAllCookies(null)
-                            CookieManager.getInstance().flush()
-                            webView.clearCache(true)
-                        },
-                    )
-                    HorizontalDivider()
-                    if (history.isEmpty()) {
-                        DropdownMenuItem(text = { Text("No history yet") }, onClick = { historyExpanded = false }, enabled = false)
-                    } else {
-                        history.take(20).forEach { entry ->
-                            DropdownMenuItem(
-                                text = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                onClick = {
-                                    historyExpanded = false
-                                    viewModel.loadUrl(entry.url)
-                                },
-                            )
-                        }
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text("Clear history") },
-                            onClick = {
-                                historyExpanded = false
-                                viewModel.clearHistory()
-                            },
-                        )
-                    }
-                }
-            }
-            OutlinedTextField(
-                value = addressText,
-                onValueChange = viewModel::onAddressChanged,
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Search or type a link") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { viewModel.onAddressSubmitted() }),
+        when {
+            findQuery != null -> FindBar(viewModel = viewModel, query = findQuery.orEmpty())
+            mode == BrowserMode.OMNIBOX -> OmniboxBar(viewModel = viewModel)
+            else -> BrowserToolbar(
+                url = currentUrl,
+                isPrivate = isPrivate,
+                isLoading = progress in 1..99,
+                tabCount = tabs.count { it.isPrivate == isPrivate },
+                onFocusOmnibox = { viewModel.focusOmnibox() },
+                onReload = { if (progress in 1..99) viewModel.stopLoading() else viewModel.reload() },
+                onShowTabs = { viewModel.showTabs() },
+                onShowMenu = { showMenu = true },
             )
-            IconButton(onClick = {
-                clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let(viewModel::onPaste)
-            }) {
-                Icon(Icons.Filled.ContentPaste, contentDescription = "Paste link")
-            }
-            // VPN control (B6): opens the country/server picker. Green icon once a tunnel is up.
-            IconButton(onClick = { showVpnSheet = true }) {
-                Icon(
-                    Icons.Filled.VpnKey,
-                    contentDescription = "VPN",
-                    tint = if (vpnState == VpnConnectionState.Connected) {
-                        Color(0xFF2E7D32)
+        }
+
+        LoadProgressLine(progress = progress)
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (mode) {
+                BrowserMode.OMNIBOX -> SuggestionList(
+                    viewModel = viewModel,
+                    onPlay = { url -> youtubeVideoIdOrNull(url)?.let(onOpenVideo) },
+                )
+                BrowserMode.TABS -> TabSwitcher(viewModel = viewModel)
+                BrowserMode.PAGE -> {
+                    if (isOnNewTabPage) {
+                        NewTabPage(
+                            viewModel = viewModel,
+                            onSearchClick = { viewModel.focusOmnibox() },
+                        )
                     } else {
-                        LocalContentColor.current
-                    },
-                )
-            }
-            // Screen record: captures whatever's on screen (works for any web video), red while active.
-            IconButton(onClick = { toggleScreenRecord() }, enabled = !isStartingScreenRecord) {
-                Icon(
-                    Icons.Filled.FiberManualRecord,
-                    contentDescription = if (isScreenRecording) "Stop screen recording" else "Screen record this video",
-                    tint = if (isScreenRecording) Color.Red else LocalContentColor.current,
-                )
-            }
-            IconButton(onClick = { viewModel.onAddressSubmitted() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Go")
-            }
-        }
-
-        if (isPrivate) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "Private browsing — pages aren't saved to history, no cache",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                        WebViewHost(viewModel = viewModel, webView = activeTab?.webView)
+                    }
+                    // The pill floats over the page and appears only when there's a video to take.
+                    VideoPillHost(
+                        visible = (canPlayVideo || canDownloadVideo) && !isOnNewTabPage,
+                        canPlay = canPlayVideo,
+                        canDownload = canDownloadVideo,
+                        unsupportedSite = (detected as? DetectedVideo.UnsupportedSite)?.site,
+                        onPlay = { playInNourTube() },
+                        onDownload = { downloadCurrentVideo() },
+                        onRecord = { toggleScreenRecord() },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+                    )
+                }
             }
         }
 
-        BrowserShortcutsRow(onOpen = viewModel::loadUrl)
+        if (mode != BrowserMode.OMNIBOX) {
+            BrowserBottomBar(
+                mode = mode,
+                canGoBack = canGoBack,
+                canGoForward = canGoForward,
+                isPrivate = isPrivate,
+                tabCount = tabs.count { it.isPrivate == isPrivate },
+                onBack = { viewModel.goBack() },
+                onForward = { viewModel.goForward() },
+                onHome = { viewModel.loadUrl(BROWSER_HOME_URL) },
+                onNewTab = { viewModel.newTab(isPrivate = isPrivate) },
+                onCloseAll = { viewModel.closeAllTabs(isPrivate) },
+                onShowTabs = { viewModel.showTabs() },
+                onShowPage = { viewModel.showPage() },
+            )
+        }
+    }
 
-        PlayInNourTubeBar(
-            detected = detected,
+    if (showMenu) {
+        BrowserMenuSheet(
+            viewModel = viewModel,
             canPlay = canPlayVideo,
             canDownload = canDownloadVideo,
+            isScreenRecording = isScreenRecording,
+            onDismiss = { showMenu = false },
             onPlay = { playInNourTube() },
             onDownload = { downloadCurrentVideo() },
+            onRecord = { toggleScreenRecord() },
+            onShare = { sharePage() },
+            onOpenVpn = { showVpnSheet = true },
+            onOpenBookmarks = { showBookmarks = true },
         )
+    }
 
-        AndroidView(
-            // Host the ViewModel's single persistent WebView (configured + driven there). Detach it
-            // from any previous parent first, since the same instance is reattached across tab
-            // re-entries -- that's what makes returning to the browser instant with no reload.
-            factory = {
-                (webView.parent as? android.view.ViewGroup)?.removeView(webView)
-                webView
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+    if (showBookmarks) {
+        BookmarksAndHistorySheet(viewModel = viewModel, onDismiss = { showBookmarks = false })
     }
 
     if (showVpnSheet) {
-        VpnSheet(
-            state = vpnState,
-            statusMessage = vpnStatusMessage,
-            selectedServer = vpnSelectedServer,
-            countries = vpnCountries,
-            isLoading = isLoadingVpnServers,
-            isEngineAvailable = viewModel.isVpnEngineAvailable,
-            onLoad = { viewModel.loadVpnServers() },
-            onConnect = { requestVpnConnect(it) },
-            onDisconnect = { viewModel.disconnectVpn() },
+        VpnSheet(viewModel = viewModel, onConnect = { requestVpnConnect(it) },
             onImportConfigFile = { importVpnConfigLauncher.launch("*/*") },
-            onConnectPastedConfig = { config ->
-                requestVpnConnect(VpnServerConfig("Pasted config", config, "manual"))
-            },
-            onDismiss = { showVpnSheet = false },
-        )
+            onDismiss = { showVpnSheet = false })
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Toolbar
+// ---------------------------------------------------------------------------------------------
+
 /**
- * A horizontal row of one-tap shortcuts to popular sites ([BROWSER_SHORTCUTS]). Each shows the
- * site's real favicon (via Google's favicon service) over its name; tapping loads the site.
+ * The idle toolbar: a security chip + the page's host, a reload/stop button, the tab counter and the
+ * menu. Two controls beside the omnibox instead of the five icons the old version crowded in — which
+ * is what leaves the address bar wide enough to actually read a URL in.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BrowserShortcutsRow(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+private fun BrowserToolbar(
+    url: String,
+    isPrivate: Boolean,
+    isLoading: Boolean,
+    tabCount: Int,
+    onFocusOmnibox: () -> Unit,
+    onReload: () -> Unit,
+    onShowTabs: () -> Unit,
+    onShowMenu: () -> Unit,
+) {
+    val isSecure = url.startsWith("https://")
+    val isNewTab = isNewTabUrl(url)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items(BROWSER_SHORTCUTS) { shortcut ->
-            Column(
-                modifier = Modifier
-                    .width(64.dp)
-                    .clickable { onOpen(shortcut.url) }
-                    .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                AsyncImage(
-                    model = faviconUrl(shortcut.url),
-                    contentDescription = shortcut.name,
-                    modifier = Modifier.size(32.dp),
-                )
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    text = shortcut.name,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
+                .clickable { onFocusOmnibox() }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when {
+                isNewTab -> Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                isPrivate -> Icon(Icons.Filled.Lock, contentDescription = "Private tab", modifier = Modifier.size(16.dp), tint = NourGold)
+                isSecure -> Icon(Icons.Filled.Lock, contentDescription = "Secure", modifier = Modifier.size(16.dp), tint = SecureGreen)
+                else -> Icon(Icons.Filled.Warning, contentDescription = "Not secure", modifier = Modifier.size(16.dp), tint = NourEmber)
+            }
+            Text(
+                // Idle shows the site, not the full URL — the host is what identifies a page, and
+                // a query string pushes it off the end of a phone-width field.
+                text = if (isNewTab) "Search or type a link" else hostOf(url),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (isNewTab) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (!isNewTab) {
+                Icon(
+                    imageVector = if (isLoading) Icons.Filled.Close else Icons.Filled.Refresh,
+                    contentDescription = if (isLoading) "Stop loading" else "Reload",
+                    modifier = Modifier.size(17.dp).clickable { onReload() },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+        TabCounter(count = tabCount, isPrivate = isPrivate, onClick = onShowTabs)
+        IconButton(onClick = onShowMenu) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
         }
     }
 }
 
-/**
- * Always-visible action bar above the WebView: a context label for the current page plus a "Play in
- * NourTube" button that triggers the grab ([onPlay]). The label is a hint only -- the button works on
- * any page (it probes for a raw `<video>` at tap time), and for blob:-only sites it points the user at
- * screen record via the toast [onPlay] shows.
- */
+/** The rounded-square tab count. Gold when the active tab is private. */
 @Composable
-private fun PlayInNourTubeBar(
-    detected: DetectedVideo?,
-    canPlay: Boolean,
-    canDownload: Boolean,
-    onPlay: () -> Unit,
-    onDownload: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // When a pullable video is detected, the label leads with that (and the button badges); otherwise
-    // it falls back to the URL-based hint.
-    val label = when {
-        canPlay -> "Video found on this page"
-        detected is DetectedVideo.UnsupportedSite -> "${detected.site} — may need screen record"
-        else -> "Play a video from this page"
+private fun TabCounter(count: Int, isPrivate: Boolean, onClick: () -> Unit) {
+    val tint = if (isPrivate) NourGold else MaterialTheme.colorScheme.onSurface
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(21.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(tint.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = count.coerceAtMost(99).toString(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+            )
+        }
     }
+}
+
+/** The gold→ember→red page-load line. Hidden at 100 (idle), so it only shows while something loads. */
+@Composable
+private fun LoadProgressLine(progress: Int) {
+    val animated by animateFloatAsState(targetValue = progress / 100f, label = "loadProgress")
+    if (progress in 1..99) {
+        Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animated)
+                    .height(2.5.dp)
+                    .background(Brush.horizontalGradient(NourLight)),
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Omnibox
+// ---------------------------------------------------------------------------------------------
+
+/** The focused address bar: a back arrow out, the editable URL, and a clear button. */
+@Composable
+private fun OmniboxBar(viewModel: BrowserViewModel) {
+    val text by viewModel.omniboxText.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        // A Download button appears alongside Play whenever the video can be grabbed — either a
-        // pullable <video> (Round 9) or a media URL sniffed from network requests (Round 10, TikTok).
-        if (canDownload) {
-            IconButton(onClick = onDownload) {
-                Icon(Icons.Filled.Download, contentDescription = "Download this video")
-            }
+        IconButton(onClick = { focusManager.clearFocus(); viewModel.dismissOmnibox() }) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close address bar")
         }
-        BadgedBox(badge = { if (canPlay) Badge() }) {
-            Button(onClick = onPlay) {
-                Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                Text("Play in NourTube")
+        TextField(
+            value = text,
+            onValueChange = viewModel::onOmniboxTextChanged,
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+            placeholder = { Text("Search or type a link") },
+            colors = TextFieldDefaults.colors(
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+            trailingIcon = {
+                if (text.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.onOmniboxTextChanged("") }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear")
+                    }
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = {
+                focusManager.clearFocus()
+                viewModel.submitOmnibox()
+            }),
+        )
+    }
+}
+
+/**
+ * The suggestion list under a focused omnibox. Every row carries an icon and a subtitle saying why
+ * it's offered — the ranking itself lives in the pure [buildOmniboxSuggestions].
+ */
+@Composable
+private fun SuggestionList(viewModel: BrowserViewModel, onPlay: (String) -> Unit) {
+    val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        items(suggestions) { suggestion ->
+            val isPlay = suggestion.kind == OmniboxSuggestion.Kind.PLAY
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (isPlay) NourRed.copy(alpha = 0.12f) else Color.Transparent)
+                    .clickable {
+                        if (isPlay) {
+                            onPlay(suggestion.target)
+                            viewModel.dismissOmnibox()
+                        } else {
+                            viewModel.loadUrl(suggestion.target)
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(
+                    imageVector = when (suggestion.kind) {
+                        OmniboxSuggestion.Kind.PLAY -> Icons.Filled.PlayCircle
+                        OmniboxSuggestion.Kind.OPEN_TAB -> Icons.Filled.Tab
+                        OmniboxSuggestion.Kind.HISTORY -> Icons.Filled.History
+                        OmniboxSuggestion.Kind.BOOKMARK -> Icons.Filled.Bookmark
+                        OmniboxSuggestion.Kind.CLIPBOARD -> Icons.Filled.ContentPaste
+                        OmniboxSuggestion.Kind.SEARCH -> Icons.Filled.Search
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = if (isPlay) NourRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        suggestion.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (isPlay) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                    Text(
+                        suggestion.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Page host + pull to refresh
+// ---------------------------------------------------------------------------------------------
+
 /**
- * The browser tab's VPN control (B6): a bottom sheet showing the live connection status, a
- * disconnect action, and the real country/server catalog fetched from the VPN API (each country
- * expands to its servers; tapping one connects). It stays honest -- when no OpenVPN engine is
- * installed, tapping a server surfaces the engine's "not integrated" reason via [statusMessage]
- * instead of a fake "connected".
+ * Hosts the active tab's WebView inside a [SwipeRefreshLayout], which is what gives the browser
+ * pull-to-refresh.
+ *
+ * SwipeRefreshLayout asks its child whether it can still scroll up before it takes a drag, so the
+ * gesture arms only at the top of the page and never fights in-page scrolling — the detail that
+ * makes pull-to-refresh feel invisible rather than annoying. Its spinner is tinted with the NOUR
+ * gradient's three stops (the widget cycles through them), and it's dismissed when the page reports
+ * 100% loaded rather than on a timer.
+ */
+@Composable
+private fun WebViewHost(viewModel: BrowserViewModel, webView: WebView?) {
+    val progress by viewModel.loadProgress.collectAsStateWithLifecycle()
+    var refreshing by remember { mutableStateOf(false) }
+    val spinnerBackground = MaterialTheme.colorScheme.surface.toArgb()
+
+    // The gesture starts the reload; the page finishing is what ends the spinner.
+    LaunchedEffect(progress) {
+        if (progress >= 100) refreshing = false
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            SwipeRefreshLayout(ctx).apply {
+                setColorSchemeColors(NourGold.toArgb(), NourEmber.toArgb(), NourRed.toArgb())
+                setProgressBackgroundColorSchemeColor(spinnerBackground)
+                setOnRefreshListener {
+                    refreshing = true
+                    viewModel.reload()
+                }
+            }
+        },
+        update = { layout ->
+            layout.isRefreshing = refreshing
+            val current = layout.getChildAt(0)
+            if (current !== webView) {
+                layout.removeAllViews()
+                if (webView != null) {
+                    // The same WebView instance is re-hosted across tab switches, so detach it from
+                    // any previous parent first — that's what makes switching instant with no reload.
+                    (webView.parent as? ViewGroup)?.removeView(webView)
+                    layout.addView(webView)
+                }
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// New Tab page
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * NourTube's own landing page, replacing google.com. The wordmark, a search field, the sites the
+ * user actually visits (ranked by their own visit counts, see [BrowserBookmarksStore]) and a card
+ * back into the last page they were on.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
+    val topSites by viewModel.topSites.collectAsStateWithLifecycle()
+    val history by viewModel.historyEntries.collectAsStateWithLifecycle()
+    val isPrivate by viewModel.isPrivate.collectAsStateWithLifecycle()
+    val tiles = topSites.ifEmpty { defaultTopSites() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0f to NourRed.copy(alpha = 0.16f),
+                    0.45f to Color.Transparent,
+                ),
+            )
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(34.dp))
+        Text(
+            text = "NOUR",
+            style = TextStyle(
+                brush = Brush.horizontalGradient(NourLight),
+                fontSize = 40.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-1.5).sp,
+            ),
+        )
+        Text(
+            text = "نور",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            letterSpacing = 6.sp,
+        )
+        Spacer(Modifier.height(22.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
+                .clickable { onSearchClick() }
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Search or type a link",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (isPrivate) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Private tab — this page isn't saved to history, and cookies from it are cleared " +
+                    "when you close the last private tab.",
+                style = MaterialTheme.typography.labelSmall,
+                color = NourGold,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        Spacer(Modifier.height(26.dp))
+        SectionLabel("Top sites")
+        Spacer(Modifier.height(10.dp))
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            userScrollEnabled = false,
+        ) {
+            items(tiles, key = { it.url }) { site ->
+                Column(
+                    modifier = Modifier.combinedClickable(
+                        onClick = { viewModel.loadUrl(site.url) },
+                        // Long-press pins a tile so it holds its slot, or removes it for good.
+                        onLongClick = {
+                            if (site.isPinned) viewModel.hideTopSite(site.url) else viewModel.pinTopSite(site.url)
+                        },
+                    ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AsyncImage(
+                            model = faviconUrl(site.url),
+                            contentDescription = site.title,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = hostOf(site.url),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (site.isPinned) NourEmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            item {
+                Column(
+                    modifier = Modifier.clickable { onSearchClick() },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Add a site", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Add", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        val resume = history.firstOrNull()
+        if (resume != null && !isPrivate) {
+            Spacer(Modifier.height(24.dp))
+            SectionLabel("Pick up where you left")
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                    .clickable { viewModel.loadUrl(resume.url) }
+                    .padding(11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AsyncImage(
+                    model = faviconUrl(resume.url),
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(resume.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        hostOf(resume.url),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        letterSpacing = 1.6.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tab switcher
+// ---------------------------------------------------------------------------------------------
+
+/** The tab grid: live thumbnails, a private shelf, close buttons, and a slot to open a new tab. */
+@Composable
+private fun TabSwitcher(viewModel: BrowserViewModel) {
+    val tabs by viewModel.tabs.collectAsStateWithLifecycle()
+    val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
+    val activeIsPrivate = tabs.firstOrNull { it.id == activeTabId }?.isPrivate ?: false
+    var showPrivate by remember { mutableStateOf(activeIsPrivate) }
+    val shown = tabs.filter { it.isPrivate == showPrivate }
+
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf(false to "Tabs", true to "Private").forEach { (private, label) ->
+                val selected = showPrivate == private
+                val count = tabs.count { it.isPrivate == private }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) Brush.horizontalGradient(listOf(NourEmber, NourRed))
+                            else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)),
+                        )
+                        .clickable { showPrivate = private }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "$label · $count",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp),
+            contentPadding = PaddingValues(bottom = 16.dp),
+        ) {
+            items(shown, key = { it.id }) { tab ->
+                TabCard(
+                    tab = tab,
+                    isActive = tab.id == activeTabId,
+                    onSelect = { viewModel.selectTab(tab.id) },
+                    onClose = { viewModel.closeTab(tab.id) },
+                )
+            }
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.95f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                        .clickable { viewModel.newTab(isPrivate = showPrivate) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = "New tab", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabCard(tab: BrowserTab, isActive: Boolean, onSelect: () -> Unit, onClose: () -> Unit) {
+    val title by tab.title.collectAsStateWithLifecycle()
+    val url by tab.url.collectAsStateWithLifecycle()
+    val thumbnail by tab.thumbnail.collectAsStateWithLifecycle()
+    val accent = if (tab.isPrivate) NourGold else NourRed
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(0.95f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+            .then(
+                if (isActive) Modifier.background(accent.copy(alpha = 0.14f)) else Modifier,
+            )
+            .clickable { onSelect() },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isNewTabUrl(url)) {
+                Icon(Icons.Filled.Home, contentDescription = null, modifier = Modifier.size(14.dp), tint = accent)
+            } else {
+                AsyncImage(model = faviconUrl(url), contentDescription = null, modifier = Modifier.size(14.dp))
+            }
+            Text(
+                text = title.ifBlank { if (isNewTabUrl(url)) "New tab" else hostOf(url) },
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = "Close tab",
+                modifier = Modifier.size(15.dp).clickable { onClose() },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // Private tabs deliberately show no thumbnail — a preview of a private page defeats the point.
+        val bitmap = thumbnail?.takeUnless { tab.isPrivate || it.isRecycled }
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    if (tab.isPrivate) Icons.Filled.Lock else Icons.Filled.Public,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bottom bar, find bar, video pill
+// ---------------------------------------------------------------------------------------------
+
+/** Thumb-reachable navigation. In the tab switcher it swaps to switcher-specific actions. */
+@Composable
+private fun BrowserBottomBar(
+    mode: BrowserMode,
+    canGoBack: Boolean,
+    canGoForward: Boolean,
+    isPrivate: Boolean,
+    tabCount: Int,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onHome: () -> Unit,
+    onNewTab: () -> Unit,
+    onCloseAll: () -> Unit,
+    onShowTabs: () -> Unit,
+    onShowPage: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceAround,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (mode == BrowserMode.TABS) {
+            IconButton(onClick = onNewTab) { Icon(Icons.Filled.Add, contentDescription = "New tab") }
+            IconButton(onClick = onCloseAll) { Icon(Icons.Filled.DeleteSweep, contentDescription = "Close all tabs") }
+            IconButton(onClick = onShowPage) { Icon(Icons.Filled.Close, contentDescription = "Back to page") }
+        } else {
+            IconButton(onClick = onBack, enabled = canGoBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            IconButton(onClick = onForward, enabled = canGoForward) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+            }
+            IconButton(onClick = onHome) { Icon(Icons.Filled.Home, contentDescription = "New tab page") }
+            IconButton(onClick = onNewTab) { Icon(Icons.Filled.Add, contentDescription = "New tab") }
+            IconButton(onClick = onShowTabs) {
+                TabCounter(count = tabCount, isPrivate = isPrivate, onClick = onShowTabs)
+            }
+        }
+    }
+}
+
+/** Find in page: the query, a live match counter, step arrows, dismiss. */
+@Composable
+private fun FindBar(viewModel: BrowserViewModel, query: String) {
+    val matches by viewModel.findMatches.collectAsStateWithLifecycle()
+    val current = matches.first
+    val total = matches.second
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextField(
+            value = query,
+            onValueChange = viewModel::onFindQueryChanged,
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+            placeholder = { Text("Find in page") },
+            colors = TextFieldDefaults.colors(
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+        )
+        Text(
+            text = if (total == 0) "0/0" else "$current/$total",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        IconButton(onClick = { viewModel.findNext(false) }, enabled = total > 0) {
+            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Previous match")
+        }
+        IconButton(onClick = { viewModel.findNext(true) }, enabled = total > 0) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Next match")
+        }
+        IconButton(onClick = { viewModel.closeFindInPage() }) {
+            Icon(Icons.Filled.Close, contentDescription = "Close find")
+        }
+    }
+}
+
+/**
+ * Wraps [VideoPill] in its enter/exit animation. Its own composable so `AnimatedVisibility` resolves
+ * to the plain overload — called inline it would bind to the enclosing `ColumnScope`'s version.
+ */
+@Composable
+private fun VideoPillHost(
+    visible: Boolean,
+    canPlay: Boolean,
+    canDownload: Boolean,
+    unsupportedSite: String?,
+    onPlay: () -> Unit,
+    onDownload: () -> Unit,
+    onRecord: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically { it },
+        exit = slideOutVertically { it },
+        modifier = modifier,
+    ) {
+        VideoPill(
+            canPlay = canPlay,
+            canDownload = canDownload,
+            unsupportedSite = unsupportedSite,
+            onPlay = onPlay,
+            onDownload = onDownload,
+            onRecord = onRecord,
+        )
+    }
+}
+
+/**
+ * The floating control that replaced the always-on "Play in NourTube" banner. It rises only when the
+ * page actually has a video, and on a site that only exposes a `blob:` (Facebook/Instagram) it offers
+ * screen record instead of a Play button that would fail.
+ */
+@Composable
+private fun VideoPill(
+    canPlay: Boolean,
+    canDownload: Boolean,
+    unsupportedSite: String?,
+    onPlay: () -> Unit,
+    onDownload: () -> Unit,
+    onRecord: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp), tint = NourEmber)
+        Text(
+            text = when {
+                canPlay -> "Video on this page"
+                unsupportedSite != null -> "$unsupportedSite — record it"
+                else -> "Media found"
+            },
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+        )
+        if (canPlay) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(listOf(NourEmber, NourRed)))
+                    .clickable { onPlay() }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text("Play", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            IconButton(onClick = onRecord, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Filled.FiberManualRecord, contentDescription = "Screen record", tint = NourRed, modifier = Modifier.size(18.dp))
+            }
+        }
+        if (canDownload) {
+            IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Filled.Download, contentDescription = "Download this video", modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Menu sheet
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * One sheet holding everything the old toolbar crowded in: page actions on top as big touch targets,
+ * then a scannable list. Bottom-anchored, so it opens where the thumb already is.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrowserMenuSheet(
+    viewModel: BrowserViewModel,
+    canPlay: Boolean,
+    canDownload: Boolean,
+    isScreenRecording: Boolean,
+    onDismiss: () -> Unit,
+    onPlay: () -> Unit,
+    onDownload: () -> Unit,
+    onRecord: () -> Unit,
+    onShare: () -> Unit,
+    onOpenVpn: () -> Unit,
+    onOpenBookmarks: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isBookmarked by viewModel.isCurrentPageBookmarked.collectAsStateWithLifecycle()
+    val isDesktop by viewModel.isDesktopMode.collectAsStateWithLifecycle()
+    val isPrivate by viewModel.isPrivate.collectAsStateWithLifecycle()
+    val vpnState by viewModel.vpnState.collectAsStateWithLifecycle()
+    val vpnServer by viewModel.vpnSelectedServer.collectAsStateWithLifecycle()
+
+    fun close(action: () -> Unit) {
+        action()
+        onDismiss()
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+            ) {
+                QuickAction(
+                    icon = if (isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                    label = if (isBookmarked) "Saved" else "Save",
+                    highlighted = isBookmarked,
+                ) { close { viewModel.toggleBookmark() } }
+                QuickAction(Icons.Filled.Share, "Share") { close(onShare) }
+                QuickAction(Icons.Filled.PlayCircle, "Play here", highlighted = canPlay) { close(onPlay) }
+                QuickAction(Icons.Filled.Download, "Download", highlighted = canDownload) { close(onDownload) }
+                QuickAction(
+                    icon = Icons.Filled.FiberManualRecord,
+                    label = if (isScreenRecording) "Stop" else "Record",
+                    highlighted = isScreenRecording,
+                ) { close(onRecord) }
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            MenuRow(Icons.Filled.Add, "New tab") { close { viewModel.newTab() } }
+            MenuRow(Icons.Filled.Lock, "New private tab") { close { viewModel.newTab(isPrivate = true) } }
+            MenuRow(Icons.Filled.Search, "Find in page") { close { viewModel.openFindInPage() } }
+            MenuRow(
+                icon = if (isDesktop) Icons.Filled.DesktopWindows else Icons.Filled.Public,
+                label = "Desktop site",
+                trailing = { Switch(checked = isDesktop, onCheckedChange = { close { viewModel.toggleDesktopMode() } }) },
+            ) { close { viewModel.toggleDesktopMode() } }
+            MenuRow(
+                icon = Icons.Filled.VpnKey,
+                label = "VPN",
+                subtitle = when (vpnState) {
+                    VpnConnectionState.Connected -> vpnServer?.serverName ?: "Connected"
+                    VpnConnectionState.Connecting -> "Connecting…"
+                    else -> "Not connected"
+                },
+                tint = if (vpnState == VpnConnectionState.Connected) SecureGreen else null,
+            ) { close(onOpenVpn) }
+            MenuRow(Icons.Filled.History, "Bookmarks & history") { close(onOpenBookmarks) }
+            MenuRow(Icons.Filled.DeleteSweep, "Clear cookies & cache") { close { viewModel.clearBrowsingData() } }
+            if (isPrivate) {
+                Text(
+                    "Private tabs aren't saved to history. Cookies they set are cleared when the last " +
+                        "private tab closes — Android's WebView can't give them a separate cookie jar " +
+                        "on this phone's version.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.clickable { onClick() }.padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (highlighted) Brush.linearGradient(listOf(NourEmber, NourRed))
+                    else Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                        ),
+                    ),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (highlighted) Color.White else LocalContentColor.current,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}
+
+@Composable
+private fun MenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    subtitle: String? = null,
+    tint: Color? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 18.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = tint ?: LocalContentColor.current)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = tint ?: MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+/** Saved pages and recent history in one sheet — both previously buried in a dropdown. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BookmarksAndHistorySheet(viewModel: BrowserViewModel, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val bookmarks by viewModel.bookmarkEntries.collectAsStateWithLifecycle()
+    val history by viewModel.historyEntries.collectAsStateWithLifecycle()
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 16.dp)) {
+            item {
+                Text("Bookmarks", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+            }
+            if (bookmarks.isEmpty()) {
+                item {
+                    Text(
+                        "Nothing saved yet — tap Save in the menu on any page.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+            }
+            items(bookmarks) { bookmark ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.loadUrl(bookmark.url); onDismiss() }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AsyncImage(model = faviconUrl(bookmark.url), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(bookmark.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stripScheme(bookmark.url), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "Remove bookmark",
+                        modifier = Modifier.size(16.dp).clickable { viewModel.removeBookmark(bookmark.url) },
+                    )
+                }
+            }
+            item {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("History", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(
+                        "Clear",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NourRed,
+                        modifier = Modifier.clickable { viewModel.clearHistory() },
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            items(history) { entry ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.loadUrl(entry.url); onDismiss() }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AsyncImage(model = faviconUrl(entry.url), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(entry.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stripScheme(entry.url), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(20.dp)) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// VPN sheet
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The browser's VPN control: live status, the real country/server catalog from VPN Gate, and the
+ * import-your-own-`.ovpn` path. Stays honest — when the list can't be fetched it says why rather
+ * than silently showing nothing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VpnSheet(
-    state: VpnConnectionState,
-    statusMessage: String?,
-    selectedServer: VpnServerConfig?,
-    countries: List<VpnCountry>,
-    isLoading: Boolean,
-    isEngineAvailable: Boolean,
-    onLoad: () -> Unit,
+    viewModel: BrowserViewModel,
     onConnect: (VpnServerConfig) -> Unit,
-    onDisconnect: () -> Unit,
     onImportConfigFile: () -> Unit,
-    onConnectPastedConfig: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // Fetch the real server list once when the sheet opens.
-    LaunchedEffect(Unit) { onLoad() }
+    val state by viewModel.vpnState.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.vpnStatusMessage.collectAsStateWithLifecycle()
+    val selectedServer by viewModel.vpnSelectedServer.collectAsStateWithLifecycle()
+    val countries by viewModel.vpnCountries.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoadingVpnServers.collectAsStateWithLifecycle()
+    val loadError by viewModel.vpnLoadError.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) { viewModel.loadVpnServers() }
     var expandedCountry by remember { mutableStateOf<String?>(null) }
     var pastedConfig by remember { mutableStateOf("") }
     var showImport by remember { mutableStateOf(false) }
-    // Round 9: the auto server-list endpoint is third-party and frequently dead; when it returns
-    // nothing, open the reliable Import-a-config path automatically so the user isn't stuck.
-    LaunchedEffect(isLoading, countries.isEmpty()) {
-        if (!isLoading && countries.isEmpty()) showImport = true
-    }
 
     val statusColor = when (state) {
-        VpnConnectionState.Connected -> Color(0xFF2E7D32)
+        VpnConnectionState.Connected -> SecureGreen
         VpnConnectionState.Connecting -> Color(0xFFF9A825)
         VpnConnectionState.Failed -> Color(0xFFC62828)
         VpnConnectionState.Disconnected -> Color.Gray
@@ -587,19 +1502,13 @@ private fun VpnSheet(
     val statusLabel = when (state) {
         VpnConnectionState.Connected -> "Connected"
         VpnConnectionState.Connecting -> "Connecting…"
-        VpnConnectionState.Failed -> "Not connected"
-        VpnConnectionState.Disconnected -> "Not connected"
+        else -> "Not connected"
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("VPN", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(statusColor))
                 Spacer(Modifier.width(8.dp))
@@ -613,25 +1522,24 @@ private fun VpnSheet(
                 )
             }
             statusMessage?.let {
-                Spacer(Modifier.size(4.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (!isEngineAvailable) {
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    "Servers below are live; turning on the tunnel needs the OpenVPN engine added to the app.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             if (state == VpnConnectionState.Connecting || state == VpnConnectionState.Connected) {
-                Spacer(Modifier.size(8.dp))
-                FilledTonalButton(onClick = onDisconnect) { Text("Disconnect") }
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(onClick = { viewModel.disconnectVpn() }) { Text("Disconnect") }
             }
 
-            // Import a working .ovpn config -- the reliable path, since the reference server API is a
-            // gated backend NourTube can't replicate. The engine connects with any valid OpenVPN config.
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Servers come from VPN Gate — a free public relay list run by the University of " +
+                    "Tsukuba. It's volunteer-run, so speed varies and a server can disappear; if one " +
+                    "won't connect, pick another.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(8.dp))
             HorizontalDivider()
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { showImport = !showImport }.padding(vertical = 12.dp),
@@ -642,13 +1550,13 @@ private fun VpnSheet(
             }
             if (showImport) {
                 Text(
-                    "Use any working OpenVPN config (exported from a VPN app, or a free provider like VPN Gate). Pick a .ovpn file or paste it below.",
+                    "Any working OpenVPN config — exported from another VPN app, or from a provider you pay for.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.height(8.dp))
                 FilledTonalButton(onClick = onImportConfigFile) { Text("Pick .ovpn file") }
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = pastedConfig,
                     onValueChange = { pastedConfig = it },
@@ -656,30 +1564,28 @@ private fun VpnSheet(
                     placeholder = { Text("Paste .ovpn config here…") },
                     textStyle = MaterialTheme.typography.bodySmall,
                 )
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.height(8.dp))
                 Button(
-                    onClick = { onConnectPastedConfig(pastedConfig) },
+                    onClick = { onConnect(VpnServerConfig("Pasted config", pastedConfig, "manual")) },
                     enabled = pastedConfig.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Connect with pasted config") }
             }
 
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.height(8.dp))
             HorizontalDivider()
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.height(8.dp))
             when {
                 isLoading -> Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
                 countries.isEmpty() -> Column {
                     Text(
-                        "The built-in server list is unavailable (it's a third-party service). " +
-                            "Use \"Import .ovpn config\" above — that's the reliable way, and once " +
-                            "connected the VPN protects your whole phone, not just the browser.",
+                        loadError ?: "Couldn't load the server list.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Spacer(Modifier.size(8.dp))
-                    FilledTonalButton(onClick = onLoad) { Text("Retry server list") }
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(onClick = { viewModel.loadVpnServers() }) { Text("Retry") }
                 }
                 else -> LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                     items(countries) { country ->
@@ -692,6 +1598,10 @@ private fun VpnSheet(
                                     .padding(vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                if (country.flag.isNotBlank()) {
+                                    Text(country.flag, style = MaterialTheme.typography.titleMedium)
+                                    Spacer(Modifier.width(10.dp))
+                                }
                                 Text(country.country, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                                 Text(
                                     "${country.servers.size}",
@@ -699,10 +1609,7 @@ private fun VpnSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Icon(
-                                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                    contentDescription = null,
-                                )
+                                Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
                             }
                             if (expanded) {
                                 country.servers.forEach { server ->
@@ -714,13 +1621,6 @@ private fun VpnSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(server.serverName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                        if (server.isPremium) {
-                                            Text(
-                                                "Premium",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                        }
                                     }
                                 }
                                 HorizontalDivider()

@@ -1,12 +1,7 @@
 package com.nourtube.app.browser
 
 import android.content.Context
-import android.view.ViewGroup
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.webkit.CookieManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.extractor.impl.ExternalVideoRegistry
@@ -17,31 +12,42 @@ import com.nourtube.app.vpn.VpnServerApi
 import com.nourtube.app.vpn.VpnServerConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Default landing page for the External Browser tab. */
-const val BROWSER_HOME_URL = "https://www.google.com"
+/** Where a brand-new tab lands: NourTube's own New Tab page, not somebody else's search engine. */
+const val BROWSER_HOME_URL = "about:nourtube-newtab"
 
-/** Chrome-on-desktop user agent for "Desktop site" mode, so sites render their desktop layout (N3). */
-private const val DESKTOP_USER_AGENT =
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+/** True when [url] is the internal New Tab page rather than a real web page. */
+fun isNewTabUrl(url: String): Boolean = url == BROWSER_HOME_URL || url.isBlank()
+
+/** What the browser is showing right now — the page, the tab grid, or the omnibox's suggestions. */
+enum class BrowserMode { PAGE, TABS, OMNIBOX }
 
 /**
- * Backs the External Browser tab (Part B). Owns the tab's single, **persistent** [WebView] and drives
- * all navigation through it, so switching to/from the browser tab is instant and never reloads (N1/N2)
- * -- the ViewModel is retained across tab switches by the bottom nav's saved back stack. Also holds the
- * address text, the current-page [DetectedVideo] classification, and private/desktop toggles.
+ * Backs the Browser tab. Owns a [BrowserTabManager] (many tabs, each with its own WebView) rather
+ * than the single persistent WebView this used to hold, plus the omnibox, bookmarks, top sites,
+ * find-in-page and the browser's VPN controls.
+ *
+ * The manager and every WebView it holds live for as long as this ViewModel does, which the bottom
+ * nav's saved back stack keeps alive across tab switches — so leaving and returning to the browser
+ * is still instant and reloads nothing.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class BrowserViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val historyStore: BrowserHistoryStore,
+    private val bookmarksStore: BrowserBookmarksStore,
     private val externalVideoRegistry: ExternalVideoRegistry,
     private val vpnManager: VpnManager,
     private val vpnServerApi: VpnServerApi,
@@ -49,211 +55,334 @@ class BrowserViewModel @Inject constructor(
     screenRecordController: ScreenRecordController,
 ) : ViewModel() {
 
+    // Explicit type: the onNewWindowRequested lambda refers back to `tabManager`, which the compiler
+    // can't resolve while it's still inferring this property's type.
+    val tabManager: BrowserTabManager = BrowserTabManager(
+        appContext = appContext,
+        onVisited = { url, title, isPrivate -> recordVisit(url, title, isPrivate) },
+        onNewWindowRequested = { url, isPrivate ->
+            tabManager.openTab(url = url, isPrivate = isPrivate, background = false)
+        },
+    )
+
+    init {
+        // Start with one tab on the New Tab page, so there's always something to show.
+        tabManager.openTab()
+    }
+
+    // ---- tabs ----
+
+    val tabs: StateFlow<List<BrowserTab>> = tabManager.tabs
+    val activeTabId: StateFlow<Long> = tabManager.activeTabId
+
+    private val activeTabFlow = combine(tabs, activeTabId) { list, id -> list.firstOrNull { it.id == id } }
+
+    /** The active tab's current URL — what the omnibox shows when it isn't being edited. */
+    val currentUrl: StateFlow<String> = activeTabFlow
+        .flatMapLatest { it?.url ?: flowOf(BROWSER_HOME_URL) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BROWSER_HOME_URL)
+
+    val currentTitle: StateFlow<String> = activeTabFlow
+        .flatMapLatest { it?.title ?: flowOf("") }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
+    /** 0..100; 100 means idle. Drives the gold→red loading line under the toolbar. */
+    val loadProgress: StateFlow<Int> = activeTabFlow
+        .flatMapLatest { it?.progress ?: flowOf(100) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 100)
+
+    val canGoBack: StateFlow<Boolean> = activeTabFlow
+        .flatMapLatest { it?.canGoBack ?: flowOf(false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val canGoForward: StateFlow<Boolean> = activeTabFlow
+        .flatMapLatest { it?.canGoForward ?: flowOf(false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val isDesktopMode: StateFlow<Boolean> = activeTabFlow
+        .flatMapLatest { it?.isDesktopMode ?: flowOf(false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val capturedMediaUrl: StateFlow<String?> = activeTabFlow
+        .flatMapLatest { it?.capturedMediaUrl ?: flowOf(null) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Whether the active tab is a private one — drives the gold chrome and the "no history" note. */
+    val isPrivate: StateFlow<Boolean> = activeTabFlow
+        .flatMapLatest { flowOf(it?.isPrivate ?: false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** The active tab is on NourTube's own New Tab page rather than a website. */
+    val isOnNewTabPage: StateFlow<Boolean> = currentUrl
+        .flatMapLatest { flowOf(isNewTabUrl(it)) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun selectTab(id: Long) {
+        tabManager.selectTab(id)
+        _mode.value = BrowserMode.PAGE
+    }
+
+    fun closeTab(id: Long) = tabManager.closeTab(id)
+
+    fun closeAllTabs(isPrivate: Boolean) = tabManager.closeAll(isPrivate)
+
+    /** Open a new tab. A background tab bumps the counter without leaving the current page. */
+    fun newTab(url: String = BROWSER_HOME_URL, isPrivate: Boolean = false, background: Boolean = false) {
+        tabManager.openTab(url, isPrivate, background)
+        if (!background) {
+            _mode.value = BrowserMode.PAGE
+            _omniboxText.value = ""
+        }
+    }
+
+    // ---- navigation ----
+
+    private val _mode = MutableStateFlow(BrowserMode.PAGE)
+    val mode: StateFlow<BrowserMode> = _mode.asStateFlow()
+
+    fun showTabs() {
+        tabManager.activeTab?.captureThumbnail()
+        _mode.value = BrowserMode.TABS
+    }
+
+    fun showPage() {
+        _mode.value = BrowserMode.PAGE
+    }
+
     /**
-     * Round 9 browser download: downloads a detected direct video [url] straight to the gallery
-     * (Movies/NourTubeDownloads) via the shared download engine's direct-file path — the "download
-     * the video I'm watching on this site" action, for pullable http(s) `<video>` sources.
+     * Focus the omnibox: seed it with the real URL (Chrome shows the host when idle and the full,
+     * editable URL when you tap it) and switch to the suggestion list.
      */
+    fun focusOmnibox() {
+        _omniboxText.value = currentUrl.value.takeUnless(::isNewTabUrl).orEmpty()
+        _mode.value = BrowserMode.OMNIBOX
+    }
+
+    /** Leave the omnibox without navigating — the page you were on is untouched. */
+    fun dismissOmnibox() {
+        _omniboxText.value = ""
+        _mode.value = BrowserMode.PAGE
+    }
+
+    fun goBack() {
+        val tab = tabManager.activeTab ?: return
+        tab.webView?.takeIf { it.canGoBack() }?.goBack()
+    }
+
+    fun goForward() {
+        val tab = tabManager.activeTab ?: return
+        tab.webView?.takeIf { it.canGoForward() }?.goForward()
+    }
+
+    /** Reload the active tab — the reload button and the pull-to-refresh gesture both land here. */
+    fun reload() {
+        tabManager.activeTab?.webView?.reload()
+    }
+
+    fun stopLoading() {
+        tabManager.activeTab?.webView?.stopLoading()
+    }
+
+    /** Load [raw] in the active tab, normalizing search terms / bare hosts / app-scheme links first. */
+    fun loadUrl(raw: String) {
+        if (isNewTabUrl(raw)) {
+            tabManager.activeTab?.setUrl(BROWSER_HOME_URL)
+            _mode.value = BrowserMode.PAGE
+            return
+        }
+        val url = normalizeBrowserInput(raw)
+        if (url.isEmpty()) return
+        tabManager.loadInActiveTab(url)
+        _omniboxText.value = ""
+        _mode.value = BrowserMode.PAGE
+    }
+
+    fun toggleDesktopMode() {
+        val tab = tabManager.activeTab ?: return
+        tab.setDesktopMode(!tab.isDesktopMode.value)
+    }
+
+    // ---- omnibox ----
+
+    private val _omniboxText = MutableStateFlow("")
+    val omniboxText: StateFlow<String> = _omniboxText.asStateFlow()
+
+    private val _clipboardText = MutableStateFlow<String?>(null)
+
+    fun onOmniboxTextChanged(text: String) {
+        _omniboxText.value = text
+    }
+
+    /** The UI hands the clipboard in (reading it is an Activity-scoped concern, not a ViewModel one). */
+    fun onClipboardAvailable(text: String?) {
+        _clipboardText.value = text
+    }
+
+    fun submitOmnibox() = loadUrl(_omniboxText.value)
+
+    /**
+     * Live omnibox suggestions, merged from history, bookmarks, open tabs and the clipboard by the
+     * pure [buildOmniboxSuggestions]. Recomputed on every keystroke — all in-memory, no network.
+     */
+    val suggestions: StateFlow<List<OmniboxSuggestion>> =
+        combine(_omniboxText, history(), bookmarks(), tabs, _clipboardText) { query, hist, marks, openTabs, clip ->
+            buildOmniboxSuggestions(
+                query = query,
+                history = hist,
+                bookmarks = marks,
+                openTabs = openTabs.map { OpenTabSummary(it.id, it.url.value, it.title.value) },
+                clipboard = clip,
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // ---- find in page ----
+
+    private val _findQuery = MutableStateFlow<String?>(null)
+    /** Non-null while the find bar is open; the string is the current query. */
+    val findQuery: StateFlow<String?> = _findQuery.asStateFlow()
+
+    private val _findMatches = MutableStateFlow(0 to 0)
+    /** `current to total` for the find bar's counter (1-based current, 0 when there are no hits). */
+    val findMatches: StateFlow<Pair<Int, Int>> = _findMatches.asStateFlow()
+
+    fun openFindInPage() {
+        _findQuery.value = ""
+        _findMatches.value = 0 to 0
+    }
+
+    fun closeFindInPage() {
+        tabManager.activeTab?.webView?.clearMatches()
+        _findQuery.value = null
+        _findMatches.value = 0 to 0
+    }
+
+    fun onFindQueryChanged(query: String) {
+        _findQuery.value = query
+        val view = tabManager.activeTab?.webView ?: return
+        if (query.isBlank()) {
+            view.clearMatches()
+            _findMatches.value = 0 to 0
+        } else {
+            view.findAllAsync(query)
+        }
+    }
+
+    fun findNext(forward: Boolean) {
+        tabManager.activeTab?.webView?.findNext(forward)
+    }
+
+    /** Reported by the WebView's `FindListener`, which the screen installs on the active tab. */
+    fun onFindResults(activeMatchOrdinal: Int, numberOfMatches: Int) {
+        _findMatches.value = (if (numberOfMatches == 0) 0 else activeMatchOrdinal + 1) to numberOfMatches
+    }
+
+    // ---- history, bookmarks, top sites ----
+
+    private fun history() = historyStore.history
+
+    private fun bookmarks() = bookmarksStore.bookmarks
+
+    val historyEntries: StateFlow<List<BrowserHistoryEntry>> = historyStore.history
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val bookmarkEntries: StateFlow<List<BrowserBookmark>> = bookmarksStore.bookmarks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** New Tab page tiles: the user's most-visited hosts, or the built-in set on a fresh install. */
+    val topSites: StateFlow<List<TopSite>> = bookmarksStore.topSites
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), defaultTopSites())
+
+    /** Whether the active tab's page is bookmarked — drives the filled/outline bookmark icon. */
+    val isCurrentPageBookmarked: StateFlow<Boolean> =
+        combine(currentUrl, bookmarkEntries) { url, marks -> marks.any { it.url == url } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private fun recordVisit(url: String, title: String, isPrivate: Boolean) {
+        if (isPrivate || url.isBlank() || isNewTabUrl(url)) return
+        viewModelScope.launch {
+            historyStore.record(url, title)
+            bookmarksStore.recordVisit(url, title)
+        }
+    }
+
+    fun toggleBookmark() {
+        val url = currentUrl.value
+        if (isNewTabUrl(url)) return
+        val title = currentTitle.value.ifBlank { hostOf(url) }
+        viewModelScope.launch {
+            if (isCurrentPageBookmarked.value) bookmarksStore.removeBookmark(url)
+            else bookmarksStore.addBookmark(url, title)
+        }
+    }
+
+    fun removeBookmark(url: String) {
+        viewModelScope.launch { bookmarksStore.removeBookmark(url) }
+    }
+
+    fun pinTopSite(url: String) {
+        viewModelScope.launch { bookmarksStore.pinSite(url) }
+    }
+
+    fun hideTopSite(url: String) {
+        viewModelScope.launch { bookmarksStore.hideSite(url) }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            historyStore.clear()
+            bookmarksStore.clearTopSites()
+        }
+    }
+
+    /** Clear cookies + cache for every tab (the menu's "Clear browsing data"). */
+    fun clearBrowsingData() {
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        tabs.value.forEach { it.webView?.clearCache(true) }
+    }
+
+    // ---- video capture ----
+
+    /**
+     * Registers a raw video [url] grabbed from the current page and returns the synthetic id to open
+     * in the player (raw-URL player path) — the player then gets its full feature set off that URL
+     * (play, download, clip, screenshot, enqueue) via the normal StreamResolver flow.
+     */
+    fun registerExternal(url: String, title: String): String = externalVideoRegistry.register(url, title)
+
+    /** Download a detected direct video [url] straight to the gallery (Movies/NourTubeDownloads). */
     fun downloadDetectedVideo(url: String, title: String) {
         iptvDownloadManager.enqueueDirectDownload(url, title.ifBlank { "NourTube Download" })
     }
 
-    private val _addressText = MutableStateFlow(BROWSER_HOME_URL)
-    /** The editable address-field text (follows both typing and in-page navigation). */
-    val addressText: StateFlow<String> = _addressText.asStateFlow()
-
-    private val _detectedVideo = MutableStateFlow<DetectedVideo?>(detectVideo(BROWSER_HOME_URL))
-    val detectedVideo: StateFlow<DetectedVideo?> = _detectedVideo.asStateFlow()
-
-    private val _isPrivate = MutableStateFlow(false)
-    /** Private/incognito browsing: visited pages aren't saved to history and the WebView doesn't cache. */
-    val isPrivate: StateFlow<Boolean> = _isPrivate.asStateFlow()
-
-    private val _isDesktopMode = MutableStateFlow(false)
-    /** Desktop-site mode: swaps the WebView user agent so sites render their desktop layout. */
-    val isDesktopMode: StateFlow<Boolean> = _isDesktopMode.asStateFlow()
-
-    private val _canGoBack = MutableStateFlow(false)
-    /**
-     * Whether the WebView has back history right now (B4). Exposed as observable state so the tab's
-     * `BackHandler` can react to in-page navigation: `WebView.canGoBack()` read directly in composition
-     * is a one-shot call that never recomposes, which used to leave Back disabled after the user
-     * navigated and made it jump straight out to the Home/Music tabs instead of going back in-page.
-     */
-    val canGoBack: StateFlow<Boolean> = _canGoBack.asStateFlow()
-
-    /**
-     * The single, persistent WebView for the tab -- created once with the application context and kept
-     * alive across tab switches (N1/N2). All loads go through here (address bar / shortcuts / history
-     * call [loadUrl]), so the hosting composable just displays it. Created lazily on first display.
-     */
-    val webView: WebView by lazy {
-        WebView(appContext).apply {
-            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            webViewClient = object : WebViewClient() {
-                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                    url?.let(::onPageUrlChanged)
-                    // Fires on both forward navigation and goBack(), so it's the one place that keeps
-                    // the observable back-history state in sync with the WebView (B4).
-                    _canGoBack.value = view?.canGoBack() ?: false
-                    // Round 10: a new page invalidates any media URL captured from the previous one.
-                    _capturedMediaUrl.value = null
-                }
-
-                // Handle non-http(s) links (e.g. the fb:// deep links the Facebook app copies) so they
-                // don't hit net::ERR_UNKNOWN_URL_SCHEME: rewrite known app-schemes to a web URL and
-                // swallow the rest instead of letting the WebView error on them.
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val url = request?.url?.toString() ?: return false
-                    if (url.startsWith("http://") || url.startsWith("https://")) return false
-                    resolveAppSchemeUrl(url)?.let { view?.loadUrl(it) }
-                    return true
-                }
-
-                // Round 10: sniff the page's own network requests for the real video media URL, so
-                // TikTok/FB/IG videos (whose <video> src is a blob:) become downloadable. Runs on a
-                // background thread; StateFlow.value is thread-safe. Never blocks the request
-                // (returns null) — it only records the most recent video-looking URL for the
-                // download button to fall back on.
-                override fun shouldInterceptRequest(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                ): android.webkit.WebResourceResponse? {
-                    val url = request?.url?.toString()
-                    if (url != null && isLikelyVideoMediaUrl(url)) _capturedMediaUrl.value = url
-                    return null
-                }
-            }
-            webChromeClient = object : WebChromeClient() {
-                override fun onReceivedTitle(view: WebView?, title: String?) {
-                    val pageUrl = view?.url ?: return
-                    onPageFinished(pageUrl, title ?: pageUrl)
-                }
-            }
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            loadUrl(BROWSER_HOME_URL)
-        }
-    }
-
-    private val _capturedMediaUrl = MutableStateFlow<String?>(null)
-
-    /**
-     * The most recent real video media URL sniffed from the page's own network requests (Round 10),
-     * or null. Lets the browser's Download button work on TikTok/FB/IG, whose `<video>` DOM source
-     * is a `blob:` that can't be pulled directly — the actual `.mp4`/`.m3u8` the page fetches is
-     * captured here instead. Cleared on navigation to a new page.
-     */
-    val capturedMediaUrl: StateFlow<String?> = _capturedMediaUrl.asStateFlow()
-
-    /**
-     * Registers a raw video [url] grabbed from the current page and returns the synthetic id to open in
-     * the player (raw-URL player path) -- the player then gets full features off that URL (play,
-     * download, clip, screenshot, enqueue) via the normal StreamResolver flow (see [ExternalVideoRegistry]).
-     */
-    fun registerExternal(url: String, title: String): String = externalVideoRegistry.register(url, title)
-
-    /** Persisted browsing history (newest first), for the address bar's history dropdown. */
-    val history: StateFlow<List<BrowserHistoryEntry>> = historyStore.history
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    /**
-     * Whether a screen recording is in progress -- lets the browser's record button capture ANY
-     * on-screen web video (the universal fallback for sites NourTube can't extract). Mirrors the same
-     * shared [ScreenRecordController] the player's "Record screen" button uses.
-     */
+    /** Whether a screen recording is in progress (shared with the player's "Record screen"). */
     val isScreenRecording: StateFlow<Boolean> = screenRecordController.isRecording
 
-    /** Toggle private/incognito browsing (no history, no cache). */
-    fun togglePrivate() {
-        val private = !_isPrivate.value
-        _isPrivate.value = private
-        webView.settings.cacheMode = if (private) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
-    }
+    // ---- VPN ----
 
-    /** Toggle Desktop-site mode: swap the WebView user agent, then reload so the site re-renders (N3). */
-    fun toggleDesktopMode() {
-        val desktop = !_isDesktopMode.value
-        _isDesktopMode.value = desktop
-        webView.settings.userAgentString = if (desktop) DESKTOP_USER_AGENT else null
-        webView.reload()
-    }
-
-    /** The user is typing in the address field (not yet submitted). */
-    fun onAddressChanged(text: String) {
-        _addressText.value = text
-    }
-
-    /** Paste clipboard text into the address bar (fill only) -- the user taps the arrow/Go to load it. */
-    fun onPaste(text: String) {
-        _addressText.value = text
-    }
-
-    /** Load [raw] immediately (address submit, a shortcut tap, or a history entry) -- normalized first. */
-    fun loadUrl(raw: String) {
-        val url = normalizeBrowserInput(raw)
-        if (url.isEmpty()) return
-        _addressText.value = url
-        _detectedVideo.value = detectVideo(url)
-        webView.loadUrl(url)
-    }
-
-    /** The user submitted the address bar. */
-    fun onAddressSubmitted() = loadUrl(_addressText.value)
-
-    /**
-     * Go back one step in the WebView's own history (B4). The subsequent [doUpdateVisitedHistory]
-     * callback re-syncs [canGoBack]; we also update it optimistically so the `BackHandler` re-arms
-     * without waiting for the page callback.
-     */
-    fun goBack() {
-        if (webView.canGoBack()) webView.goBack()
-        _canGoBack.value = webView.canGoBack()
-    }
-
-    /** The WebView navigated to [url] on its own (link tap, redirect) -- sync the address + re-detect. */
-    fun onPageUrlChanged(url: String) {
-        _addressText.value = url
-        _detectedVideo.value = detectVideo(url)
-    }
-
-    /** A page finished loading with [title] -- record it in browsing history (skipped in private mode). */
-    fun onPageFinished(url: String, title: String) {
-        if (url.isBlank() || _isPrivate.value) return
-        viewModelScope.launch { historyStore.record(url, title) }
-    }
-
-    /** Clear all browsing history. */
-    fun clearHistory() {
-        viewModelScope.launch { historyStore.clear() }
-    }
-
-    // ---- Built-in VPN for the browser tab (B6) ----
-
-    /** Live VPN connection state / selected server / status line, from the app-wide [VpnManager]. */
     val vpnState = vpnManager.state
     val vpnStatusMessage = vpnManager.statusMessage
     val vpnSelectedServer = vpnManager.selectedServer
-
-    /** Whether a real OpenVPN engine is installed (false today -> the UI stays honest, never fakes a tunnel). */
     val isVpnEngineAvailable: Boolean = vpnManager.isEngineAvailable
 
     private val _vpnCountries = MutableStateFlow<List<VpnCountry>>(emptyList())
-    /** Country/server catalog fetched from the VPN API (empty until [loadVpnServers] lands). */
     val vpnCountries: StateFlow<List<VpnCountry>> = _vpnCountries.asStateFlow()
 
     private val _isLoadingVpnServers = MutableStateFlow(false)
     val isLoadingVpnServers: StateFlow<Boolean> = _isLoadingVpnServers.asStateFlow()
 
-    /** Fetch the real server list from the VPN API (once at a time). */
+    private val _vpnLoadError = MutableStateFlow<String?>(null)
+    /** Why the server list is empty, when it is — so the sheet can say something better than nothing. */
+    val vpnLoadError: StateFlow<String?> = _vpnLoadError.asStateFlow()
+
     fun loadVpnServers() {
         if (_isLoadingVpnServers.value) return
         viewModelScope.launch {
             _isLoadingVpnServers.value = true
-            _vpnCountries.value = vpnServerApi.fetchServers()
+            _vpnLoadError.value = null
+            val result = vpnServerApi.fetchServers()
+            _vpnCountries.value = result.countries
+            _vpnLoadError.value = result.error
             _isLoadingVpnServers.value = false
         }
     }
@@ -263,6 +392,6 @@ class BrowserViewModel @Inject constructor(
     fun disconnectVpn() = vpnManager.disconnect()
 
     override fun onCleared() {
-        webView.destroy()
+        tabManager.destroyAll()
     }
 }

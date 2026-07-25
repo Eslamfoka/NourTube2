@@ -134,6 +134,13 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
+    // Browser pull-to-refresh. The View-based SwipeRefreshLayout (rather than Compose's
+    // PullToRefreshBox) because the thing being pulled IS a View: SwipeRefreshLayout asks its child
+    // WebView directly whether it can still scroll up, so the gesture only arms at the top of the
+    // page and never fights in-page scrolling. Compose's version would need nested-scroll interop
+    // through AndroidView to learn the same thing.
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+
     // Phase 1 IPTV: libVLC (FFmpeg-based) plays live IPTV streams (raw MPEG-TS/RTMP/exotic codecs)
     // that ExoPlayer can't. Native .so libs ship per-ABI; the existing ABI split keeps install size sane.
     implementation(libs.libvlc.all)
