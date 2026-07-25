@@ -132,12 +132,32 @@ data class IptvEpgProgram(
 
 /**
  * The account facts shown on the IPTV home footer (Nova redesign T2): the portal-reported username
- * and subscription expiry (`user_info.exp_date`, unix seconds; null when the portal omits it).
+ * and subscription expiry (`user_info.exp_date`, unix seconds; null when the portal omits it), plus
+ * the connection allowance (Round 26).
+ *
+ * **Why connections are here now.** The owner reported that "when many users, it drops". That isn't
+ * an app limit — it's the IPTV *subscription's*. Every Xtream account is sold with a
+ * `max_connections` cap (commonly 1 or 2), and the portal reports how many are in use right now as
+ * `active_cons`. Go over the cap and the portal refuses the next stream, which on the phone looks
+ * exactly like the app breaking. Both numbers were sitting unread in the same login response this
+ * already parses; surfacing them turns an inexplicable failure into a number you can look at.
  */
 data class IptvAccountInfo(
     val username: String,
     val expDateUnixSeconds: Long?,
-)
+    /** How many simultaneous streams this subscription allows; null when the portal omits it. */
+    val maxConnections: Int? = null,
+    /** How many are in use right now, across every device on this account. */
+    val activeConnections: Int? = null,
+) {
+    /** True when every allowed connection is already in use — the next stream will be refused. */
+    val isAtConnectionLimit: Boolean
+        get() {
+            val max = maxConnections ?: return false
+            val active = activeConnections ?: return false
+            return max > 0 && active >= max
+        }
+}
 
 private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -177,6 +197,10 @@ fun parseXtreamAccountInfo(json: String): IptvAccountInfo? {
     return IptvAccountInfo(
         username = userInfo["username"].str(),
         expDateUnixSeconds = userInfo["exp_date"].str().toLongOrNull(),
+        // Portals return these as JSON strings ("2") about as often as numbers, and some omit them
+        // entirely — .str().toIntOrNull() handles all three without throwing.
+        maxConnections = userInfo["max_connections"].str().toIntOrNull(),
+        activeConnections = userInfo["active_cons"].str().toIntOrNull(),
     )
 }
 

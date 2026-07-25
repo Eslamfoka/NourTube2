@@ -330,6 +330,26 @@ fun IptvHomeScreen(
                     fontWeight = FontWeight.Bold,
                 )
             }
+
+            // Round 26: how many devices this subscription can stream on at once, and how many are
+            // streaming right now. This is the answer to "it drops when many people use it" — the
+            // portal refuses the next stream past the cap, which on the phone just looks like the
+            // app failing. Hidden when the portal doesn't report the numbers.
+            accountInfo?.maxConnections?.let { max ->
+                val active = accountInfo?.activeConnections
+                val atLimit = accountInfo?.isAtConnectionLimit == true
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = buildString {
+                        append("Connections : ")
+                        if (active != null) append("$active of $max in use") else append("$max allowed")
+                        if (atLimit) append("  •  limit reached — another device must stop first")
+                    },
+                    color = if (atLimit) IptvPalette.AccentGold else IptvPalette.TextSecondary,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (atLimit) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
         }
     }
 
