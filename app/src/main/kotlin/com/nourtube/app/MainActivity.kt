@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
         pendingExpandVideoId = intent?.openOrExpandVideoId()
         pendingIptvRoute = intent?.getStringExtra(EXTRA_OPEN_IPTV_ROUTE)
         pendingSharedUrl = intent?.sharedUrlOrNull()
+        // If the last run died, this is the only place the reason survives (see [CrashReporter]).
+        val lastCrash = CrashReporter.readAndClear(this)
         setContent {
             NourTubeApp(
                 pendingExpandVideoId = pendingExpandVideoId,
@@ -97,6 +99,7 @@ class MainActivity : ComponentActivity() {
                 pendingSharedUrl = pendingSharedUrl,
                 onSharedUrlConsumed = { pendingSharedUrl = null },
             )
+            if (lastCrash != null) CrashReportDialog(report = lastCrash)
         }
     }
 

@@ -41,6 +41,9 @@ class NourTubeApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // First thing, before anything can crash: the app is sideloaded with no adb and no crash
+        // service, so without this a crash leaves nothing behind but "the app closed".
+        CrashReporter.install(this)
         initOpenVpn()
         // Round 15: bring back the play queue saved by the previous run, then keep mirroring it.
         playQueuePersistence.start()
