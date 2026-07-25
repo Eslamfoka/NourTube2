@@ -27,18 +27,40 @@ import javax.inject.Singleton
 @Singleton
 class VpnServerApi @Inject constructor() {
 
-    suspend fun fetchServers(): VpnServerResult = withContext(Dispatchers.IO) {
+    private var cached: List<VpnCountry> = emptyList()
+    private var cachedAtMs: Long = 0L
+
+    /**
+     * The server catalog, from a ~15-minute in-memory cache when possible.
+     *
+     * The catalog is a **1.3 MB CSV** carrying a full base64 `.ovpn` per row, so a cold fetch takes
+     * real seconds on mobile data — and 0.20.0 re-fetched it every single time the VPN sheet opened,
+     * which is why opening it felt so slow. The list barely changes minute to minute, so after the
+     * first fetch, reopening the sheet is instant. [forceRefresh] backs the sheet's Retry button.
+     */
+    suspend fun fetchServers(forceRefresh: Boolean = false): VpnServerResult = withContext(Dispatchers.IO) {
+        val age = System.currentTimeMillis() - cachedAtMs
+        if (!forceRefresh && cached.isNotEmpty() && age < CACHE_TTL_MS) {
+            return@withContext VpnServerResult(cached)
+        }
         var lastError: String? = null
         for (endpoint in ENDPOINTS) {
             when (val outcome = fetchFrom(endpoint)) {
                 is Outcome.Ok -> {
                     val countries = parseVpnGateCsv(outcome.body)
-                    if (countries.isNotEmpty()) return@withContext VpnServerResult(countries)
+                    if (countries.isNotEmpty()) {
+                        cached = countries
+                        cachedAtMs = System.currentTimeMillis()
+                        return@withContext VpnServerResult(countries)
+                    }
                     lastError = "The server list came back empty. Try again in a minute."
                 }
                 is Outcome.Err -> lastError = outcome.reason
             }
         }
+        // A stale list beats no list: the servers in it are probably still up, and the alternative
+        // is an empty picker.
+        if (cached.isNotEmpty()) return@withContext VpnServerResult(cached)
         VpnServerResult(emptyList(), lastError ?: "Couldn't reach the server list.")
     }
 
@@ -46,8 +68,13 @@ class VpnServerApi @Inject constructor() {
         val connection = runCatching {
             (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 15_000
-                readTimeout = 25_000
+                // Tightened from 15s/25s: with two mirrors tried in sequence, the old values meant
+                // a dead primary could leave the sheet spinning for 40 seconds before the second
+                // one was even attempted.
+                connectTimeout = 8_000
+                readTimeout = 15_000
+                // The catalog is ~1.3 MB of text and gzips to a fraction of that.
+                setRequestProperty("Accept-Encoding", "gzip")
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "text/plain, */*")
                 // VPN Gate rejects requests with no User-Agent.
@@ -60,7 +87,15 @@ class VpnServerApi @Inject constructor() {
             if (code != HttpURLConnection.HTTP_OK) {
                 Outcome.Err("The server list returned HTTP $code.")
             } else {
-                Outcome.Ok(connection.inputStream.bufferedReader().use { it.readText() })
+                // HttpURLConnection only gunzips transparently when it set Accept-Encoding itself;
+                // because we asked for gzip explicitly above, unwrapping is now our job.
+                val raw = connection.inputStream
+                val stream = if (connection.contentEncoding.equals("gzip", ignoreCase = true)) {
+                    java.util.zip.GZIPInputStream(raw)
+                } else {
+                    raw
+                }
+                Outcome.Ok(stream.bufferedReader().use { it.readText() })
             }
         } catch (e: Exception) {
             Outcome.Err(e.message?.takeIf { it.isNotBlank() } ?: "No connection.")
@@ -75,6 +110,9 @@ class VpnServerApi @Inject constructor() {
     }
 
     companion object {
+        /** How long a fetched catalog stays good. The volunteer list barely moves minute to minute. */
+        private const val CACHE_TTL_MS = 15 * 60 * 1000L
+
         /** VPN Gate's catalog, primary then mirror. Both serve the same CSV shape. */
         val ENDPOINTS = listOf(
             "https://www.vpngate.net/api/iphone/",

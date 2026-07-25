@@ -66,13 +66,25 @@ class IcsOpenVpnEngine @Inject constructor(
             val profileManager = ProfileManager.getInstance(context)
             profileManager.addProfile(profile)
             profileManager.saveProfileList(context)
+            // **This line is why tapping a server used to close the app.** `addProfile` only puts the
+            // profile in the in-memory map and `saveProfileList` only writes the *index*; neither
+            // writes the profile's own `<uuid>.vp` file. `OpenVPNService` runs in this same process
+            // and looks the profile up from disk by UUID on start — with no file it got null and
+            // died on it, taking the whole app down with it. `saveProfile` writes the file.
+            profileManager.saveProfile(context, profile)
 
             _connectionState.value = VpnConnectionState.Connecting
+            _statusDetail.value = "Starting ${config.serverName}…"
             // Consent is obtained by the UI before this is called (openvpn_flutter's flow).
             VPNLaunchHelper.startOpenVpn(profile, context)
-        } catch (e: Exception) {
-            // A bad/unsupported .ovpn config, etc. -- surface as a failed connection.
+        } catch (t: Throwable) {
+            // Catches Throwable, not Exception: a bad .ovpn throws ConfigParseError, but a missing
+            // native library or a stripped class throws an Error, and letting either escape here
+            // kills the app instead of failing one connection attempt.
             _connectionState.value = VpnConnectionState.Failed
+            _statusDetail.value = "Couldn't start ${config.serverName}: " +
+                (t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName) +
+                ". Try another server."
         }
     }
 
