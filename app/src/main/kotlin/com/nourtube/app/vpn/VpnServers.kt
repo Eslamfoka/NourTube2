@@ -26,6 +26,114 @@ data class VpnCountry(
     val servers: List<VpnServerConfig>,
 )
 
+/**
+ * The outcome of a server-list fetch: the catalog plus, when it's empty, *why*. The UI used to get a
+ * bare empty list for "the endpoint is dead", "you're offline" and "this country has no servers"
+ * alike, and could only say "couldn't load servers" — [error] lets it say something actionable.
+ */
+data class VpnServerResult(
+    val countries: List<VpnCountry>,
+    val error: String? = null,
+)
+
+/** How many servers to keep per country — the fastest ones. VPN Gate lists hundreds. */
+private const val MAX_SERVERS_PER_COUNTRY = 8
+
+/**
+ * Pure parser for **VPN Gate**'s public CSV catalog (`vpngate.net/api/iphone/`).
+ *
+ * VPN Gate is the University of Tsukuba's academic public-relay experiment: volunteers run the
+ * servers and the whole catalog — including a ready-to-use `.ovpn` for every server, base64-encoded
+ * in the last column — is served anonymously with no account. That's what makes it a legitimate
+ * replacement for the dead third-party endpoint this used to call: the configs are real, so the
+ * ics-openvpn engine can actually establish a tunnel with them.
+ *
+ * Shape: a `*vpn_servers` marker line, a `#`-prefixed header, one CSV row per server, and a closing
+ * `*`. Columns used here are HostName (0), Ping (3), Speed (4), CountryLong (5), CountryShort (6)
+ * and OpenVPN_ConfigData_Base64 (14).
+ *
+ * Deliberately defensive: short rows, rows with an unusable config, and countries left with no
+ * servers are dropped rather than throwing, so a column change degrades to fewer servers instead of
+ * a crash.
+ */
+fun parseVpnGateCsv(csv: String): List<VpnCountry> {
+    val rows = csv.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("*") && !it.startsWith("#") }
+        .toList()
+
+    val servers = rows.mapNotNull { line ->
+        val cols = line.split(',')
+        if (cols.size < 15) return@mapNotNull null
+        val hostName = cols[0].trim()
+        val countryLong = cols[5].trim().ifBlank { "Unknown" }
+        val countryShort = cols[6].trim()
+        val config = decodeBase64OrNull(cols[14].trim()) ?: return@mapNotNull null
+        // A config without a remote line can't connect — drop it rather than offering a dead server.
+        if (!config.contains("remote ")) return@mapNotNull null
+
+        val pingMs = cols[3].trim().toIntOrNull()
+        val speedBps = cols[4].trim().toLongOrNull() ?: 0L
+        val mbps = speedBps / 1_000_000.0
+
+        VpnGateServer(
+            countryLong = countryLong,
+            countryShort = countryShort,
+            // What the picker shows: the numbers that actually decide which server to tap.
+            label = buildString {
+                append(hostName.ifBlank { "server" })
+                if (mbps >= 0.1) append(" · %.0f Mbps".format(mbps))
+                if (pingMs != null && pingMs > 0) append(" · ${pingMs}ms")
+            },
+            config = config,
+            speedBps = speedBps,
+        )
+    }
+
+    return servers
+        .groupBy { it.countryLong }
+        .map { (country, list) ->
+            VpnCountry(
+                country = country,
+                flag = flagEmojiFor(list.firstOrNull()?.countryShort.orEmpty()),
+                servers = list.sortedByDescending { it.speedBps }
+                    .take(MAX_SERVERS_PER_COUNTRY)
+                    .map { VpnServerConfig(it.label, it.config, "free") },
+            )
+        }
+        .filter { it.servers.isNotEmpty() }
+        .sortedBy { it.country }
+}
+
+private data class VpnGateServer(
+    val countryLong: String,
+    val countryShort: String,
+    val label: String,
+    val config: String,
+    val speedBps: Long,
+)
+
+/**
+ * Base64-decode a VPN Gate config column to the `.ovpn` text, or null if it isn't valid base64.
+ * `java.util.Base64` (not `android.util.Base64`) keeps this pure JVM and unit-testable; it's
+ * available from API 26, which is this app's minSdk.
+ */
+private fun decodeBase64OrNull(encoded: String): String? = runCatching {
+    String(java.util.Base64.getMimeDecoder().decode(encoded), Charsets.UTF_8)
+}.getOrNull()?.takeIf { it.isNotBlank() }
+
+/**
+ * `JP` -> 🇯🇵. Regional-indicator letters sit at U+1F1E6 + (letter - 'A'), so a two-letter ISO code
+ * maps straight onto its flag with no lookup table. Blank for anything that isn't two A–Z letters.
+ */
+internal fun flagEmojiFor(countryCode: String): String {
+    val code = countryCode.trim().uppercase()
+    if (code.length != 2 || !code.all { it in 'A'..'Z' }) return ""
+    return buildString {
+        code.forEach { appendCodePoint(0x1F1E6 + (it - 'A')) }
+    }
+}
+
 private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
 private fun JsonElement.asObjectOrNull(): JsonObject? = this as? JsonObject

@@ -8,37 +8,77 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Fetches the VPN server list from the reference operator's API (B6) and parses it with the pure
- * [parseVpnServers]. Uses plain [HttpURLConnection] on [Dispatchers.IO] -- no extra HTTP dependency.
+ * Fetches the VPN server catalog.
  *
- * NOTE: `site43.mobilejumps.org` is third-party infrastructure NourTube doesn't control; it can
- * rate-limit, change shape, or disappear. Failures degrade to an empty list (surfaced by the caller
- * as "couldn't load servers") rather than throwing.
+ * **Why this changed:** the original endpoint (`site43.mobilejumps.org`) was the reference app's
+ * private backend — third-party infrastructure NourTube doesn't control. It stopped answering, so
+ * `fetchServers()` always returned an empty list, the picker was always empty, and the VPN could
+ * never connect to anything. The only working path was importing your own `.ovpn` by hand.
+ *
+ * The replacement is **VPN Gate** (`vpngate.net`), the University of Tsukuba's public academic
+ * relay experiment: an anonymous, no-account CSV catalog where every row carries a complete,
+ * ready-to-use `.ovpn` config. Those configs are what [IcsOpenVpnEngine] needs, so servers picked
+ * from this list actually establish a tunnel.
+ *
+ * Two mirrors are tried in order, because the primary host is occasionally rate-limited. Parsing is
+ * the pure, unit-tested [parseVpnGateCsv]; failures come back as a [VpnServerResult] carrying a
+ * human-readable reason instead of a bare empty list, so the sheet can say what went wrong.
  */
 @Singleton
 class VpnServerApi @Inject constructor() {
 
-    suspend fun fetchServers(): List<VpnCountry> = withContext(Dispatchers.IO) {
-        val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            instanceFollowRedirects = true // the endpoint 301-redirects to /public/api
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "Dart/3.2 (dart:io)")
+    suspend fun fetchServers(): VpnServerResult = withContext(Dispatchers.IO) {
+        var lastError: String? = null
+        for (endpoint in ENDPOINTS) {
+            when (val outcome = fetchFrom(endpoint)) {
+                is Outcome.Ok -> {
+                    val countries = parseVpnGateCsv(outcome.body)
+                    if (countries.isNotEmpty()) return@withContext VpnServerResult(countries)
+                    lastError = "The server list came back empty. Try again in a minute."
+                }
+                is Outcome.Err -> lastError = outcome.reason
+            }
         }
-        try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext emptyList()
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            parseVpnServers(body)
+        VpnServerResult(emptyList(), lastError ?: "Couldn't reach the server list.")
+    }
+
+    private fun fetchFrom(endpoint: String): Outcome {
+        val connection = runCatching {
+            (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15_000
+                readTimeout = 25_000
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "text/plain, */*")
+                // VPN Gate rejects requests with no User-Agent.
+                setRequestProperty("User-Agent", "NourTube/1.0 (Android)")
+            }
+        }.getOrNull() ?: return Outcome.Err("Couldn't open a connection to the server list.")
+
+        return try {
+            val code = connection.responseCode
+            if (code != HttpURLConnection.HTTP_OK) {
+                Outcome.Err("The server list returned HTTP $code.")
+            } else {
+                Outcome.Ok(connection.inputStream.bufferedReader().use { it.readText() })
+            }
         } catch (e: Exception) {
-            emptyList()
+            Outcome.Err(e.message?.takeIf { it.isNotBlank() } ?: "No connection.")
         } finally {
-            connection.disconnect()
+            runCatching { connection.disconnect() }
         }
     }
 
+    private sealed interface Outcome {
+        data class Ok(val body: String) : Outcome
+        data class Err(val reason: String) : Outcome
+    }
+
     companion object {
-        const val ENDPOINT = "https://site43.mobilejumps.org/api/"
+        /** VPN Gate's catalog, primary then mirror. Both serve the same CSV shape. */
+        val ENDPOINTS = listOf(
+            "https://www.vpngate.net/api/iphone/",
+            "https://api.vpngate.net/api/iphone/",
+        )
     }
 }
