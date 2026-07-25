@@ -138,7 +138,12 @@ internal fun rankTopSites(
     hidden: Set<String>,
 ): List<TopSite> {
     val byHost = counts.associateBy { it.host }
-    val pinnedTiles = pinned.mapNotNull { pin ->
+    // The owner's own site leads the pinned list unless they explicitly removed it, so it holds the
+    // first tile from a fresh install onward without having to earn visits.
+    val effectivePinned = if (hostOf(OWNER_SITE_URL) in hidden) pinned else {
+        listOf(OWNER_SITE_URL) + pinned.filterNot { hostOf(it) == hostOf(OWNER_SITE_URL) }
+    }
+    val pinnedTiles = effectivePinned.mapNotNull { pin ->
         val host = hostOf(pin)
         if (host in hidden) return@mapNotNull null
         val seen = byHost[host]

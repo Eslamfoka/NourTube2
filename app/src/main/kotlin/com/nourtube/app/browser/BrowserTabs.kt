@@ -292,9 +292,18 @@ class BrowserTabManager(
 
     // ---- internals ----
 
-    /** Build this tab's WebView if it doesn't have one, and load where it left off. */
+    /**
+     * Build this tab's WebView if it doesn't have one, and load where it left off.
+     *
+     * A tab sitting on the New Tab page gets **no WebView at all**. [BROWSER_HOME_URL] is an internal
+     * sentinel, not a real address — handing it to a WebView made it resolve the string as a URL and
+     * render `net::ERR_INVALID_URL` where the New Tab page should have been (0.20.0 bug: the browser
+     * opened onto "Webpage not available"). It also means an unused tab costs nothing until it's
+     * actually pointed at a website.
+     */
     private fun ensureLive(tab: BrowserTab) {
         if (tab.webView != null) return
+        if (isNewTabUrl(tab.restoreUrl)) return
         val view = createWebView(tab)
         tab.attach(view)
         if (tab.isDesktopMode.value) view.settings.userAgentString = DESKTOP_USER_AGENT
@@ -332,7 +341,10 @@ class BrowserTabManager(
         )
         webViewClient = object : WebViewClient() {
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                url?.let(tab::setUrl)
+                // Only real pages update the address. A WebView reports internal URLs
+                // (about:blank, chrome://..., its own error pages) during setup and on failures;
+                // letting those through replaced the New Tab page with an error screen.
+                url?.takeIf(::isRealPageUrl)?.let(tab::setUrl)
                 tab.setNavState(view?.canGoBack() ?: false, view?.canGoForward() ?: false)
                 // A new page invalidates any media URL captured from the previous one.
                 tab.setCapturedMediaUrl(null)
@@ -407,6 +419,13 @@ class BrowserTabManager(
         }
     }
 }
+
+/**
+ * Whether [url] is a real web page rather than something the WebView made up internally
+ * (`about:blank` on construction, `chrome://` error pages, `data:` payloads). Pure.
+ */
+fun isRealPageUrl(url: String): Boolean =
+    url.startsWith("http://") || url.startsWith("https://")
 
 /** `https://www.filgoal.com/matches/1` -> `filgoal.com`. Falls back to the raw input. Pure. */
 fun hostOf(url: String): String =

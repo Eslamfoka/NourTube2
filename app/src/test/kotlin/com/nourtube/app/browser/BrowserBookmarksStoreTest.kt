@@ -7,6 +7,13 @@ import org.junit.Test
 
 class BrowserBookmarksStoreTest {
 
+    /**
+     * The owner's own site is auto-pinned to the first tile, which would shift every ranking
+     * assertion below by one. Hiding it lets those tests exercise the ranking rules on their own;
+     * the auto-pin itself has its own tests at the bottom of this class.
+     */
+    private val ownerHidden = setOf(hostOf(OWNER_SITE_URL))
+
     @Test
     fun `bookmarks round-trip through the encoding`() {
         val entries = listOf(
@@ -48,14 +55,14 @@ class BrowserBookmarksStoreTest {
             SiteVisits("often.com", "Often", 50),
             SiteVisits("sometimes.com", "Sometimes", 10),
         )
-        val ranked = rankTopSites(counts, pinned = emptyList(), hidden = emptySet())
+        val ranked = rankTopSites(counts, pinned = emptyList(), hidden = ownerHidden)
         assertEquals(listOf("Often", "Sometimes", "Rare"), ranked.map { it.title })
     }
 
     @Test
     fun `a pinned site holds the first slot even with fewer visits`() {
         val counts = listOf(SiteVisits("often.com", "Often", 50), SiteVisits("rare.com", "Rare", 1))
-        val ranked = rankTopSites(counts, pinned = listOf("https://rare.com"), hidden = emptySet())
+        val ranked = rankTopSites(counts, pinned = listOf("https://rare.com"), hidden = ownerHidden)
         assertEquals("Rare", ranked.first().title)
         assertTrue(ranked.first().isPinned)
         // …and it isn't listed twice.
@@ -64,7 +71,7 @@ class BrowserBookmarksStoreTest {
 
     @Test
     fun `a pinned site that was never visited still appears`() {
-        val ranked = rankTopSites(emptyList(), pinned = listOf("https://www.newsite.com"), hidden = emptySet())
+        val ranked = rankTopSites(emptyList(), pinned = listOf("https://www.newsite.com"), hidden = ownerHidden)
         assertEquals(1, ranked.size)
         assertEquals("newsite.com", ranked[0].title)
         assertEquals(0, ranked[0].visits)
@@ -73,7 +80,7 @@ class BrowserBookmarksStoreTest {
     @Test
     fun `a hidden site stays hidden no matter how often it is visited`() {
         val counts = listOf(SiteVisits("gone.com", "Gone", 500), SiteVisits("kept.com", "Kept", 1))
-        val ranked = rankTopSites(counts, pinned = emptyList(), hidden = setOf("gone.com"))
+        val ranked = rankTopSites(counts, pinned = emptyList(), hidden = ownerHidden + "gone.com")
         assertEquals(listOf("Kept"), ranked.map { it.title })
     }
 
@@ -82,7 +89,7 @@ class BrowserBookmarksStoreTest {
         val ranked = rankTopSites(
             counts = listOf(SiteVisits("x.com", "X", 9)),
             pinned = listOf("https://x.com"),
-            hidden = setOf("x.com"),
+            hidden = ownerHidden + "x.com",
         )
         assertTrue(ranked.isEmpty())
     }
@@ -90,7 +97,7 @@ class BrowserBookmarksStoreTest {
     @Test
     fun `top sites never overflow the tile row`() {
         val counts = (1..30).map { SiteVisits("site$it.com", "Site $it", it) }
-        assertEquals(TOP_SITE_SLOTS, rankTopSites(counts, emptyList(), emptySet()).size)
+        assertEquals(TOP_SITE_SLOTS, rankTopSites(counts, emptyList(), ownerHidden).size)
     }
 
     @Test
@@ -112,5 +119,47 @@ class BrowserBookmarksStoreTest {
         assertTrue(isNewTabUrl(BROWSER_HOME_URL))
         assertTrue(isNewTabUrl(""))
         assertFalse(isNewTabUrl("https://www.google.com"))
+    }
+
+    @Test
+    fun `the new tab sentinel is never treated as a loadable page`() {
+        // 0.20.0 handed BROWSER_HOME_URL to the WebView, which resolved it as an address and
+        // rendered net::ERR_INVALID_URL where the New Tab page should have been.
+        assertFalse(isRealPageUrl(BROWSER_HOME_URL))
+        assertFalse(isRealPageUrl("chrome://nourtube-newtab/"))
+        assertFalse(isRealPageUrl("about:blank"))
+        assertFalse(isRealPageUrl("data:text/html,hi"))
+        assertTrue(isRealPageUrl("https://www.filgoal.com"))
+        assertTrue(isRealPageUrl("http://example.org"))
+    }
+
+    @Test
+    fun `the owner's site leads the tiles from a fresh install`() {
+        val ranked = rankTopSites(emptyList(), pinned = emptyList(), hidden = emptySet())
+        assertEquals(hostOf(OWNER_SITE_URL), hostOf(ranked.first().url))
+        assertTrue(ranked.first().isPinned)
+    }
+
+    @Test
+    fun `the owner's site outranks even a heavily visited site`() {
+        val counts = listOf(SiteVisits("youtube.com", "YouTube", 999))
+        val ranked = rankTopSites(counts, pinned = emptyList(), hidden = emptySet())
+        assertEquals(hostOf(OWNER_SITE_URL), hostOf(ranked.first().url))
+    }
+
+    @Test
+    fun `but the owner can still remove their own tile`() {
+        val ranked = rankTopSites(
+            counts = listOf(SiteVisits("youtube.com", "YouTube", 5)),
+            pinned = emptyList(),
+            hidden = setOf(hostOf(OWNER_SITE_URL)),
+        )
+        assertTrue(ranked.none { hostOf(it.url) == hostOf(OWNER_SITE_URL) })
+    }
+
+    @Test
+    fun `the owner's site is not duplicated when also explicitly pinned`() {
+        val ranked = rankTopSites(emptyList(), pinned = listOf(OWNER_SITE_URL), hidden = emptySet())
+        assertEquals(1, ranked.count { hostOf(it.url) == hostOf(OWNER_SITE_URL) })
     }
 }

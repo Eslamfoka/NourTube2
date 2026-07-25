@@ -1505,90 +1505,108 @@ private fun VpnSheet(
         else -> "Not connected"
     }
 
+    // One LazyColumn for the whole sheet. 0.20.0 nested a LazyColumn inside the sheet's own Column,
+    // which is a scrollable inside a scrollable — the arrangement Compose measures badly and the
+    // most likely reason tapping a country took the app down. Everything is items() now, so there is
+    // exactly one scrolling container.
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text("VPN", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(statusColor))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = buildString {
-                        append(statusLabel)
-                        selectedServer?.let { append(" · ${it.serverName}") }
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = statusColor,
-                )
-            }
-            statusMessage?.let {
-                Spacer(Modifier.height(4.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (state == VpnConnectionState.Connecting || state == VpnConnectionState.Connected) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
+        ) {
+            item {
+                Text("VPN", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
-                FilledTonalButton(onClick = { viewModel.disconnectVpn() }) { Text("Disconnect") }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Servers come from VPN Gate — a free public relay list run by the University of " +
-                    "Tsukuba. It's volunteer-run, so speed varies and a server can disappear; if one " +
-                    "won't connect, pick another.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable { showImport = !showImport }.padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Import .ovpn config", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                Icon(if (showImport) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
-            }
-            if (showImport) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(statusColor))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = buildString {
+                            append(statusLabel)
+                            selectedServer?.let { append(" · ${it.serverName}") }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = statusColor,
+                    )
+                }
+                statusMessage?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (state == VpnConnectionState.Connecting || state == VpnConnectionState.Connected) {
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(onClick = { viewModel.disconnectVpn() }) { Text("Disconnect") }
+                }
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    "Any working OpenVPN config — exported from another VPN app, or from a provider you pay for.",
-                    style = MaterialTheme.typography.bodySmall,
+                    "Free servers come from VPN Gate, a public relay list run by the University of " +
+                        "Tsukuba. It's volunteer-run, and the volunteers are almost all in East Asia " +
+                        "— so the list is mostly Japan and Korea, and there is no Egypt or Arab " +
+                        "country on it at all. For an Egyptian exit you need a paid provider; use " +
+                        "\"Import .ovpn config\" below with the file they give you.",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
-                FilledTonalButton(onClick = onImportConfigFile) { Text("Pick .ovpn file") }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = pastedConfig,
-                    onValueChange = { pastedConfig = it },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 200.dp),
-                    placeholder = { Text("Paste .ovpn config here…") },
-                    textStyle = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = { onConnect(VpnServerConfig("Pasted config", pastedConfig, "manual")) },
-                    enabled = pastedConfig.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Connect with pasted config") }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(8.dp))
-            when {
-                isLoading -> Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { showImport = !showImport }.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Import .ovpn config", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Icon(if (showImport) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
                 }
-                countries.isEmpty() -> Column {
+                if (showImport) {
                     Text(
-                        loadError ?: "Couldn't load the server list.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        "Any working OpenVPN config — exported from another VPN app, or from a provider you pay for.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(onClick = { viewModel.loadVpnServers() }) { Text("Retry") }
+                    FilledTonalButton(onClick = onImportConfigFile) { Text("Pick .ovpn file") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = pastedConfig,
+                        onValueChange = { pastedConfig = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 200.dp),
+                        placeholder = { Text("Paste .ovpn config here…") },
+                        textStyle = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { onConnect(VpnServerConfig("Pasted config", pastedConfig, "manual")) },
+                        enabled = pastedConfig.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Connect with pasted config") }
                 }
-                else -> LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                    items(countries) { country ->
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+            }
+
+            when {
+                isLoading -> item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                        Text(
+                            "Fetching the server list… it's a big file, so the first load takes a few " +
+                                "seconds. After that it's instant for 15 minutes.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                countries.isEmpty() -> item {
+                    Text(loadError ?: "Couldn't load the server list.", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(onClick = { viewModel.loadVpnServers(forceRefresh = true) }) { Text("Retry") }
+                }
+                else -> {
+                    items(countries, key = { it.country }) { country ->
                         val expanded = expandedCountry == country.country
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -1617,7 +1635,7 @@ private fun VpnSheet(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable { onConnect(server) }
-                                            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                                            .padding(start = 16.dp, top = 10.dp, bottom = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(server.serverName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

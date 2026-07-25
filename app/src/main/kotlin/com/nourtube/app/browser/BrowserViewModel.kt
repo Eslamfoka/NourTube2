@@ -375,12 +375,14 @@ class BrowserViewModel @Inject constructor(
     /** Why the server list is empty, when it is — so the sheet can say something better than nothing. */
     val vpnLoadError: StateFlow<String?> = _vpnLoadError.asStateFlow()
 
-    fun loadVpnServers() {
+    fun loadVpnServers(forceRefresh: Boolean = false) {
         if (_isLoadingVpnServers.value) return
+        // Already have the list from this session's cache — don't flash a spinner over it.
+        if (!forceRefresh && _vpnCountries.value.isNotEmpty()) return
         viewModelScope.launch {
             _isLoadingVpnServers.value = true
             _vpnLoadError.value = null
-            val result = vpnServerApi.fetchServers()
+            val result = vpnServerApi.fetchServers(forceRefresh)
             _vpnCountries.value = result.countries
             _vpnLoadError.value = result.error
             _isLoadingVpnServers.value = false

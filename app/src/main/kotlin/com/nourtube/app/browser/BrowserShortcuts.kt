@@ -5,8 +5,16 @@ import java.net.URI
 /** A one-tap site shortcut shown on the External Browser's home row. */
 data class SiteShortcut(val name: String, val url: String)
 
+/**
+ * The owner's own site. It leads [BROWSER_SHORTCUTS] and is pinned on the New Tab page, so it
+ * always holds the first tile and can never be pushed out by more-visited sites — this is the
+ * owner's browser, and their site is the one that shouldn't have to compete for a slot.
+ */
+const val OWNER_SITE_URL = "https://www.lms-elevate-academy.it.com/"
+
 /** Popular sites offered as quick shortcuts in the browser (tap loads the site). */
 val BROWSER_SHORTCUTS: List<SiteShortcut> = listOf(
+    SiteShortcut("Elevate Academy", OWNER_SITE_URL),
     SiteShortcut("YouTube", "https://www.youtube.com"),
     SiteShortcut("Facebook", "https://www.facebook.com"),
     SiteShortcut("Instagram", "https://www.instagram.com"),
@@ -14,7 +22,6 @@ val BROWSER_SHORTCUTS: List<SiteShortcut> = listOf(
     SiteShortcut("X", "https://www.x.com"),
     SiteShortcut("Reddit", "https://www.reddit.com"),
     SiteShortcut("Twitch", "https://www.twitch.tv"),
-    SiteShortcut("Elevate LMS", "https://www.lms-elevate-academy.it.com"),
 )
 
 /**
