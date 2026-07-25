@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: 0.19.4 (versionCode 23), 2026-07._
+_Last updated: 0.20.0 (versionCode 24), 2026-07._
 
 ---
 
@@ -63,7 +63,7 @@ built-in **forced auto-update**.
   { "min_version_code": 23, "kill": false, "message": "<bilingual AR+EN what's-new>",
     "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk" }
   ```
-- **Current state:** versionCode **23** / versionName **0.19.4**; `min_version_code = 23`. Bump
+- **Current state:** versionCode **24** / versionName **0.20.0**; `min_version_code = 24`. Bump
   `versionCode` (and `versionName`) in `app/build.gradle.kts` on every shared build.
 
 ## 5. Build & release runbook (EXACT — Windows, these quirks matter)
@@ -134,11 +134,28 @@ Subscriptions, Channel, Music) · `:feature-downloads` · `:feature-library` · 
   Marquee / Ember / Filament — chosen in **Settings ▸ Bottom bar style** (default Lightbox).
 - **Settings:** theme (System/Light/Dark), language (System/EN/AR), notifications toggle, resolver
   instances + API key, bottom-bar style.
-- **Browser** (site shortcuts, private mode, screen-record-any-web-video), **VPN scaffold** (UI only,
-  no live servers — honest).
+- **Browser (0.20.0, rebuilt):** **multi-tab** (`BrowserTabs.kt` — thumbnails, background opens,
+  private shelf, max 6 live WebViews with LRU eviction), **omnibox with suggestions** (history +
+  open tabs + bookmarks + clipboard, with a "Play in NourTube" row promoted for video links),
+  **pull-to-refresh** (SwipeRefreshLayout, NOUR-tinted), **New Tab page** (wordmark + history-ranked
+  tiles + resume card) replacing google.com, **one menu sheet** (save/share/play/download/record +
+  new tab/private/find/desktop/VPN/bookmarks), **find in page**, **bookmarks**, **progress line**,
+  a thumb-reach bottom bar, and a **video pill** that appears only when a pullable video is found.
+  Private tabs: no history, no cache, cookies cleared on last close — WebView has no per-profile
+  cookie jar below API 33 and the UI says so.
+- **VPN:** real ics-openvpn engine + a live server catalog from **VPN Gate** (`vpngate.net`, the
+  University of Tsukuba's public academic relay list — anonymous, no account, real `.ovpn` per row).
+  Import-your-own-`.ovpn` still there. Servers are volunteer-run, so speed varies and one can be
+  dead — the sheet says so. **Tunnel establishment is still unverified on the owner's device.**
 
 ## 8. Recent rounds (newest first)
 
+- **0.20.0 (R26)** — Browser rebuilt as a real browser (multi-tab + switcher, suggesting omnibox,
+  pull-to-refresh, NOUR New Tab page, one menu sheet, find-in-page, bookmarks, video pill replacing
+  the always-on banner); "Failed to fetch video details" fixed at the root (`StreamInfoCache`
+  de-duplicates the double `StreamInfo.getInfo()` per player open, + TTL cache + retry/backoff);
+  VPN server list moved off the dead `site43.mobilejumps.org` to **VPN Gate**; IPTV home footer now
+  shows the subscription's `max_connections` / `active_cons`.
 - **0.19.4** — Fix: IPTV/VOD video no longer frozen on last frame after returning from background.
 - **0.19.3** — Global player gestures (IPTV/VOD), YouTube Back "keep playing/stop" dialog, IPTV lock =
   input-only, screen-off/Home keep audio, TikTok horizontal seek, position-aware VOD background audio.
@@ -149,8 +166,39 @@ Subscriptions, Channel, Music) · `:feature-downloads` · `:feature-library` · 
 - **R24 (0.18.0)** — duration badges, search everywhere, background queue advance, home filter chips,
   religious section, go-to-channel, NOUR "light family" nav.
 
+## 8b. "How many users at once?" — the answer (R26)
+
+The owner asked how many people can use the app simultaneously, because "when many users it drops".
+**It is not an app limit and there is nothing to load-test in the app.** NourTube has no server: it's
+a client that talks to YouTube, the owner's Xtream portal, and free playlists. The concurrency cap is
+per-source:
+
+- **IPTV (the one that actually bites):** the **`nv2egy` subscription's `max_connections`** — the
+  number of simultaneous streams the portal sells you, commonly **1 or 2**. Exceed it and the portal
+  refuses the next stream; on the phone that looks exactly like the app failing. 0.20.0 reads
+  `max_connections` / `active_cons` from the login response and shows "Connections : 1 of 2 in use"
+  on the IPTV home footer, going gold at the limit. **To raise it, buy more connections from the
+  IPTV provider** — no code change can.
+- **YouTube:** no account, so the limit is per-IP rate limiting. Several people on the same Wi-Fi can
+  trip it. R26's `StreamInfoCache` halved the requests per player open, which directly reduces this.
+- **Nour TV / iptv-org:** free public playlists, no per-user cap; individual channels can be slow or
+  dead, which is upstream.
+
 ## 9. Known caveats / verify-on-device / candidate next work
 
+- **R26 needs device verification.** Everything below compiles and the full unit suite (438+ tests)
+  is green, but these are runtime behaviours no build can prove:
+  - **Pull-to-refresh** — that the gesture arms only at page top and doesn't fight in-page scroll on
+    real sites (SwipeRefreshLayout asks the WebView, so it should, but confirm on Facebook/maps).
+  - **Tab thumbnails** — `WebView.draw(Canvas)` is best-effort and some OEM builds refuse; failure is
+    caught and the card falls back to an icon, so worst case is a plain card, never a crash.
+  - **VPN tunnel** — the server list is now real and verified (HTTP 200, 95 servers), but whether
+    ics-openvpn actually completes a handshake on the owner's Huawei has still never been observed.
+    If it fails, the next thing to check is the Android 14 foreground-service type for the VPN
+    service, not the server list.
+  - **"Failed to fetch video details"** — the double-fetch is provably gone (one call site now), but
+    whether that alone clears the owner's failures depends on how hard YouTube was throttling them.
+    If it still appears, the retry/backoff numbers in `StreamInfoCache` are the dial to turn.
 - **Resolver instances:** the app ships a couple of **community cobalt instances** as defaults, but
   their uptime can't be verified at build time. If paste/share fails on a public link, it's almost
   always a **dead instance**, not a bug → owner sets their own (or self-hosts) in Settings ▸ Link
