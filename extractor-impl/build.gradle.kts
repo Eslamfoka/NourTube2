@@ -25,6 +25,8 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.newpipe.extractor)
     implementation(libs.squareup.okhttp)
+    // StreamInfoCache uses Mutex + async to de-duplicate concurrent fetches for the same video id.
+    implementation(libs.kotlinx.coroutines.core)
     // NewPipeExtractor requires core library desugaring on minSdk < 33; the "_nio" artifact adds
     // java.nio API desugaring on top of the base set, which NewPipeExtractor also relies on.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")

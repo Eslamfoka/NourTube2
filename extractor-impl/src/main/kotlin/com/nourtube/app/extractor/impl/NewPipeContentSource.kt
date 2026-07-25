@@ -57,6 +57,7 @@ import javax.inject.Inject
  */
 class NewPipeContentSource @Inject constructor(
     private val newPipeInitializer: NewPipeInitializer,
+    private val streamInfoCache: StreamInfoCache,
 ) : ContentSource {
 
     override suspend fun fetchHome(): AppResult<List<Video>> = withContext(Dispatchers.IO) {
@@ -195,18 +196,14 @@ class NewPipeContentSource @Inject constructor(
      * [StreamInfo.getInfo] -- the same NewPipeExtractor entry point [NewPipeStreamResolver] calls
      * to resolve the actual playable stream URL for the same video.
      *
-     * **Known double-fetch**: when the player opens, [NewPipeStreamResolver.resolveStream] (driven
-     * by `PlayerViewModel`) and this method (driven by `PlayerDetailsViewModel`, `:app`) each call
-     * `StreamInfo.getInfo()` independently -- two full network round-trips to YouTube's internal
-     * API for the same video, back to back. This is a deliberate, documented tradeoff for tonight's
-     * scope rather than an oversight: sharing one fetch would mean either (a) plumbing the already-
-     * resolved `StreamInfo` from `:player`'s data path across the `:player`/`:app` boundary (this
-     * module has no dependency on `:player` and shouldn't grow one), or (b) introducing a
-     * request-scoped cache keyed by videoId in `:extractor-impl` (a real, larger feature -- TTL,
-     * invalidation, concurrent-request de-duplication -- not a one-line fix). Given personal-use
-     * scope and that this only doubles *one* request per player open (not per scroll/tick), the
-     * simpler two-fetches-tonight approach was chosen; a shared per-video-id cache is the natural
-     * follow-up if this ever needs to be cheaper.
+     * **The double-fetch is gone (Round 26).** This used to call `StreamInfo.getInfo()` directly,
+     * which meant opening a video fired two independent requests for the same id — one here for the
+     * info panel, one in [NewPipeStreamResolver] for the playable stream. The old comment here called
+     * that an acceptable tradeoff. It wasn't: YouTube throttles repeated identical requests, and the
+     * second one was the one that got refused, which is why the owner saw a video playing happily
+     * with "Failed to fetch video details" printed under it. Both paths now go through
+     * [StreamInfoCache], which collapses concurrent callers into one request, caches the result
+     * briefly, and retries genuine transient failures.
      *
      * The actual field-by-field mapping (including the "unknown" `-1` sentinel handling and the
      * null-title drop) lives in the pure, directly-unit-testable [toVideoDetails] -- this method's
@@ -215,19 +212,17 @@ class NewPipeContentSource @Inject constructor(
      */
     override suspend fun fetchVideoDetails(videoId: String): AppResult<VideoDetails> =
         withContext(Dispatchers.IO) {
-            try {
-                val watchUrl = "https://www.youtube.com/watch?v=$videoId"
-                val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
-                val details = toVideoDetails(videoId, streamInfo, ::toVideo)
-                if (details == null) {
-                    AppResult.Failure(AppError("Video has no title for videoId=\"$videoId\""))
-                } else {
-                    AppResult.Success(details)
+            val streamInfo = streamInfoCache.get(videoId)
+                .getOrElse { error ->
+                    return@withContext AppResult.Failure(
+                        AppError(videoDetailsErrorMessage(error), error as? Exception),
+                    )
                 }
-            } catch (e: IOException) {
-                AppResult.Failure(AppError("Failed to fetch video details for videoId=\"$videoId\"", e))
-            } catch (e: ExtractionException) {
-                AppResult.Failure(AppError("Failed to fetch video details for videoId=\"$videoId\"", e))
+            val details = toVideoDetails(videoId, streamInfo, ::toVideo)
+            if (details == null) {
+                AppResult.Failure(AppError("This video didn't come back with any details."))
+            } else {
+                AppResult.Success(details)
             }
         }
 

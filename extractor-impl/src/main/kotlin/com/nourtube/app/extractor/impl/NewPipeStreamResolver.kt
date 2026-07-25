@@ -48,6 +48,7 @@ import javax.inject.Inject
 class NewPipeStreamResolver @Inject constructor(
     private val newPipeInitializer: NewPipeInitializer,
     private val externalVideoRegistry: ExternalVideoRegistry,
+    private val streamInfoCache: StreamInfoCache,
 ) : StreamResolver {
 
     override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
@@ -61,7 +62,7 @@ class NewPipeStreamResolver @Inject constructor(
         return withContext(Dispatchers.IO) {
             fetchStreamInfo(videoId).fold(
                 onSuccess = { streamInfo -> streamFromInfo(videoId, streamInfo, audioOnly) },
-                onFailure = { AppResult.Failure(AppError("Failed to resolve stream for videoId=$videoId", it)) },
+                onFailure = { AppResult.Failure(AppError(videoDetailsErrorMessage(it), it as? Exception)) },
             )
         }
     }
@@ -81,9 +82,7 @@ class NewPipeStreamResolver @Inject constructor(
         return withContext(Dispatchers.IO) {
             fetchStreamInfo(videoId).fold(
                 onSuccess = { streamInfo -> optionsFromInfo(videoId, streamInfo) },
-                onFailure = {
-                    AppResult.Failure(AppError("Failed to resolve stream options for videoId=$videoId", it))
-                },
+                onFailure = { AppResult.Failure(AppError(videoDetailsErrorMessage(it), it as? Exception)) },
             )
         }
     }
@@ -143,13 +142,16 @@ class NewPipeStreamResolver @Inject constructor(
         }
     }
 
-    /** Shared network call + exception handling for both [resolveStream] and [resolveOptions]. */
-    private fun fetchStreamInfo(videoId: String): Result<StreamInfo> = try {
-        val watchUrl = "https://www.youtube.com/watch?v=$videoId"
-        Result.success(StreamInfo.getInfo(ServiceList.YouTube, watchUrl))
-    } catch (e: IOException) {
-        Result.failure(e)
-    } catch (e: ExtractionException) {
-        Result.failure(e)
-    }
+    /**
+     * The shared fetch for both [resolveStream] and [resolveOptions], now delegated to
+     * [StreamInfoCache] rather than calling `StreamInfo.getInfo()` here.
+     *
+     * That's what makes opening a video **one** request instead of two: the info panel's fetch
+     * (`NewPipeContentSource.fetchVideoDetails`) and this one arrive within milliseconds of each
+     * other for the same id, and the cache collapses them. The retry-with-backoff and the short TTL
+     * come along for free. Exception handling moved there too — the cache decides what's worth
+     * retrying and what's a definitive no from YouTube.
+     */
+    private suspend fun fetchStreamInfo(videoId: String): Result<StreamInfo> =
+        streamInfoCache.get(videoId)
 }
