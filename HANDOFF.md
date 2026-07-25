@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: 0.20.0 (versionCode 24), 2026-07._
+_Last updated: 0.20.1 (versionCode 25), 2026-07._
 
 ---
 
@@ -63,7 +63,7 @@ built-in **forced auto-update**.
   { "min_version_code": 23, "kill": false, "message": "<bilingual AR+EN what's-new>",
     "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk" }
   ```
-- **Current state:** versionCode **24** / versionName **0.20.0**; `min_version_code = 24`. Bump
+- **Current state:** versionCode **25** / versionName **0.20.1**; `min_version_code = 25`. Bump
   `versionCode` (and `versionName`) in `app/build.gradle.kts` on every shared build.
 
 ## 5. Build & release runbook (EXACT — Windows, these quirks matter)
@@ -147,8 +147,20 @@ Subscriptions, Channel, Music) · `:feature-downloads` · `:feature-library` · 
   University of Tsukuba's public academic relay list — anonymous, no account, real `.ovpn` per row).
   Import-your-own-`.ovpn` still there. Servers are volunteer-run, so speed varies and one can be
   dead — the sheet says so. **Tunnel establishment is still unverified on the owner's device.**
+  **VPN Gate has no Egypt and no Arab country** — its whole catalog is ~10 countries, overwhelmingly
+  Japan and Korea (verified live). Don't promise the owner otherwise; an Egyptian exit needs a paid
+  provider's `.ovpn` via the import path.
+- **Crash reporting (0.20.1):** `CrashReporter` writes any uncaught exception to `filesDir` and
+  `MainActivity` shows it once on next launch with a **Copy** button. When the owner says "the app
+  close", **ask them to tap Copy and paste it** — that's now the fastest path to a fix.
 
 ## 8. Recent rounds (newest first)
+
+- **0.20.1 (R26 fixes)** — New Tab page rendered `net::ERR_INVALID_URL` (the sentinel URL was being
+  handed to the WebView); owner's site auto-pinned to the first tile; **VPN crash fixed** —
+  `ProfileManager.saveProfile()` was never called, so `OpenVPNService` looked the profile up on
+  disk, got null, and took the process down; VPN list cached 15 min + gzip + shorter timeouts;
+  **`CrashReporter`** now records any crash and shows it with a Copy button on next launch.
 
 - **0.20.0 (R26)** — Browser rebuilt as a real browser (multi-tab + switcher, suggesting omnibox,
   pull-to-refresh, NOUR New Tab page, one menu sheet, find-in-page, bookmarks, video pill replacing
