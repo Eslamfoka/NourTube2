@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
+import de.blinkt.openvpn.core.ICSOpenVPNApplication
 import de.blinkt.openvpn.core.OpenVPNService
 import javax.inject.Inject
 
@@ -26,7 +27,22 @@ import javax.inject.Inject
  * (i.e. well after `onCreate()`, when a download is actually enqueued).
  */
 @HiltAndroidApp
-class NourTubeApplication : Application(), Configuration.Provider {
+class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
+
+    /**
+     * Which Activity ics-openvpn's notifications should open. **This is not optional.**
+     *
+     * `OpenVPNService.onStartCommand` → `showNotification` → `getGraphPendingIntent` reaches back
+     * into the host app's `Application` as an [ICSOpenVPNApplication] to ask which screen its
+     * notification should point at. NourTube's Application used to extend plain [Application], so
+     * that reference was null and the service died building its very first notification —
+     * `NullPointerException … ICSOpenVPNApplication.getMainClass()` — which killed the whole app the
+     * instant a VPN server was tapped (0.20.0/0.20.1, reported on Android 12 / HONOR VNE-N41).
+     *
+     * Extending the library's Application class is the fix; it costs nothing, since everything else
+     * NourTube's Application does still runs in [onCreate] after `super`.
+     */
+    override fun getMainClass(): Class<*> = MainActivity::class.java
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
 
@@ -62,12 +78,15 @@ class NourTubeApplication : Application(), Configuration.Provider {
     }
 
     /**
-     * ics-openvpn's own Application class isn't used (NourTube has its own), so replicate the pieces
-     * of its startup that `OpenVPNService` needs at runtime (B6): the three notification channels it
-     * posts its foreground/status notifications on -- without them, `startForeground` crashes on
-     * Android O+. Connection status is read in-process via `VpnStatus`'s static listeners (see
-     * `IcsOpenVpnEngine`), so the library's cross-process status listener isn't needed here. Wrapped
-     * so a change in the library can never break app startup.
+     * The three notification channels `OpenVPNService` posts its foreground/status notifications on
+     * — without them, `startForeground` crashes on Android O+.
+     *
+     * Kept even though this class now extends [ICSOpenVPNApplication] (whose own `onCreate` creates
+     * them): `createNotificationChannel` is idempotent, and creating them here means they exist
+     * whether or not a future version of the library still does it. Connection status is read
+     * in-process via `VpnStatus`'s static listeners (see `IcsOpenVpnEngine`), so the library's
+     * cross-process status listener isn't needed. Wrapped so a change in the library can never break
+     * app startup.
      */
     private fun initOpenVpn() {
         runCatching {
