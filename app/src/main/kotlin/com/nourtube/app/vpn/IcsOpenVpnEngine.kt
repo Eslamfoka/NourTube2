@@ -52,11 +52,43 @@ class IcsOpenVpnEngine @Inject constructor(
     private val _statusDetail = MutableStateFlow<String?>(null)
     override val statusDetail: StateFlow<String?> = _statusDetail.asStateFlow()
 
+    private val _connectionLog = MutableStateFlow<List<String>>(emptyList())
+
+    /**
+     * The tail of OpenVPN's own log, newest last — what the VPN sheet shows when a connection is
+     * being attempted or has failed.
+     *
+     * 0.20.4: the tunnel doesn't come up on the owner's phone and the state listener alone can't say
+     * why — it only reports *that* the level changed. The actual reason ("TLS handshake failed",
+     * "Cannot resolve host", "AUTH_FAILED", a carrier blocking the port) is in these lines and
+     * nowhere else. The app is sideloaded with no adb, so surfacing them in-app is the only way to
+     * see them; that's exactly how the 0.20.1 crash got solved in one round instead of by guesswork.
+     */
+    override val connectionLog: StateFlow<List<String>> = _connectionLog.asStateFlow()
+
     init {
         VpnStatus.addStateListener(this)
+        // Log lines arrive on the library's own thread; StateFlow.value is thread-safe. Wrapped
+        // because the log API is the part of ics-openvpn most likely to differ across forks, and a
+        // missing log must never stop the VPN from working.
+        runCatching {
+            VpnStatus.addLogListener { logItem ->
+                val line = runCatching { logItem.getString(context) }.getOrNull()
+                    ?: logItem.toString()
+                if (line.isNotBlank()) {
+                    _connectionLog.value = (_connectionLog.value + line).takeLast(MAX_LOG_LINES)
+                }
+            }
+        }
+    }
+
+    /** Drop the log so a fresh attempt isn't read against the previous one's errors. */
+    fun clearLog() {
+        _connectionLog.value = emptyList()
     }
 
     override fun connect(config: VpnServerConfig) {
+        clearLog()
         try {
             val parser = ConfigParser()
             parser.parseConfig(StringReader(config.ovpnConfig))
@@ -140,4 +172,9 @@ class IcsOpenVpnEngine @Inject constructor(
     }
 
     override fun setConnectedVPN(uuid: String?) = Unit
+
+    private companion object {
+        /** Enough to carry a full handshake attempt without growing without bound. */
+        const val MAX_LOG_LINES = 80
+    }
 }

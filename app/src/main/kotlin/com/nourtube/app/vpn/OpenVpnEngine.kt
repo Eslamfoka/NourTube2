@@ -31,6 +31,14 @@ interface OpenVpnEngine {
      */
     val statusDetail: StateFlow<String?>
 
+    /**
+     * The tail of the engine's own connection log, newest last. [statusDetail] says *where* a
+     * connection got to; this says *why* it stopped there — a TLS handshake timing out, a host that
+     * won't resolve, a port the carrier blocks. Empty for engines that don't produce one.
+     */
+    val connectionLog: StateFlow<List<String>>
+        get() = MutableStateFlow<List<String>>(emptyList()).asStateFlow()
+
     fun connect(config: VpnServerConfig)
     fun disconnect()
 }

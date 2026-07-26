@@ -365,6 +365,9 @@ class BrowserViewModel @Inject constructor(
     val vpnSelectedServer = vpnManager.selectedServer
     val isVpnEngineAvailable: Boolean = vpnManager.isEngineAvailable
 
+    /** OpenVPN's own log tail — the VPN sheet's "why didn't it connect?" section. */
+    val vpnConnectionLog: StateFlow<List<String>> = vpnManager.connectionLog
+
     private val _vpnCountries = MutableStateFlow<List<VpnCountry>>(emptyList())
     val vpnCountries: StateFlow<List<VpnCountry>> = _vpnCountries.asStateFlow()
 

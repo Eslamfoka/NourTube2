@@ -86,6 +86,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -106,6 +107,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -1487,6 +1489,8 @@ private fun VpnSheet(
     val countries by viewModel.vpnCountries.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoadingVpnServers.collectAsStateWithLifecycle()
     val loadError by viewModel.vpnLoadError.collectAsStateWithLifecycle()
+    val connectionLog by viewModel.vpnConnectionLog.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(Unit) { viewModel.loadVpnServers() }
     var expandedCountry by remember { mutableStateOf<String?>(null) }
@@ -1537,6 +1541,47 @@ private fun VpnSheet(
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(onClick = { viewModel.disconnectVpn() }) { Text("Disconnect") }
                 }
+                // 0.20.4: OpenVPN's own log, in the app. The tunnel not coming up is invisible
+                // otherwise — the status line can say "Connecting…" forever without saying why.
+                // Only shown once there's something to show, so it never clutters a clean sheet.
+                if (connectionLog.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Connection log",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = {
+                            clipboard.setText(AnnotatedString(connectionLog.joinToString(separator = "\n")))
+                        }) { Text("Copy") }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp),
+                    ) {
+                        // Newest last, matching how a log reads.
+                        connectionLog.forEach { line ->
+                            Text(
+                                line,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Text(
+                        "If it won't connect, copy this and send it — it says exactly what failed.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "Free servers come from VPN Gate, a public relay list run by the University of " +

@@ -90,6 +90,14 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
      */
     private fun initOpenVpn() {
         runCatching {
+            // ics-openvpn buffers its log through a disk-backed cache that must be initialised
+            // before anything logs; without it the connection log stays empty, which is exactly the
+            // evidence needed to see why a tunnel won't come up. ICSOpenVPNApplication's own
+            // onCreate does this, but doing it here too costs nothing and doesn't depend on the
+            // library keeping that behaviour.
+            de.blinkt.openvpn.core.VpnStatus.initLogCache(cacheDir)
+        }
+        runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val notificationManager = getSystemService(NotificationManager::class.java)
                 notificationManager.createNotificationChannel(

@@ -41,6 +41,9 @@ class VpnManager @Inject constructor(
     /** Whether a real OpenVPN engine is present (so connecting can actually establish a tunnel). */
     val isEngineAvailable: Boolean get() = engine.unavailableReason == null
 
+    /** The engine's own connection log, for the VPN sheet's diagnostics section. */
+    val connectionLog: StateFlow<List<String>> get() = engine.connectionLog
+
     init {
         // A real engine drives the connection state via callbacks; mirror it here. (The no-op engine
         // never leaves Disconnected, and its connect() failure is set directly in connect() below.)
