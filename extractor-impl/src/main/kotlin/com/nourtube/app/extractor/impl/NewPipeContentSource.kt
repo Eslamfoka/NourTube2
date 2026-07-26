@@ -182,6 +182,12 @@ class NewPipeContentSource @Inject constructor(
                 (tabInfo.relatedItems ?: emptyList())
                     .filterIsInstance<StreamInfoItem>()
                     .mapNotNull(::toVideo)
+                    // 0.20.2: newest upload first ("posted now, then 1 min ago, then 2 min ago…").
+                    // YouTube's Videos tab is *usually* already in that order, but not reliably —
+                    // it promotes pinned and popular uploads — and the subscriptions feed builds on
+                    // this same call, so sorting here fixes the channel screen and the home feed at
+                    // once. Videos whose upload date didn't parse sort last rather than to the top.
+                    .sortedWith(compareByDescending(nullsLast()) { it.uploadedAtMillis })
             }
             AppResult.Success(ChannelContent(channel, videos))
         } catch (e: IOException) {

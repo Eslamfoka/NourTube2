@@ -368,16 +368,36 @@ class BrowseViewModelTest {
     }
 
     @Test
-    fun `recencyShuffledFeed varies order across refreshes but keeps the freshest items and cap`() {
-        val pool = (1..30).map { video("v$it", uploadedAtMillis = it.toLong()) }
-        val a = recencyShuffledFeed(pool, kotlin.random.Random(1))
-        val b = recencyShuffledFeed(pool, kotlin.random.Random(2))
-        assertEquals(15, a.size)
-        assertEquals(15, b.size)
-        // Different seeds -> different order (the whole point: it changes each refresh).
-        assertTrue(a.map { it.id } != b.map { it.id })
-        // Every shown item is a real pool member.
-        assertTrue(pool.map { it.id }.containsAll(a.map { it.id }))
+    fun `the subscriptions feed is newest-first, so a just-posted video is always on top`() {
+        // 0.20.2: this used to assert the order *varied* between refreshes. The owner asked for the
+        // latest upload from their subscriptions to be the one they see, which a shuffle can't
+        // promise — so the contract is now strict recency.
+        val pool = (1..30).map { video("v$it", uploadedAtMillis = it * 1_000L) }
+        val feed = recencyShuffledFeed(pool)
+
+        assertEquals("v30", feed.first().id)
+        assertEquals(feed.sortedByDescending { it.uploadedAtMillis }, feed)
+        assertTrue(feed.size <= pool.size)
+    }
+
+    @Test
+    fun `the order does not change between refreshes`() {
+        val pool = (1..30).map { video("v$it", uploadedAtMillis = it * 1_000L) }
+        assertEquals(
+            recencyShuffledFeed(pool, kotlin.random.Random(1)),
+            recencyShuffledFeed(pool, kotlin.random.Random(2)),
+        )
+    }
+
+    @Test
+    fun `a video with no upload date never displaces one that has a date`() {
+        val pool = listOf(
+            video("no-date", uploadedAtMillis = null),
+            video("older", uploadedAtMillis = 1_000L),
+            video("newest", uploadedAtMillis = 9_000L),
+        )
+        val feed = recencyShuffledFeed(pool)
+        assertEquals(listOf("newest", "older", "no-date"), feed.map { it.id })
     }
 
     @Test

@@ -309,11 +309,21 @@ class BrowseViewModel @Inject constructor(
 }
 
 /**
- * Round 23: the shown "From your subscriptions" list — a random [MAX_SUBSCRIPTIONS_SECTION_VIDEOS]
- * drawn from the freshest [pool], reshuffled on every call (every refresh) so the order visibly
- * changes while staying recent. Pure + seedable for tests.
+ * The shown "From your subscriptions" list: the [MAX_SUBSCRIPTIONS_SECTION_VIDEOS] **newest** videos
+ * from [pool], newest first.
+ *
+ * **0.20.2 — this used to shuffle.** Round 23 randomised the order on every refresh so the section
+ * would visibly change, drawing at random from a pool of recent uploads. The cost is that the newest
+ * upload was rarely at the top and could be missing from the section entirely — the owner asked for
+ * "the latest video posted from my subscribed channel" and reasonably expected it first. Recency is
+ * the ordering people can reason about; a feed that reorders itself for novelty is one you can't
+ * check for new uploads. Nulls (upload date unknown) sort last so a video with no date can't
+ * displace a real one.
+ *
+ * Pure, so the ordering is directly testable. The [random] parameter is retained only so existing
+ * callers/tests compile; it is deliberately unused.
  */
 internal fun recencyShuffledFeed(
     pool: List<Video>,
-    random: kotlin.random.Random = kotlin.random.Random.Default,
-): List<Video> = pool.shuffled(random).take(MAX_SUBSCRIPTIONS_SECTION_VIDEOS)
+    @Suppress("UNUSED_PARAMETER") random: kotlin.random.Random = kotlin.random.Random.Default,
+): List<Video> = pool.sortedByUploadDateDescNullsLast().take(MAX_SUBSCRIPTIONS_SECTION_VIDEOS)

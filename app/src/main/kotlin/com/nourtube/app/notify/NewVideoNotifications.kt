@@ -36,7 +36,16 @@ const val NEW_VIDEOS_CHANNEL_ID = "new_videos"
 private const val NEW_VIDEOS_WORK = "new_videos_check"
 
 /** How often the background check runs — the owner picked every 3 hours (WorkManager min is 15m). */
-private const val CHECK_INTERVAL_HOURS = 3L
+/**
+ * How often subscribed channels are checked for new uploads.
+ *
+ * 0.20.2: was 3 hours, which meant a notification could land long after the video went up — the
+ * owner asked to be told when something is posted, not hours later. One hour is the balance: it's
+ * WorkManager's practical floor for a job that fans out network requests across every subscribed
+ * channel (the 15-minute minimum would triple the battery cost for little gain, since uploads aren't
+ * that frequent), and Android batches it with other wakeups anyway.
+ */
+private const val CHECK_INTERVAL_HOURS = 1L
 
 /** Creates the notification channel (idempotent). Called from `NourTubeApplication.onCreate()`. */
 fun createNewVideosNotificationChannel(context: Context) {
