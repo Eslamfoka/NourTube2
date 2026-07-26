@@ -91,7 +91,9 @@ class IcsOpenVpnEngine @Inject constructor(
         clearLog()
         try {
             val parser = ConfigParser()
-            parser.parseConfig(StringReader(config.ovpnConfig))
+            // Remove directives the bundled 2.5_master binary treats as a fatal config error — see
+            // sanitizeOvpnConfig. Without this every VPN Gate config died at parse time.
+            parser.parseConfig(StringReader(sanitizeOvpnConfig(config.ovpnConfig)))
             val profile = parser.convertProfile()
             profile.mName = config.serverName
 

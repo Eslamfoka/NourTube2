@@ -105,6 +105,52 @@ fun parseVpnGateCsv(csv: String): List<VpnCountry> {
         .sortedBy { it.country }
 }
 
+/**
+ * Directives the bundled OpenVPN binary can't parse, which must be removed from a `.ovpn` before it
+ * reaches the engine.
+ *
+ * The native binary shipped in the AAR identifies itself as **`2.5_master`** — a snapshot taken
+ * before `ncp-ciphers` was renamed to `data-ciphers`. It doesn't merely ignore the newer spelling;
+ * it treats it as a fatal config error and exits:
+ *
+ * ```
+ * Options error: Unrecognized option or missing or extra parameter(s) in android.conf:34:
+ *   data-ciphers (2.5_master)
+ * Process exited with exit value 1
+ * ```
+ *
+ * Every VPN Gate config contains `data-ciphers`, so every connection died at parse time, before a
+ * single packet was sent. Dropping the line costs nothing: those configs also carry
+ * `cipher AES-128-CBC` with the identical value (verified across the live catalog), which fully
+ * specifies the cipher for this client. Translating to `ncp-ciphers` was the alternative, but that
+ * bets on exactly which snapshot the binary is; removing a redundant line doesn't.
+ */
+private val UNSUPPORTED_OVPN_DIRECTIVES = setOf("data-ciphers", "data-ciphers-fallback")
+
+/**
+ * Strips directives the bundled OpenVPN binary would refuse ([UNSUPPORTED_OVPN_DIRECTIVES]) from a
+ * `.ovpn` config, leaving everything else — including inline `<ca>`/`<cert>`/`<key>` blocks —
+ * untouched.
+ *
+ * Content inside an inline block is deliberately never inspected: it's base64 certificate data, not
+ * directives, and a line there that happened to begin with a matched word must not be removed.
+ * Applied to imported configs too, since a config exported from another app can carry the same
+ * newer syntax. Pure.
+ */
+fun sanitizeOvpnConfig(config: String): String {
+    var insideInlineBlock = false
+    return config.lineSequence().filter { line ->
+        val trimmed = line.trim()
+        when {
+            // <ca>, <cert>, <key>, <tls-auth>… — everything until the matching close is opaque data.
+            trimmed.startsWith("</") -> { insideInlineBlock = false; true }
+            trimmed.startsWith("<") -> { insideInlineBlock = true; true }
+            insideInlineBlock -> true
+            else -> trimmed.substringBefore(' ').lowercase() !in UNSUPPORTED_OVPN_DIRECTIVES
+        }
+    }.joinToString("\n")
+}
+
 private data class VpnGateServer(
     val countryLong: String,
     val countryShort: String,

@@ -98,4 +98,61 @@ class VpnGateCsvTest {
         assertEquals("", flagEmojiFor("XYZ"))
         assertEquals("", flagEmojiFor(""))
     }
+
+    // ---- 0.20.6: the bundled OpenVPN binary is a 2.5_master snapshot that rejects `data-ciphers` ----
+
+    @Test
+    fun `data-ciphers is stripped — the bundled binary treats it as a fatal error`() {
+        val config = """
+            client
+            dev tun
+            cipher AES-128-CBC
+            data-ciphers AES-128-CBC
+            auth SHA1
+        """.trimIndent()
+        val out = sanitizeOvpnConfig(config)
+        assertTrue("data-ciphers should be gone: $out", !out.lineSequence().any { it.trim().startsWith("data-ciphers") })
+        // The redundant line is all that goes — `cipher` still specifies the same algorithm.
+        assertTrue(out.contains("cipher AES-128-CBC"))
+        assertTrue(out.contains("auth SHA1"))
+        assertTrue(out.contains("client"))
+    }
+
+    @Test
+    fun `data-ciphers-fallback goes too`() {
+        val out = sanitizeOvpnConfig("client\ndata-ciphers-fallback AES-128-CBC\nauth SHA1")
+        assertTrue(out, !out.contains("data-ciphers-fallback"))
+        assertTrue(out, out.contains("auth SHA1"))
+    }
+
+    @Test
+    fun `inline certificate blocks are never inspected`() {
+        // Base64 is opaque data, not directives. A line inside a block that happened to begin with a
+        // matched word must survive, or the certificate would be silently corrupted.
+        val config = "client\n<ca>\ndata-ciphers-looking-base64\nMIIFazCCA1Og\n</ca>\ndata-ciphers AES-128-CBC\nauth SHA1"
+        val out = sanitizeOvpnConfig(config)
+        assertTrue("cert body must survive: $out", out.contains("data-ciphers-looking-base64"))
+        assertTrue("cert body must survive: $out", out.contains("MIIFazCCA1Og"))
+        assertTrue("directive must go: $out", !out.contains("data-ciphers AES-128-CBC"))
+    }
+
+    @Test
+    fun `a config with nothing to strip comes back unchanged`() {
+        val config = "client\ndev tun\nremote a.example 1194\ncipher AES-128-CBC"
+        assertEquals(config, sanitizeOvpnConfig(config))
+    }
+
+    @Test
+    fun `matching is case-insensitive and tolerates indentation`() {
+        val out = sanitizeOvpnConfig("client\n   DATA-CIPHERS AES-128-CBC\nauth SHA1")
+        assertTrue(out, !out.lowercase().contains("data-ciphers"))
+    }
+
+    @Test
+    fun `every server in a parsed catalog yields a config the binary can parse`() {
+        val csv = catalog(row("h", "10", "1000000", "Japan", "JP", ovpn("jp.example")))
+        val cfg = sanitizeOvpnConfig(parseVpnGateCsv(csv)[0].servers[0].ovpnConfig)
+        assertTrue(cfg.contains("remote jp.example 1194"))
+        assertTrue(!cfg.contains("data-ciphers"))
+    }
 }
