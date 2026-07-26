@@ -15,8 +15,8 @@ android {
         targetSdk = 34
         // Bump on every build shared with others so the Round 9 remote-update gate can compare
         // "installed vs required" (RemoteUpdateGate / RemoteUpdateConfig.min_version_code).
-        versionCode = 28
-        versionName = "0.20.4"
+        versionCode = 29
+        versionName = "0.20.5"
     }
     buildFeatures { compose = true }
     // Split the APK per ABI so each install carries only one architecture's native libraries
@@ -101,9 +101,27 @@ dependencies {
     // B6: parsing the VPN server API's JSON (pure, unit-tested parseVpnServers). Only the runtime is
     // needed -- JsonElement navigation, no @Serializable codegen -- so no serialization plugin.
     implementation(libs.kotlinx.serialization.json)
-    // B6: ics-openvpn native OpenVPN engine (de.blinkt.openvpn), repackaged as a consumable library
-    // AAR with prebuilt .so for all 4 ABIs, for the real VPN tunnel.
-    implementation("com.github.appstacks0:openvpn:1.0.9")
+    // ics-openvpn native OpenVPN engine (de.blinkt.openvpn), with prebuilt .so for all 4 ABIs.
+    //
+    // **Local, patched AAR — deliberately not the Maven coordinate.** The published
+    // `com.github.appstacks0:openvpn:1.0.9` predates Android 12 and creates every PendingIntent with
+    // a hardcoded flags argument of 0. Since API 31 the platform requires FLAG_IMMUTABLE or
+    // FLAG_MUTABLE and throws IllegalArgumentException otherwise — thrown from
+    // OpenVPNService.onStartCommand, i.e. the instant a tunnel starts, which killed the whole app
+    // every time a server was tapped (0.20.3/0.20.4, Android 12 / HONOR VNE-N41). Nothing in this
+    // app can influence that argument: it's a constant in the library's bytecode.
+    //
+    // So `libs/openvpn-1.0.9-pi-patched.aar` is 1.0.9 with all 7 of those call sites rewritten to
+    // pass FLAG_IMMUTABLE (none of them need mutability — they launch a fixed Activity/Service, no
+    // inline replies or bubbles). The patch is reproducible: `tools/PatchPendingIntents.java`
+    // performs it with ASM and fails loudly if the library shape ever changes such that it would be
+    // a no-op. See `tools/README-openvpn-patch.md`.
+    //
+    // 1.0.9 is the newest published build (checked against JitPack; the `master` build is byte-identical
+    // in this respect), so there is no upstream version to move to instead.
+    implementation(files("libs/openvpn-1.0.9-pi-patched.aar"))
+    // The AAR's only transitive dependency, which a local file dependency doesn't carry.
+    implementation("androidx.appcompat:appcompat:1.7.0")
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.hilt.work)
