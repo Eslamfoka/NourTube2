@@ -21,13 +21,19 @@
 -keep class de.blinkt.openvpn.** { *; }
 -dontwarn de.blinkt.openvpn.**
 
-# --- EventBus: the OpenVPN service posts sticky events through it, and EventBus resolves
-#     subscriber methods reflectively by annotation, which R8 can't see. Publisher's own rules. ---
+# --- EventBus: the OpenVPN service posts sticky events through it (OpenVPNService.updateState ->
+#     EventBus.getDefault().postSticky), and EventBus resolves subscriber methods reflectively by
+#     annotation, which R8 can't see. Publisher's own rules, plus a full keep on the package.
+#
+#     The full keep is deliberate, not cargo-culted: without it R8 renames these classes, and the
+#     only way to confirm the library that crashed with NoClassDefFoundError is genuinely present in
+#     the APK is to be able to find it by name. Keeping the names makes that verifiable
+#     (`dexdump | grep eventbus/EventBus`), and costs a few KB in a 32 MB APK. ---
 -keepattributes *Annotation*
+-keep class org.greenrobot.eventbus.** { *; }
 -keepclassmembers class * {
     @org.greenrobot.eventbus.Subscribe <methods>;
 }
--keep enum org.greenrobot.eventbus.ThreadMode { *; }
 -dontwarn org.greenrobot.eventbus.**
 
 # --- SpongyCastle: bundled inside the OpenVPN AAR (PEM/Base64 for inline certs), reached only
