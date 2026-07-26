@@ -2,8 +2,11 @@ package com.nourtube.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.model.Video
 import com.nourtube.app.player.PlayerConnection
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -49,7 +52,39 @@ fun youtubeThumbnailUrl(videoId: String): String = "https://i.ytimg.com/vi/$vide
 class MiniPlayerViewModel @Inject constructor(
     private val playerConnection: PlayerConnection,
     private val autoAdvancer: QueueAutoAdvancer,
+    private val playQueue: PlayQueue,
+    private val contentSource: com.nourtube.app.extractor.api.ContentSource,
 ) : ViewModel() {
+
+    /**
+     * Queue [videoId] without disturbing what's playing — the "Add to queue" answer to the
+     * open-a-video prompt (0.20.2).
+     *
+     * [PlayQueue] holds real [com.nourtube.app.core.model.Video]s so the queue can render titles and
+     * thumbnails, but a tap only gives us an id, so the details are fetched. That's cheap now:
+     * `StreamInfoCache` almost always has this video already (the prompt appears right after a tap,
+     * and the same fetch backs the player), so this usually costs no network at all. A failed fetch
+     * still queues an id-only stub rather than silently dropping the video — the title fills in when
+     * it plays.
+     */
+    fun enqueueById(videoId: String, onResult: (String) -> Unit) {
+        if (playQueue.items.value.any { it.id == videoId }) {
+            onResult("Already in queue")
+            return
+        }
+        viewModelScope.launch {
+            val fetched = (contentSource.fetchVideoDetails(videoId) as? AppResult.Success)?.value?.video
+            val queued = fetched ?: Video(
+                id = videoId,
+                title = videoId,
+                channelName = "",
+                thumbnailUrl = youtubeThumbnailUrl(videoId),
+                durationSeconds = 0,
+            )
+            playQueue.add(queued)
+            onResult("Added to queue")
+        }
+    }
 
     /**
      * Round 20: the app-scoped "video finished" signal. The scaffold collects this and calls

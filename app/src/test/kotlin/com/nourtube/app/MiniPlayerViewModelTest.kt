@@ -51,7 +51,7 @@ class MiniPlayerViewModelTest {
     @Test
     fun `uiState is null when nothing is playing`() {
         val connection = FakePlayerConnection()
-        val viewModel = MiniPlayerViewModel(connection, advancer())
+        val viewModel = MiniPlayerViewModel(connection, advancer(), PlayQueue(), NoopContentSource)
 
         assertNull(viewModel.uiState.value)
     }
@@ -61,7 +61,7 @@ class MiniPlayerViewModelTest {
         val connection = FakePlayerConnection()
         connection.nowPlaying.value = NowPlaying(videoId = "vid42", title = "Big Buck Bunny", channelName = "Blender")
         connection.isPlaying.value = true
-        val viewModel = MiniPlayerViewModel(connection, advancer())
+        val viewModel = MiniPlayerViewModel(connection, advancer(), PlayQueue(), NoopContentSource)
 
         val state = viewModel.uiState.value
         assertEquals("vid42", state?.videoId)
@@ -76,7 +76,7 @@ class MiniPlayerViewModelTest {
         val connection = FakePlayerConnection()
         connection.nowPlaying.value = NowPlaying(videoId = "vid42", title = "T", channelName = "C")
         connection.isPlaying.value = false
-        val viewModel = MiniPlayerViewModel(connection, advancer())
+        val viewModel = MiniPlayerViewModel(connection, advancer(), PlayQueue(), NoopContentSource)
 
         assertEquals(false, viewModel.uiState.value?.isPlaying)
         connection.isPlaying.value = true
@@ -87,7 +87,7 @@ class MiniPlayerViewModelTest {
     fun `uiState clears to null when the session stops`() {
         val connection = FakePlayerConnection()
         connection.nowPlaying.value = NowPlaying(videoId = "vid42", title = "T", channelName = "C")
-        val viewModel = MiniPlayerViewModel(connection, advancer())
+        val viewModel = MiniPlayerViewModel(connection, advancer(), PlayQueue(), NoopContentSource)
 
         assertEquals("vid42", viewModel.uiState.value?.videoId)
         connection.nowPlaying.value = null
@@ -97,7 +97,7 @@ class MiniPlayerViewModelTest {
     @Test
     fun `onPlayPause pauses when playing and plays when paused`() {
         val connection = FakePlayerConnection()
-        val viewModel = MiniPlayerViewModel(connection, advancer())
+        val viewModel = MiniPlayerViewModel(connection, advancer(), PlayQueue(), NoopContentSource)
 
         connection.isPlaying.value = true
         viewModel.onPlayPause()
@@ -114,7 +114,7 @@ class MiniPlayerViewModelTest {
     fun `onClose stops the session`() {
         val connection = FakePlayerConnection()
         connection.nowPlaying.value = NowPlaying(videoId = "vid42", title = "T", channelName = "C")
-        val viewModel = MiniPlayerViewModel(connection, advancer())
+        val viewModel = MiniPlayerViewModel(connection, advancer(), PlayQueue(), NoopContentSource)
 
         viewModel.onClose()
 
@@ -127,7 +127,7 @@ class MiniPlayerViewModelTest {
         // Entering the IPTV section must stop a YouTube video still playing in NourTube.
         val connection = FakePlayerConnection()
         connection.nowPlaying.value = NowPlaying(videoId = "vid42", title = "T", channelName = "C")
-        val viewModel = MiniPlayerViewModel(connection, advancer())
+        val viewModel = MiniPlayerViewModel(connection, advancer(), PlayQueue(), NoopContentSource)
 
         viewModel.stopPlaybackForIptv()
 
@@ -184,5 +184,23 @@ class MiniPlayerViewModelTest {
             AppResult.Failure(AppError("noop"))
         override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> =
             AppResult.Failure(AppError("noop"))
+    }
+
+    /**
+     * The mini-player's queue path ([MiniPlayerViewModel.enqueueById]) fetches video details, but
+     * none of these tests exercise it — a source that always fails keeps construction honest without
+     * pulling a whole fake extractor into this file.
+     */
+    private object NoopContentSource : com.nourtube.app.extractor.api.ContentSource {
+        override suspend fun fetchHome(): AppResult<List<Video>> = AppResult.Failure(AppError("unused"))
+        override suspend fun fetchMusic(): AppResult<List<Video>> = AppResult.Failure(AppError("unused"))
+        override suspend fun search(query: String): AppResult<List<Video>> = AppResult.Failure(AppError("unused"))
+        override suspend fun searchSuggestions(query: String): AppResult<List<String>> = AppResult.Failure(AppError("unused"))
+        override suspend fun fetchChannel(channelId: String): AppResult<com.nourtube.app.core.model.ChannelContent> =
+            AppResult.Failure(AppError("unused"))
+        override suspend fun fetchVideoDetails(videoId: String): AppResult<com.nourtube.app.core.model.VideoDetails> =
+            AppResult.Failure(AppError("unused"))
+        override suspend fun fetchComments(videoId: String): AppResult<List<com.nourtube.app.core.model.CommentItem>> =
+            AppResult.Failure(AppError("unused"))
     }
 }

@@ -26,13 +26,16 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -311,6 +314,29 @@ private fun NourTubeScaffold(
     val miniPlayerState by miniPlayerViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    /**
+     * 0.20.2 (owner request): tapping a video while another one is playing used to silently stop and
+     * replace it — you'd be watching something, tap a thumbnail to see what it was, and lose your
+     * place. Now it asks. Null means "no question pending"; a videoId means the prompt is showing
+     * for that video.
+     *
+     * Only when something is *actually* playing and it's a *different* video, so the common case —
+     * nothing playing, or reopening what's already on — stays a single tap with no dialog.
+     */
+    var pendingOpenVideoId by remember { mutableStateOf<String?>(null) }
+    val appScope = rememberCoroutineScope()
+
+    fun goToPlayer(videoId: String) = navController.navigate(playerRoute(videoId))
+
+    fun openVideo(videoId: String) {
+        val playing = miniPlayerState
+        if (playing != null && playing.isPlaying && playing.videoId != videoId) {
+            pendingOpenVideoId = videoId
+        } else {
+            goToPlayer(videoId)
+        }
+    }
+
     // Round 20: queue auto-advance driven at the SCAFFOLD level (app-scoped) so it fires whether or
     // not the player screen is currently showing — the fix for "sometimes the next queued video
     // plays, sometimes not" (the old trigger lived in the player composable + a player-scoped
@@ -501,7 +527,7 @@ private fun NourTubeScaffold(
         ) {
             composable(ROUTE_HOME) {
                 BrowseScreen(
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
                 )
@@ -519,7 +545,7 @@ private fun NourTubeScaffold(
                 SubscriptionsScreen(
                     snackbarHostState = snackbarHostState,
                     onChannelClick = { channelId -> navController.navigate(channelRoute(channelId)) },
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                 )
             }
@@ -528,7 +554,7 @@ private fun NourTubeScaffold(
                 arguments = listOf(navArgument("channelId") { type = NavType.StringType }),
             ) {
                 ChannelScreen(
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
                     onSearch = { navController.navigate(ROUTE_SEARCH) },
@@ -542,14 +568,14 @@ private fun NourTubeScaffold(
                     onDownloadsClick = { navController.navigate(ROUTE_DOWNLOADS) },
                     onPlaylistsClick = { navController.navigate(ROUTE_PLAYLISTS) },
                     onPlaylistClick = { playlistId -> navController.navigate(playlistRoute(playlistId)) },
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoClick = { videoId -> openVideo(videoId) },
                 )
             }
             composable(ROUTE_BROWSER) {
                 // External Browser / "Mrowser" tab (Part B): browse any site, and open a detected
                 // video into NourTube's real player (full download/clip/screenshot/queue features).
                 BrowserScreen(
-                    onOpenVideo = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onOpenVideo = { videoId -> openVideo(videoId) },
                 )
             }
             composable(ROUTE_IPTV) {
@@ -909,21 +935,21 @@ private fun NourTubeScaffold(
             }
             composable(ROUTE_HISTORY) {
                 HistoryScreen(
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
                 )
             }
             composable(ROUTE_WATCH_LATER) {
                 WatchLaterScreen(
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
                 )
             }
             composable(ROUTE_LIKED) {
                 LikedScreen(
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
                 )
@@ -939,21 +965,21 @@ private fun NourTubeScaffold(
                 arguments = listOf(navArgument("playlistId") { type = NavType.StringType }),
             ) {
                 PlaylistDetailScreen(
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
                 )
             }
             composable(ROUTE_NOTIFICATIONS) {
                 NotificationsScreen(
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoClick = { videoId -> openVideo(videoId) },
                     onBack = { navController.popBackStack() },
                 )
             }
             composable(ROUTE_SEARCH) {
                 SearchScreen(
                     onBackClick = { navController.popBackStack() },
-                    onVideoClick = { videoId -> navController.navigate(playerRoute(videoId)) },
+                    onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                 )
             }
@@ -1305,6 +1331,45 @@ private fun NourTubeScaffold(
     // PlayerLibraryBridge's class docs for the split: the options sheet records with a full Video
     // it already has in hand, while the player route's LaunchedEffect above is what actually
     // closes the gap for every other, videoId-only path (direct VideoCard taps included).
+    // 0.20.2 (owner request): "one video is running and I want to browse another — it starts
+    // automatically and the running one stops and hides". Tapping a video while another plays now
+    // asks what to do instead of hijacking playback. See [pendingOpenVideoId].
+    pendingOpenVideoId?.let { targetVideoId ->
+        val nowPlayingTitle = miniPlayerState?.title.orEmpty()
+        AlertDialog(
+            onDismissRequest = { pendingOpenVideoId = null },
+            title = { Text("Something's already playing") },
+            text = {
+                Text(
+                    if (nowPlayingTitle.isBlank()) {
+                        "A video is playing. What would you like to do?"
+                    } else {
+                        "“$nowPlayingTitle” is playing. What would you like to do?"
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingOpenVideoId = null
+                    goToPlayer(targetVideoId)
+                }) { Text("Play now") }
+            },
+            dismissButton = {
+                Row {
+                    // Keep browsing is deliberately first: it's the reason this dialog exists, and
+                    // it's the safest option — nothing changes, the video keeps playing.
+                    TextButton(onClick = { pendingOpenVideoId = null }) { Text("Keep watching") }
+                    TextButton(onClick = {
+                        pendingOpenVideoId = null
+                        miniPlayerViewModel.enqueueById(targetVideoId) { message ->
+                            appScope.launch { snackbarHostState.showSnackbar(message) }
+                        }
+                    }) { Text("Add to queue") }
+                }
+            },
+        )
+    }
+
     VideoOptionsHost(
         snackbarHostState = snackbarHostState,
         onNavigateToPlayer = { videoId -> navController.navigate(playerRoute(videoId)) },
