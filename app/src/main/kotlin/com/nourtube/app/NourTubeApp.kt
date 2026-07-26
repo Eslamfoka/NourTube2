@@ -320,8 +320,11 @@ private fun NourTubeScaffold(
      * place. Now it asks. Null means "no question pending"; a videoId means the prompt is showing
      * for that video.
      *
-     * Only when something is *actually* playing and it's a *different* video, so the common case —
-     * nothing playing, or reopening what's already on — stays a single tap with no dialog.
+     * Only when something is *actually* playing, it's a *different* video, and the owner is far
+     * enough in for the interruption to cost them something ([PROMPT_AFTER_MS]). Everything else —
+     * nothing playing, reopening what's already on, or a video only a few seconds old — stays a
+     * single tap with no dialog. 0.20.3 added the 30-second condition (owner's call) after the
+     * first version asked on every tap and made fast browsing tedious.
      */
     var pendingOpenVideoId by remember { mutableStateOf<String?>(null) }
     val appScope = rememberCoroutineScope()
@@ -330,11 +333,11 @@ private fun NourTubeScaffold(
 
     fun openVideo(videoId: String) {
         val playing = miniPlayerState
-        if (playing != null && playing.isPlaying && playing.videoId != videoId) {
-            pendingOpenVideoId = videoId
-        } else {
-            goToPlayer(videoId)
-        }
+        val shouldAsk = playing != null &&
+            playing.isPlaying &&
+            playing.videoId != videoId &&
+            miniPlayerViewModel.hasWatchedEnoughToPrompt()
+        if (shouldAsk) pendingOpenVideoId = videoId else goToPlayer(videoId)
     }
 
     // Round 20: queue auto-advance driven at the SCAFFOLD level (app-scoped) so it fires whether or

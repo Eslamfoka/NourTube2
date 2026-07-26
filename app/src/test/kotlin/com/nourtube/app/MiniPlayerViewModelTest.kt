@@ -142,6 +142,10 @@ class MiniPlayerViewModelTest {
         override val player: Player? = null
         var pauseCount = 0
         var playCount = 0
+
+        /** Drives [MiniPlayerViewModel.hasWatchedEnoughToPrompt]; the interface default is 0. */
+        var positionMs = 0L
+        override fun currentPositionMs(): Long = positionMs
         var stopCount = 0
 
         override suspend fun connect() = Unit

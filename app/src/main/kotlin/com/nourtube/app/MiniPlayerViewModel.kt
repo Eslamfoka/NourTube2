@@ -36,6 +36,12 @@ data class MiniPlayerUiState(
 fun youtubeThumbnailUrl(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
 /**
+ * How far into a video the user must be before tapping another one asks what to do. Below this,
+ * switching costs nothing worth a dialog. (0.20.3, owner's call.)
+ */
+internal const val PROMPT_AFTER_MS = 30_000L
+
+/**
  * Drives the in-app mini-player bar shown above the bottom nav on every screen except the full
  * player, whenever the shared [PlayerConnection] session has a live video. Reads only the
  * connection's reactive [PlayerConnection.nowPlaying]/[PlayerConnection.isPlaying] -- it never
@@ -55,6 +61,19 @@ class MiniPlayerViewModel @Inject constructor(
     private val playQueue: PlayQueue,
     private val contentSource: com.nourtube.app.extractor.api.ContentSource,
 ) : ViewModel() {
+
+    /**
+     * Whether enough of the current video has been watched that interrupting it would actually cost
+     * the user something.
+     *
+     * 0.20.3: the open-a-video prompt asked on *every* tap while anything was playing, which turned
+     * fast browsing into a dialog on every thumbnail. Under [PROMPT_AFTER_MS] there's nothing much
+     * to lose by just switching, so the tap goes straight through — the prompt is there to protect a
+     * video you're invested in, not to confirm every tap.
+     *
+     * Reads the live position rather than a flow: it's only ever needed at the instant of a tap.
+     */
+    fun hasWatchedEnoughToPrompt(): Boolean = playerConnection.currentPositionMs() >= PROMPT_AFTER_MS
 
     /**
      * Queue [videoId] without disturbing what's playing — the "Add to queue" answer to the
