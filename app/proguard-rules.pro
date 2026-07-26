@@ -21,6 +21,19 @@
 -keep class de.blinkt.openvpn.** { *; }
 -dontwarn de.blinkt.openvpn.**
 
+# --- EventBus: the OpenVPN service posts sticky events through it, and EventBus resolves
+#     subscriber methods reflectively by annotation, which R8 can't see. Publisher's own rules. ---
+-keepattributes *Annotation*
+-keepclassmembers class * {
+    @org.greenrobot.eventbus.Subscribe <methods>;
+}
+-keep enum org.greenrobot.eventbus.ThreadMode { *; }
+-dontwarn org.greenrobot.eventbus.**
+
+# --- SpongyCastle: bundled inside the OpenVPN AAR (PEM/Base64 for inline certs), reached only
+#     from the library's own code paths. ---
+-dontwarn org.spongycastle.**
+
 # --- kotlinx.serialization runtime (JsonElement navigation only — no @Serializable codegen in
 #     this project, but the runtime's own internals need their standard keeps). ---
 -keepattributes *Annotation*, InnerClasses
