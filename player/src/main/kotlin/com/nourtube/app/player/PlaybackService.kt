@@ -10,6 +10,15 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import javax.inject.Inject
 
 /**
  * `Intent` extra carrying the video id whose player screen should be opened -- set on the
@@ -34,6 +43,12 @@ private const val MAIN_ACTIVITY_CLASS = "com.nourtube.app.MainActivity"
 /** Fixed request code for the session-activity [PendingIntent] so `FLAG_UPDATE_CURRENT` replaces (not stacks) it per video. */
 private const val SESSION_ACTIVITY_REQUEST_CODE = 4501
 
+/** How often playback position is written while anything is playing — bounds loss on a hard kill. */
+private const val POSITION_SAVE_INTERVAL_MS = 5_000L
+
+/** Ceiling on the blocking save during teardown, so a slow disk can't become an ANR. */
+private const val FINAL_SAVE_TIMEOUT_MS = 700L
+
 /**
  * Owns the actual [ExoPlayer] instance and [MediaSession] so playback survives navigating away
  * from the player screen and can continue while the app is backgrounded.
@@ -50,6 +65,25 @@ private const val SESSION_ACTIVITY_REQUEST_CODE = 4501
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+
+    /**
+     * Where playback positions are persisted, so a part-watched video resumes instead of restarting.
+     *
+     * **Why this moved here (0.20.2).** The position used to be saved only by `PlayerScreen`, on a
+     * 5-second loop that ran while that screen was composed. Anything that outlived the screen
+     * therefore stopped recording: watching on in the mini-player after Back, background/screen-off
+     * audio, or simply swiping the app away from Recents. The owner reported closing the app and
+     * finding the video back at the beginning — the position saved was wherever they'd last had the
+     * full player open, or nothing at all if they never did.
+     *
+     * The service owns the player and outlives every screen, so it is the only place that can see
+     * the whole session. Saving from here means the resume point is correct however the video was
+     * being watched and however the app was closed.
+     */
+    @Inject lateinit var resumePositions: ResumePositionSource
+
+    /** Service-lifetime scope for the periodic save; cancelled in [onDestroy]. */
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
@@ -77,6 +111,35 @@ class PlaybackService : MediaSessionService() {
             // the first media item lands (the listener above refreshes it with the real id after).
             .setSessionActivity(buildSessionActivityPendingIntent(videoId = null))
             .build()
+
+        // Record where the user is, for as long as anything is playing — mini-player, background
+        // audio, screen off, all of it. Five seconds bounds how much a hard kill can lose.
+        serviceScope.launch {
+            while (true) {
+                delay(POSITION_SAVE_INTERVAL_MS)
+                savePositionNow()
+            }
+        }
+    }
+
+    /**
+     * Persist the current video's position. Reads the player on the main thread (Media3 requires
+     * that) and hands the write to the store off-thread. A no-op unless there's a real video with a
+     * meaningful position — the store itself drops entries past ~95% so a finished video never
+     * comes back as "resume".
+     */
+    private fun snapshotPosition(): Triple<String, Long, Long>? {
+        val player = mediaSession?.player ?: return null
+        val videoId = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: return null
+        val position = player.currentPosition
+        val duration = player.duration
+        if (duration <= 0 || position <= 0) return null
+        return Triple(videoId, position, duration)
+    }
+
+    private fun savePositionNow() {
+        val (videoId, position, duration) = snapshotPosition() ?: return
+        serviceScope.launch { resumePositions.save(videoId, position, duration) }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -90,6 +153,11 @@ class PlaybackService : MediaSessionService() {
      * wants closing from Recents to mean "stop everything", not "keep playing".
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
+        // Swiping the app away is the moment the owner most expects to be remembered, and it's the
+        // one path with no chance of a later save: the process is about to go. Blocking briefly on
+        // the write is the only way to guarantee it lands, and the timeout keeps a wedged disk from
+        // holding up teardown.
+        saveBlocking()
         mediaSession?.player?.run {
             stop()
             clearMediaItems()
@@ -100,12 +168,31 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        saveBlocking()
+        serviceScope.cancel()
         mediaSession?.run {
             player.release()
             release()
             mediaSession = null
         }
         super.onDestroy()
+    }
+
+    /**
+     * A last save that is actually guaranteed to complete, for the two teardown paths. Bounded by
+     * [FINAL_SAVE_TIMEOUT_MS] so a slow write can never turn into an ANR, and wrapped so a failure
+     * here can't stop the service from shutting down cleanly.
+     */
+    private fun saveBlocking() {
+        val snapshot = snapshotPosition() ?: return
+        val (videoId, position, duration) = snapshot
+        runCatching {
+            runBlocking {
+                withTimeoutOrNull(FINAL_SAVE_TIMEOUT_MS) {
+                    resumePositions.save(videoId, position, duration)
+                }
+            }
+        }
     }
 
     private fun buildSessionActivityPendingIntent(videoId: String?): PendingIntent =
