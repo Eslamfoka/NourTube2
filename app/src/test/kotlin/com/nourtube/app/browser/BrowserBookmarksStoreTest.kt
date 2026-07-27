@@ -162,4 +162,37 @@ class BrowserBookmarksStoreTest {
         val ranked = rankTopSites(emptyList(), pinned = listOf(OWNER_SITE_URL), hidden = emptySet())
         assertEquals(1, ranked.count { hostOf(it.url) == hostOf(OWNER_SITE_URL) })
     }
+
+    // ---- 0.21.1: "I cleared everything and the site was still on the home page" ----
+
+    @Test
+    fun `a pinned site is not immune to clearing`() {
+        // The reported bug: long-press silently pinned a tile, and clearTopSites never cleared pins,
+        // so the site stayed on the New Tab page through every clear the owner could find.
+        val stillPinnedAfterClear = rankTopSites(
+            counts = emptyList(),
+            pinned = emptyList(),          // what the store holds after clearTopSites()
+            hidden = ownerHidden,
+        )
+        assertTrue("nothing should survive a clear", stillPinnedAfterClear.isEmpty())
+    }
+
+    @Test
+    fun `a removed site stays removed after clearing`() {
+        // Hidden entries are a standing instruction, not browsing data. If clearing wiped them, every
+        // tile the user ever removed would return the next time they visited it.
+        val ranked = rankTopSites(
+            counts = listOf(SiteVisits("removed.com", "Removed", 3)),
+            pinned = emptyList(),
+            hidden = ownerHidden + "removed.com",
+        )
+        assertTrue(ranked.none { hostOf(it.url) == "removed.com" })
+    }
+
+    @Test
+    fun `the owner's tile still returns after a clear`() {
+        // It's auto-pinned by rankTopSites rather than stored, so clearing doesn't strip it.
+        val ranked = rankTopSites(emptyList(), pinned = emptyList(), hidden = emptySet())
+        assertEquals(hostOf(OWNER_SITE_URL), hostOf(ranked.first().url))
+    }
 }

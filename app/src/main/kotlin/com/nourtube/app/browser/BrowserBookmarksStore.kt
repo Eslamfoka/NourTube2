@@ -107,10 +107,21 @@ class BrowserBookmarksStore @Inject constructor(
     /** Remove a tile. Hidden sites stay hidden even if they keep being visited. */
     suspend fun hideSite(url: String) = editUrlList(KEY_HIDDEN) { it + sanitize(url) }
 
+    /**
+     * Forget the New Tab page's tiles.
+     *
+     * Clears visit counts **and pins**. Pins used to survive this, which meant a pinned site stayed
+     * on the home page after "clear browsing data" with no way to shift it — the bug the owner hit
+     * in 0.21.0, made worse by long-press silently pinning whatever it touched.
+     *
+     * **Hidden sites are deliberately kept.** A removed tile is a standing instruction, not browsing
+     * data; clearing it here would make every site the user has ever removed come back the next time
+     * they visited it.
+     */
     suspend fun clearTopSites() {
         dataStore.edit {
             it[KEY_VISIT_COUNTS] = ""
-            it[KEY_HIDDEN] = ""
+            it[KEY_PINNED] = ""
         }
     }
 

@@ -74,6 +74,8 @@ import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -817,16 +819,34 @@ private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
             userScrollEnabled = false,
         ) {
             items(tiles, key = { it.url }) { site ->
+                // Long-press opens a menu rather than toggling. It used to pin whatever it touched,
+                // so a long-press meant to remove a tile made it permanent instead — and pinned
+                // tiles then survived every clear.
+                var menuOpen by remember(site.url) { mutableStateOf(false) }
                 Column(
                     modifier = Modifier.combinedClickable(
                         onClick = { viewModel.loadUrl(site.url) },
-                        // Long-press pins a tile so it holds its slot, or removes it for good.
-                        onLongClick = {
-                            if (site.isPinned) viewModel.hideTopSite(site.url) else viewModel.pinTopSite(site.url)
-                        },
+                        onLongClick = { menuOpen = true },
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (site.isPinned) "Unpin" else "Pin to first slot") },
+                            onClick = {
+                                menuOpen = false
+                                if (site.isPinned) viewModel.unpinTopSite(site.url)
+                                else viewModel.pinTopSite(site.url)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Remove") },
+                            onClick = {
+                                menuOpen = false
+                                viewModel.hideTopSite(site.url)
+                            },
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .size(46.dp)
@@ -1309,7 +1329,11 @@ private fun BrowserMenuSheet(
                 tint = if (vpnState == VpnConnectionState.Connected) SecureGreen else null,
             ) { close(onOpenVpn) }
             MenuRow(Icons.Filled.History, "Bookmarks & history") { close(onOpenBookmarks) }
-            MenuRow(Icons.Filled.DeleteSweep, "Clear cookies & cache") { close { viewModel.clearBrowsingData() } }
+            MenuRow(
+                icon = Icons.Filled.DeleteSweep,
+                label = "Clear browsing data",
+                subtitle = "History, tiles, cookies and cache",
+            ) { close { viewModel.clearBrowsingData() } }
             if (isPrivate) {
                 Text(
                     "Private tabs aren't saved to history. Cookies they set are cleared when the last " +

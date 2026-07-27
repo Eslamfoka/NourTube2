@@ -323,6 +323,10 @@ class BrowserViewModel @Inject constructor(
         viewModelScope.launch { bookmarksStore.pinSite(url) }
     }
 
+    fun unpinTopSite(url: String) {
+        viewModelScope.launch { bookmarksStore.unpinSite(url) }
+    }
+
     fun hideTopSite(url: String) {
         viewModelScope.launch { bookmarksStore.hideSite(url) }
     }
@@ -334,11 +338,34 @@ class BrowserViewModel @Inject constructor(
         }
     }
 
-    /** Clear cookies + cache for every tab (the menu's "Clear browsing data"). */
+    /**
+     * "Clear browsing data" — and it now clears **all** of it.
+     *
+     * In 0.21.0 this only wiped cookies and the WebView cache, while history and the New Tab page's
+     * tiles were cleared by a *different* action buried in the bookmarks sheet. So a site the owner
+     * had visited stayed on the home page after they cleared everything they could find, which is
+     * exactly the complaint. One action, everything gone:
+     *
+     * cookies · cache · form data · each tab's back/forward history · browsing history · top-site
+     * tiles and pins.
+     *
+     * Sites the user explicitly removed stay removed (see [BrowserBookmarksStore.clearTopSites]).
+     */
     fun clearBrowsingData() {
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
-        tabs.value.forEach { it.webView?.clearCache(true) }
+        tabs.value.forEach { tab ->
+            tab.webView?.apply {
+                clearCache(true)
+                clearFormData()
+                // Without this the site is still reachable with Back, which doesn't read as "cleared".
+                clearHistory()
+            }
+        }
+        viewModelScope.launch {
+            historyStore.clear()
+            bookmarksStore.clearTopSites()
+        }
     }
 
     // ---- video capture ----
