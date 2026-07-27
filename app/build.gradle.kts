@@ -15,8 +15,8 @@ android {
         targetSdk = 34
         // Bump on every build shared with others so the Round 9 remote-update gate can compare
         // "installed vs required" (RemoteUpdateGate / RemoteUpdateConfig.min_version_code).
-        versionCode = 33
-        versionName = "0.21.1"
+        versionCode = 34
+        versionName = "0.21.2"
     }
     buildFeatures { compose = true }
 
@@ -43,11 +43,23 @@ android {
     productFlavors {
         create("personal") {
             dimension = "audience"
+            resValue("string", "app_name", "NourTube")
+            resValue("bool", "auto_update_enabled", "true")
         }
         create("shared") {
             dimension = "audience"
-            // Distinguishes the two in About/settings without changing versionCode comparisons.
             versionNameSuffix = "-shared"
+            // A distinct applicationId makes this a separate app to Android, so both can be
+            // installed side by side (R27, owner's request — they want to run the two together).
+            //
+            // Consequences, all handled: the FileProvider authority is already derived from
+            // `${'$'}{applicationId}` in the manifest and `context.packageName` in code, so it follows
+            // automatically; and the forced-update gate is DISABLED below, because update.json points
+            // at the personal APK — a different package, which this build must never try to install
+            // over itself. The shared build is handed out and updated by hand.
+            applicationIdSuffix = ".shared"
+            resValue("string", "app_name", "NourTube Shared")
+            resValue("bool", "auto_update_enabled", "false")
         }
     }
     // Split the APK per ABI so each install carries only one architecture's native libraries

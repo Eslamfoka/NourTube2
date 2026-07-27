@@ -21,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.nourtube.app.R
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -69,7 +70,14 @@ fun RemoteUpdateGate() {
     var ui by remember { mutableStateOf<UpdateUi?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
 
+    // The `shared` flavour has its own applicationId, so it is a different app to Android. Letting
+    // it run this gate would have it download the *personal* APK and try to install that over
+    // itself — a different package, which either fails or silently installs a second copy. The
+    // shared build is handed out and updated by hand. (R27; the flag is a per-flavour resValue.)
+    val autoUpdateEnabled = context.resources.getBoolean(R.bool.auto_update_enabled)
+
     LaunchedEffect(Unit) {
+        if (!autoUpdateEnabled) return@LaunchedEffect
         if (UPDATE_CONFIG_URL.isBlank()) return@LaunchedEffect
         val installedVersion = installedVersionCode(context)
         val fetched = fetchRemoteConfig()
