@@ -19,6 +19,37 @@ android {
         versionName = "0.20.7"
     }
     buildFeatures { compose = true }
+
+    /**
+     * Two audiences, one codebase (R27).
+     *
+     * - **personal** — the owner's own build. Ships no `default_subscriptions.json`, so the seeder
+     *   finds no asset and does nothing.
+     * - **shared** — the build handed to someone else. Bundles the owner's exported subscription
+     *   list (`app/src/shared/assets/default_subscriptions.json`), which a brand-new install
+     *   subscribes on first launch so Home and Subscriptions have content immediately.
+     *
+     * Same applicationId, so either can upgrade over the other and the forced-update gate keeps
+     * working unchanged. The seeder's own guards mean this split is belt-and-braces rather than
+     * load-bearing: it never seeds an install that already has subscriptions, so even the shared
+     * APK would leave the owner's library alone. The flavours exist so a shared APK can be handed
+     * over with no doubt about what's in it.
+     *
+     * NOTE: adding flavours renames every variant task — `assembleRelease` becomes
+     * `assemblePersonalRelease` / `assembleSharedRelease`, `testDebugUnitTest` becomes
+     * `testPersonalDebugUnitTest`. See HANDOFF.md's runbook.
+     */
+    flavorDimensions += "audience"
+    productFlavors {
+        create("personal") {
+            dimension = "audience"
+        }
+        create("shared") {
+            dimension = "audience"
+            // Distinguishes the two in About/settings without changing versionCode comparisons.
+            versionNameSuffix = "-shared"
+        }
+    }
     // Split the APK per ABI so each install carries only one architecture's native libraries
     // (the OpenVPN engine alone is ~34 MB across all 4 ABIs). arm64-v8a is the build for modern
     // phones; no universal APK, so the fat combined APK is no longer produced.
@@ -35,8 +66,11 @@ android {
     applicationVariants.all {
         outputs.all {
             val abi = filters.find { it.filterType == "ABI" }?.identifier
+            // The flavour is part of the name so the personal and shared APKs can't overwrite each
+            // other in the outputs folder — and so it's obvious which file is which when sharing one.
+            val flavor = flavorName.replaceFirstChar { it.uppercase() }
             (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
-                if (abi != null) "NourTubeV1-$abi.apk" else "NourTubeV1.apk"
+                if (abi != null) "NourTubeV1-$flavor-$abi.apk" else "NourTubeV1-$flavor.apk"
         }
     }
     // Self-signed release signing (personal-use app, sideloaded — not a store upload). The

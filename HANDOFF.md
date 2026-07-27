@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: 0.20.1 (versionCode 25), 2026-07._
+_Last updated: 0.20.7 (versionCode 31), 2026-07._
 
 ---
 
@@ -18,7 +18,8 @@ A **personal-use Android "super-app"** that aggregates video from many sources u
 - **Nour TV** — free/open live TV (iptv-org playlists, no login), plays through the IPTV player.
 - **TikTok / Reels** — TikTok feed + a "paste/share any public video link" resolver (Facebook Reels,
   Instagram, TikTok, X…) that surfaces resolved videos in the "Reels" tab.
-- **In-app browser**, **downloads + a unified Download Manager**, **VPN scaffold** (no real servers).
+- **In-app browser** (rebuilt 0.20.0: tabs, omnibox, pull-to-refresh), **downloads + a unified
+  Download Manager**, a **working VPN** (ics-openvpn + VPN Gate), and a **WhatsApp status saver**.
 
 Single owner, single build, Android (Kotlin/Compose). Not a Play Store app — **sideloaded** with a
 built-in **forced auto-update**.
@@ -63,7 +64,7 @@ built-in **forced auto-update**.
   { "min_version_code": 23, "kill": false, "message": "<bilingual AR+EN what's-new>",
     "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk" }
   ```
-- **Current state:** versionCode **25** / versionName **0.20.1**; `min_version_code = 25`. Bump
+- **Current state:** versionCode **31** / versionName **0.20.7**; `min_version_code = 31`. Bump
   `versionCode` (and `versionName`) in `app/build.gradle.kts` on every shared build.
 
 ## 5. Build & release runbook (EXACT — Windows, these quirks matter)
@@ -71,16 +72,25 @@ built-in **forced auto-update**.
 Environment: Windows + Git Bash available. Use `-Pkotlin.compiler.execution.strategy=in-process` (Kotlin
 daemon is flaky here) and `--no-daemon` on every gradle call.
 
-1. **Tests (gate):** `.\gradlew.bat testDebugUnitTest --no-daemon "-Pkotlin.compiler.execution.strategy=in-process"`
+0. **Two flavours since R27** (`personal` / `shared`) — every variant task is renamed:
+   `testDebugUnitTest` -> `testPersonalDebugUnitTest`, `assembleRelease` -> `assemblePersonalRelease`
+   / `assembleSharedRelease`. `personal` is the owner's build; `shared` bundles
+   `app/src/shared/assets/default_subscriptions.json` (the owner's exported subscription list) which
+   a brand-new install subscribes on first launch. Same applicationId, so either upgrades over the
+   other and the update gate is unchanged. **The owner's normal release is `personal`** — that's the
+   one that goes to `nourtubeapk`; `shared` is built on request to hand to someone else.
+1. **Tests (gate):** `.\gradlew.bat testPersonalDebugUnitTest --no-daemon "-Pkotlin.compiler.execution.strategy=in-process"`
 2. **Bump version:** edit `versionCode`/`versionName` in `app/build.gradle.kts`. **Use the Edit tool, not
    PowerShell `Set-Content -Encoding utf8`** — that corrupts the em-dashes (mojibake) + adds a BOM.
-3. **Release APK:** `.\gradlew.bat assembleRelease -x lintVitalRelease --no-daemon "-Pkotlin.compiler.execution.strategy=in-process"`
-   - `-x lintVitalRelease` because lint blows the background-task time cap.
+3. **Release APK:** `.\gradlew.bat assemblePersonalRelease -x lintVitalPersonalRelease --no-daemon "-Pkotlin.compiler.execution.strategy=in-process"`
+   (or `assembleSharedRelease -x lintVitalSharedRelease` for the shareable build)
+   - `-x lintVital<Flavour>Release` because lint blows the background-task time cap.
    - The **first release compile after code changes is slow (R8/minify)** and often exceeds the 10-min
      foreground timeout → it gets moved to background and usually **killed by the cap**. Just **re-run
      the same command**; it resumes from cache in ~1 min.
-   - Output: `app/build/outputs/apk/release/NourTubeV1-arm64-v8a.apk` (arm64 only is shipped). Verify
-     `versionCode` in `app/build/outputs/apk/release/output-metadata.json`.
+   - Output: `app/build/outputs/apk/personalRelease/NourTubeV1-Personal-arm64-v8a.apk` (arm64 only is
+     shipped; `shared` writes `sharedRelease/NourTubeV1-Shared-arm64-v8a.apk`). Verify
+     `versionCode` in that folder's `output-metadata.json`.
 4. **Commit messages:** PowerShell here-strings mangle multi-line messages — **write the message to a
    file and `git commit -F <file>`**. End with `Co-Authored-By: Claude ... <noreply@anthropic.com>`.
 5. **Push source:** `git push origin master`.
