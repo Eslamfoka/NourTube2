@@ -37,6 +37,9 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    // Icons beyond the core set (the WhatsApp-saver entry point in the manager's title row).
+    // Already on :app's classpath, so this adds no APK size — it just puts it on this module's too.
+    implementation(libs.compose.material.icons.extended)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)

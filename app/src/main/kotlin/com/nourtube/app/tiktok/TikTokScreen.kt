@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -79,6 +80,8 @@ fun TikTokScreen(
     // Round 25: a URL shared into NourTube (Android share sheet) auto-runs the resolver here.
     sharedUrl: String? = null,
     onSharedUrlConsumed: () -> Unit = {},
+    /** Opens the WhatsApp status/chat-media saver — statuses expire, so it lives one tap away. */
+    onOpenWhatsAppSaver: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val feedKind by viewModel.feedKind.collectAsStateWithLifecycle()
@@ -149,6 +152,13 @@ fun TikTokScreen(
                         selected = feedKind == TikTokFeedKind.Imported,
                         onClick = { viewModel.showImported() },
                         text = { Text("Reels", color = Color.White) },
+                    )
+                }
+                IconButton(onClick = onOpenWhatsAppSaver) {
+                    Icon(
+                        Icons.Filled.Bookmark,
+                        contentDescription = "WhatsApp saver",
+                        tint = androidx.compose.ui.graphics.Color(0xFF25D366),
                     )
                 }
                 IconButton(onClick = { showSearch = !showSearch }) {

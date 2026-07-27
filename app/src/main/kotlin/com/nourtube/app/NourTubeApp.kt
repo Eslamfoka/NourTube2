@@ -58,6 +58,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nourtube.app.browser.BrowserScreen
+import com.nourtube.app.whatsapp.WhatsAppStatusScreen
 import com.nourtube.app.core.ui.components.MiniPlayerBar
 import com.nourtube.app.core.ui.components.NourTubeTopBar
 import com.nourtube.app.core.ui.theme.NourTubeTheme
@@ -136,6 +137,7 @@ private const val ROUTE_IPTV_MOVIE = "iptvMovie/{streamId}/{ext}/{name}?poster={
 private const val ROUTE_SEARCH = "search"
 private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_DOWNLOADS = "downloads"
+private const val ROUTE_WHATSAPP = "whatsapp"
 private const val ROUTE_DOWNLOAD_MANAGER = "downloadManager"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_PAYWALL = "paywall"
@@ -542,6 +544,7 @@ private fun NourTubeScaffold(
                 com.nourtube.app.tiktok.TikTokScreen(
                     sharedUrl = sharedUrlForTikTok,
                     onSharedUrlConsumed = { sharedUrlForTikTok = null },
+                    onOpenWhatsAppSaver = { navController.navigate(ROUTE_WHATSAPP) },
                 )
             }
             composable(ROUTE_SUBSCRIPTIONS) {
@@ -986,6 +989,11 @@ private fun NourTubeScaffold(
                     onVideoOptions = videoActionsViewModel::open,
                 )
             }
+            composable(ROUTE_WHATSAPP) {
+                // Reads only what WhatsApp has already written to shared storage — viewed statuses
+                // (which WhatsApp deletes after ~a day) and chat media it saved to the phone.
+                WhatsAppStatusScreen(onBack = { navController.popBackStack() })
+            }
             composable(ROUTE_DOWNLOADS) {
                 DownloadsScreen(
                     onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) },
@@ -993,7 +1001,10 @@ private fun NourTubeScaffold(
                 )
             }
             composable(ROUTE_DOWNLOAD_MANAGER) {
-                DownloadManagerScreen(onBack = { navController.popBackStack() })
+                DownloadManagerScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenWhatsAppSaver = { navController.navigate(ROUTE_WHATSAPP) },
+                )
             }
             composable(ROUTE_SETTINGS) { AppSettingsScreen() }
             composable(ROUTE_PAYWALL) { VipPaywallScreen(onDone = { navController.popBackStack() }) }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -118,6 +119,8 @@ private fun WorkInfo.anyProgressFraction(): Float? {
 @Composable
 fun DownloadManagerScreen(
     onBack: () -> Unit,
+    /** Opens the WhatsApp status/chat-media saver, which saves into this same downloads folder. */
+    onOpenWhatsAppSaver: () -> Unit = {},
     viewModel: DownloadManagerViewModel = hiltViewModel(),
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
@@ -134,7 +137,17 @@ fun DownloadManagerScreen(
                 "Download Manager",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
             )
+            // The WhatsApp saver writes into this same folder, so it belongs here as well as on the
+            // TikTok tab — this is where the owner comes looking for saved media.
+            IconButton(onClick = onOpenWhatsAppSaver) {
+                Icon(
+                    Icons.Filled.Bookmark,
+                    contentDescription = "WhatsApp saver",
+                    tint = androidx.compose.ui.graphics.Color(0xFF25D366),
+                )
+            }
         }
 
         if (items.isEmpty()) {
