@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -129,7 +130,11 @@ class IptvViewModelTest {
         val vm = IptvViewModel(factory, store)
         vm.login(server = "http://host", username = "user", password = "pass")
         assertEquals(1, attempts)
-        assertNull(store.state.value)
+        // Asserts the *failed login* wasn't persisted, rather than that the store is empty: in the
+        // `shared` flavour IptvViewModel seeds the bundled account on construction, so a fresh view
+        // model legitimately has credentials before login is ever called. Checking the username is
+        // what this test actually cares about, and it holds in both flavours.
+        assertNotEquals("user", store.state.value?.username)
     }
 
     @Test
