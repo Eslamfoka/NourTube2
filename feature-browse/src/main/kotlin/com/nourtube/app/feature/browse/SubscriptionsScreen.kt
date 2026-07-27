@@ -3,6 +3,8 @@ package com.nourtube.app.feature.browse
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,6 +75,8 @@ fun SubscriptionsScreen(
     val feedVideos by viewModel.feedVideos.collectAsStateWithLifecycle()
     val importResult by viewModel.importResult.collectAsStateWithLifecycle()
     val isImporting by viewModel.isImporting.collectAsStateWithLifecycle()
+    val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
+    val exportResult by viewModel.exportResult.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -81,6 +85,27 @@ fun SubscriptionsScreen(
         if (uri != null) {
             viewModel.importFromTakeout { context.contentResolver.openInputStream(uri) }
         }
+    }
+
+    // CreateDocument opens the system "save as" sheet, so the file lands wherever the owner wants
+    // and is immediately shareable from there — which is the point of exporting.
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportSubscriptions { context.contentResolver.openOutputStream(uri) }
+        }
+    }
+
+    LaunchedEffect(exportResult) {
+        val result = exportResult ?: return@LaunchedEffect
+        val message = when (result) {
+            is SubscriptionsExportResult.Exported -> "Exported ${result.count} channels"
+            SubscriptionsExportResult.NothingToExport -> "You're not subscribed to anything yet"
+            SubscriptionsExportResult.Failed -> "Couldn't write the export file"
+        }
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+        viewModel.exportResultShown()
     }
 
     LaunchedEffect(importResult) {
@@ -120,7 +145,12 @@ fun SubscriptionsScreen(
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             item {
-                ImportHeader(isImporting = isImporting, onImportClick = { importLauncher.launch(IMPORT_MIME_TYPES) })
+                ImportHeader(
+                    isImporting = isImporting,
+                    onImportClick = { importLauncher.launch(IMPORT_MIME_TYPES) },
+                    isExporting = isExporting,
+                    onExportClick = { exportLauncher.launch(viewModel.exportFileName()) },
+                )
                 SubscribedChannelRow(channels = channels, onChannelClick = onChannelClick)
             }
             items(feedVideos) { video ->
@@ -136,8 +166,23 @@ fun SubscriptionsScreen(
 }
 
 @Composable
-private fun ImportHeader(isImporting: Boolean, onImportClick: () -> Unit) {
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+private fun ImportHeader(
+    isImporting: Boolean,
+    onImportClick: () -> Unit,
+    isExporting: Boolean,
+    onExportClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Export writes the same NewPipe-shaped JSON the importer reads, so a file exported here
+        // imports straight back — on this phone, on another one, or into a future build's bundled
+        // starter list.
+        TextButton(onClick = onExportClick, enabled = !isExporting) {
+            Text(if (isExporting) "Exporting…" else "Export")
+        }
         TextButton(onClick = onImportClick, enabled = !isImporting) {
             Text(if (isImporting) "Importing…" else "Import subscriptions")
         }

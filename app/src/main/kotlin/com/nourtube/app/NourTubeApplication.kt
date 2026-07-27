@@ -50,6 +50,8 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
 
     @Inject lateinit var appSettingsStore: AppSettingsStore
 
+    @Inject lateinit var defaultSubscriptionsSeeder: DefaultSubscriptionsSeeder
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -61,6 +63,10 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
         // service, so without this a crash leaves nothing behind but "the app closed".
         CrashReporter.install(this)
         initOpenVpn()
+        // Give a brand-new install the bundled starter subscriptions, so Home and Subscriptions
+        // aren't empty before the user has subscribed to anything. Off the main thread, once ever,
+        // and only when there are no subscriptions at all — an upgrade is never touched.
+        defaultSubscriptionsSeeder.seedIfNeeded()
         // Round 15: bring back the play queue saved by the previous run, then keep mirroring it.
         playQueuePersistence.start()
         // Round 25: register the new-videos notification channel and (re)apply the periodic check

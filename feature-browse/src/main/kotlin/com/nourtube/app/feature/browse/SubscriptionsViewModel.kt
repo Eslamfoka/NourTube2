@@ -176,4 +176,67 @@ class SubscriptionsViewModel @Inject constructor(
     fun importResultShown() {
         _importResult.value = null
     }
+
+    private val _isExporting = MutableStateFlow(false)
+    val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
+
+    private val _exportResult = MutableStateFlow<SubscriptionsExportResult?>(null)
+    val exportResult: StateFlow<SubscriptionsExportResult?> = _exportResult.asStateFlow()
+
+    /** Default filename the save dialog is pre-filled with. */
+    fun exportFileName(nowMillis: Long = System.currentTimeMillis()): String =
+        subscriptionsExportFileName(nowMillis)
+
+    /**
+     * Writes the current subscriptions to [openStream] as a NewPipe-shaped `subscriptions.json`
+     * ([encodeSubscriptionsExport]).
+     *
+     * Takes an `openStream` lambda rather than a `Uri`/`ContentResolver` for the same reason
+     * [importFromTakeout] does: it's the seam that keeps this testable without Android, with
+     * [SubscriptionsScreen] supplying `contentResolver.openOutputStream` on the picked Uri.
+     *
+     * Exporting an empty list is reported as [SubscriptionsExportResult.NothingToExport] rather
+     * than silently writing an empty file the owner would later wonder about.
+     *
+     * A no-op while an export is already running, matching [importFromTakeout]'s guard.
+     */
+    fun exportSubscriptions(openStream: () -> java.io.OutputStream?) {
+        if (_isExporting.value) return
+        _isExporting.value = true
+
+        viewModelScope.launch {
+            try {
+                val channels = subscriptionsRepository.subscriptions.first()
+                if (channels.isEmpty()) {
+                    _exportResult.value = SubscriptionsExportResult.NothingToExport
+                    return@launch
+                }
+                val wrote = withContext(dispatcherProvider.io) {
+                    runCatching {
+                        val payload = encodeSubscriptionsExport(channels).toByteArray(Charsets.UTF_8)
+                        openStream()?.use { it.write(payload) } ?: error("no output stream")
+                    }.isSuccess
+                }
+                _exportResult.value = if (wrote) {
+                    SubscriptionsExportResult.Exported(channels.size)
+                } else {
+                    SubscriptionsExportResult.Failed
+                }
+            } finally {
+                _isExporting.value = false
+            }
+        }
+    }
+
+    /** Clears [exportResult] once the screen has shown its snackbar. */
+    fun exportResultShown() {
+        _exportResult.value = null
+    }
+}
+
+/** Outcome of an export, for the screen's snackbar. */
+sealed interface SubscriptionsExportResult {
+    data class Exported(val count: Int) : SubscriptionsExportResult
+    data object NothingToExport : SubscriptionsExportResult
+    data object Failed : SubscriptionsExportResult
 }
