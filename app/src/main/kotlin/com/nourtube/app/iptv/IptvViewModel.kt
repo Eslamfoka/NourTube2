@@ -46,6 +46,27 @@ class IptvViewModel @Inject constructor(
     val credentials: StateFlow<IptvCredentials?> =
         credentialStore.credentials.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /**
+     * Whether this build ships with its own IPTV line (the `shared` flavour). When true the section
+     * signs itself in and never shows the login form, the logout button, or the account footer —
+     * the people the owner hands that build to shouldn't see a portal login at all, let alone be
+     * able to sign the account out and be left with a dead app.
+     */
+    val isPreconfiguredAccount: Boolean = BundledIptvAccount.isPreconfigured
+
+    init {
+        // Sign in with the bundled line on first launch, once. Written straight to the store rather
+        // than run through login(), because a network round-trip on startup would leave the section
+        // showing an empty state until it landed — these credentials are known-good at build time.
+        if (BundledIptvAccount.isPreconfigured) {
+            viewModelScope.launch {
+                if (credentialStore.credentials.first() == null) {
+                    BundledIptvAccount.credentialsOrNull()?.let { credentialStore.save(it) }
+                }
+            }
+        }
+    }
+
     private val _isLoggingIn = MutableStateFlow(false)
     val isLoggingIn: StateFlow<Boolean> = _isLoggingIn.asStateFlow()
 

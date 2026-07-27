@@ -82,10 +82,30 @@ enum class SectionRefreshState { Idle, Updating, Waiting }
 class IptvHomeViewModel @Inject constructor(
     private val credentialStore: IptvCredentialStore,
     private val repository: IptvCatalogRepository,
+    private val profileNameStore: IptvProfileNameStore,
 ) : ViewModel() {
 
     val accountInfo: StateFlow<IptvAccountInfo?> = credentialStore.accountInfo
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** What to greet the user as — a real name, not the portal's account id. Null until chosen. */
+    val displayName: StateFlow<String?> = profileNameStore.displayName
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Pre-fills the first-run prompt from the device's Google account, when there is one. */
+    fun suggestedName(): String = profileNameStore.suggestedNameFromDeviceAccount().orEmpty()
+
+    fun setDisplayName(name: String) {
+        viewModelScope.launch { profileNameStore.setDisplayName(name) }
+    }
+
+    fun skipNamePrompt() {
+        viewModelScope.launch { profileNameStore.skipNamePrompt() }
+    }
+
+    /** Drives the one-time first-run prompt; false until the user answers it either way. */
+    val hasBeenAskedName: StateFlow<Boolean> = profileNameStore.hasBeenAsked
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     val lastUpdated: StateFlow<Map<IptvSection, Long>> = repository.lastUpdated
 
@@ -168,7 +188,12 @@ fun IptvHomeScreen(
     val lastUpdated by homeVm.lastUpdated.collectAsStateWithLifecycle()
     val refreshStates by homeVm.refreshStates.collectAsStateWithLifecycle()
 
+    val displayName by homeVm.displayName.collectAsStateWithLifecycle()
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showNamePrompt by remember { mutableStateOf(false) }
+    // Ask once, the first time the dashboard is opened without a name set.
+    val hasBeenAskedName by homeVm.hasBeenAskedName.collectAsStateWithLifecycle()
+    LaunchedEffect(hasBeenAskedName) { if (!hasBeenAskedName) showNamePrompt = true }
     var settingsExpanded by remember { mutableStateOf(false) }
 
     // Live clock, re-rendered every minute (Nova's top-bar "11:12 PM  Jul 17,2026").
@@ -202,11 +227,20 @@ fun IptvHomeScreen(
                         Icon(Icons.Filled.Settings, "Settings", tint = IptvPalette.TextPrimary)
                     }
                     DropdownMenu(expanded = settingsExpanded, onDismissRequest = { settingsExpanded = false }) {
+                        if (!iptvVm.isPreconfiguredAccount) {
                         DropdownMenuItem(
                             text = { Text("Log out") },
                             onClick = {
                                 settingsExpanded = false
                                 showLogoutConfirm = true
+                            },
+                        )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Change your name") },
+                            onClick = {
+                                settingsExpanded = false
+                                showNamePrompt = true
                             },
                         )
                     }
@@ -220,7 +254,7 @@ fun IptvHomeScreen(
             // dropping straight into cards.
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "${greetingForHour(nowMs)}${accountInfo?.username?.let { ", $it" } ?: ""}",
+                text = "${greetingForHour(nowMs)}${displayName?.let { ", $it" } ?: ""}",
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
@@ -317,6 +351,9 @@ fun IptvHomeScreen(
             }
 
             Spacer(Modifier.height(20.dp))
+            // Hidden on the pre-configured (shared) build: the portal id and expiry are the owner's
+            // account details, not the user's, and showing them just puts the line id on screen.
+            if (!iptvVm.isPreconfiguredAccount) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     text = "Expiration : ${formatExpirationDate(accountInfo?.expDateUnixSeconds)}",
@@ -329,6 +366,7 @@ fun IptvHomeScreen(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                 )
+            }
             }
 
             // Round 26: how many devices this subscription can stream on at once, and how many are
@@ -351,6 +389,47 @@ fun IptvHomeScreen(
                 )
             }
         }
+    }
+
+    if (showNamePrompt) {
+        // Asked once, on first open. Pre-filled from the device's Google account when there is one,
+        // so most people just tap Save. Not dismissable by tapping outside — an empty greeting is
+        // the thing this exists to avoid — but "Skip" is always available.
+        var typedName by remember { mutableStateOf(homeVm.suggestedName()) }
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("What should we call you?") },
+            text = {
+                Column {
+                    Text(
+                        "This is just for the greeting on this screen.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    androidx.compose.material3.OutlinedTextField(
+                        value = typedName,
+                        onValueChange = { typedName = it },
+                        singleLine = true,
+                        placeholder = { Text("Your name") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        homeVm.setDisplayName(typedName)
+                        showNamePrompt = false
+                    },
+                    enabled = typedName.isNotBlank(),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    homeVm.skipNamePrompt()
+                    showNamePrompt = false
+                }) { Text("Skip") }
+            },
+        )
     }
 
     if (showLogoutConfirm) {
