@@ -2,6 +2,8 @@ package com.nourtube.app
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.flow.stateIn
+import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,4 +114,15 @@ class AppSettingsStore @Inject constructor(
 class AppSettingsViewModel @Inject constructor(
     val store: AppSettingsStore,
     val resolverSettings: com.nourtube.app.resolver.ResolverSettingsStore,
-) : ViewModel()
+    alertStore: com.nourtube.app.iptv.alerts.IptvAlertStore,
+) : ViewModel() {
+    /**
+     * When the Live TV check last ran and what it found — the settings screen's proof that the
+     * alerts are alive. Held as state rather than read once so "Check now" updates the line in place.
+     */
+    val iptvAlertLastRun = alertStore.lastRun.stateIn(
+        viewModelScope,
+        kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
+        null,
+    )
+}

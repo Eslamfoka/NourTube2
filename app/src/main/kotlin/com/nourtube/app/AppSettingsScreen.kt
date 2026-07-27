@@ -3,6 +3,7 @@ package com.nourtube.app
 import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,6 +16,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.nourtube.app.iptv.alerts.runIptvAlertCheckNow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,6 +50,7 @@ fun AppSettingsScreen() {
     val language by vm.store.language.collectAsStateWithLifecycle()
     val newVideoNotifications by vm.store.newVideoNotifications.collectAsStateWithLifecycle()
     val iptvAlerts by vm.store.iptvAlerts.collectAsStateWithLifecycle()
+    val lastAlertRun by vm.iptvAlertLastRun.collectAsStateWithLifecycle()
     val navStyle by vm.store.navStyle.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -111,6 +115,23 @@ fun AppSettingsScreen() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
+        // Answers "is this actually working?", which nothing else could: the check is silent, runs
+        // up to 15 minutes from now, and says nothing at all on a quiet day.
+        if (iptvAlerts) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = lastAlertRun?.let { run ->
+                        val minutesAgo = ((System.currentTimeMillis() - run.atMillis) / 60_000).coerceAtLeast(0)
+                        val whenText = if (minutesAgo < 1) "just now" else "$minutesAgo min ago"
+                        "Last checked $whenText — ${run.summary}"
+                    } ?: "Not checked yet — tap Check now",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { runIptvAlertCheckNow(context) }) { Text("Check now") }
+            }
+        }
         Text(
             stringResource(R.string.settings_notifications_note),
             style = MaterialTheme.typography.bodySmall,

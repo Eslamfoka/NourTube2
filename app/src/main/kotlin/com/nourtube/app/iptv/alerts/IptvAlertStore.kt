@@ -8,13 +8,17 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private val KEY_SERIES_COUNTS = stringPreferencesKey("series_episode_counts")
 private val KEY_LAST_MOVIE_SEEN = longPreferencesKey("last_movie_added_seen")
 private val KEY_NOTIFIED_MATCHES = stringPreferencesKey("notified_match_keys")
+private val KEY_LAST_RUN_AT = longPreferencesKey("last_run_at_millis")
+private val KEY_LAST_RUN_SUMMARY = stringPreferencesKey("last_run_summary")
 
 /** How long a fired match alert is remembered, so the same kick-off is never announced twice. */
 private const val MATCH_MEMORY_SECONDS = 12 * 3600L
@@ -38,6 +42,26 @@ class IptvAlertStore @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val store = context.iptvAlertDataStore
+
+    /**
+     * When the last check ran and what it found, as a flow the settings screen shows live.
+     *
+     * Exists because without it there is no way to tell a working alert system from a broken one:
+     * the check is silent, the first run deliberately announces nothing, and match alerts only fire
+     * when a match is actually due. The owner asked exactly this — "how do I know it's working?" —
+     * and the honest answer before this was that they couldn't.
+     */
+    val lastRun: Flow<IptvAlertRun?> = store.data.map { prefs ->
+        val at = prefs[KEY_LAST_RUN_AT] ?: return@map null
+        IptvAlertRun(atMillis = at, summary = prefs[KEY_LAST_RUN_SUMMARY].orEmpty())
+    }
+
+    suspend fun recordRun(atMillis: Long, summary: String) {
+        store.edit {
+            it[KEY_LAST_RUN_AT] = atMillis
+            it[KEY_LAST_RUN_SUMMARY] = summary
+        }
+    }
 
     /** seriesId -> episode count at the last check. */
     suspend fun seriesCounts(): Map<String, Int> =
@@ -76,6 +100,9 @@ class IptvAlertStore @Inject constructor(
         return claimed
     }
 }
+
+/** The outcome of one alert check, for the settings screen's "last checked" line. */
+data class IptvAlertRun(val atMillis: Long, val summary: String)
 
 /** `streamId@start@KIND` -> start, or null if the key isn't in that shape. Pure. */
 internal fun startTimeOfKey(key: String): Long? = key.split('@').getOrNull(1)?.toLongOrNull()

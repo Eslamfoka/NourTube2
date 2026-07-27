@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.nourtube.app.R
@@ -168,4 +169,16 @@ fun applyIptvAlertSchedule(context: Context, enabled: Boolean) {
     }
     val request = PeriodicWorkRequestBuilder<IptvAlertWorker>(ALERT_POLL_MINUTES, TimeUnit.MINUTES).build()
     workManager.enqueueUniquePeriodicWork(IPTV_ALERTS_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+}
+
+/**
+ * Runs the alert check right now, off the periodic schedule.
+ *
+ * Behind Settings ▸ "Check now". Without it there is no way to answer "are the alerts working?" —
+ * the periodic run is silent and up to 15 minutes away, and the interesting outcomes (a new episode,
+ * a kick-off) only happen when they happen. Running it on demand and showing what it found turns an
+ * invisible background job into something the owner can actually confirm.
+ */
+fun runIptvAlertCheckNow(context: Context) {
+    WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<IptvAlertWorker>().build())
 }
