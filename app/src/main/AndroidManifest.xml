@@ -75,6 +75,22 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="vpn" />
         </service>
+        <!--
+          ics-openvpn hardcodes this provider's authority as "de.blinkt.openvpn.FileProvider" instead
+          of deriving it from ${applicationId}. A provider authority must be unique across the whole
+          device, so the personal and shared builds both claiming it made Android refuse the second
+          install outright: "App not installed as package conflicts with an existing package"
+          (R27 — reported the moment the owner tried to run the two side by side).
+          Namespacing it per-package fixes that. Also dropped exported="true", which the library sets
+          for its external API — NourTube drives the engine in-process and never shares files through
+          this provider, so nothing needs to reach it from outside.
+        -->
+        <provider
+            android:name="de.blinkt.openvpn.FileProvider"
+            android:authorities="${applicationId}.openvpn.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true"
+            tools:replace="android:authorities,android:exported" />
         <service android:name="de.blinkt.openvpn.api.ExternalOpenVPNService" android:exported="false" tools:node="merge" />
         <activity android:name="de.blinkt.openvpn.LaunchVPN" android:exported="false" tools:node="merge" />
         <activity android:name="de.blinkt.openvpn.api.ConfirmDialog" android:exported="false" tools:node="merge" />
