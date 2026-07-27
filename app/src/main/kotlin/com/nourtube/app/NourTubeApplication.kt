@@ -77,9 +77,14 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
         // this brought the cost back). The schedule is idempotent (ExistingPeriodicWorkPolicy.KEEP),
         // so applying it a beat later on a background thread is equivalent and keeps startup snappy.
         val notificationsEnabled = appSettingsStore.newVideoNotifications.value
+        val iptvAlertsEnabled = appSettingsStore.iptvAlerts.value
         Thread {
             com.nourtube.app.notify.createNewVideosNotificationChannel(this)
             com.nourtube.app.notify.applyNewVideosSchedule(this, notificationsEnabled)
+            // R27 Live TV alerts — same off-thread treatment and for the same reason: applying a
+            // schedule initialises WorkManager, which opens its database.
+            com.nourtube.app.iptv.alerts.createIptvAlertChannels(this)
+            com.nourtube.app.iptv.alerts.applyIptvAlertSchedule(this, iptvAlertsEnabled)
         }.start()
     }
 

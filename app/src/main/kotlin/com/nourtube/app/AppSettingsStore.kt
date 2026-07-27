@@ -21,6 +21,7 @@ const val SETTINGS_PREFS = "nourtube_settings"
 const val KEY_THEME = "theme_mode"
 const val KEY_LANGUAGE = "language"
 const val KEY_NEW_VIDEO_NOTIFICATIONS = "new_video_notifications"
+const val KEY_IPTV_ALERTS = "iptv_alerts"
 const val KEY_NAV_STYLE = "nav_style"
 
 /**
@@ -55,6 +56,10 @@ class AppSettingsStore @Inject constructor(
      * Round 26: which of the six NOUR bottom-bar styles is active. StateFlow-backed so switching it
      * recomposes the bar instantly (no restart). Default LIGHTBOX — the clearest "see the letters" one.
      */
+    /** R27: Live TV alerts (new episodes, new movies, match kick-offs). Default on. */
+    private val _iptvAlerts = MutableStateFlow(prefs.getBoolean(KEY_IPTV_ALERTS, true))
+    val iptvAlerts: StateFlow<Boolean> = _iptvAlerts.asStateFlow()
+
     private val _navStyle = MutableStateFlow(readNavStyle())
     val navStyle: StateFlow<NavStyle> = _navStyle.asStateFlow()
 
@@ -83,6 +88,17 @@ class AppSettingsStore @Inject constructor(
         prefs.edit().putBoolean(KEY_NEW_VIDEO_NOTIFICATIONS, enabled).apply()
         _newVideoNotifications.value = enabled
         com.nourtube.app.notify.applyNewVideosSchedule(context, enabled)
+    }
+
+    /**
+     * R27: whether Live TV alerts are on (default on) — new episodes of series being watched, newly
+     * added movies, and football fixtures about to start. Toggling re-applies or cancels the
+     * periodic check immediately, matching how [setNewVideoNotifications] behaves.
+     */
+    fun setIptvAlerts(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_IPTV_ALERTS, enabled).apply()
+        _iptvAlerts.value = enabled
+        com.nourtube.app.iptv.alerts.applyIptvAlertSchedule(context, enabled)
     }
 
     fun setNavStyle(style: NavStyle) {

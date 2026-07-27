@@ -46,6 +46,7 @@ fun AppSettingsScreen() {
     val theme by vm.store.themeMode.collectAsStateWithLifecycle()
     val language by vm.store.language.collectAsStateWithLifecycle()
     val newVideoNotifications by vm.store.newVideoNotifications.collectAsStateWithLifecycle()
+    val iptvAlerts by vm.store.iptvAlerts.collectAsStateWithLifecycle()
     val navStyle by vm.store.navStyle.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -99,6 +100,16 @@ fun AppSettingsScreen() {
             label = stringResource(R.string.settings_notifications_new_videos),
             checked = newVideoNotifications,
             onCheckedChange = { vm.store.setNewVideoNotifications(it) },
+        )
+        SwitchRow(
+            label = stringResource(R.string.settings_notifications_live_tv),
+            checked = iptvAlerts,
+            onCheckedChange = { vm.store.setIptvAlerts(it) },
+        )
+        Text(
+            stringResource(R.string.settings_notifications_live_tv_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
         Text(
             stringResource(R.string.settings_notifications_note),

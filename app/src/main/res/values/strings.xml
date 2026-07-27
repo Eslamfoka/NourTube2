@@ -30,4 +30,6 @@
     <string name="settings_resolver_note">Pasting or sharing a video link (Facebook Reels, Instagram, TikTok, X…) uses a cobalt resolver to extract the public video. Public, non-DRM videos only. If links fail, an instance may be down — enter your own here (self-hosting cobalt is the most reliable). Leave blank to use the built-in defaults.</string>
     <string name="settings_nav_style">Bottom bar style</string>
     <string name="settings_nav_style_note">NOUR means \"light\" — pick how the bottom bar expresses it and lights up. Changes apply instantly.</string>
+    <string name="settings_notifications_live_tv">Live TV alerts</string>
+    <string name="settings_notifications_live_tv_note">New episodes of series you are watching, newly added movies, and football matches about to start.</string>
 </resources>
