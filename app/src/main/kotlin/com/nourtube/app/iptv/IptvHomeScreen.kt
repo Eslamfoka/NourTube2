@@ -193,7 +193,11 @@ fun IptvHomeScreen(
     var showNamePrompt by remember { mutableStateOf(false) }
     // Ask once, the first time the dashboard is opened without a name set.
     val hasBeenAskedName by homeVm.hasBeenAskedName.collectAsStateWithLifecycle()
-    LaunchedEffect(hasBeenAskedName) { if (!hasBeenAskedName) showNamePrompt = true }
+    // Shared build only. The owner's own build greets them from their portal account as it always
+    // has, and must not be interrupted by a name prompt they never asked for.
+    LaunchedEffect(hasBeenAskedName) {
+        if (iptvVm.isPreconfiguredAccount && !hasBeenAskedName) showNamePrompt = true
+    }
     var settingsExpanded by remember { mutableStateOf(false) }
 
     // Live clock, re-rendered every minute (Nova's top-bar "11:12 PM  Jul 17,2026").
@@ -236,6 +240,7 @@ fun IptvHomeScreen(
                             },
                         )
                         }
+                        if (iptvVm.isPreconfiguredAccount) {
                         DropdownMenuItem(
                             text = { Text("Change your name") },
                             onClick = {
@@ -243,6 +248,7 @@ fun IptvHomeScreen(
                                 showNamePrompt = true
                             },
                         )
+                        }
                     }
                 }
             }
@@ -254,7 +260,12 @@ fun IptvHomeScreen(
             // dropping straight into cards.
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "${greetingForHour(nowMs)}${displayName?.let { ", $it" } ?: ""}",
+                text = "${greetingForHour(nowMs)}${
+                    // Shared build greets by the chosen name; the owner's build keeps the portal
+                    // username it has always shown.
+                    (if (iptvVm.isPreconfiguredAccount) displayName else accountInfo?.username)
+                        ?.let { ", $it" } ?: ""
+                }",
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,

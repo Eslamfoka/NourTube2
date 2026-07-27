@@ -13,6 +13,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.res.stringResource
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
@@ -39,6 +42,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -593,7 +597,15 @@ private fun NourTubeScaffold(
                 // each lands its button reports that instead of doing nothing.
                 val iptvVm: com.nourtube.app.iptv.IptvViewModel = hiltViewModel()
                 val iptvCredentials by iptvVm.credentials.collectAsStateWithLifecycle()
-                if (iptvCredentials == null) {
+                if (iptvCredentials == null && iptvVm.isPreconfiguredAccount) {
+                    // Shared build: credentials are written by the auto-login in IptvViewModel.init,
+                    // which is a DataStore write and therefore not instantaneous. Showing the login
+                    // form in that gap would flash a sign-in screen — and let the user type into it —
+                    // in a build whose whole point is never to ask. Wait it out instead.
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else if (iptvCredentials == null) {
                     IptvLoginForm(iptvVm)
                 } else {
                     IptvHomeScreen(
