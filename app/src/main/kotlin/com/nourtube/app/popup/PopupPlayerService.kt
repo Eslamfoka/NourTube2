@@ -188,6 +188,11 @@ class PopupPlayerService : Service() {
         }
     }
 
+    // PlayerView and AspectRatioFrameLayout are Media3's view layer, which the library marks
+    // @UnstableApi — its own annotation for "this API may change between minor versions", not a
+    // warning that it's unsafe. The popup player has used it since Round 5; declaring the opt-in
+    // here says that's deliberate, and clears the three lint errors it otherwise raises.
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun showPopup() {
         val player = playerConnection.player
         if (player == null || !Settings.canDrawOverlays(this)) {

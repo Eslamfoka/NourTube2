@@ -30,32 +30,47 @@ object AppBackup {
 
     private fun datastoreDir(context: Context): File = File(context.filesDir, "datastore")
 
-    /** Zips all DataStore files into Downloads. Returns the backup's display name. API 29+ (MediaStore). */
-    fun backup(context: Context): Result<String> = runCatching {
-        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { "Backup needs Android 10 or newer" }
-        val dir = datastoreDir(context)
-        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".preferences_pb") }.orEmpty()
-        check(files.isNotEmpty()) { "Nothing to back up yet" }
-
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-        val displayName = "$BACKUP_PREFIX$stamp.zip"
-        val resolver = context.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, displayName)
-            put(MediaStore.Downloads.MIME_TYPE, "application/zip")
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-            put(MediaStore.Downloads.IS_PENDING, 1)
+    /**
+     * Zips all DataStore files into Downloads. Returns the backup's display name.
+     *
+     * Needs API 29+: `MediaStore.Downloads` is where a file can be written to the user's Downloads
+     * folder without the legacy storage permission, and it doesn't exist before Android 10.
+     *
+     * The version check is an early `return` rather than the `check(...)` it used to be. Behaviour is
+     * identical — both give the caller a `Result.failure` carrying the same message — but lint's
+     * NewApi detector understands an `if`/`return` guard and does not understand `check`, so the old
+     * form was reported as a genuine "field requires API 29" error. It was a false positive, but a
+     * standing false positive is worse than useless: it teaches you to skim past the warning that
+     * one day isn't false.
+     */
+    fun backup(context: Context): Result<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return Result.failure(IllegalStateException("Backup needs Android 10 or newer"))
         }
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: error("Couldn't create the backup file")
-        try {
-            resolver.openOutputStream(uri)?.use { out ->
-                ZipOutputStream(out).use { zip ->
-                    files.forEach { file ->
-                        zip.putNextEntry(ZipEntry(file.name))
-                        file.inputStream().use { it.copyTo(zip) }
-                        zip.closeEntry()
-                    }
+        return runCatching {
+            val dir = datastoreDir(context)
+            val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".preferences_pb") }.orEmpty()
+            check(files.isNotEmpty()) { "Nothing to back up yet" }
+
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+            val displayName = "$BACKUP_PREFIX$stamp.zip"
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, displayName)
+                put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("Couldn't create the backup file")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    ZipOutputStream(out).use { zip ->
+                        files.forEach { file ->
+                            zip.putNextEntry(ZipEntry(file.name))
+                            file.inputStream().use { it.copyTo(zip) }
+                            zip.closeEntry()
+                        }
                 }
             } ?: error("Couldn't write the backup file")
             resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
@@ -64,6 +79,7 @@ object AppBackup {
             throw e
         }
         displayName
+        }
     }
 
     /**
