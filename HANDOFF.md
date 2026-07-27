@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: 0.20.7 (versionCode 31), 2026-07._
+_Last updated: 0.21.0 (versionCode 32), 2026-07._
 
 ---
 
@@ -64,7 +64,7 @@ built-in **forced auto-update**.
   { "min_version_code": 23, "kill": false, "message": "<bilingual AR+EN what's-new>",
     "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk" }
   ```
-- **Current state:** versionCode **31** / versionName **0.20.7**; `min_version_code = 31`. Bump
+- **Current state:** versionCode **32** / versionName **0.21.0**; `min_version_code = 32`. Bump
   `versionCode` (and `versionName`) in `app/build.gradle.kts` on every shared build.
 
 ## 5. Build & release runbook (EXACT — Windows, these quirks matter)
@@ -88,8 +88,8 @@ daemon is flaky here) and `--no-daemon` on every gradle call.
    - The **first release compile after code changes is slow (R8/minify)** and often exceeds the 10-min
      foreground timeout → it gets moved to background and usually **killed by the cap**. Just **re-run
      the same command**; it resumes from cache in ~1 min.
-   - Output: `app/build/outputs/apk/personalRelease/NourTubeV1-Personal-arm64-v8a.apk` (arm64 only is
-     shipped; `shared` writes `sharedRelease/NourTubeV1-Shared-arm64-v8a.apk`). Verify
+   - Output: `app/build/outputs/apk/personal/release/NourTubeV1-Personal-arm64-v8a.apk` (arm64 only
+     is shipped; `shared` writes `apk/shared/release/NourTubeV1-Shared-arm64-v8a.apk`). Verify
      `versionCode` in that folder's `output-metadata.json`.
 4. **Commit messages:** PowerShell here-strings mangle multi-line messages — **write the message to a
    file and `git commit -F <file>`**. End with `Co-Authored-By: Claude ... <noreply@anthropic.com>`.
