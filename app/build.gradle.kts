@@ -15,8 +15,8 @@ android {
         targetSdk = 34
         // Bump on every build shared with others so the Round 9 remote-update gate can compare
         // "installed vs required" (RemoteUpdateGate / RemoteUpdateConfig.min_version_code).
-        versionCode = 37
-        versionName = "0.22.2"
+        versionCode = 38
+        versionName = "0.22.3"
     }
     buildFeatures { compose = true }
 
@@ -45,6 +45,8 @@ android {
             dimension = "audience"
             resValue("string", "app_name", "NourTube")
             resValue("bool", "auto_update_enabled", "true")
+            resValue("string", "update_config_url",
+                "https://raw.githubusercontent.com/Eslamfoka/nourtubeapk/main/update.json")
         }
         create("shared") {
             dimension = "audience"
@@ -59,7 +61,12 @@ android {
             // over itself. The shared build is handed out and updated by hand.
             applicationIdSuffix = ".shared"
             resValue("string", "app_name", "NourTube Shared")
-            resValue("bool", "auto_update_enabled", "false")
+            // Auto-update works here too now (R27): it just needs its OWN config, because
+            // update.json points at the personal APK — a different package, which this build must
+            // never install over itself. update-shared.json points at the Shared APK instead.
+            resValue("bool", "auto_update_enabled", "true")
+            resValue("string", "update_config_url",
+                "https://raw.githubusercontent.com/Eslamfoka/nourtubeapk/main/update-shared.json")
         }
     }
     // Split the APK per ABI so each install carries only one architecture's native libraries

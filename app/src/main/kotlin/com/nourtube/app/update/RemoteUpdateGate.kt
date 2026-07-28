@@ -44,8 +44,9 @@ import kotlin.system.exitProcess
  * URL auto-resolves to the newest release), (3) raise `min_version_code` in that repo's update.json
  * to the new versionCode. Older installs then block and update. `"kill": true` hard-disables every build.
  */
-private const val UPDATE_CONFIG_URL =
-    "https://raw.githubusercontent.com/Eslamfoka/nourtubeapk/main/update.json"
+// Per-flavour (R27): `personal` reads update.json and installs the personal APK; `shared` reads
+// update-shared.json and installs the Shared APK. Each build tracks its own package — installing
+// the other one over itself would fail, or quietly land a second copy.
 
 private sealed interface UpdateUi {
     /** Blocking dialog shown, no download running yet. */
@@ -75,12 +76,13 @@ fun RemoteUpdateGate() {
     // itself — a different package, which either fails or silently installs a second copy. The
     // shared build is handed out and updated by hand. (R27; the flag is a per-flavour resValue.)
     val autoUpdateEnabled = context.resources.getBoolean(R.bool.auto_update_enabled)
+    val configUrl = context.getString(R.string.update_config_url)
 
     LaunchedEffect(Unit) {
         if (!autoUpdateEnabled) return@LaunchedEffect
-        if (UPDATE_CONFIG_URL.isBlank()) return@LaunchedEffect
+        if (configUrl.isBlank()) return@LaunchedEffect
         val installedVersion = installedVersionCode(context)
-        val fetched = fetchRemoteConfig()
+        val fetched = fetchRemoteConfig(configUrl)
         if (fetched != null && fetched.blocks(installedVersion)) ui = UpdateUi.Prompt(fetched)
     }
 
@@ -166,8 +168,8 @@ private fun installedVersionCode(context: android.content.Context): Long {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
 }
 
-private suspend fun fetchRemoteConfig(): RemoteUpdateConfig? = withContext(Dispatchers.IO) {
-    val connection = runCatching { URL(UPDATE_CONFIG_URL).openConnection() as HttpURLConnection }.getOrNull()
+private suspend fun fetchRemoteConfig(configUrl: String): RemoteUpdateConfig? = withContext(Dispatchers.IO) {
+    val connection = runCatching { URL(configUrl).openConnection() as HttpURLConnection }.getOrNull()
         ?: return@withContext null
     connection.apply {
         requestMethod = "GET"
