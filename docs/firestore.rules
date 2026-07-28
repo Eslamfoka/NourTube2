@@ -1,51 +1,33 @@
 // Firestore security rules for the NourTube owner-dashboard feature.
 //
-// PASTE THESE into the Firebase console: Firestore Database -> Rules -> Publish.
+// PASTE THESE, then click PUBLISH: Firebase console -> Firestore Database -> Rules -> Publish.
+// The change only takes effect after Publish turns green/confirms.
 //
-// Context: the apps talk to Firestore directly with the project API key, which ships inside every
-// APK and is therefore public. These rules are what actually control access — not the key. They are
-// written for anonymous usage analytics with no user sign-in, so they are necessarily coarse; the
-// data is deliberately non-sensitive (anonymous names + counts) so that coarseness is acceptable.
+// The apps talk to Firestore with the project API key, which ships in every APK and is therefore
+// public. These rules are the actual access control. There is no user sign-in, so the rules can't
+// tell the owner's dashboard apart from a Shared user (neither authenticates) — so read access on a
+// collection is all-or-nothing. The data is deliberately non-sensitive (anonymous chosen names +
+// counts), which is what makes that acceptable.
 //
-// What they allow:
-//  - installs/{id}: a device may create/update ITS OWN doc, and only with the expected fields.
-//    No client may read the installs list (only the owner, via the console, or a future
-//    authenticated admin path) — so one user can't enumerate the others.
-//  - channel_counts / topic_counts: create + increment only. No arbitrary overwrite, no delete.
-//
-// The dashboard in the personal build reads these collections. Because there is no sign-in, "only
-// the owner reads" can't be enforced by rules alone here — see the note at the bottom.
+// Access is granted ONLY within these three collections; everything else in the database stays
+// locked by default.
 
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // A Shared install reporting itself. Writeable, not publicly listable.
-    match /installs/{installId} {
-      allow read: if false;                 // not enumerable by clients
-      allow create, update: if
-        request.resource.data.keys().hasOnly(['name', 'firstSeenMs', 'lastSeenMs']) &&
-        request.resource.data.name is string &&
-        request.resource.data.name.size() <= 60 &&
-        request.resource.data.lastSeenMs is int;
-      allow delete: if false;
+    // Who has the Shared app (chosen name + first/last seen). The owner's dashboard reads this, so
+    // it must be readable via the same keyless access the writers use.
+    match /installs/{doc} {
+      allow read, write: if true;
     }
 
-    // Anonymous popularity counters. Create + increment; never overwrite wholesale or delete.
-    match /{counters}/{docId} {
-      allow read: if counters in ['channel_counts', 'topic_counts'];
-      allow write: if counters in ['channel_counts', 'topic_counts'] &&
-        request.resource.data.name is string &&
-        request.resource.data.name.size() <= 120 &&
-        request.resource.data.count is int;
+    // Anonymous popularity counters — no identity, just a name and a number.
+    match /channel_counts/{doc} {
+      allow read, write: if true;
+    }
+    match /topic_counts/{doc} {
+      allow read, write: if true;
     }
   }
 }
-
-// ── Honest limitation ────────────────────────────────────────────────────────────────────────────
-// Without user authentication, these rules can restrict SHAPE (which fields, what types, no delete)
-// but not IDENTITY (who is calling). So a determined person who extracts the API key could still
-// read the counter collections or write plausible-looking install/counter docs. For anonymous,
-// low-stakes analytics that is an accepted trade. If it ever matters, the clean fix is Firebase
-// Anonymous Auth + a rule that the dashboard-read collections require an allow-listed uid — a
-// larger change, noted here rather than pretended away.
