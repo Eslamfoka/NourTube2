@@ -55,10 +55,23 @@ built-in **forced auto-update**.
 - **Public repo (APK + update config):** `github.com/Eslamfoka/nourtubeapk` — hosts the release APK and
   `update.json`. Must be public so anonymous raw + release-asset access works (a private source repo
   gave 404s — that's why hosting moved here).
-- **In-app forced update:** `RemoteUpdateGate` fetches
-  `https://raw.githubusercontent.com/Eslamfoka/nourtubeapk/main/update.json` on launch. If the installed
-  `versionCode < min_version_code`, it forces an in-app download+install (FileProvider). **Fails OPEN**
-  (network error → app still works). `kill:true` would hard-stop old versions (never used).
+- **TWO update configs since R27 — one per flavour. Both must be bumped on every release, or the
+  Shared build silently stops receiving updates.**
+
+  | build | applicationId | reads | installs |
+  |---|---|---|---|
+  | `personal` (owner's) | `com.nourtube.app` | `update.json` | `NourTubeV1-arm64-v8a.apk` |
+  | `shared` (handed out) | `com.nourtube.app.shared` | `update-shared.json` | `NourTubeV1-Shared-arm64-v8a.apk` |
+
+  They are separate apps to Android, so each must install **its own** APK — pointing the Shared build
+  at `update.json` would have it download the personal package and either fail or land a second copy.
+  The URLs are per-flavour `resValue`s in `app/build.gradle.kts` (next to `app_name` and
+  `auto_update_enabled`), read by `RemoteUpdateGate` via `R.string.update_config_url`.
+  `auto_update_enabled` remains the per-flavour kill switch if a track ever needs pausing.
+- **In-app forced update:** `RemoteUpdateGate` fetches its flavour's config on launch. If the
+  installed `versionCode < min_version_code`, it forces an in-app download+install (FileProvider).
+  **Fails OPEN** (network error → app still works). `kill:true` would hard-stop old versions (never
+  used).
 - **`update.json` shape:**
   ```json
   { "min_version_code": 23, "kill": false, "message": "<bilingual AR+EN what's-new>",
@@ -98,12 +111,15 @@ daemon is flaky here) and `--no-daemon` on every gradle call.
    Bash**, not PowerShell (PowerShell stdin mangles it → "missing protocol field").
 7. **Publish to nourtubeapk (via GitHub API, Git Bash + curl):** create the `vX.Y.Z` release, delete any
    old `NourTubeV1-arm64-v8a.apk` asset, upload the new APK (`Content-Type: application/vnd.android.package-archive`).
-8. **Update `update.json`:** **build the JSON in Python + `urllib` and write the file in UTF-8** — a
-   naive `python -c "print(...)"` with emoji crashes on Windows cp1252 stdout (this once committed an
-   empty update.json). PUT it to the nourtubeapk `contents/update.json` (needs the current blob `sha`).
-   Mirror the same file into the source repo root (`update.json`) and commit it.
-9. **Verify anonymously:** the `latest/download` APK URL returns HTTP 200, and the raw `update.json`
-   serves the new `min_version_code` (the Fastly edge can lag a few minutes — poll until it clears).
+8. **Update BOTH configs** — `update.json` AND `update-shared.json` — each pointing at its own APK
+   (see the table in §4). Forgetting the second one is silent: the Shared build simply never updates.
+   **Build the JSON in Python + `urllib` and write the file in UTF-8** — a naive
+   `python -c "print(...)"` with emoji crashes on Windows cp1252 stdout (this once committed an empty
+   update.json). PUT each to the nourtubeapk `contents/<file>` (needs the current blob `sha`; a
+   brand-new file has none, and the GET for it 404s — catch that rather than letting it abort).
+   Mirror `update.json` into the source repo root and commit it.
+9. **Verify anonymously:** BOTH `latest/download` APK URLs return HTTP 200, and BOTH raw configs
+   serve the new `min_version_code` (the Fastly edge can lag a few minutes — poll until it clears).
 
 ## 6. Modules (Gradle)
 
@@ -238,7 +254,9 @@ per-source:
 
 ## 10. Key files (where to look)
 
-- Version/build: `app/build.gradle.kts`. Update config: `update.json` (repo root mirror).
+- Version/build + flavour config (ids, labels, update URLs): `app/build.gradle.kts`.
+  Update configs: `update.json` + `update-shared.json` in the **nourtubeapk** repo
+  (`update.json` is mirrored at this repo's root; `update-shared.json` is not).
 - Update gate: `app/.../update/RemoteUpdateGate.kt`, `ApkUpdateInstaller.kt`.
 - Nav shell + routes + wiring: `app/.../NourTubeApp.kt`. Nav bar styles: `app/.../NourNavBar.kt`.
 - YouTube player: `player/.../PlayerScreen.kt`, `PlayerViewModel.kt`, `PlaybackService.kt`,
