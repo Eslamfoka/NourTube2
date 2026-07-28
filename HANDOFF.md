@@ -222,10 +222,30 @@ Subscriptions, Channel, Music) · `:feature-downloads` · `:feature-library` · 
     activity (a channel subscription reveals religion/politics/health). The transparent variant
     (same per-person data WITH a one-line first-run notice in the Shared app that activity is shared
     with the owner) is buildable if the owner ever asks.
-  - **Blocked on infrastructure:** needs a **Firebase** project the owner creates (Firestore +
-    `google-services.json` for both `com.nourtube.app` and `com.nourtube.app.shared`). Fits this
-    app's style as plain Firestore REST (like the VPN/update-gate HTTP), so per-flavour
-    project-id/api-key `resValue`s avoid the google-services gradle plugin. Nothing exists yet.
+  - **BUILT & SHIPPED in 0.23.0 (R27-15..17).** Firebase project `nourtube-133be`,
+    `app/google-services.json` committed (both apps). `com.nourtube.app.dashboard.*`: FirestoreCodec
+    (typed-value JSON, tested), FirestoreClient (REST, HttpURLConnection), DashboardModels
+    (aggregation, tested), DashboardReporter (Shared-only writes, gated on
+    `BundledIptvAccount.isPreconfigured`, wired into Application.onCreate + IptvFavoritesStore.toggle),
+    DashboardRepository + DashboardScreen + DashboardViewModel (owner-build reader, Settings ▸ "Open
+    shared-app dashboard"), DashboardWorker (2h poll, new-user + trending notifications). Collections:
+    `installs` (name+seen), `channel_counts`, `topic_counts` — identity and activity in SEPARATE
+    collections, no shared key.
+  - **OPEN — lock the dashboard read to the owner's account (requested).** Today access is the public
+    API key gated only by rules, so the analytics collections are readable by anyone with the app. The
+    owner wants read restricted to their account. Plan: add **Firebase Authentication** — recommended
+    the simple route (enable Email/Password in Firebase Auth; bake a private credential into the
+    `personal` flavor only, which is never distributed, à la `BundledIptvAccount`; personal build
+    calls Firebase Auth REST `signInWithPassword` → idToken → sends it as `Authorization: Bearer` on
+    Firestore reads). Then rules: `installs`/`channel_counts`/`topic_counts` `allow read: if
+    request.auth != null && request.auth.token.email == "<owner>"`; `allow write: if true` (Shared
+    writes stay anonymous). Owner email is `eslamkwit22@gmail.com`. Not built — needs a fresh session.
+  - **KNOWN BUG fixed in `docs/firestore.rules` (commit a70ccd8837) but NOT yet published by owner.**
+    The first rules set `installs read=false` to "keep users private" — but the owner's dashboard
+    reads `installs` via the same keyless access, so it blocked the dashboard itself (403
+    PERMISSION_DENIED, verified against live Firestore). Current `docs/firestore.rules` is the simple
+    permissive-within-3-collections version; **owner must paste it and click PUBLISH** or the feature
+    stays dead. The auth-gated rules above supersede this once built.
 - **`:player` review — `PlaybackService.saveBlocking()` can deadlock (found, not fixed).**
   `serviceScope` is `Dispatchers.Main.immediate`; the 5s save loop calls `resumePositions.save`
   (DataStore `edit`, mutex-serialised) on it; `onTaskRemoved`/`onDestroy` then `runBlocking { save }`
