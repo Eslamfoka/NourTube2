@@ -206,6 +206,30 @@ Subscriptions, Channel, Music) · `:feature-downloads` · `:feature-library` · 
 
 ## 8a. Queued / open work (start here next session)
 
+- **LAUNCH BATCH — owner is releasing 0.23.x as "v1" to friends and asked for these before launch:**
+  1. **Browser opens the owner's website every time.** Set the owner's site as the browser home and
+     RESET to it on every browser open (not a shortcut, not just the New Tab tile) — even after the
+     user closes and reopens the browser. Owner's site: `lms-elevate-academy.it.com` (confirm exact
+     URL). Change `BROWSER_HOME_URL` handling / New Tab so it loads the site each open.
+  2. **Bottom-bar NOUR style randomises on every app open** (currently a fixed user setting in
+     `AppSettingsStore.navStyle`). Pick a random `NavStyle` at launch.
+  3. **Language always follows the phone**, "even if the user changed it" — force the system locale,
+     ignore the stored language override (`AppSettingsStore` language). NOTE: this removes the manual
+     language choice; that's the literal ask — confirm before ripping out the setting UI.
+  4. **Welcome / what's-new screen on first run** listing all features in detail, grouped
+     (YouTube → Browser → TikTok → Downloader → Live TV → WhatsApp saver → VPN). Draft copy was given
+     to the owner in chat; reuse it.
+  5. **WhatsApp saver AUTO folder select** — users can't find the SAF folder. Solution:
+     `MANAGE_EXTERNAL_STORAGE` ("All files access") — request it, then read
+     `Android/media/com.whatsapp/WhatsApp/Media/.Statuses` (and Business) DIRECTLY by File path, no
+     SAF picker. Rework `WhatsAppMediaRepository` to a direct-file path when the permission is held,
+     falling back to the existing SAF grant otherwise. Sideloaded app, so the Play restriction on
+     that permission doesn't apply.
+  6. **Full code + security review before the v1 build.** Owner explicitly wants this. Lint is clean;
+     `:player` review is ~5% done (see below); the `PlaybackService.saveBlocking` deadlock is still
+     unfixed. Do the review, then cut the launch build.
+
+
 - **Owner dashboard over the Shared build (requested R27, not started).** The owner's `personal`
   build shows a dashboard of `shared`-build usage. **Agreed scope (all anonymous / aggregate — NO
   usernames tied to activity):**
