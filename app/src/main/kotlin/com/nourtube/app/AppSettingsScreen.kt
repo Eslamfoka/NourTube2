@@ -44,7 +44,7 @@ import androidx.compose.material.icons.filled.ViewCarousel
  * Activity so `attachBaseContext` re-wraps the locale.
  */
 @Composable
-fun AppSettingsScreen() {
+fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}) {
     val vm: AppSettingsViewModel = hiltViewModel()
     val theme by vm.store.themeMode.collectAsStateWithLifecycle()
     val language by vm.store.language.collectAsStateWithLifecycle()
@@ -63,6 +63,13 @@ fun AppSettingsScreen() {
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
+        // Shown only in the owner's build (the Shared build is pre-configured). Opens the dashboard
+        // of anonymous usage that the Shared installs report.
+        if (!com.nourtube.app.iptv.BundledIptvAccount.isPreconfigured) {
+            androidx.compose.material3.TextButton(onClick = onOpenDashboard) {
+                Text("Open shared-app dashboard")
+            }
+        }
 
         SettingSectionHeader(Icons.Filled.DarkMode, stringResource(R.string.settings_theme))
         RadioRow(stringResource(R.string.settings_theme_system), theme == ThemeMode.SYSTEM) { vm.store.setThemeMode(ThemeMode.SYSTEM) }

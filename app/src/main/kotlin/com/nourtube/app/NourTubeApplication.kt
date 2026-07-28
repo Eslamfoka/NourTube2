@@ -90,6 +90,9 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
             // schedule initialises WorkManager, which opens its database.
             com.nourtube.app.iptv.alerts.createIptvAlertChannels(this)
             com.nourtube.app.iptv.alerts.applyIptvAlertSchedule(this, iptvAlertsEnabled)
+            // Owner's build only (no-op in Shared): poll the shared-app dashboard for new users /
+            // trending channels and notify.
+            com.nourtube.app.dashboard.applyDashboardSchedule(this)
         }.start()
     }
 

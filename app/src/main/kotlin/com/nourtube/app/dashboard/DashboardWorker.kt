@@ -1,0 +1,129 @@
+package com.nourtube.app.dashboard
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.nourtube.app.R
+import com.nourtube.app.iptv.BundledIptvAccount
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import java.util.concurrent.TimeUnit
+
+const val DASHBOARD_CHANNEL_ID = "owner_dashboard"
+private const val DASHBOARD_WORK = "owner_dashboard_poll"
+private const val POLL_INTERVAL_HOURS = 2L
+
+/**
+ * Polls the dashboard in the **owner's** build and raises a notification when something the owner
+ * would want to know happens: a new person opened the Shared app, or a channel became popular enough
+ * to consider bundling.
+ *
+ * Runs only in the personal build ([BundledIptvAccount.isPreconfigured] is false there); the
+ * schedule isn't even applied in the Shared build. Each poll compares against what was already
+ * announced ([DashboardSeenState]) so the same install or trend is never notified twice. Best-effort
+ * — a failed fetch just waits for the next poll.
+ */
+@HiltWorker
+class DashboardWorker @AssistedInject constructor(
+    @Assisted appContext: Context,
+    @Assisted params: WorkerParameters,
+    private val repository: DashboardRepository,
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val snapshot = runCatching { repository.loadSnapshot() }.getOrNull() ?: return Result.success()
+        val state = DashboardSeenState(applicationContext)
+        val notifier = DashboardNotifier(applicationContext)
+
+        val knownInstalls = state.knownInstallIds()
+        val newInstalls = snapshot.installs.filter { it.installId !in knownInstalls }
+        // Suppress the very first poll after install: without a baseline it would announce every
+        // existing user at once. Recording the ids without notifying establishes that baseline.
+        if (knownInstalls.isNotEmpty()) {
+            newInstalls.forEach { notifier.notifyNewUser(it.name) }
+        }
+        state.putKnownInstallIds(snapshot.installs.map { it.installId }.toSet())
+
+        val alreadyTrending = state.notifiedTrending()
+        val fresh = newlyTrending(snapshot.topChannels, alreadyTrending)
+        fresh.forEach { notifier.notifyTrending(it) }
+        if (fresh.isNotEmpty()) {
+            state.putNotifiedTrending(alreadyTrending + fresh.map { it.name })
+        }
+        return Result.success()
+    }
+}
+
+/** Remembers what's already been announced, so notifications don't repeat. */
+class DashboardSeenState(context: Context) {
+    private val prefs = context.getSharedPreferences("dashboard_seen", Context.MODE_PRIVATE)
+    fun knownInstallIds(): Set<String> = prefs.getStringSet(KEY_INSTALLS, emptySet()).orEmpty()
+    fun putKnownInstallIds(ids: Set<String>) = prefs.edit().putStringSet(KEY_INSTALLS, ids).apply()
+    fun notifiedTrending(): Set<String> = prefs.getStringSet(KEY_TRENDING, emptySet()).orEmpty()
+    fun putNotifiedTrending(names: Set<String>) = prefs.edit().putStringSet(KEY_TRENDING, names).apply()
+
+    private companion object {
+        const val KEY_INSTALLS = "known_install_ids"
+        const val KEY_TRENDING = "notified_trending"
+    }
+}
+
+/** Posts the dashboard notifications. Plain [NotificationCompat], same shape as the app's others. */
+class DashboardNotifier(private val context: Context) {
+
+    fun notifyNewUser(name: String) {
+        post(("newuser" + name).hashCode(), "New user on the shared app",
+            if (name.isBlank()) "Someone opened NourTube Shared" else "$name opened NourTube Shared")
+    }
+
+    fun notifyTrending(entry: PopularityEntry) {
+        post(("trend" + entry.name).hashCode(), "Channel trending",
+            "${entry.name} is popular — ${entry.count} users. Worth bundling?")
+    }
+
+    private fun post(id: Int, title: String, body: String) {
+        val notification = NotificationCompat.Builder(context, DASHBOARD_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+    }
+}
+
+/** Registers the dashboard notification channel. Idempotent. */
+fun createDashboardChannel(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    runCatching {
+        manager.createNotificationChannel(
+            NotificationChannel(DASHBOARD_CHANNEL_ID, "Shared app dashboard", NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = "New users and trending channels on the shared app." },
+        )
+    }
+}
+
+/**
+ * Applies the dashboard poll — **owner's build only.** A no-op in the Shared build, whose users must
+ * not poll a dashboard about themselves.
+ */
+fun applyDashboardSchedule(context: Context) {
+    if (BundledIptvAccount.isPreconfigured) return
+    createDashboardChannel(context)
+    val request = PeriodicWorkRequestBuilder<DashboardWorker>(POLL_INTERVAL_HOURS, TimeUnit.HOURS).build()
+    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        DASHBOARD_WORK, ExistingPeriodicWorkPolicy.KEEP, request,
+    )
+}

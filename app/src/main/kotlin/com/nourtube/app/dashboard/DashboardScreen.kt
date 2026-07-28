@@ -1,0 +1,226 @@
+package com.nourtube.app.dashboard
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
+
+/** UI state for the dashboard: loading, then either the snapshot or a "couldn't load" message. */
+sealed interface DashboardUiState {
+    data object Loading : DashboardUiState
+    data class Loaded(val snapshot: DashboardSnapshot) : DashboardUiState
+    data object Error : DashboardUiState
+}
+
+@HiltViewModel
+class DashboardViewModel @Inject constructor(
+    private val repository: DashboardRepository,
+) : ViewModel() {
+    private val _state = MutableStateFlow<DashboardUiState>(DashboardUiState.Loading)
+    val state: StateFlow<DashboardUiState> = _state.asStateFlow()
+
+    init { refresh() }
+
+    fun refresh() {
+        viewModelScope.launch {
+            _state.value = DashboardUiState.Loading
+            _state.value = runCatching { repository.loadSnapshot() }
+                .fold({ DashboardUiState.Loaded(it) }, { DashboardUiState.Error })
+        }
+    }
+}
+
+/**
+ * The owner's dashboard over the Shared build (personal build only). Shows how many people use the
+ * shared app, who they are by chosen name, how many are active, and which channels are popular
+ * across all of them — the "what's worth bundling" signal. Everything is anonymous: no name is ever
+ * shown against what anyone watches.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DashboardScreen(
+    onBack: () -> Unit,
+    viewModel: DashboardViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Shared app dashboard") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.refresh() }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        when (val s = state) {
+            DashboardUiState.Loading -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            DashboardUiState.Error -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
+                Text(
+                    "Couldn't load the dashboard. Check your connection and pull refresh.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp),
+                )
+            }
+            is DashboardUiState.Loaded -> DashboardContent(s.snapshot, Modifier.padding(padding))
+        }
+    }
+}
+
+@Composable
+private fun DashboardContent(snapshot: DashboardSnapshot, modifier: Modifier = Modifier) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                StatTile("Installs", snapshot.installCount.toString(), Modifier.weight(1f))
+                StatTile("Active now", snapshot.activeUserCount.toString(), Modifier.weight(1f))
+            }
+        }
+
+        item { SectionLabel("Users") }
+        if (snapshot.installs.isEmpty()) {
+            item { EmptyLine("No one has opened the shared app yet.") }
+        }
+        items(snapshot.installs, key = { it.installId }) { user ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    user.name.ifBlank { "(no name)" },
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    relativeTime(user.lastSeenMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        item { SectionLabel("Top channels") }
+        if (snapshot.topChannels.isEmpty()) {
+            item { EmptyLine("No channels favourited yet.") }
+        }
+        items(snapshot.topChannels, key = { "ch-" + it.name }) { entry -> PopularityRow(entry) }
+
+        if (snapshot.topTopics.isNotEmpty()) {
+            item { SectionLabel("Trending topics") }
+            items(snapshot.topTopics, key = { "tp-" + it.name }) { entry -> PopularityRow(entry) }
+        }
+        item { Spacer(Modifier.height(20.dp)) }
+    }
+}
+
+@Composable
+private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+            .padding(16.dp),
+    ) {
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PopularityRow(entry: PopularityEntry) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(entry.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(
+            if (entry.count == 1L) "1 user" else "${entry.count} users",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 10.dp),
+    )
+}
+
+@Composable
+private fun EmptyLine(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
+}
+
+private fun relativeTime(ms: Long): String {
+    if (ms <= 0) return "—"
+    val diff = System.currentTimeMillis() - ms
+    return when {
+        diff < 60_000 -> "just now"
+        diff < 3_600_000 -> "${diff / 60_000} min ago"
+        diff < 86_400_000 -> "${diff / 3_600_000} h ago"
+        diff < 7 * 86_400_000L -> "${diff / 86_400_000} d ago"
+        else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(ms))
+    }
+}

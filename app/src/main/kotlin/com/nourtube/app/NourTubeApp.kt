@@ -142,6 +142,7 @@ private const val ROUTE_SEARCH = "search"
 private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_DOWNLOADS = "downloads"
 private const val ROUTE_WHATSAPP = "whatsapp"
+private const val ROUTE_DASHBOARD = "dashboard"
 private const val ROUTE_DOWNLOAD_MANAGER = "downloadManager"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_PAYWALL = "paywall"
@@ -1018,7 +1019,14 @@ private fun NourTubeScaffold(
                     onOpenWhatsAppSaver = { navController.navigate(ROUTE_WHATSAPP) },
                 )
             }
-            composable(ROUTE_SETTINGS) { AppSettingsScreen() }
+            composable(ROUTE_SETTINGS) {
+                AppSettingsScreen(onOpenDashboard = { navController.navigate(ROUTE_DASHBOARD) })
+            }
+            composable(ROUTE_DASHBOARD) {
+                // Owner's build only (the settings entry is hidden in the Shared build). Reads the
+                // anonymous usage the Shared installs report to Firestore.
+                com.nourtube.app.dashboard.DashboardScreen(onBack = { navController.popBackStack() })
+            }
             composable(ROUTE_PAYWALL) { VipPaywallScreen(onDone = { navController.popBackStack() }) }
             composable(
                 route = ROUTE_PLAYER,
