@@ -67,7 +67,7 @@ class BrowserViewModel @Inject constructor(
 
     init {
         // Start with one tab on the New Tab page, so there's always something to show.
-        tabManager.openTab()
+        tabManager.openTab(OWNER_SITE_URL)
     }
 
     // ---- tabs ----
@@ -127,7 +127,7 @@ class BrowserViewModel @Inject constructor(
     fun closeAllTabs(isPrivate: Boolean) = tabManager.closeAll(isPrivate)
 
     /** Open a new tab. A background tab bumps the counter without leaving the current page. */
-    fun newTab(url: String = BROWSER_HOME_URL, isPrivate: Boolean = false, background: Boolean = false) {
+    fun newTab(url: String = OWNER_SITE_URL, isPrivate: Boolean = false, background: Boolean = false) {
         tabManager.openTab(url, isPrivate, background)
         if (!background) {
             _mode.value = BrowserMode.PAGE
@@ -186,7 +186,9 @@ class BrowserViewModel @Inject constructor(
     /** Load [raw] in the active tab, normalizing search terms / bare hosts / app-scheme links first. */
     fun loadUrl(raw: String) {
         if (isNewTabUrl(raw)) {
-            tabManager.activeTab?.setUrl(BROWSER_HOME_URL)
+            // Owner request: "home" is the owner's website, opened fresh — not the internal new-tab
+            // page. So every time the browser is opened (or Home tapped) it lands on the site.
+            tabManager.loadInActiveTab(OWNER_SITE_URL)
             _mode.value = BrowserMode.PAGE
             return
         }

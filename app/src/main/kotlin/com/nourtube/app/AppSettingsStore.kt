@@ -62,7 +62,10 @@ class AppSettingsStore @Inject constructor(
     private val _iptvAlerts = MutableStateFlow(prefs.getBoolean(KEY_IPTV_ALERTS, true))
     val iptvAlerts: StateFlow<Boolean> = _iptvAlerts.asStateFlow()
 
-    private val _navStyle = MutableStateFlow(readNavStyle())
+    // 0.23.x (owner request): the NOUR bottom-bar style is randomised on every app launch — a fresh
+    // look each open — rather than a persisted choice. AppSettingsStore is a process singleton, so
+    // `.random()` here runs once per launch. `setNavStyle` still works within a session.
+    private val _navStyle = MutableStateFlow(NavStyle.entries.random())
     val navStyle: StateFlow<NavStyle> = _navStyle.asStateFlow()
 
     private fun readNavStyle(): NavStyle =
@@ -72,9 +75,11 @@ class AppSettingsStore @Inject constructor(
     private fun readTheme(): ThemeMode =
         runCatching { ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.DARK.name)!!) }.getOrDefault(ThemeMode.DARK)
 
+    // Default SYSTEM (follow the phone's language) since 0.23.x; the user can still pick EN/AR
+    // manually in Settings and that choice sticks.
     private fun readLanguage(): AppLanguage =
-        AppLanguage.entries.firstOrNull { it.tag == prefs.getString(KEY_LANGUAGE, AppLanguage.ENGLISH.tag) }
-            ?: AppLanguage.ENGLISH
+        AppLanguage.entries.firstOrNull { it.tag == prefs.getString(KEY_LANGUAGE, AppLanguage.SYSTEM.tag) }
+            ?: AppLanguage.SYSTEM
 
     fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME, mode.name).apply()
