@@ -206,18 +206,26 @@ Subscriptions, Channel, Music) · `:feature-downloads` · `:feature-library` · 
 
 ## 8a. Queued / open work (start here next session)
 
-- **Owner dashboard over the Shared build (requested R27, not started).** The owner wants their
-  `personal` build to show a dashboard of `shared`-build usage: **install count, active users, each
-  user's chosen display name** (the `IptvProfileNameStore` name), with a **push notification on each
-  new install**. **Scope is COUNTS ONLY** — the owner also asked to silently track what individuals
-  subscribe to / watch and report it per-person; **that was declined and stays declined** — it's
-  covert surveillance of the app's users' sensitive activity (a channel subscription reveals
-  religion/politics/health). The transparent version (same per-person data, but with a one-line
-  first-run notice in the Shared app that activity is shared with the owner) is fine to build if the
-  owner ever wants it. **Blocked on infrastructure:** needs a **Firebase** project the owner creates
-  (Firestore + `google-services.json` for both `com.nourtube.app` and `com.nourtube.app.shared`).
-  Fits this app's style as plain Firestore REST (like the VPN/update-gate HTTP), so a per-flavour
-  project-id/api-key `resValue` avoids the google-services gradle plugin. Nothing exists yet.
+- **Owner dashboard over the Shared build (requested R27, not started).** The owner's `personal`
+  build shows a dashboard of `shared`-build usage. **Agreed scope (all anonymous / aggregate — NO
+  usernames tied to activity):**
+  - install count, active users, and each user's chosen display name (`IptvProfileNameStore`) as a
+    plain list — with a **push notification on each new install**;
+  - **top subscribed channels** and **trending interests/topics** across all Shared users, ranked
+    with counts, plus a "trending" push when a channel crosses a small threshold (≈3+) — this is the
+    "which channels are good enough to bundle?" signal the owner actually wants.
+  - Report as AGGREGATE counts, not a live per-event feed: a nameless event stream with timestamps
+    can still be re-identified with a tiny user base; aggregate counts can't, and they answer the
+    real question better. (A nameless recent-events line is an option if the owner wants immediacy.)
+  - **DECLINED and stays declined:** tying an individual's subscriptions/watches to their
+    name/identity and reporting it per-person — covert surveillance of the app's users' sensitive
+    activity (a channel subscription reveals religion/politics/health). The transparent variant
+    (same per-person data WITH a one-line first-run notice in the Shared app that activity is shared
+    with the owner) is buildable if the owner ever asks.
+  - **Blocked on infrastructure:** needs a **Firebase** project the owner creates (Firestore +
+    `google-services.json` for both `com.nourtube.app` and `com.nourtube.app.shared`). Fits this
+    app's style as plain Firestore REST (like the VPN/update-gate HTTP), so per-flavour
+    project-id/api-key `resValue`s avoid the google-services gradle plugin. Nothing exists yet.
 - **`:player` review — `PlaybackService.saveBlocking()` can deadlock (found, not fixed).**
   `serviceScope` is `Dispatchers.Main.immediate`; the 5s save loop calls `resumePositions.save`
   (DataStore `edit`, mutex-serialised) on it; `onTaskRemoved`/`onDestroy` then `runBlocking { save }`
