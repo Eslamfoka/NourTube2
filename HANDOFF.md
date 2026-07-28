@@ -204,6 +204,36 @@ Subscriptions, Channel, Music) · `:feature-downloads` · `:feature-library` · 
 - **R24 (0.18.0)** — duration badges, search everywhere, background queue advance, home filter chips,
   religious section, go-to-channel, NOUR "light family" nav.
 
+## 8a. Queued / open work (start here next session)
+
+- **Owner dashboard over the Shared build (requested R27, not started).** The owner wants their
+  `personal` build to show a dashboard of `shared`-build usage: **install count, active users, each
+  user's chosen display name** (the `IptvProfileNameStore` name), with a **push notification on each
+  new install**. **Scope is COUNTS ONLY** — the owner also asked to silently track what individuals
+  subscribe to / watch and report it per-person; **that was declined and stays declined** — it's
+  covert surveillance of the app's users' sensitive activity (a channel subscription reveals
+  religion/politics/health). The transparent version (same per-person data, but with a one-line
+  first-run notice in the Shared app that activity is shared with the owner) is fine to build if the
+  owner ever wants it. **Blocked on infrastructure:** needs a **Firebase** project the owner creates
+  (Firestore + `google-services.json` for both `com.nourtube.app` and `com.nourtube.app.shared`).
+  Fits this app's style as plain Firestore REST (like the VPN/update-gate HTTP), so a per-flavour
+  project-id/api-key `resValue` avoids the google-services gradle plugin. Nothing exists yet.
+- **`:player` review — `PlaybackService.saveBlocking()` can deadlock (found, not fixed).**
+  `serviceScope` is `Dispatchers.Main.immediate`; the 5s save loop calls `resumePositions.save`
+  (DataStore `edit`, mutex-serialised) on it; `onTaskRemoved`/`onDestroy` then `runBlocking { save }`
+  on Main. If a periodic save holds the DataStore lock when teardown fires, `runBlocking` blocks Main
+  waiting for a lock whose holder can only resume on the now-blocked Main → ~700ms frozen main thread
+  on app-close (bounded by `withTimeoutOrNull`, so no ANR) and the final save is silently lost. Fix:
+  move `serviceScope` to `Dispatchers.IO`, hop to Main only for the player read in `snapshotPosition`.
+- **`:player` review is ~5% done.** Only `PlaybackService.kt` (218 lines) reviewed. Remaining ~4,400
+  lines — `PlayerScreen.kt` (1,719, gestures/lifecycle/surface, likely home of the frozen-frame
+  reports) is the next target. Two `ClickableViewAccessibility` lint warnings are in
+  `app/.../popup/PopupPlayerService.kt:250,302`, not `:player` (I mis-stated that once).
+- **Full-app review still outstanding.** Only R26/R27's own changes have been reviewed. Suggested
+  order by risk-per-line: `:player` → `:feature-downloads` (thin coverage, writes to gallery) → `:app`
+  by package → the rest. Lint now runs clean (0 errors); report at
+  `app/build/reports/lint-results-personalDebug.html`.
+
 ## 8b. "How many users at once?" — the answer (R26)
 
 The owner asked how many people can use the app simultaneously, because "when many users it drops".
