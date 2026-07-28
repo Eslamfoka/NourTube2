@@ -49,11 +49,14 @@ class FirestoreClient @Inject constructor() {
      * base without paging). Empty on any failure. Used by the dashboard to read all installs and all
      * counters and aggregate them client-side — there is no server doing aggregation.
      */
-    suspend fun listCollection(collection: String, pageSize: Int = 300): List<FirestoreDoc> =
-        withContext(Dispatchers.IO) {
-            val body = get("${url(collection).replace("?key=", "?pageSize=$pageSize&key=")}")
-            body?.let { FirestoreCodec.decodeCollection(it) }.orEmpty()
-        }
+    suspend fun listCollection(
+        collection: String,
+        bearerToken: String? = null,
+        pageSize: Int = 300,
+    ): List<FirestoreDoc> = withContext(Dispatchers.IO) {
+        val body = request("GET", url(collection).replace("?key=", "?pageSize=$pageSize&key="), null, bearerToken)
+        body?.let { FirestoreCodec.decodeCollection(it) }.orEmpty()
+    }
 
     /**
      * Atomically increment `count` on [collection]/[docId] by one, creating the document (with its
@@ -96,17 +99,16 @@ class FirestoreClient @Inject constructor() {
 
     // ---- transport ----
 
-    private fun get(fullUrl: String): String? = request("GET", fullUrl, null)
+    private fun send(method: String, fullUrl: String, body: String): String? = request(method, fullUrl, body, null)
 
-    private fun send(method: String, fullUrl: String, body: String): String? = request(method, fullUrl, body)
-
-    private fun request(method: String, fullUrl: String, body: String?): String? {
+    private fun request(method: String, fullUrl: String, body: String?, bearerToken: String? = null): String? {
         val connection = runCatching { URL(fullUrl).openConnection() as HttpURLConnection }.getOrNull() ?: return null
         return try {
             connection.requestMethod = method
             connection.connectTimeout = 12_000
             connection.readTimeout = 15_000
             connection.setRequestProperty("Accept", "application/json")
+            if (bearerToken != null) connection.setRequestProperty("Authorization", "Bearer $bearerToken")
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")

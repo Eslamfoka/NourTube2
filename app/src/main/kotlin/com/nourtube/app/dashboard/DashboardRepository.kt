@@ -13,11 +13,16 @@ import javax.inject.Singleton
 @Singleton
 class DashboardRepository @Inject constructor(
     private val client: FirestoreClient,
+    private val auth: FirebaseAuthClient,
 ) {
     suspend fun loadSnapshot(nowMs: Long = System.currentTimeMillis()): DashboardSnapshot {
-        val installs = client.listCollection(DashboardCollections.INSTALLS)
-        val channels = client.listCollection(DashboardCollections.CHANNEL_COUNTS)
-        val topics = client.listCollection(DashboardCollections.TOPIC_COUNTS)
+        // Sign in as the owner so the reads carry the token the tightened rules require. A null token
+        // (no credential / sign-in failed) means the reads come back denied and the screen shows its
+        // error state — which is the correct outcome for "not the owner", not a silent empty grid.
+        val token = auth.signIn()
+        val installs = client.listCollection(DashboardCollections.INSTALLS, token)
+        val channels = client.listCollection(DashboardCollections.CHANNEL_COUNTS, token)
+        val topics = client.listCollection(DashboardCollections.TOPIC_COUNTS, token)
         return buildDashboardSnapshot(installs, channels, topics, nowMs)
     }
 }

@@ -1,33 +1,35 @@
-// Firestore security rules for the NourTube owner-dashboard feature.
+// Firestore security rules — NourTube owner dashboard, LOCKED TO THE OWNER'S ACCOUNT.
 //
 // PASTE THESE, then click PUBLISH: Firebase console -> Firestore Database -> Rules -> Publish.
-// The change only takes effect after Publish turns green/confirms.
 //
-// The apps talk to Firestore with the project API key, which ships in every APK and is therefore
-// public. These rules are the actual access control. There is no user sign-in, so the rules can't
-// tell the owner's dashboard apart from a Shared user (neither authenticates) — so read access on a
-// collection is all-or-nothing. The data is deliberately non-sensitive (anonymous chosen names +
-// counts), which is what makes that acceptable.
+// Reads are allowed ONLY when signed in as the owner (the dedicated Firebase Email/Password account,
+// uid below), which only the owner's personal build can do. A request with just the public API key
+// and no token — including one from someone who extracted the key from an APK — is denied.
 //
-// Access is granted ONLY within these three collections; everything else in the database stays
-// locked by default.
+// Writes stay open: the Shared installs report anonymously (no sign-in), so they can't authenticate
+// as the owner and must be allowed to write without a token. The data they write is deliberately
+// non-sensitive (anonymous chosen names + counts).
 
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Who has the Shared app (chosen name + first/last seen). The owner's dashboard reads this, so
-    // it must be readable via the same keyless access the writers use.
-    match /installs/{doc} {
-      allow read, write: if true;
+    function isOwner() {
+      return request.auth != null &&
+             request.auth.uid == 'pUC0AYzh1nRFhSF3xA9EEIUIvat2';
     }
 
-    // Anonymous popularity counters — no identity, just a name and a number.
+    match /installs/{doc} {
+      allow read: if isOwner();   // only the owner's dashboard can list users
+      allow write: if true;       // Shared installs report anonymously
+    }
     match /channel_counts/{doc} {
-      allow read, write: if true;
+      allow read: if isOwner();
+      allow write: if true;
     }
     match /topic_counts/{doc} {
-      allow read, write: if true;
+      allow read: if isOwner();
+      allow write: if true;
     }
   }
 }
