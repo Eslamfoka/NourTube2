@@ -52,6 +52,8 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
 
     @Inject lateinit var defaultSubscriptionsSeeder: DefaultSubscriptionsSeeder
 
+    @Inject lateinit var dashboardReporter: com.nourtube.app.dashboard.DashboardReporter
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -67,6 +69,9 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
         // aren't empty before the user has subscribed to anything. Off the main thread, once ever,
         // and only when there are no subscriptions at all — an upgrade is never touched.
         defaultSubscriptionsSeeder.seedIfNeeded()
+        // Shared build only: report this install's presence for the owner's dashboard. No-op in the
+        // owner's own build (the reporter gates on the flavour). Fire-and-forget off the main thread.
+        dashboardReporter.onLaunch()
         // Round 15: bring back the play queue saved by the previous run, then keep mirroring it.
         playQueuePersistence.start()
         // Round 25: register the new-videos notification channel and (re)apply the periodic check

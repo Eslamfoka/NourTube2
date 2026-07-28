@@ -44,6 +44,7 @@ private val Context.iptvFavoritesDataStore: DataStore<Preferences> by
 @Singleton
 class DataStoreIptvFavoritesStore @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val dashboardReporter: com.nourtube.app.dashboard.DashboardReporter,
 ) : IptvFavoritesStore {
     private val store = context.iptvFavoritesDataStore
 
@@ -56,6 +57,10 @@ class DataStoreIptvFavoritesStore @Inject constructor(
     override suspend fun toggle(channel: IptvChannel) {
         store.edit { prefs ->
             val current = prefs[KEY_FAVORITES]?.let { parseXtreamLiveStreams(it) } ?: emptyList()
+            val isAdding = current.none { it.streamId == channel.streamId }
+            // Shared build only, de-duped, anonymous: favouriting a channel is the "subscribed to a
+            // channel" signal the owner's dashboard aggregates. A no-op in the owner's build.
+            if (isAdding) dashboardReporter.onChannelFavorited(channel.streamId, channel.name)
             val next = if (current.any { it.streamId == channel.streamId }) {
                 current.filterNot { it.streamId == channel.streamId }
             } else {
