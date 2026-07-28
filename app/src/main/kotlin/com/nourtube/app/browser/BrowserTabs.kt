@@ -405,6 +405,10 @@ class BrowserTabManager(
         }
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        // Security: the browser only loads remote http(s), never local files, so deny file:// and
+        // content:// access — closes off file-exfiltration tricks a malicious page might try.
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
         settings.mediaPlaybackRequiresUserGesture = false
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true

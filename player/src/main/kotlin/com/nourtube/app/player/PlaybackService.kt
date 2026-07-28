@@ -82,8 +82,19 @@ class PlaybackService : MediaSessionService() {
      */
     @Inject lateinit var resumePositions: ResumePositionSource
 
-    /** Service-lifetime scope for the periodic save; cancelled in [onDestroy]. */
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /**
+     * Service-lifetime scope for the position writes, on [Dispatchers.IO].
+     *
+     * Deliberately NOT the main dispatcher: `resumePositions.save` goes through DataStore, whose
+     * writes serialise behind an internal mutex. If those ran on Main and `onTaskRemoved`/`onDestroy`
+     * then did `runBlocking { save }` on Main, the blocking call would wait for a lock held by a
+     * Main-dispatched coroutine that can't resume while Main is blocked — a deadlock (bounded to a
+     * frozen main thread by the save timeout, and the final save lost). On IO, the periodic write can
+     * make progress and release the lock while Main blocks. The player itself is read on Main (Media3
+     * requires it) via [snapshotPositionOnMain].
+     */
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
@@ -114,10 +125,14 @@ class PlaybackService : MediaSessionService() {
 
         // Record where the user is, for as long as anything is playing — mini-player, background
         // audio, screen off, all of it. Five seconds bounds how much a hard kill can lose.
-        serviceScope.launch {
+        mainScope.launch {
             while (true) {
                 delay(POSITION_SAVE_INTERVAL_MS)
-                savePositionNow()
+                val snapshot = snapshotPosition() // main thread — Media3 requirement
+                if (snapshot != null) {
+                    val (videoId, position, duration) = snapshot
+                    serviceScope.launch { resumePositions.save(videoId, position, duration) } // IO
+                }
             }
         }
     }
@@ -138,7 +153,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun savePositionNow() {
-        val (videoId, position, duration) = snapshotPosition() ?: return
+        val (videoId, position, duration) = snapshotPosition() ?: return // caller is on Main
         serviceScope.launch { resumePositions.save(videoId, position, duration) }
     }
 
@@ -170,6 +185,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         saveBlocking()
         serviceScope.cancel()
+        mainScope.cancel()
         mediaSession?.run {
             player.release()
             release()
