@@ -15,7 +15,8 @@ import java.util.Locale
 object AppLocale {
     fun wrap(base: Context): Context {
         val prefs = base.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
-        val tag = prefs.getString(KEY_LANGUAGE, AppLanguage.ENGLISH.tag) ?: AppLanguage.ENGLISH.tag
+        // Default SYSTEM (0.23.x): follow the phone's language unless the user picked EN/AR manually.
+        val tag = prefs.getString(KEY_LANGUAGE, AppLanguage.SYSTEM.tag) ?: AppLanguage.SYSTEM.tag
         if (tag == AppLanguage.SYSTEM.tag) return base
         val locale = Locale(tag)
         Locale.setDefault(locale)

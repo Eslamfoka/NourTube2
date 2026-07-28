@@ -90,7 +90,14 @@ class MainActivity : ComponentActivity() {
         pendingSharedUrl = intent?.sharedUrlOrNull()
         // If the last run died, this is the only place the reason survives (see [CrashReporter]).
         val lastCrash = CrashReporter.readAndClear(this)
+        // First-run welcome (0.23.x): shown once, before anything else, so a new user (the owner is
+        // launching to friends) gets a tour of every feature. Flag in the shared settings prefs.
+        val welcomePrefs = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE)
+        val isArabic = resources.configuration.locales[0].language == "ar"
         setContent {
+            var showWelcome by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(!welcomePrefs.getBoolean(KEY_WELCOME_SHOWN, false))
+            }
             NourTubeApp(
                 pendingExpandVideoId = pendingExpandVideoId,
                 onExpandVideoIdConsumed = { pendingExpandVideoId = null },
@@ -99,6 +106,14 @@ class MainActivity : ComponentActivity() {
                 pendingSharedUrl = pendingSharedUrl,
                 onSharedUrlConsumed = { pendingSharedUrl = null },
             )
+            if (showWelcome) {
+                com.nourtube.app.core.ui.theme.NourTubeTheme {
+                    WelcomeScreen(isArabic = isArabic, onStart = {
+                        welcomePrefs.edit().putBoolean(KEY_WELCOME_SHOWN, true).apply()
+                        showWelcome = false
+                    })
+                }
+            }
             if (lastCrash != null) CrashReportDialog(report = lastCrash)
         }
     }

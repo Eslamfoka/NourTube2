@@ -83,6 +83,12 @@ fun WhatsAppStatusScreen(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri -> viewModel.onFolderPicked(uri) }
 
+    // 0.23.x auto-folder: returning from the All-files-access settings screen re-checks access, so
+    // the grid fills in the moment the toggle is flipped — no folder picking needed.
+    val allFilesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { viewModel.refresh() }
+
     LaunchedEffect(message) {
         message?.let {
             snackbarHostState.showSnackbar(it)
@@ -136,9 +142,11 @@ fun WhatsAppStatusScreen(
                     CircularProgressIndicator()
                 }
                 !hasAccess -> GrantPrompt(
-                    folderPath = viewModel.folderToGrant(),
                     sourceLabel = source.label,
-                    onGrant = { folderPicker.launch(viewModel.pickerIntent().data) },
+                    // The one-tap path: grant All-files access, and the app finds the folders itself.
+                    onGrantAllFiles = { allFilesLauncher.launch(viewModel.allFilesAccessIntent()) },
+                    // Kept as a fallback for anyone who'd rather pick the folder by hand.
+                    onPickFolder = { folderPicker.launch(viewModel.pickerIntent().data) },
                 )
                 items.isEmpty() -> EmptyState(folderKind = folderKind, sourceLabel = source.label)
                 else -> LazyVerticalGrid(
@@ -202,8 +210,13 @@ private fun <T> SegmentedRow(
  * The explain-then-grant state. It names the exact folder rather than saying "grant access",
  * because the system picker drops the user into a file browser with no indication of what to choose.
  */
+/**
+ * The explain-then-grant state. Leads with the one-tap path — grant All-files access and the app
+ * finds WhatsApp's folders itself — because "pick the hidden .Statuses folder in the file browser"
+ * is exactly what stumped users. Manual folder-picking is kept as a fallback.
+ */
 @Composable
-private fun GrantPrompt(folderPath: String, sourceLabel: String, onGrant: () -> Unit) {
+private fun GrantPrompt(sourceLabel: String, onGrantAllFiles: () -> Unit, onPickFolder: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -217,27 +230,25 @@ private fun GrantPrompt(folderPath: String, sourceLabel: String, onGrant: () -> 
         )
         Spacer(Modifier.height(16.dp))
         Text(
-            "Let NourTube read $sourceLabel's media folder",
+            "Let NourTube find $sourceLabel's saved media",
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "Android asks you to pick the folder yourself — NourTube can't reach another app's files " +
-                "without that. The picker will open at the right place; just tap “Use this folder”.",
+            "Turn on “Allow access to manage all files”, and NourTube finds the status and chat " +
+                "folders for you — no folder to hunt for. On the next screen, flip the toggle on, " +
+                "then come back.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            folderPath,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onGrant) { Text("Choose folder") }
+        Button(onClick = onGrantAllFiles) { Text("Allow access") }
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.material3.TextButton(onClick = onPickFolder) {
+            Text("Or pick the folder manually", style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 

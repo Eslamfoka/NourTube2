@@ -22,6 +22,10 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Round 20 in-app update: download the new APK and launch the system installer for it. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- WhatsApp saver auto-folder (0.23.x): with All-files access the app reads WhatsApp's status
+         folder directly by path, so users never have to find it in the picker. Sideloaded app, so
+         the Play Store's restriction on this permission doesn't apply. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <application
         android:name=".NourTubeApplication"

@@ -4,9 +4,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import java.io.File
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -98,9 +100,45 @@ class WhatsAppMediaRepository @Inject constructor(
         dataStore.edit { it[KEY_GRANTS] = "" }
     }
 
-    /** Whether any held grant can reach [folderPath]. */
+    /**
+     * Whether the app holds "All files access" (`MANAGE_EXTERNAL_STORAGE`).
+     *
+     * 0.23.x auto-folder: with this permission the app reads WhatsApp's status folder DIRECTLY by
+     * path, so the user never has to find and grant a folder in the system picker — the one thing
+     * that stumped people. It's a single toggle in system settings instead of navigating six levels
+     * to a hidden `.Statuses` folder. Always false below Android 11, where the old storage model
+     * applies and the SAF path is used instead.
+     */
+    fun hasAllFilesAccess(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+
+    /** The system screen where the user flips the "All files access" toggle for this app. */
+    fun allFilesAccessIntent(): Intent =
+        Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+            .setData(android.net.Uri.parse("package:${context.packageName}"))
+
+    /** Whether [folderPath] can be read — via All-files-access (any folder) or a held SAF grant. */
     suspend fun hasAccessTo(folderPath: String): Boolean =
-        currentGrants().any { grantCovers(it, folderPath) }
+        hasAllFilesAccess() || currentGrants().any { grantCovers(it, folderPath) }
+
+    /**
+     * List a folder directly from the filesystem, used when All-files-access is held. Reads
+     * `<external storage>/<folderPath>` with the plain `File` API — no SAF, no picker, no grant.
+     * Empty if the folder doesn't exist (WhatsApp not installed, or no statuses right now).
+     */
+    private fun listMediaDirect(folderPath: String): List<WhatsAppMediaItem> {
+        val dir = File(Environment.getExternalStorageDirectory(), folderPath)
+        val files = runCatching { dir.listFiles() }.getOrNull() ?: return emptyList()
+        return files.filter { it.isFile && isSaveableWhatsAppMedia(it.name) }.map { file ->
+            WhatsAppMediaItem(
+                uri = Uri.fromFile(file),
+                name = file.name,
+                isVideo = isWhatsAppVideo(file.name),
+                sizeBytes = file.length(),
+                lastModifiedMillis = file.lastModified(),
+            )
+        }.sortedByDescending { it.lastModifiedMillis }
+    }
 
     /**
      * Every media file in [folderPath], newest first, or an empty list when there's no grant
@@ -111,6 +149,8 @@ class WhatsAppMediaRepository @Inject constructor(
      * file, which is the difference between an instant grid and a visible stall.
      */
     suspend fun listMedia(folderPath: String): List<WhatsAppMediaItem> = withContext(Dispatchers.IO) {
+        // Prefer the direct-path read when All-files-access is held — no SAF grant needed at all.
+        if (hasAllFilesAccess()) return@withContext listMediaDirect(folderPath)
         val grant = currentGrants().firstOrNull { grantCovers(it, folderPath) } ?: return@withContext emptyList()
         val treeUri = treeUriForPath(grant)
         // The grant may be on an ancestor, so address the wanted folder as a child document of it.

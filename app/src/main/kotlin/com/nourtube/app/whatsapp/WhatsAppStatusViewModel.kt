@@ -74,6 +74,12 @@ class WhatsAppStatusViewModel @Inject constructor(
 
     fun pickerIntent(): Intent = repository.folderPickerIntent(folderToGrant())
 
+    /** True once the app holds All-files access — then no folder picking is needed at all. */
+    fun hasAllFilesAccess(): Boolean = repository.hasAllFilesAccess()
+
+    /** The system settings screen for granting All-files access. */
+    fun allFilesAccessIntent(): Intent = repository.allFilesAccessIntent()
+
     fun refresh() {
         viewModelScope.launch {
             _isLoading.value = true
