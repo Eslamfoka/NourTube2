@@ -116,6 +116,7 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
     var selectedCat by remember { mutableStateOf<IptvCategory?>(null) }
     var channels by remember { mutableStateOf<List<IptvChannel>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("") }
 
     LaunchedEffect(credentials) {
         loading = true
@@ -138,11 +139,20 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.width(340.dp).fillMaxHeight()) {
                 CategoryDropdown(categories, selectedCat) { selectedCat = it }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    placeholder = { Text("Search channels") },
+                )
                 if (loading) {
                     Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator() }
                 } else {
+                    val shown = if (query.isBlank()) channels
+                        else channels.filter { it.name.contains(query.trim(), ignoreCase = true) }
                     LazyColumn(Modifier.fillMaxSize()) {
-                        items(channels, key = { it.streamId }) { ch ->
+                        items(shown, key = { it.streamId }) { ch ->
                             ChannelRow(
                                 name = ch.name,
                                 playing = state.currentTitle == ch.name && state.currentUrl != null,
