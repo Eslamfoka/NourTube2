@@ -14,6 +14,7 @@ repositories {
     google()
     mavenCentral()
     maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
+    maven("https://jitpack.io") // NewPipeExtractor
 }
 
 // personal (owner) vs shared (handed out) — mirrors the Android flavors. Pick with -Pflavor=shared.
@@ -52,6 +53,8 @@ dependencies {
     implementation(compose.materialIconsExtended)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.json:json:20240303")
+    // YouTube search/extraction — the same library the Android app uses.
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.3")
     // IPTV playback via the same libVLC engine the Android app uses, through desktop bindings.
     implementation("uk.co.caprica:vlcj:4.8.3")
 }
