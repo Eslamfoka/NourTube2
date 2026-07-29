@@ -3,9 +3,19 @@
 A **Compose Multiplatform (JVM)** desktop build of NourTube — a **separate project** from the Android
 app. It shares no Gradle build with `../app`, so nothing here can affect the APK source.
 
-Status: **MVP proof-of-concept.** App shell (Live TV / Library / Settings), personal + shared
-flavors, portable + installer packaging, and a working **libVLC (VLCJ) player** on the Live TV screen
-(paste a stream URL → Play). Channel list + bundled Xtream login, downloads, and the rest are next.
+Status: **working MVP.** What's in:
+- **Nour TV / IPTV** — sign in to an Xtream account → browse live **categories + channels**, **search**,
+  and **play** through libVLC (VLCJ).
+- **Favourites + Library** — star a channel, it lands in Library; click to play (jumps to Live TV).
+- **Auto-login + persistence** — the IPTV login and favourites are saved to `~/.nourtube-desktop/`
+  and restored on next launch.
+- **Settings** — build/flavor, VLC status, session, sign-out.
+- **personal + shared** flavors, **portable app-image + `.msi`** packaging.
+
+Next: bundle the Nour TV account into the shared build (like Android), downloads, then the browser
+(JCEF). **Dropped on desktop:** WhatsApp saver (no phone folders / accessibility).
+
+Ready-to-run builds land in `desktop/dist/` after `createDistributable` (see below).
 
 ## Requirements
 - JDK 17 (build). The packaged app bundles its own runtime — end users need **no Java**.
