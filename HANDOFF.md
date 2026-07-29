@@ -83,13 +83,16 @@ built-in **forced auto-update**.
   **Gotcha:** the ad-hoc publish script hardcodes the what's-new text — set it to the release's
   message or the configs ship the previous version's notes (happened on v1.1, fixed by re-PUTting
   both configs).
-- **Desktop POC (separate build):** `desktop/` is a standalone **Compose Multiplatform (JVM)** app —
-  NOT included by the root Android build (its own wrapper + settings; `app/` untouched). MVP: shell
-  (Live TV / Library / Settings), personal+shared flavors (`-Pflavor=shared`), portable no-install
-  app-image (`createDistributable` → ~165 MB self-contained `.exe`, bundles JRE) + `.msi` installer,
-  and a working **libVLC/VLCJ** player (paste a stream URL → Play; needs VLC installed on the PC).
-  Ports cleanly: NewPipeExtractor + Firebase REST + downloads. Needs rework: Hilt→DI, WorkManager,
-  DataStore, WebView→JCEF. **Dropped on desktop:** WhatsApp saver (no phone folders/accessibility).
+- **Desktop app (separate build):** `desktop/` is a standalone **Compose Multiplatform (JVM)** app —
+  NOT included by the root Android build (its own wrapper + settings; `app/` untouched). Feature-complete
+  MVP: **Nour TV/IPTV** (Xtream login → categories/channels/search/play via **libVLC/VLCJ**),
+  **YouTube** (NewPipeExtractor + VLCJ), **Browser** (system-browser handoff), **Favourites+Library**,
+  **auto-login + persistence** (`~/.nourtube-desktop/` JSON = desktop DataStore), **shared build
+  auto-signs-in** with the bundled account (same XOR'd line as Android `src/shared`). personal+shared
+  flavors (`-Pflavor=shared`), portable no-install app-image (`createDistributable` → ~166 MB
+  self-contained `.exe`, bundles JRE) + `.msi`. Needs VLC installed on the PC to play. **NOT yet
+  run/verified on a device** (GUI + playback need on-machine testing). **Dropped on desktop:** WhatsApp
+  saver (no phone folders/accessibility). Optional later: YouTube downloads, embedded JCEF browser.
   See `desktop/README.md`.
 - **v1.1 (R29) — WhatsApp saver rework:** tap a status → full-screen preview (swipe pager; images
   fit, visible video plays via `VideoView`) → per-status Download + Share (Share copies through

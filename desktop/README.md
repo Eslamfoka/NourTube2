@@ -3,17 +3,18 @@
 A **Compose Multiplatform (JVM)** desktop build of NourTube — a **separate project** from the Android
 app. It shares no Gradle build with `../app`, so nothing here can affect the APK source.
 
-Status: **working MVP.** What's in:
-- **Nour TV / IPTV** — sign in to an Xtream account → browse live **categories + channels**, **search**,
-  and **play** through libVLC (VLCJ).
-- **Favourites + Library** — star a channel, it lands in Library; click to play (jumps to Live TV).
-- **Auto-login + persistence** — the IPTV login and favourites are saved to `~/.nourtube-desktop/`
-  and restored on next launch.
-- **Settings** — build/flavor, VLC status, session, sign-out.
-- **personal + shared** flavors, **portable app-image + `.msi`** packaging.
+Status: **feature-complete MVP.** What's in:
+- **Nour TV / IPTV** — Xtream sign-in → live **categories + channels**, **search**, **play** (libVLC/VLCJ).
+- **YouTube** — search and play via NewPipeExtractor (the Android app's library) + VLCJ.
+- **Browser** — opens the NourTube homepage and any URL in the system browser.
+- **Favourites + Library** — star a channel → Library → click to play.
+- **Auto-login + persistence** — IPTV login + favourites saved to `~/.nourtube-desktop/`, restored on launch.
+- **Shared build auto-signs-in** with the bundled Nour TV account (same XOR'd line as Android); the
+  personal build logs in manually.
+- **Settings**, **personal + shared** flavors, **portable app-image + `.msi`** packaging.
 
-Next: bundle the Nour TV account into the shared build (like Android), downloads, then the browser
-(JCEF). **Dropped on desktop:** WhatsApp saver (no phone folders / accessibility).
+Optional later: saving/downloading YouTube videos, and a true embedded browser (JCEF, ~150 MB Chromium).
+**Dropped on desktop:** WhatsApp saver (no phone folders / accessibility).
 
 Ready-to-run builds land in `desktop/dist/` after `createDistributable` (see below).
 
