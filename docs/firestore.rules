@@ -1,14 +1,10 @@
-// Firestore security rules — NourTube owner dashboard, LOCKED TO THE OWNER'S ACCOUNT.
+// Firestore security rules — NourTube owner dashboard + feedback, LOCKED TO THE OWNER'S ACCOUNT.
 //
 // PASTE THESE, then click PUBLISH: Firebase console -> Firestore Database -> Rules -> Publish.
 //
-// Reads are allowed ONLY when signed in as the owner (the dedicated Firebase Email/Password account,
-// uid below), which only the owner's personal build can do. A request with just the public API key
-// and no token — including one from someone who extracted the key from an APK — is denied.
-//
-// Writes stay open: the Shared installs report anonymously (no sign-in), so they can't authenticate
-// as the owner and must be allowed to write without a token. The data they write is deliberately
-// non-sensitive (anonymous chosen names + counts).
+// Reads are allowed ONLY when signed in as the owner (uid below), which only the owner's personal
+// build can do. Writes are open so the Shared installs report anonymously and users submit feedback
+// without any owner contact details in the app. The data is deliberately non-sensitive.
 
 rules_version = '2';
 service cloud.firestore {
@@ -20,8 +16,8 @@ service cloud.firestore {
     }
 
     match /installs/{doc} {
-      allow read: if isOwner();   // only the owner's dashboard can list users
-      allow write: if true;       // Shared installs report anonymously
+      allow read: if isOwner();
+      allow write: if true;
     }
     match /channel_counts/{doc} {
       allow read: if isOwner();
@@ -30,6 +26,12 @@ service cloud.firestore {
     match /topic_counts/{doc} {
       allow read: if isOwner();
       allow write: if true;
+    }
+    // Problem reports: any user may submit, only the owner reads them on the dashboard.
+    match /feedback/{doc} {
+      allow read: if isOwner();
+      allow create: if true;
+      allow update, delete: if isOwner();
     }
   }
 }

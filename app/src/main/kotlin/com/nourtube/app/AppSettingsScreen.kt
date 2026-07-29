@@ -44,7 +44,7 @@ import androidx.compose.material.icons.filled.ViewCarousel
  * Activity so `attachBaseContext` re-wraps the locale.
  */
 @Composable
-fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}) {
+fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}, onReportProblem: () -> Unit = {}) {
     val vm: AppSettingsViewModel = hiltViewModel()
     val theme by vm.store.themeMode.collectAsStateWithLifecycle()
     val language by vm.store.language.collectAsStateWithLifecycle()
@@ -69,6 +69,10 @@ fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}) {
             androidx.compose.material3.TextButton(onClick = onOpenDashboard) {
                 Text("Open shared-app dashboard")
             }
+        }
+        // Both builds: a way for users to report an issue with a screenshot, straight to the owner.
+        androidx.compose.material3.TextButton(onClick = onReportProblem) {
+            Text("Report a problem")
         }
 
         SettingSectionHeader(Icons.Filled.DarkMode, stringResource(R.string.settings_theme))

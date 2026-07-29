@@ -23,6 +23,7 @@ class DashboardRepository @Inject constructor(
         val installs = client.listCollection(DashboardCollections.INSTALLS, token)
         val channels = client.listCollection(DashboardCollections.CHANNEL_COUNTS, token)
         val topics = client.listCollection(DashboardCollections.TOPIC_COUNTS, token)
-        return buildDashboardSnapshot(installs, channels, topics, nowMs)
+        val feedback = client.listCollection(FEEDBACK_COLLECTION, token)
+        return buildDashboardSnapshot(installs, channels, topics, nowMs, feedback)
     }
 }

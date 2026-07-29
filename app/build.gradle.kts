@@ -15,8 +15,8 @@ android {
         targetSdk = 34
         // Bump on every build shared with others so the Round 9 remote-update gate can compare
         // "installed vs required" (RemoteUpdateGate / RemoteUpdateConfig.min_version_code).
-        versionCode = 42
-        versionName = "0.24.1"
+        versionCode = 43
+        versionName = "1.0"
     }
     buildFeatures { compose = true }
 
@@ -60,7 +60,7 @@ android {
             // at the personal APK — a different package, which this build must never try to install
             // over itself. The shared build is handed out and updated by hand.
             applicationIdSuffix = ".shared"
-            resValue("string", "app_name", "NourTube Shared")
+            resValue("string", "app_name", "NourTube")  // label only; package stays .shared
             // Auto-update works here too now (R27): it just needs its OWN config, because
             // update.json points at the personal APK — a different package, which this build must
             // never install over itself. update-shared.json points at the Shared APK instead.

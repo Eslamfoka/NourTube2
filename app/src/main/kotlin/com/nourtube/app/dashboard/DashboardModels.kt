@@ -30,6 +30,16 @@ data class DashboardInstall(
 /** A channel or topic and how many Shared devices engage with it. Anonymous — no identity. */
 data class PopularityEntry(val name: String, val count: Long)
 
+/** A problem report a user submitted (text + optional screenshot). Anonymous — no user identity. */
+data class FeedbackEntry(
+    val id: String,
+    val text: String,
+    val device: String,
+    val build: String,
+    val createdAtMs: Long,
+    val imageBase64: String?,
+)
+
 /** Everything the personal build's Dashboard tab renders, aggregated client-side from Firestore. */
 data class DashboardSnapshot(
     val installCount: Int,
@@ -37,6 +47,7 @@ data class DashboardSnapshot(
     val installs: List<DashboardInstall>,
     val topChannels: List<PopularityEntry>,
     val topTopics: List<PopularityEntry>,
+    val feedback: List<FeedbackEntry> = emptyList(),
 )
 
 /** An install counts as "active" if it has phoned home within this window. */
@@ -55,6 +66,7 @@ fun buildDashboardSnapshot(
     channelDocs: List<FirestoreDoc>,
     topicDocs: List<FirestoreDoc>,
     nowMs: Long,
+    feedbackDocs: List<FirestoreDoc> = emptyList(),
 ): DashboardSnapshot {
     val installs = installDocs.map { doc ->
         DashboardInstall(
@@ -71,6 +83,16 @@ fun buildDashboardSnapshot(
         installs = installs,
         topChannels = rankPopularity(channelDocs),
         topTopics = rankPopularity(topicDocs),
+        feedback = feedbackDocs.map { doc ->
+            FeedbackEntry(
+                id = doc.id,
+                text = (doc.fields["text"] as? String).orEmpty(),
+                device = (doc.fields["device"] as? String).orEmpty(),
+                build = (doc.fields["build"] as? String).orEmpty(),
+                createdAtMs = (doc.fields["createdAtMs"] as? Long) ?: 0L,
+                imageBase64 = doc.fields["imageBase64"] as? String,
+            )
+        }.sortedByDescending { it.createdAtMs },
     )
 }
 

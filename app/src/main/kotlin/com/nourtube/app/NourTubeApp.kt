@@ -143,6 +143,7 @@ private const val ROUTE_NOTIFICATIONS = "notifications"
 private const val ROUTE_DOWNLOADS = "downloads"
 private const val ROUTE_WHATSAPP = "whatsapp"
 private const val ROUTE_DASHBOARD = "dashboard"
+private const val ROUTE_FEEDBACK = "feedback"
 private const val ROUTE_DOWNLOAD_MANAGER = "downloadManager"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_PAYWALL = "paywall"
@@ -1020,7 +1021,15 @@ private fun NourTubeScaffold(
                 )
             }
             composable(ROUTE_SETTINGS) {
-                AppSettingsScreen(onOpenDashboard = { navController.navigate(ROUTE_DASHBOARD) })
+                AppSettingsScreen(
+                    onOpenDashboard = { navController.navigate(ROUTE_DASHBOARD) },
+                    onReportProblem = { navController.navigate(ROUTE_FEEDBACK) },
+                )
+            }
+            composable(ROUTE_FEEDBACK) {
+                // Both builds: users report a problem (text + optional screenshot) straight to the
+                // owner via Firestore — no owner contact details shown.
+                com.nourtube.app.dashboard.FeedbackScreen(onBack = { navController.popBackStack() })
             }
             composable(ROUTE_DASHBOARD) {
                 // Owner's build only (the settings entry is hidden in the Shared build). Reads the

@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -165,6 +166,11 @@ private fun DashboardContent(snapshot: DashboardSnapshot, modifier: Modifier = M
             item { SectionLabel("Trending topics") }
             items(snapshot.topTopics, key = { "tp-" + it.name }) { entry -> PopularityRow(entry) }
         }
+
+        if (snapshot.feedback.isNotEmpty()) {
+            item { SectionLabel("Problem reports (${snapshot.feedback.size})") }
+            items(snapshot.feedback, key = { "fb-" + it.id }) { fb -> FeedbackCard(fb) }
+        }
         item { Spacer(Modifier.height(20.dp)) }
     }
 }
@@ -196,6 +202,45 @@ private fun PopularityRow(entry: PopularityEntry) {
             fontWeight = FontWeight.SemiBold,
         )
     }
+}
+
+@Composable
+private fun FeedbackCard(fb: FeedbackEntry) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+            .padding(12.dp),
+    ) {
+        Text(fb.text, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "${fb.device}${if (fb.build.isNotBlank()) " · ${fb.build}" else ""} · ${relativeTime(fb.createdAtMs)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val bmp = androidx.compose.runtime.remember(fb.id) { decodeBase64Image(fb.imageBase64) }
+        if (bmp != null) {
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.Image(
+                bitmap = bmp,
+                contentDescription = "Screenshot",
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+            )
+        }
+    }
+}
+
+private fun decodeBase64Image(base64: String?): androidx.compose.ui.graphics.ImageBitmap? {
+    if (base64.isNullOrBlank()) return null
+    return runCatching {
+        val bytes = android.util.Base64.decode(base64, android.util.Base64.NO_WRAP)
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        bitmap.asImageBitmap()
+    }.getOrNull()
 }
 
 @Composable

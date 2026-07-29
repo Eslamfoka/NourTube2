@@ -59,6 +59,13 @@ class DashboardWorker @AssistedInject constructor(
         if (fresh.isNotEmpty()) {
             state.putNotifiedTrending(alreadyTrending + fresh.map { it.name })
         }
+
+        // Notify the owner of new problem reports. First poll records a baseline silently.
+        val knownFeedback = state.knownFeedbackIds()
+        val newFeedback = snapshot.feedback.filter { it.id !in knownFeedback }
+        if (knownFeedback.isNotEmpty()) newFeedback.forEach { notifier.notifyFeedback(it) }
+        state.putKnownFeedbackIds(snapshot.feedback.map { it.id }.toSet())
+
         return Result.success()
     }
 }
@@ -70,10 +77,13 @@ class DashboardSeenState(context: Context) {
     fun putKnownInstallIds(ids: Set<String>) = prefs.edit().putStringSet(KEY_INSTALLS, ids).apply()
     fun notifiedTrending(): Set<String> = prefs.getStringSet(KEY_TRENDING, emptySet()).orEmpty()
     fun putNotifiedTrending(names: Set<String>) = prefs.edit().putStringSet(KEY_TRENDING, names).apply()
+    fun knownFeedbackIds(): Set<String> = prefs.getStringSet(KEY_FEEDBACK, emptySet()).orEmpty()
+    fun putKnownFeedbackIds(ids: Set<String>) = prefs.edit().putStringSet(KEY_FEEDBACK, ids).apply()
 
     private companion object {
         const val KEY_INSTALLS = "known_install_ids"
         const val KEY_TRENDING = "notified_trending"
+        const val KEY_FEEDBACK = "known_feedback_ids"
     }
 }
 
@@ -88,6 +98,12 @@ class DashboardNotifier(private val context: Context) {
     fun notifyTrending(entry: PopularityEntry) {
         post(("trend" + entry.name).hashCode(), "Channel trending",
             "${entry.name} is popular — ${entry.count} users. Worth bundling?")
+    }
+
+    fun notifyFeedback(fb: FeedbackEntry) {
+        val preview = fb.text.take(120).ifBlank { "(no description)" }
+        post(("fb" + fb.id).hashCode(), "New problem report",
+            if (fb.device.isBlank()) preview else "$preview\n— ${fb.device}")
     }
 
     private fun post(id: Int, title: String, body: String) {
