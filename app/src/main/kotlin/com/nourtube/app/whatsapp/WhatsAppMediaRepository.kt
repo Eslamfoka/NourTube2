@@ -229,6 +229,37 @@ class WhatsAppMediaRepository @Inject constructor(
         }
     }
 
+    /**
+     * Prepare [item] for sharing: copy its bytes into a private cache folder and hand back a
+     * `content://…/fileprovider` URI another app can read.
+     *
+     * WhatsApp's own URIs can't be shared directly — a `file://` one throws `FileUriExposedException`
+     * on Android 7+, and a SAF document URI from the external-storage provider isn't readable by the
+     * app the user shares to. Copying through our own FileProvider sidesteps both. Null if the copy
+     * fails (e.g. the status expired between listing and sharing).
+     */
+    suspend fun shareUri(item: WhatsAppMediaItem): Uri? = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "whatsapp-share").apply { mkdirs() }
+        // Overwrite a single reused name per share so the cache doesn't grow unbounded.
+        val outFile = File(dir, savedWhatsAppFileName(item.name, item.lastModifiedMillis))
+        val copied = runCatching {
+            context.contentResolver.openInputStream(item.uri).use { input ->
+                if (input == null) return@runCatching false
+                outFile.outputStream().use { output -> input.copyTo(output, DEFAULT_BUFFER_SIZE) }
+            }
+            true
+        }.getOrDefault(false)
+        if (!copied) return@withContext null
+        runCatching {
+            androidx.core.content.FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", outFile,
+            )
+        }.getOrNull()
+    }
+
+    /** The MIME type to advertise when sharing [item], derived from its filename. */
+    fun shareMimeType(item: WhatsAppMediaItem): String = whatsAppMimeType(item.name)
+
     /** A one-shot read of the persisted grants (`data.first()`, not `edit`, which would write). */
     private suspend fun currentGrants(): List<String> = grants.first()
 }

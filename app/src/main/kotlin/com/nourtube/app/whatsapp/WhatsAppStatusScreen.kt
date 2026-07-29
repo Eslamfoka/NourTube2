@@ -51,6 +51,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -77,11 +96,35 @@ fun WhatsAppStatusScreen(
     val hasAccess by viewModel.hasAccess.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val previewIndex by viewModel.previewIndex.collectAsStateWithLifecycle()
+    val capturedTexts by viewModel.capturedTexts.collectAsStateWithLifecycle()
+    val textCaptureEnabled by viewModel.textCaptureEnabled.collectAsStateWithLifecycle()
+    val shareRequest by viewModel.shareRequest.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri -> viewModel.onFolderPicked(uri) }
+
+    // Returning from Accessibility settings re-checks whether text capture was just turned on.
+    val accessibilityLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { viewModel.refresh() }
+
+    // A share was prepared (status copied through our FileProvider) — hand it to the system chooser.
+    LaunchedEffect(shareRequest) {
+        shareRequest?.let { req ->
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = req.mimeType
+                putExtra(Intent.EXTRA_STREAM, req.uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching { context.startActivity(Intent.createChooser(send, "Share via")) }
+            viewModel.shareHandled()
+        }
+    }
 
     // 0.23.x auto-folder: returning from the All-files-access settings screen re-checks access, so
     // the grid fills in the moment the toggle is flipped — no folder picking needed.
@@ -122,47 +165,83 @@ fun WhatsAppStatusScreen(
             )
         },
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            SegmentedRow(
-                options = WhatsAppSource.entries.map { it to it.label },
-                selected = source,
-                onSelect = viewModel::selectSource,
-            )
-            SegmentedRow(
-                options = listOf(
-                    WhatsAppFolderKind.Statuses to "Status",
-                    WhatsAppFolderKind.ChatMedia to "From chats",
-                ),
-                selected = folderKind,
-                onSelect = viewModel::selectFolder,
-            )
-
-            when {
-                isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                !hasAccess -> GrantPrompt(
-                    sourceLabel = source.label,
-                    // The one-tap path: grant All-files access, and the app finds the folders itself.
-                    onGrantAllFiles = { allFilesLauncher.launch(viewModel.allFilesAccessIntent()) },
-                    // Kept as a fallback for anyone who'd rather pick the folder by hand.
-                    onPickFolder = { folderPicker.launch(viewModel.pickerIntent().data) },
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                SegmentedRow(
+                    options = WhatsAppSource.entries.map { it to it.label },
+                    selected = source,
+                    onSelect = viewModel::selectSource,
                 )
-                items.isEmpty() -> EmptyState(folderKind = folderKind, sourceLabel = source.label)
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 110.dp),
-                    contentPadding = PaddingValues(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(items, key = { it.uri.toString() }) { item ->
-                        MediaTile(
-                            item = item,
-                            isSaving = item.uri in saving,
-                            onSave = { viewModel.save(item) },
-                        )
+                SegmentedRow(
+                    options = listOf(
+                        WhatsAppFolderKind.Statuses to "Status",
+                        WhatsAppFolderKind.ChatMedia to "From chats",
+                        WhatsAppFolderKind.Text to "Text",
+                    ),
+                    selected = folderKind,
+                    onSelect = viewModel::selectFolder,
+                )
+
+                when {
+                    // Text statuses aren't files — this tab shows what the capture service read.
+                    folderKind == WhatsAppFolderKind.Text -> TextTab(
+                        enabled = textCaptureEnabled,
+                        texts = capturedTexts,
+                        onEnable = { accessibilityLauncher.launch(viewModel.accessibilitySettingsIntent()) },
+                        onCopy = {
+                            clipboard.setText(AnnotatedString(it.text))
+                            viewModel.notify("Copied to clipboard")
+                        },
+                        onShareText = { ct ->
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, ct.text)
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(send, "Share via")) }
+                        },
+                        onDelete = { viewModel.deleteText(it.id) },
+                        onClearAll = { viewModel.clearTexts() },
+                    )
+                    isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    !hasAccess -> GrantPrompt(
+                        sourceLabel = source.label,
+                        // The one-tap path: grant All-files access, and the app finds the folders itself.
+                        onGrantAllFiles = { allFilesLauncher.launch(viewModel.allFilesAccessIntent()) },
+                        // Kept as a fallback for anyone who'd rather pick the folder by hand.
+                        onPickFolder = { folderPicker.launch(viewModel.pickerIntent().data) },
+                    )
+                    items.isEmpty() -> EmptyState(folderKind = folderKind, sourceLabel = source.label)
+                    else -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 110.dp),
+                        contentPadding = PaddingValues(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(items, key = { it.uri.toString() }) { item ->
+                            MediaTile(
+                                item = item,
+                                isSaving = item.uri in saving,
+                                onOpen = { viewModel.openPreview(item) },
+                                onSave = { viewModel.save(item) },
+                            )
+                        }
                     }
                 }
+            }
+
+            // Tap a tile to review it full-screen, then decide to download or share.
+            val idx = previewIndex
+            if (idx != null && idx in items.indices) {
+                FullScreenPreview(
+                    items = items,
+                    startIndex = idx,
+                    saving = saving,
+                    onClose = viewModel::closePreview,
+                    onSave = viewModel::save,
+                    onShare = viewModel::share,
+                )
             }
         }
     }
@@ -268,6 +347,8 @@ private fun EmptyState(folderKind: WhatsAppFolderKind, sourceLabel: String) {
                 WhatsAppFolderKind.ChatMedia ->
                     "No photos or videos from $sourceLabel chats yet. Anything you receive and " +
                         "$sourceLabel saves to your phone shows up here."
+                // Text has its own tab UI and never falls through to here.
+                WhatsAppFolderKind.Text -> ""
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -277,13 +358,14 @@ private fun EmptyState(folderKind: WhatsAppFolderKind, sourceLabel: String) {
 }
 
 @Composable
-private fun MediaTile(item: WhatsAppMediaItem, isSaving: Boolean, onSave: () -> Unit) {
+private fun MediaTile(item: WhatsAppMediaItem, isSaving: Boolean, onOpen: () -> Unit, onSave: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(0.72f)
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+            .clickable(onClick = onOpen),
     ) {
         // Coil renders a video's first frame from a content:// URI, so one call covers both kinds.
         AsyncImage(
@@ -334,3 +416,230 @@ private fun MediaTile(item: WhatsAppMediaItem, isSaving: Boolean, onSave: () -> 
         )
     }
 }
+
+/**
+ * Full-screen review of a status before deciding what to do with it. Swipe through the whole set;
+ * images fit to screen, the visible video plays; Download and Share act on the one on screen.
+ */
+@Composable
+private fun FullScreenPreview(
+    items: List<WhatsAppMediaItem>,
+    startIndex: Int,
+    saving: Set<android.net.Uri>,
+    onClose: () -> Unit,
+    onSave: (WhatsAppMediaItem) -> Unit,
+    onShare: (WhatsAppMediaItem) -> Unit,
+) {
+    val pagerState = rememberPagerState(initialPage = startIndex, pageCount = { items.size })
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.98f))) {
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            val item = items[page]
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (item.isVideo && page == pagerState.currentPage) {
+                    androidx.compose.runtime.key(item.uri) {
+                        StatusVideo(item.uri, Modifier.fillMaxWidth())
+                    }
+                } else {
+                    AsyncImage(
+                        model = item.uri,
+                        contentDescription = item.name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                    )
+                    if (item.isVideo) {
+                        Icon(
+                            Icons.Filled.PlayCircle,
+                            contentDescription = "Video",
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(56.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().statusBarsPadding().padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
+            }
+            Text(
+                "${pagerState.currentPage + 1} / ${items.size}",
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+
+        val current = items[pagerState.currentPage]
+        Row(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Button(
+                onClick = { onSave(current) },
+                enabled = current.uri !in saving,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(if (current.uri in saving) "Saving…" else "Download")
+            }
+            OutlinedButton(onClick = { onShare(current) }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+                Spacer(Modifier.size(6.dp))
+                Text("Share", color = Color.White)
+            }
+        }
+    }
+}
+
+/** A short WhatsApp status clip, played with a standard [VideoView] (no extra player dependency). */
+@Composable
+private fun StatusVideo(uri: android.net.Uri, modifier: Modifier = Modifier) {
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            VideoView(ctx).apply {
+                val controller = MediaController(ctx)
+                controller.setAnchorView(this)
+                setMediaController(controller)
+                setVideoURI(uri)
+                setOnPreparedListener { mp ->
+                    mp.isLooping = true
+                    start()
+                }
+            }
+        },
+    )
+}
+
+/**
+ * The "Text" tab. Text statuses have no file to browse, so this either explains how to turn capture
+ * on, or lists what the capture service has read — each with Copy, Share and Delete.
+ */
+@Composable
+private fun TextTab(
+    enabled: Boolean,
+    texts: List<CapturedText>,
+    onEnable: () -> Unit,
+    onCopy: (CapturedText) -> Unit,
+    onShareText: (CapturedText) -> Unit,
+    onDelete: (CapturedText) -> Unit,
+    onClearAll: () -> Unit,
+) {
+    if (!enabled) {
+        EnableCapturePrompt(onEnable)
+        return
+    }
+    if (texts.isEmpty()) {
+        Column(
+            Modifier.fillMaxSize().padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                "Text capture is on. Open a text status in WhatsApp and read it — it'll appear here to " +
+                    "copy or share. WhatsApp doesn't store text statuses as files, so this reads them off " +
+                    "the screen and can occasionally miss one or catch other text.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onClearAll) { Text("Clear all") }
+        }
+        texts.forEach { ct ->
+            CapturedTextCard(
+                item = ct,
+                onCopy = { onCopy(ct) },
+                onShare = { onShareText(ct) },
+                onDelete = { onDelete(ct) },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun CapturedTextCard(
+    item: CapturedText,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(item.text, style = MaterialTheme.typography.bodyLarge)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                capturedTimeLabel(item.capturedAtMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onCopy) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = onShare) {
+                Icon(Icons.Filled.Share, contentDescription = "Share", modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Filled.Delete, contentDescription = "Delete", modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnableCapturePrompt(onEnable: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            Icons.Filled.ContentCopy,
+            contentDescription = null,
+            modifier = Modifier.size(44.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text("Save WhatsApp text statuses", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "WhatsApp never saves text statuses as files, so NourTube can only read them off the screen " +
+                "while you view them. Turn on the “NourTube — WhatsApp text status saver” accessibility " +
+                "service, then open a text status in WhatsApp. Nothing is uploaded; turn it off any time.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = onEnable) { Text("Turn on text capture") }
+    }
+}
+
+/** Short "MMM d, HH:mm" label for when a text status was captured. */
+private fun capturedTimeLabel(ms: Long): String =
+    java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))

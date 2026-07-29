@@ -118,6 +118,26 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <!--
+          Captures WhatsApp TEXT statuses, which WhatsApp never writes to disk (unlike photo/video
+          statuses), so there is no file to read — the only source is the on-screen text. Scoped to
+          WhatsApp packages in @xml/whatsapp_status_accessibility. BIND_ACCESSIBILITY_SERVICE is
+          required so only the system can bind it. Off until the user enables it in Accessibility
+          settings; see WhatsAppStatusAccessibilityService.
+        -->
+        <service
+            android:name=".whatsapp.WhatsAppStatusAccessibilityService"
+            android:exported="false"
+            android:label="@string/whatsapp_text_capture_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/whatsapp_status_accessibility" />
+        </service>
+
+        <!--
           Remove WorkManager's default androidx-startup auto-initializer: NourTubeApplication
           provides its own Configuration (with a Hilt-aware WorkerFactory) via
           Configuration.Provider, and the default initializer would otherwise race it — see the

@@ -32,4 +32,6 @@
     <string name="settings_nav_style_note">NOUR means \"light\" — pick how the bottom bar expresses it and lights up. Changes apply instantly.</string>
     <string name="settings_notifications_live_tv">Live TV alerts</string>
     <string name="settings_notifications_live_tv_note">New episodes of series you are watching, newly added movies, and football matches about to start.</string>
+    <string name="whatsapp_text_capture_label">NourTube — WhatsApp text status saver</string>
+    <string name="whatsapp_text_capture_description">Lets NourTube save WhatsApp text statuses (the coloured-background text posts). WhatsApp never stores these as files, so NourTube reads the text off the screen while you view a status, and only while you view WhatsApp. Nothing is uploaded. Turn this off any time.</string>
 </resources>

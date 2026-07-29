@@ -41,8 +41,12 @@ enum class WhatsAppSource(
         get() = listOf("$mediaRoot/$appFolder Video", "$mediaRoot/$appFolder Images")
 }
 
-/** What part of WhatsApp's storage a screen is showing. */
-enum class WhatsAppFolderKind { Statuses, ChatMedia }
+/**
+ * What the WhatsApp saver is showing. [Statuses] and [ChatMedia] are folders of files; [Text] is not
+ * a folder at all — text statuses aren't stored as files, so it lists what the accessibility service
+ * captured (see [CapturedTextStore]).
+ */
+enum class WhatsAppFolderKind { Statuses, ChatMedia, Text }
 
 /**
  * A `content://` document URI for [relativePath] on the primary volume.

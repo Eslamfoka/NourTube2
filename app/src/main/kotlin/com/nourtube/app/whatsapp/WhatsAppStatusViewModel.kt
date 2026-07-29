@@ -1,15 +1,23 @@
 package com.nourtube.app.whatsapp
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** A pending share: the copied, shareable URI and the MIME type to advertise. */
+data class WhatsAppShareRequest(val uri: Uri, val mimeType: String)
 
 /**
  * Drives the WhatsApp saver: which app and which folder is being browsed, whether access has been
@@ -17,8 +25,27 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class WhatsAppStatusViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val repository: WhatsAppMediaRepository,
 ) : ViewModel() {
+
+    private val textStore = CapturedTextStore(context)
+
+    /** Text statuses captured off-screen by the accessibility service, newest first, live-updating. */
+    val capturedTexts: StateFlow<List<CapturedText>> =
+        textStore.flow().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Whether the text-capture accessibility service is switched on in system settings. */
+    private val _textCaptureEnabled = MutableStateFlow(false)
+    val textCaptureEnabled: StateFlow<Boolean> = _textCaptureEnabled.asStateFlow()
+
+    /** Full-screen preview: the index into [items] currently shown, or null when closed. */
+    private val _previewIndex = MutableStateFlow<Int?>(null)
+    val previewIndex: StateFlow<Int?> = _previewIndex.asStateFlow()
+
+    /** One-shot share intent for the screen to launch, then clear via [shareHandled]. */
+    private val _shareRequest = MutableStateFlow<WhatsAppShareRequest?>(null)
+    val shareRequest: StateFlow<WhatsAppShareRequest?> = _shareRequest.asStateFlow()
 
     private val _source = MutableStateFlow(WhatsAppSource.Standard)
     val source: StateFlow<WhatsAppSource> = _source.asStateFlow()
@@ -67,6 +94,7 @@ class WhatsAppStatusViewModel @Inject constructor(
     private fun currentFolders(): List<String> = when (_folderKind.value) {
         WhatsAppFolderKind.Statuses -> listOf(_source.value.statusesPath)
         WhatsAppFolderKind.ChatMedia -> _source.value.chatFolders
+        WhatsAppFolderKind.Text -> emptyList() // text statuses aren't files — nothing to list here
     }
 
     /** The folder the picker should open at — the first of the current selection. */
@@ -81,6 +109,14 @@ class WhatsAppStatusViewModel @Inject constructor(
     fun allFilesAccessIntent(): Intent = repository.allFilesAccessIntent()
 
     fun refresh() {
+        // The Text tab reads captured statuses, not a folder — no storage access needed. Re-check
+        // whether the capture service is on (the user may have just toggled it in system settings).
+        if (_folderKind.value == WhatsAppFolderKind.Text) {
+            _isLoading.value = false
+            _hasAccess.value = true
+            _textCaptureEnabled.value = WhatsAppStatusAccessibilityService.isEnabled(context)
+            return
+        }
         viewModelScope.launch {
             _isLoading.value = true
             val folders = currentFolders()
@@ -146,6 +182,52 @@ class WhatsAppStatusViewModel @Inject constructor(
                 if (failed > 0) append(" · $failed couldn't be saved")
             }
         }
+    }
+
+    // --- Full-screen preview: open one to review it before deciding to download or share. ---
+
+    fun openPreview(item: WhatsAppMediaItem) {
+        val idx = _items.value.indexOfFirst { it.uri == item.uri }
+        if (idx >= 0) _previewIndex.value = idx
+    }
+
+    fun closePreview() {
+        _previewIndex.value = null
+    }
+
+    // --- Share: copy the status through our FileProvider, then hand the URI to the screen. ---
+
+    fun share(item: WhatsAppMediaItem) {
+        viewModelScope.launch {
+            val uri = repository.shareUri(item)
+            if (uri == null) {
+                _message.value = "Couldn't prepare that to share. The status may have expired."
+            } else {
+                _shareRequest.value = WhatsAppShareRequest(uri, repository.shareMimeType(item))
+            }
+        }
+    }
+
+    fun shareHandled() {
+        _shareRequest.value = null
+    }
+
+    // --- Text statuses (captured by the accessibility service). ---
+
+    /** The system Accessibility settings screen, where the capture service is turned on or off. */
+    fun accessibilitySettingsIntent(): Intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+
+    fun deleteText(id: Long) {
+        textStore.delete(id)
+    }
+
+    fun clearTexts() {
+        textStore.clear()
+    }
+
+    /** Surface a one-shot message (e.g. "Copied to clipboard") through the usual snackbar channel. */
+    fun notify(text: String) {
+        _message.value = text
     }
 
     fun messageShown() {
