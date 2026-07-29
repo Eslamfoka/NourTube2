@@ -1,8 +1,6 @@
 package com.nourtube.desktop
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +35,7 @@ private enum class Dest(val label: String, val icon: ImageVector) {
 /** The app shell: a side navigation rail (Live TV / Library / Settings) and the content area. */
 @Composable
 fun NourTubeApp(vlcAvailable: Boolean) {
+    val state = remember { NourTubeState() }
     MaterialTheme(colorScheme = darkColorScheme()) {
         var dest by remember { mutableStateOf(Dest.LiveTv) }
         Surface(color = MaterialTheme.colorScheme.background) {
@@ -54,24 +53,12 @@ fun NourTubeApp(vlcAvailable: Boolean) {
                 }
                 Box(Modifier.fillMaxSize().padding(24.dp)) {
                     when (dest) {
-                        Dest.LiveTv -> LiveTvScreen(vlcAvailable = vlcAvailable)
-                        Dest.Library -> Placeholder("Library", "Your saved channels & watch history will live here.")
-                        Dest.Settings -> Placeholder(
-                            "Settings",
-                            "Build flavor: ${BuildFlavor.FLAVOR}" +
-                                if (BuildFlavor.isShared) " (handed-out build)" else " (owner build)",
-                        )
+                        Dest.LiveTv -> LiveTvScreen(state = state, vlcAvailable = vlcAvailable)
+                        Dest.Library -> LibraryScreen(state = state, onOpenLiveTv = { dest = Dest.LiveTv })
+                        Dest.Settings -> SettingsScreen(state = state, vlcAvailable = vlcAvailable)
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun Placeholder(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
