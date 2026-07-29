@@ -77,9 +77,27 @@ built-in **forced auto-update**.
   { "min_version_code": 23, "kill": false, "message": "<bilingual AR+EN what's-new>",
     "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk" }
   ```
-- **Current state:** versionCode **43** / versionName **1.0** (public v1); both `update.json` and
-  `update-shared.json` at `min_version_code = 43`. Release `v1.0` on nourtubeapk holds both APKs.
+- **Current state:** versionCode **44** / versionName **1.1**; both `update.json` and
+  `update-shared.json` at `min_version_code = 44`. Release `v1.1` on nourtubeapk holds both APKs.
   Bump `versionCode` (and `versionName`) in `app/build.gradle.kts` on every release.
+  **Gotcha:** the ad-hoc publish script hardcodes the what's-new text — set it to the release's
+  message or the configs ship the previous version's notes (happened on v1.1, fixed by re-PUTting
+  both configs).
+- **Desktop POC (separate build):** `desktop/` is a standalone **Compose Multiplatform (JVM)** app —
+  NOT included by the root Android build (its own wrapper + settings; `app/` untouched). MVP: shell
+  (Live TV / Library / Settings), personal+shared flavors (`-Pflavor=shared`), portable no-install
+  app-image (`createDistributable` → ~165 MB self-contained `.exe`, bundles JRE) + `.msi` installer,
+  and a working **libVLC/VLCJ** player (paste a stream URL → Play; needs VLC installed on the PC).
+  Ports cleanly: NewPipeExtractor + Firebase REST + downloads. Needs rework: Hilt→DI, WorkManager,
+  DataStore, WebView→JCEF. **Dropped on desktop:** WhatsApp saver (no phone folders/accessibility).
+  See `desktop/README.md`.
+- **v1.1 (R29) — WhatsApp saver rework:** tap a status → full-screen preview (swipe pager; images
+  fit, visible video plays via `VideoView`) → per-status Download + Share (Share copies through
+  `${applicationId}.fileprovider`, `whatsapp-share/` cache path). New **"Text" tab**: text statuses
+  aren't files, so an **opt-in AccessibilityService** (`WhatsAppStatusAccessibilityService`, scoped to
+  `com.whatsapp`/`.w4b`, OFF by default, user enables in Accessibility settings) reads status text off
+  screen into `CapturedTextStore` (SharedPreferences), shown with Copy/Share/Delete. Best-effort +
+  disclosed in-app; nothing uploaded. `WhatsAppFolderKind` gained `Text`.
 - **v1 additions (R28):** "Report a problem" flow (`feedback` Firestore collection — text + optional
   base64 screenshot, no owner contact shown; owner reads it on the dashboard and is notified);
   Shared installed-app label is now "NourTube" (package stays `.shared`); welcome message shown once

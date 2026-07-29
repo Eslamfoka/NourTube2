@@ -1,0 +1,70 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.io.File
+
+plugins {
+    kotlin("jvm") version "2.0.21"
+    id("org.jetbrains.compose") version "1.7.1"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+}
+
+group = "com.nourtube.desktop"
+version = "1.1.0"
+
+repositories {
+    google()
+    mavenCentral()
+    maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
+}
+
+// personal (owner) vs shared (handed out) — mirrors the Android flavors. Pick with -Pflavor=shared.
+val flavor: String = (project.findProperty("flavor") as String?)?.takeIf { it == "shared" } ?: "personal"
+
+// Bake the flavor into a generated Kotlin constant so the app knows which build it is at runtime.
+val generateFlavor by tasks.registering {
+    val outDir = layout.buildDirectory.dir("generated/flavor")
+    outputs.dir(outDir)
+    val f = flavor
+    doLast {
+        val pkgDir = File(outDir.get().asFile, "com/nourtube/desktop")
+        pkgDir.mkdirs()
+        File(pkgDir, "BuildFlavor.kt").writeText(
+            """
+            package com.nourtube.desktop
+
+            /** Which build this is — the desktop equivalent of the Android product flavors. */
+            object BuildFlavor {
+                const val FLAVOR = "$f"
+                val isShared: Boolean get() = FLAVOR == "shared"
+            }
+            """.trimIndent() + "\n",
+        )
+    }
+}
+
+kotlin {
+    jvmToolchain(17)
+    sourceSets["main"].kotlin.srcDir(generateFlavor)
+}
+
+dependencies {
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // IPTV playback via the same libVLC engine the Android app uses, through desktop bindings.
+    implementation("uk.co.caprica:vlcj:4.8.3")
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.nourtube.desktop.MainKt"
+        nativeDistributions {
+            // Msi = installer; the portable no-install build is `createDistributable` (an app image).
+            targetFormats(TargetFormat.Msi)
+            packageName = if (flavor == "shared") "NourTube" else "NourTube Personal"
+            packageVersion = "1.1.0"
+            description = "NourTube Desktop"
+            vendor = "NourTube"
+        }
+    }
+}
