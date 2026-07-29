@@ -1,82 +1,192 @@
 package com.nourtube.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /**
- * Live TV (Nour TV / IPTV). MVP: paste a stream URL — an Xtream `.../live/…` link, an `.m3u8`, or a
- * direct `.ts` — and play it through libVLC. The full channel list + bundled Xtream login (the
- * Android app's real Nour TV flow) is the next layer on top of this playback core.
+ * Live TV (Nour TV / IPTV). Sign in to an Xtream account, browse live categories and channels, and
+ * play a channel through libVLC — the real Nour TV flow, ported from the Android app. The shared
+ * build will eventually carry a bundled account so no sign-in is needed (see [bundledCredentials]).
  */
 @Composable
 fun LiveTvScreen(vlcAvailable: Boolean) {
-    var url by remember { mutableStateOf("") }
-    var playing by remember { mutableStateOf<String?>(null) }
+    var creds by remember { mutableStateOf(bundledCredentials()) }
+    val current = creds
+    if (current == null) {
+        LoginForm(vlcAvailable = vlcAvailable, onLoggedIn = { creds = it })
+    } else {
+        ChannelBrowser(credentials = current, vlcAvailable = vlcAvailable, onLogout = { creds = null })
+    }
+}
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Live TV", style = MaterialTheme.typography.headlineMedium)
+@Composable
+private fun LoginForm(vlcAvailable: Boolean, onLoggedIn: (IptvCredentials) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var server by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.width(420.dp)) {
+        Text("Sign in to Nour TV", style = MaterialTheme.typography.headlineMedium)
         if (!vlcAvailable) {
             Text(
-                "VLC isn't installed on this PC, so streams can't play yet. Install VLC from " +
-                    "videolan.org (free), then restart NourTube — it uses VLC's engine under the hood.",
-                style = MaterialTheme.typography.bodyMedium,
+                "VLC isn't installed on this PC — install it from videolan.org (free) and restart, or " +
+                    "channels won't play. You can still sign in and browse.",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
         }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                placeholder = { Text("Stream URL — Xtream live link, .m3u8, or .ts") },
-            )
-            Button(
-                onClick = { if (url.isNotBlank()) playing = url.trim() },
-                enabled = vlcAvailable && url.isNotBlank(),
-            ) { Text("Play") }
-        }
-
-        Box(
-            modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black),
-            contentAlignment = Alignment.Center,
+        OutlinedTextField(
+            value = server, onValueChange = { server = it }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), placeholder = { Text("Server, e.g. http://host:port") },
+        )
+        OutlinedTextField(
+            value = user, onValueChange = { user = it }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), placeholder = { Text("Username") },
+        )
+        OutlinedTextField(
+            value = pass, onValueChange = { pass = it }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(), placeholder = { Text("Password") },
+        )
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Button(
+            onClick = {
+                val c = IptvCredentials(XtreamClient.normalizeServer(server), user.trim(), pass.trim())
+                busy = true; error = null
+                scope.launch {
+                    val ok = XtreamClient.login(c)
+                    busy = false
+                    if (ok) onLoggedIn(c) else error = "Couldn't sign in — check the server, username and password."
+                }
+            },
+            enabled = !busy && server.isNotBlank() && user.isNotBlank() && pass.isNotBlank(),
         ) {
-            val current = playing
-            if (current != null) {
-                VlcVideo(current, Modifier.fillMaxSize())
-            } else {
-                Text(
-                    "Enter a stream URL and press Play.",
-                    color = Color.White.copy(alpha = 0.6f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(24.dp),
-                )
+            if (busy) CircularProgressIndicator(Modifier.width(20.dp), strokeWidth = 2.dp) else Text("Sign in")
+        }
+    }
+}
+
+@Composable
+private fun ChannelBrowser(credentials: IptvCredentials, vlcAvailable: Boolean, onLogout: () -> Unit) {
+    var categories by remember { mutableStateOf<List<IptvCategory>>(emptyList()) }
+    var selectedCat by remember { mutableStateOf<IptvCategory?>(null) }
+    var channels by remember { mutableStateOf<List<IptvChannel>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var currentUrl by remember { mutableStateOf<String?>(null) }
+    var currentTitle by remember { mutableStateOf("") }
+
+    LaunchedEffect(credentials) {
+        loading = true
+        categories = XtreamClient.liveCategories(credentials)
+        selectedCat = categories.firstOrNull()
+        loading = false
+    }
+    LaunchedEffect(selectedCat) {
+        val cat = selectedCat ?: return@LaunchedEffect
+        loading = true
+        channels = XtreamClient.liveChannels(credentials, cat.id)
+        loading = false
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            Text("Nour TV", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onLogout) { Text("Sign out") }
+        }
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.width(320.dp).fillMaxHeight()) {
+                CategoryDropdown(categories, selectedCat) { selectedCat = it }
+                if (loading) {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator() }
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(channels, key = { it.streamId }) { ch ->
+                            val playing = currentUrl == XtreamClient.streamUrl(credentials, ch.streamId)
+                            Text(
+                                ch.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (playing) FontWeight.Bold else FontWeight.Normal,
+                                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable {
+                                        currentUrl = XtreamClient.streamUrl(credentials, ch.streamId)
+                                        currentTitle = ch.name
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp).background(Color.Black), Alignment.Center) {
+                val url = currentUrl
+                if (url != null && vlcAvailable) {
+                    VlcVideo(url, Modifier.fillMaxSize())
+                } else {
+                    Text(
+                        if (!vlcAvailable) "Install VLC to play." else "Pick a channel to start watching.",
+                        color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryDropdown(
+    categories: List<IptvCategory>,
+    selected: IptvCategory?,
+    onSelect: (IptvCategory) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        OutlinedButton(onClick = { open = true }, enabled = categories.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+            Text(selected?.name ?: "Categories", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            categories.forEach { cat ->
+                DropdownMenuItem(text = { Text(cat.name) }, onClick = { onSelect(cat); open = false })
             }
         }
     }

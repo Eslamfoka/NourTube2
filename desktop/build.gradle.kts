@@ -51,6 +51,7 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.json:json:20240303")
     // IPTV playback via the same libVLC engine the Android app uses, through desktop bindings.
     implementation("uk.co.caprica:vlcj:4.8.3")
 }
