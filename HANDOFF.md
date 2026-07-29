@@ -77,8 +77,15 @@ built-in **forced auto-update**.
   { "min_version_code": 23, "kill": false, "message": "<bilingual AR+EN what's-new>",
     "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk" }
   ```
-- **Current state:** versionCode **32** / versionName **0.21.0**; `min_version_code = 32`. Bump
-  `versionCode` (and `versionName`) in `app/build.gradle.kts` on every shared build.
+- **Current state:** versionCode **43** / versionName **1.0** (public v1); both `update.json` and
+  `update-shared.json` at `min_version_code = 43`. Release `v1.0` on nourtubeapk holds both APKs.
+  Bump `versionCode` (and `versionName`) in `app/build.gradle.kts` on every release.
+- **v1 additions (R28):** "Report a problem" flow (`feedback` Firestore collection — text + optional
+  base64 screenshot, no owner contact shown; owner reads it on the dashboard and is notified);
+  Shared installed-app label is now "NourTube" (package stays `.shared`); welcome message shown once
+  more (`welcome_shown_v2`); app language defaults to the phone/system language, still changeable.
+  **Owner must republish `docs/firestore.rules`** (now includes the `feedback` collection) or feedback
+  writes are denied.
 
 ## 5. Build & release runbook (EXACT — Windows, these quirks matter)
 
