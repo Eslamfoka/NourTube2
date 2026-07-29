@@ -23,7 +23,7 @@ fun SettingsScreen(state: NourTubeState, vlcAvailable: Boolean) {
         InfoRow("Video engine (VLC)", if (vlcAvailable) "Ready" else "Not installed — get it free at videolan.org")
         InfoRow("Signed in", state.credentials?.serverUrl ?: "Not signed in")
         InfoRow("Favourites", state.favorites.size.toString())
-        if (state.credentials != null) {
+        if (state.credentials != null && !BuildFlavor.isShared) {
             Spacer(Modifier.height(4.dp))
             OutlinedButton(onClick = state::logout) { Text("Sign out") }
         }

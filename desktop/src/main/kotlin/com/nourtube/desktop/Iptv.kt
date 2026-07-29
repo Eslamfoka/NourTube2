@@ -90,8 +90,32 @@ object XtreamClient {
 }
 
 /**
- * The bundled Nour TV account for the **shared** build (like the Android `BundledIptvAccount`). Left
- * empty here so no credentials sit in the public repo; wiring the real account (obfuscated, as on
- * Android) is a follow-up. Until then both flavors log in manually.
+ * The bundled Nour TV account for the **shared** build, so people handed that build never see a
+ * sign-in screen — the desktop mirror of the Android `BundledIptvAccount`. The `personal` build
+ * returns null and keeps the normal login.
+ *
+ * Same honest footing as Android: these credentials are NOT secret and cannot be. The XOR below only
+ * keeps them out of a plain `strings` dump — a speed bump, not a lock. The bytes are identical to the
+ * ones already committed in the Android `shared` source, so this adds no new exposure. Real
+ * protection is account-side (a separate line that can't change its own password).
  */
-fun bundledCredentials(): IptvCredentials? = null
+fun bundledCredentials(): IptvCredentials? =
+    if (!BuildFlavor.isShared) {
+        null
+    } else {
+        IptvCredentials(
+            serverUrl = deobfuscate(BUNDLED_SERVER),
+            username = deobfuscate(BUNDLED_USER),
+            password = deobfuscate(BUNDLED_PASS),
+        )
+    }
+
+private const val BUNDLED_KEY: Int = 0x5A
+private val BUNDLED_SERVER = byteArrayOf(
+    0x32, 0x2e, 0x2e, 0x2a, 0x60, 0x75, 0x75, 0x34, 0x2c, 0x68, 0x3f, 0x3d, 0x23, 0x74, 0x39, 0x35, 0x37,
+)
+private val BUNDLED_USER = byteArrayOf(0x2f, 0x33, 0x6b, 0x6f, 0x69, 0x6f, 0x69, 0x6a, 0x6a)
+private val BUNDLED_PASS = byteArrayOf(0x2f, 0x33, 0x68, 0x6f, 0x6c, 0x62, 0x6a, 0x62, 0x6d)
+
+private fun deobfuscate(bytes: ByteArray): String =
+    String(ByteArray(bytes.size) { (bytes[it].toInt() xor BUNDLED_KEY).toByte() }, Charsets.US_ASCII)

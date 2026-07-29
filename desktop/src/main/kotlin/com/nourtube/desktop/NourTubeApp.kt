@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 private enum class Dest(val label: String, val icon: ImageVector) {
     LiveTv("Live TV", Icons.Filled.LiveTv),
     Library("Library", Icons.Filled.VideoLibrary),
+    Browser("Browser", Icons.Filled.Public),
     Settings("Settings", Icons.Filled.Settings),
 }
 
@@ -55,6 +57,7 @@ fun NourTubeApp(vlcAvailable: Boolean) {
                     when (dest) {
                         Dest.LiveTv -> LiveTvScreen(state = state, vlcAvailable = vlcAvailable)
                         Dest.Library -> LibraryScreen(state = state, onOpenLiveTv = { dest = Dest.LiveTv })
+                        Dest.Browser -> BrowserScreen()
                         Dest.Settings -> SettingsScreen(state = state, vlcAvailable = vlcAvailable)
                     }
                 }

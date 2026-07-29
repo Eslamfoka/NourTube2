@@ -134,7 +134,10 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
             Text("Nour TV", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = state::logout) { Text("Sign out") }
+            // The shared build signs in by itself (bundled account) — no sign-out, like Android.
+            if (!BuildFlavor.isShared) {
+                TextButton(onClick = state::logout) { Text("Sign out") }
+            }
         }
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.width(340.dp).fillMaxHeight()) {
