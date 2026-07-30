@@ -42,13 +42,30 @@ fun main() = runBlocking {
     line("download engine", dlOk && tmp.length() > 0, "${tmp.length()} bytes")
     tmp.delete()
 
-    // 6. TikTok resolver (public — may rate-limit).
-    val tt = TikTok.trending()
-    line("TikTok feed (best-effort)", tt.isNotEmpty(), "${tt.size} videos")
+    // 6. TikTok — trending AND search, with a playable-URL check.
+    println("-- tiktok --")
+    val ttFeed = TikTok.trending()
+    line("TikTok trending", ttFeed.isNotEmpty(), "${ttFeed.size} videos")
+    if (ttFeed.isNotEmpty()) {
+        val v = ttFeed.first()
+        line("  trending item is playable", v.playUrl.startsWith("http"), "@${v.author}  ${v.playUrl.take(60)}…")
+    }
+    val ttSearch = TikTok.search("football")
+    line("TikTok search('football')", ttSearch.isNotEmpty(), "${ttSearch.size} videos")
 
-    // 7. VPN Gate catalog (public).
-    val vpn = VpnGate.fetchServers()
-    line("VPN Gate servers (best-effort)", vpn.isNotEmpty(), "${vpn.size} servers")
+    // 7. VPN — server fetch (retry, it's an intermittent public API), config validity, OpenVPN install.
+    println("-- vpn --")
+    var vpn = VpnGate.fetchServers()
+    var tries = 1
+    while (vpn.isEmpty() && tries < 3) { kotlinx.coroutines.delay(1500); vpn = VpnGate.fetchServers(); tries++ }
+    line("VPN Gate servers (tries=$tries)", vpn.isNotEmpty(), "${vpn.size} servers")
+    if (vpn.isNotEmpty()) {
+        val s = vpn.first()
+        val validConfig = s.ovpnConfig.contains("remote ", ignoreCase = true) && s.ovpnConfig.contains("client", ignoreCase = true)
+        line("  server .ovpn config valid", validConfig, "${s.country} ${s.hostName} ${"%.1f".format(s.speedMbps)}Mbps")
+    }
+    val ovpn = VpnController.openvpnPath()
+    line("OpenVPN installed on this PC", ovpn != null, ovpn ?: "not found — app will tell the user to install it")
 
     // 8. Download QUEUE — enqueue 3 real files, watch them go Queued -> Running -> Completed serially.
     println("-- download queue --")
