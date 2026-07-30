@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 
 /**
  * A full-screen player laid over Movies/Series. The VLCJ surface, a title bar, the shared
@@ -37,10 +35,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun PlayerOverlay(url: String, title: String, vlcAvailable: Boolean, onClose: () -> Unit) {
     val controller = rememberVlcController()
-    val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
-    var downloading by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf(0) }
 
     // Stacked regions (title / video / controls) so nothing overlaps the native video surface, which
     // on Compose Desktop always renders above overlaid Compose content.
@@ -62,8 +57,7 @@ fun PlayerOverlay(url: String, title: String, vlcAvailable: Boolean, onClose: ()
             }
         }
 
-        val note = if (downloading) "Downloading… $progress%" else status
-        note?.let {
+        status?.let {
             Text(
                 it, color = Color.White, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 4.dp),
@@ -74,15 +68,9 @@ fun PlayerOverlay(url: String, title: String, vlcAvailable: Boolean, onClose: ()
                 val file = MediaFiles.screenshotFile()
                 status = if (controller.snapshot(file)) "Screenshot saved: ${file.name}" else "Screenshot failed"
             }) { Icon(Icons.Filled.PhotoCamera, contentDescription = "Screenshot", tint = Color.White) }
-            IconButton(enabled = !downloading, onClick = {
-                downloading = true; progress = 0; status = "Downloading…"
-                val ext = url.substringAfterLast('.', "mp4").substringBefore('?').ifBlank { "mp4" }.take(5)
-                val target = MediaFiles.downloadFile(title, ext)
-                scope.launch {
-                    val ok = Downloader.download(url, target) { read, total -> progress = if (total > 0) ((read * 100) / total).toInt() else 0 }
-                    downloading = false
-                    status = if (ok) "Saved: NourTube/Downloads/${target.name}" else "Download failed (a live/HLS stream can't be saved directly)."
-                }
+            IconButton(onClick = {
+                DownloadManager.enqueue(title, url)
+                status = "Added to Downloads"
             }) { Icon(Icons.Filled.Download, contentDescription = "Download", tint = Color.White) }
         }
     }
