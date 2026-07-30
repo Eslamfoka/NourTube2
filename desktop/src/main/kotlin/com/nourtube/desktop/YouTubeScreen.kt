@@ -17,11 +17,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,65 +41,72 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
+private enum class YtMode(val label: String) { Home("Home"), Subscriptions("Subscriptions"), Search("Search") }
+
 /**
- * YouTube — search and play via NewPipeExtractor + libVLC. Experimental: YouTube changes its internals
- * often, so extraction can fail; when it does the screen says so rather than breaking.
+ * YouTube — a **Home** feed (Trending), the owner's **Subscriptions**, and **Search**, as separate
+ * modes like the phone app. Picking a video extracts a stream and plays it with the shared controls.
  */
 @Composable
 fun YouTubeScreen(vlcAvailable: Boolean) {
     val scope = rememberCoroutineScope()
+    var mode by remember { mutableStateOf(YtMode.Home) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<YtResult>>(emptyList()) }
-    var searching by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
     var loadingStream by remember { mutableStateOf(false) }
     var currentUrl by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     val subscriptions = remember { Subscriptions.bundled }
+    val controller = rememberVlcController()
+    var homeLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(mode) {
+        if (mode == YtMode.Home && !homeLoaded) {
+            loading = true; note = null
+            results = YouTube.trending()
+            loading = false; homeLoaded = true
+            if (results.isEmpty()) note = "Couldn't load YouTube home."
+        }
+    }
+
+    fun play(videoUrl: String) {
+        note = null; loadingStream = true; currentUrl = null
+        scope.launch {
+            val s = YouTube.streamUrl(videoUrl)
+            loadingStream = false
+            if (s != null) currentUrl = s else note = "Couldn't play that video."
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
-        Text("YouTube", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                modifier = Modifier.weight(1f), placeholder = { Text("Search YouTube") },
-            )
-            Button(
-                onClick = {
-                    note = null
-                    searching = true
-                    scope.launch {
-                        results = YouTube.search(query.trim())
-                        searching = false
-                        if (results.isEmpty()) note = "No results — YouTube extraction may be temporarily blocked."
-                    }
-                },
-                enabled = !searching && query.isNotBlank(),
-            ) {
-                if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Search")
+        Text("YouTube", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+            YtMode.entries.forEach { m ->
+                FilterChip(selected = mode == m, onClick = { mode = m; note = null }, label = { Text(m.label) })
             }
         }
-        note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
 
-        if (subscriptions.isNotEmpty()) {
-            Text(
-                "Subscriptions",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            ) {
+        when (mode) {
+            YtMode.Search -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                OutlinedTextField(query, { query = it }, singleLine = true, modifier = Modifier.weight(1f), placeholder = { Text("Search YouTube") })
+                Button(enabled = !loading && query.isNotBlank(), onClick = {
+                    note = null; loading = true
+                    scope.launch {
+                        results = YouTube.search(query.trim()); loading = false
+                        if (results.isEmpty()) note = "No results — YouTube extraction may be temporarily blocked."
+                    }
+                }) {
+                    if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.Search, contentDescription = "Search")
+                }
+            }
+            YtMode.Subscriptions -> LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                 items(subscriptions, key = { it.url }) { sub ->
                     SuggestionChip(
                         onClick = {
-                            note = null
-                            searching = true
-                            currentUrl = null
+                            note = null; loading = true; currentUrl = null
                             scope.launch {
-                                results = YouTube.channelVideos(sub.url)
-                                searching = false
+                                results = YouTube.channelVideos(sub.url); loading = false
                                 if (results.isEmpty()) note = "Couldn't load ${sub.name}."
                             }
                         },
@@ -101,28 +114,21 @@ fun YouTubeScreen(vlcAvailable: Boolean) {
                     )
                 }
             }
+            YtMode.Home -> Unit
         }
+        note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
 
         Row(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.width(360.dp).fillMaxHeight()) {
-                items(results, key = { it.url }) { r ->
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .clickable {
-                                note = null
-                                loadingStream = true
-                                currentUrl = null
-                                scope.launch {
-                                    val s = YouTube.streamUrl(r.url)
-                                    loadingStream = false
-                                    if (s != null) currentUrl = s else note = "Couldn't play that video."
-                                }
+            Box(Modifier.width(360.dp).fillMaxHeight()) {
+                if (loading) {
+                    Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(results, key = { it.url }) { r ->
+                            Column(Modifier.fillMaxWidth().clickable { play(r.url) }.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                                Text(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                if (r.uploader.isNotBlank()) Text(r.uploader, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                    ) {
-                        Text(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        if (r.uploader.isNotBlank()) {
-                            Text(r.uploader, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -131,9 +137,12 @@ fun YouTubeScreen(vlcAvailable: Boolean) {
                 val url = currentUrl
                 when {
                     loadingStream -> CircularProgressIndicator()
-                    url != null && vlcAvailable -> VlcVideo(url, Modifier.fillMaxSize())
+                    url != null && vlcAvailable -> {
+                        VlcVideo(url, Modifier.fillMaxSize(), controller)
+                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { PlayerControlBar(controller) }
+                    }
                     else -> Text(
-                        if (!vlcAvailable) "Install VLC to play." else "Search and pick a video.",
+                        if (!vlcAvailable) "Video engine unavailable." else "Pick a video.",
                         color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
                     )
                 }

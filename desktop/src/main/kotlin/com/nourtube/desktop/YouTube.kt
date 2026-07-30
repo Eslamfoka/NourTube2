@@ -54,6 +54,18 @@ object YouTube {
         }.getOrDefault(emptyList())
     }
 
+    /** The YouTube home feed (Trending kiosk). Empty if extraction fails. */
+    suspend fun trending(): List<YtResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureInit()
+            val kiosk = ServiceList.YouTube.kioskList.defaultKioskExtractor
+            kiosk.fetchPage()
+            kiosk.initialPage.items.filterIsInstance<StreamInfoItem>().map {
+                YtResult(it.name.orEmpty(), it.url, it.uploaderName.orEmpty(), it.duration)
+            }
+        }.getOrDefault(emptyList())
+    }
+
     /** Recent videos of a channel (for the bundled Subscriptions). Empty if extraction fails. */
     suspend fun channelVideos(channelUrl: String): List<YtResult> = withContext(Dispatchers.IO) {
         runCatching {

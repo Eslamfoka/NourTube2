@@ -185,35 +185,34 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
                 val url = state.currentUrl
                 if (url != null && vlcAvailable) {
                     VlcVideo(url, Modifier.fillMaxSize(), liveController)
-                    Row(
-                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        IconButton(onClick = {
-                            val f = MediaFiles.screenshotFile()
-                            liveMsg = if (liveController.snapshot(f)) "Screenshot: ${f.name}" else "Screenshot failed"
-                        }) { Icon(Icons.Filled.PhotoCamera, contentDescription = "Screenshot", tint = Color.White) }
-                        IconButton(onClick = {
-                            if (liveController.recording) {
-                                liveController.stopRecording()
-                                liveMsg = "Recording saved to NourTube/Recordings"
-                            } else {
-                                val f = MediaFiles.recordFile(state.currentTitle)
-                                liveMsg = if (liveController.startRecording(f)) "Recording…" else "Couldn't start recording"
-                            }
-                        }) {
-                            Icon(
-                                if (liveController.recording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
-                                contentDescription = "Record",
-                                tint = if (liveController.recording) Color.Red else Color.White,
+                    androidx.compose.foundation.layout.Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        liveMsg?.let {
+                            Text(
+                                it, color = Color.White, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).padding(6.dp),
                             )
                         }
-                    }
-                    liveMsg?.let {
-                        Text(
-                            it, color = Color.White, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
-                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).padding(6.dp),
-                        )
+                        PlayerControlBar(liveController) {
+                            IconButton(onClick = {
+                                val f = MediaFiles.screenshotFile()
+                                liveMsg = if (liveController.snapshot(f)) "Screenshot: ${f.name}" else "Screenshot failed"
+                            }) { Icon(Icons.Filled.PhotoCamera, contentDescription = "Screenshot", tint = Color.White) }
+                            IconButton(onClick = {
+                                if (liveController.recording) {
+                                    liveController.stopRecording()
+                                    liveMsg = "Recording saved to NourTube/Recordings"
+                                } else {
+                                    val f = MediaFiles.recordFile(state.currentTitle)
+                                    liveMsg = if (liveController.startRecording(f)) "Recording…" else "Couldn't start recording"
+                                }
+                            }) {
+                                Icon(
+                                    if (liveController.recording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
+                                    contentDescription = "Record",
+                                    tint = if (liveController.recording) Color.Red else Color.White,
+                                )
+                            }
+                        }
                     }
                 } else {
                     Text(

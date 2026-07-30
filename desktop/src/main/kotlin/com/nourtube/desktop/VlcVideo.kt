@@ -54,6 +54,10 @@ class VlcController {
     fun setPosition(p: Float) { runCatching { component?.mediaPlayer()?.controls()?.setPosition(p.coerceIn(0f, 1f)) } }
     fun timeMs(): Long = runCatching { component?.mediaPlayer()?.status()?.time() ?: 0L }.getOrDefault(0L)
     fun lengthMs(): Long = runCatching { component?.mediaPlayer()?.status()?.length() ?: 0L }.getOrDefault(0L)
+
+    /** Jump [deltaMs] (negative = back). The -10s / +10s buttons. */
+    fun skip(deltaMs: Long) { runCatching { component?.mediaPlayer()?.controls()?.skipTime(deltaMs) } }
+    fun stop() { runCatching { component?.mediaPlayer()?.controls()?.stop() } }
 }
 
 @Composable

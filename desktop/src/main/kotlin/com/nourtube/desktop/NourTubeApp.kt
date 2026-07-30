@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
@@ -41,6 +42,7 @@ private enum class Dest(val label: String, val icon: ImageVector) {
     Movies("Movies", Icons.Filled.Movie),
     Series("Series", Icons.Filled.Tv),
     YouTube("YouTube", Icons.Filled.PlayCircle),
+    TikTok("TikTok", Icons.Filled.MusicNote),
     Library("Library", Icons.Filled.VideoLibrary),
     Vpn("VPN", Icons.Filled.VpnKey),
     Browser("Browser", Icons.Filled.Public),
@@ -69,6 +71,7 @@ fun NourTubeApp(vlcAvailable: Boolean) {
                     Dest.Movies -> MoviesScreen(state = state, vlcAvailable = vlcAvailable)
                     Dest.Series -> SeriesScreen(state = state, vlcAvailable = vlcAvailable)
                     Dest.YouTube -> YouTubeScreen(vlcAvailable = vlcAvailable)
+                    Dest.TikTok -> TikTokScreen(vlcAvailable = vlcAvailable)
                     Dest.Library -> LibraryScreen(state = state, onOpenLiveTv = { dest = Dest.LiveTv })
                     Dest.Vpn -> VpnScreen()
                     Dest.Browser -> BrowserScreen()

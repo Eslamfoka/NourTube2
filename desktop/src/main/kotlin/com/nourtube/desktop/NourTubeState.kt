@@ -14,7 +14,11 @@ import androidx.compose.runtime.setValue
  * that mutate it, with Compose-observable backing fields.
  */
 class NourTubeState {
-    var credentials by mutableStateOf(bundledCredentials() ?: AppStore.load().credentials())
+    // The shared build always uses the bundled Nour TV account. The personal build uses a saved login
+    // if there is one, otherwise the bundled account too — so IPTV is signed in out of the box.
+    var credentials: IptvCredentials? by mutableStateOf(
+        if (BuildFlavor.isShared) bundledCredentials() else (AppStore.load().credentials() ?: bundledCredentials()),
+    )
         private set
     var currentUrl by mutableStateOf<String?>(null)
         private set
@@ -58,7 +62,7 @@ class NourTubeState {
 
     /** Replace the session + favourites from an imported subscription file. */
     fun importSubscription(imported: PersistedState) {
-        credentials = bundledCredentials() ?: imported.credentials()
+        credentials = if (BuildFlavor.isShared) bundledCredentials() else (imported.credentials() ?: bundledCredentials())
         favorites.clear()
         favorites.addAll(imported.favorites)
         currentUrl = null

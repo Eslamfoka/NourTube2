@@ -182,16 +182,11 @@ object XtreamClient {
  * ones already committed in the Android `shared` source, so this adds no new exposure. Real
  * protection is account-side (a separate line that can't change its own password).
  */
-fun bundledCredentials(): IptvCredentials? =
-    if (!BuildFlavor.isShared) {
-        null
-    } else {
-        IptvCredentials(
-            serverUrl = deobfuscate(BUNDLED_SERVER),
-            username = deobfuscate(BUNDLED_USER),
-            password = deobfuscate(BUNDLED_PASS),
-        )
-    }
+fun bundledCredentials(): IptvCredentials = IptvCredentials(
+    serverUrl = deobfuscate(BUNDLED_SERVER),
+    username = deobfuscate(BUNDLED_USER),
+    password = deobfuscate(BUNDLED_PASS),
+)
 
 private const val BUNDLED_KEY: Int = 0x5A
 private val BUNDLED_SERVER = byteArrayOf(
