@@ -72,6 +72,10 @@ compose.desktop {
             "--add-opens=java.desktop/java.awt.peer=ALL-UNNAMED",
         )
         nativeDistributions {
+            // Bundle libVLC's native runtime (vlc-runtime/windows/vlc) so users need no VLC install —
+            // the desktop app ships the same engine as the phone. Files under windows/ land next to
+            // the app; found at runtime via compose.application.resources.dir (see Main.kt).
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("vlc-runtime"))
             // Msi = installer; the portable no-install build is `createDistributable` (an app image).
             targetFormats(TargetFormat.Msi)
             packageName = if (flavor == "shared") "NourTube" else "NourTube Personal"

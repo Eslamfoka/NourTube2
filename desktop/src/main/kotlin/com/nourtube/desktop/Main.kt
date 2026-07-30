@@ -4,7 +4,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.sun.jna.NativeLibrary
 import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
+import java.io.File
 
 /**
  * NourTube Desktop entry point. A Compose Multiplatform (JVM) app — the desktop counterpart to the
@@ -12,8 +14,8 @@ import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
  * reflects the flavor, exactly like the Android label does.
  */
 fun main() {
-    // Locate a system libVLC (from an installed VLC) once at startup; the UI adapts if it's missing.
-    val vlcAvailable = runCatching { NativeDiscovery().discover() }.getOrDefault(false)
+    // Prefer libVLC bundled inside the app (no VLC install needed); fall back to a system VLC in dev.
+    val vlcAvailable = setUpBundledVlc() || runCatching { NativeDiscovery().discover() }.getOrDefault(false)
     application {
         Window(
             onCloseRequest = ::exitApplication,
@@ -23,4 +25,20 @@ fun main() {
             NourTubeApp(vlcAvailable = vlcAvailable)
         }
     }
+}
+
+/**
+ * Point VLCJ at the libVLC bundled with the app (packaged under the resources dir as `vlc/`). On
+ * Windows, adding the folder to JNA's search path loads our `libvlc.dll`/`libvlccore.dll`, and VLC
+ * finds its `plugins/` alongside the DLL automatically. Returns true if the bundled engine is present.
+ */
+private fun setUpBundledVlc(): Boolean {
+    val resourcesDir = System.getProperty("compose.application.resources.dir") ?: return false
+    val vlcDir = File(resourcesDir, "vlc")
+    if (!File(vlcDir, "libvlc.dll").exists()) return false
+    NativeLibrary.addSearchPath("libvlc", vlcDir.absolutePath)
+    NativeLibrary.addSearchPath("libvlccore", vlcDir.absolutePath)
+    System.setProperty("jna.library.path", vlcDir.absolutePath)
+    System.setProperty("VLC_PLUGIN_PATH", File(vlcDir, "plugins").absolutePath)
+    return true
 }
