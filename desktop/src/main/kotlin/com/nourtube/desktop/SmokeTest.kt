@@ -50,5 +50,34 @@ fun main() = runBlocking {
     val vpn = VpnGate.fetchServers()
     line("VPN Gate servers (best-effort)", vpn.isNotEmpty(), "${vpn.size} servers")
 
+    // 8. Download QUEUE — enqueue 3 real files, watch them go Queued -> Running -> Completed serially.
+    println("-- download queue --")
+    val base = "https://raw.githubusercontent.com/Eslamfoka/nourtubeapk/main"
+    DownloadManager.enqueue("queue-1", "$base/update.json")
+    DownloadManager.enqueue("queue-2", "$base/update-shared.json")
+    DownloadManager.enqueue("queue-3", "$base/update.json")
+    line("queue accepted 3 items", DownloadManager.items.size == 3, "${DownloadManager.items.size} items")
+
+    // Poll up to 30s for all to finish. Also confirm serial execution (never >1 Running at once).
+    var maxConcurrent = 0
+    var waited = 0
+    while (waited < 30_000) {
+        val running = DownloadManager.items.count { it.status == DownloadStatus.Running }
+        if (running > maxConcurrent) maxConcurrent = running
+        val done = DownloadManager.items.all {
+            it.status == DownloadStatus.Completed || it.status == DownloadStatus.Failed || it.status == DownloadStatus.Cancelled
+        }
+        if (done) break
+        kotlinx.coroutines.delay(300); waited += 300
+    }
+    DownloadManager.items.forEach { println("     ${it.title}: ${it.status} ${it.progress}% -> ${it.target.name}") }
+    val allDone = DownloadManager.items.all { it.status == DownloadStatus.Completed }
+    line("all 3 downloads completed", allDone)
+    line("ran serially (<=1 at a time)", maxConcurrent <= 1, "max concurrent = $maxConcurrent")
+    val filesExist = DownloadManager.items.all { it.target.exists() && it.target.length() > 0 }
+    line("files written to disk", filesExist, "in ${MediaFiles.downloads}")
+    // Clean up the test files.
+    DownloadManager.items.forEach { runCatching { it.target.delete() } }
+
     println("== done ==")
 }
