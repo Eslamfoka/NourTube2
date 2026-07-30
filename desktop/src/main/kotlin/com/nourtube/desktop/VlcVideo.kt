@@ -19,6 +19,14 @@ class VlcController {
     /** Save a PNG snapshot of the current frame to [file]. Returns false if nothing is playing. */
     fun snapshot(file: File): Boolean =
         runCatching { component?.mediaPlayer()?.snapshots()?.save(file, 0, 0) == true }.getOrDefault(false)
+
+    // Playback controls — used by the Movies/Series player bar (seek only makes sense for VOD).
+    fun togglePause() = runCatching { component?.mediaPlayer()?.controls()?.pause() }
+    fun isPlaying(): Boolean = runCatching { component?.mediaPlayer()?.status()?.isPlaying == true }.getOrDefault(false)
+    fun position(): Float = runCatching { component?.mediaPlayer()?.status()?.position() ?: 0f }.getOrDefault(0f)
+    fun setPosition(p: Float) { runCatching { component?.mediaPlayer()?.controls()?.setPosition(p.coerceIn(0f, 1f)) } }
+    fun timeMs(): Long = runCatching { component?.mediaPlayer()?.status()?.time() ?: 0L }.getOrDefault(0L)
+    fun lengthMs(): Long = runCatching { component?.mediaPlayer()?.status()?.length() ?: 0L }.getOrDefault(0L)
 }
 
 @Composable
