@@ -54,6 +54,19 @@ object YouTube {
         }.getOrDefault(emptyList())
     }
 
+    /** Recent videos of a channel (for the bundled Subscriptions). Empty if extraction fails. */
+    suspend fun channelVideos(channelUrl: String): List<YtResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureInit()
+            val info = org.schabi.newpipe.extractor.channel.ChannelInfo.getInfo(ServiceList.YouTube, channelUrl)
+            val tab = info.tabs.firstOrNull() ?: return@runCatching emptyList()
+            val tabInfo = org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo.getInfo(ServiceList.YouTube, tab)
+            tabInfo.relatedItems.filterIsInstance<StreamInfoItem>().map {
+                YtResult(it.name.orEmpty(), it.url, it.uploaderName.orEmpty(), it.duration)
+            }
+        }.getOrDefault(emptyList())
+    }
+
     /** A directly-playable (muxed video+audio) URL for [videoUrl], or null if none could be extracted. */
     suspend fun streamUrl(videoUrl: String): String? = withContext(Dispatchers.IO) {
         runCatching {

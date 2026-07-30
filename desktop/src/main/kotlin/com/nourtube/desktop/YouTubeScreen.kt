@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +48,7 @@ fun YouTubeScreen(vlcAvailable: Boolean) {
     var loadingStream by remember { mutableStateOf(false) }
     var currentUrl by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    val subscriptions = remember { Subscriptions.bundled }
 
     Column(Modifier.fillMaxSize()) {
         Text("YouTube", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 12.dp))
@@ -70,6 +73,36 @@ fun YouTubeScreen(vlcAvailable: Boolean) {
             }
         }
         note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
+
+        if (subscriptions.isNotEmpty()) {
+            Text(
+                "Subscriptions",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            ) {
+                items(subscriptions, key = { it.url }) { sub ->
+                    SuggestionChip(
+                        onClick = {
+                            note = null
+                            searching = true
+                            currentUrl = null
+                            scope.launch {
+                                results = YouTube.channelVideos(sub.url)
+                                searching = false
+                                if (results.isEmpty()) note = "Couldn't load ${sub.name}."
+                            }
+                        },
+                        label = { Text(sub.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                }
+            }
+        }
+
         Row(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.width(360.dp).fillMaxHeight()) {
                 items(results, key = { it.url }) { r ->
