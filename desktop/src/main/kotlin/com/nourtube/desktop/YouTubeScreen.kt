@@ -133,18 +133,22 @@ fun YouTubeScreen(vlcAvailable: Boolean) {
                     }
                 }
             }
-            Box(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp).background(Color.Black), Alignment.Center) {
+            Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp)) {
                 val url = currentUrl
                 when {
-                    loadingStream -> CircularProgressIndicator()
+                    loadingStream -> Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) { CircularProgressIndicator() }
                     url != null && vlcAvailable -> {
-                        VlcVideo(url, Modifier.fillMaxSize(), controller)
-                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { PlayerControlBar(controller) }
+                        Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
+                            VlcVideo(url, Modifier.fillMaxSize(), controller)
+                        }
+                        PlayerControlBar(controller)
                     }
-                    else -> Text(
-                        if (!vlcAvailable) "Video engine unavailable." else "Pick a video.",
-                        color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
-                    )
+                    else -> Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+                        Text(
+                            if (!vlcAvailable) "Video engine unavailable." else "Pick a video.",
+                            color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp),
+                        )
+                    }
                 }
             }
         }
