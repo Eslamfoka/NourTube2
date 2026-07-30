@@ -13,10 +13,17 @@ object MediaFiles {
     private val home = File(System.getProperty("user.home"))
     val screenshots = File(home, "NourTube/Screenshots")
     val downloads = File(home, "NourTube/Downloads")
+    val recordings = File(home, "NourTube/Recordings")
 
     fun screenshotFile(): File {
         screenshots.mkdirs()
         return File(screenshots, "shot-${System.currentTimeMillis()}.png")
+    }
+
+    fun recordFile(name: String): File {
+        recordings.mkdirs()
+        val stem = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(50).ifBlank { "recording" }
+        return File(recordings, "$stem-${System.currentTimeMillis()}.ts")
     }
 
     fun downloadFile(name: String, ext: String): File {

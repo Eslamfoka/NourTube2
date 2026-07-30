@@ -16,8 +16,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -126,6 +129,8 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
     var channels by remember { mutableStateOf<List<IptvChannel>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var query by remember { mutableStateOf("") }
+    val liveController = rememberVlcController()
+    var liveMsg by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(credentials) {
         loading = true
@@ -179,7 +184,37 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
             Box(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp).background(Color.Black), Alignment.Center) {
                 val url = state.currentUrl
                 if (url != null && vlcAvailable) {
-                    VlcVideo(url, Modifier.fillMaxSize())
+                    VlcVideo(url, Modifier.fillMaxSize(), liveController)
+                    Row(
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        IconButton(onClick = {
+                            val f = MediaFiles.screenshotFile()
+                            liveMsg = if (liveController.snapshot(f)) "Screenshot: ${f.name}" else "Screenshot failed"
+                        }) { Icon(Icons.Filled.PhotoCamera, contentDescription = "Screenshot", tint = Color.White) }
+                        IconButton(onClick = {
+                            if (liveController.recording) {
+                                liveController.stopRecording()
+                                liveMsg = "Recording saved to NourTube/Recordings"
+                            } else {
+                                val f = MediaFiles.recordFile(state.currentTitle)
+                                liveMsg = if (liveController.startRecording(f)) "Recording…" else "Couldn't start recording"
+                            }
+                        }) {
+                            Icon(
+                                if (liveController.recording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
+                                contentDescription = "Record",
+                                tint = if (liveController.recording) Color.Red else Color.White,
+                            )
+                        }
+                    }
+                    liveMsg?.let {
+                        Text(
+                            it, color = Color.White, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).padding(6.dp),
+                        )
+                    }
                 } else {
                     Text(
                         if (!vlcAvailable) "Install VLC to play." else "Pick a channel to start watching.",

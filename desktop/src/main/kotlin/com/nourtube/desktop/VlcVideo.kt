@@ -3,7 +3,10 @@ package com.nourtube.desktop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
 import uk.co.caprica.vlcj.player.component.EmbeddedMediaPlayerComponent
@@ -15,10 +18,34 @@ import java.io.File
  */
 class VlcController {
     internal var component: EmbeddedMediaPlayerComponent? = null
+    internal var currentMrl: String? = null
+
+    var recording by mutableStateOf(false)
+        private set
 
     /** Save a PNG snapshot of the current frame to [file]. Returns false if nothing is playing. */
     fun snapshot(file: File): Boolean =
         runCatching { component?.mediaPlayer()?.snapshots()?.save(file, 0, 0) == true }.getOrDefault(false)
+
+    /**
+     * Start recording the current stream to [file] while it keeps playing. libVLC 3.x has no live
+     * record toggle, so this re-opens the stream with a `sout` that duplicates it to the screen and to
+     * a `.ts` file — the standard VLC recording trick. Best-effort; returns false if nothing's playing.
+     */
+    fun startRecording(file: File): Boolean {
+        val mrl = currentMrl ?: return false
+        val sout = ":sout=#duplicate{dst=display,dst=std{access=file,mux=ts,dst=\"${file.absolutePath}\"}}"
+        val ok = runCatching { component?.mediaPlayer()?.media()?.play(mrl, sout, ":sout-keep") == true }.getOrDefault(false)
+        if (ok) recording = true
+        return ok
+    }
+
+    /** Stop recording and return to plain playback of the current stream. */
+    fun stopRecording() {
+        recording = false
+        val mrl = currentMrl ?: return
+        runCatching { component?.mediaPlayer()?.media()?.play(mrl) }
+    }
 
     // Playback controls — used by the Movies/Series player bar (seek only makes sense for VOD).
     fun togglePause() = runCatching { component?.mediaPlayer()?.controls()?.pause() }
@@ -49,6 +76,7 @@ fun VlcVideo(mrl: String, modifier: Modifier = Modifier, controller: VlcControll
         }
     }
     LaunchedEffect(mrl) {
+        controller?.currentMrl = mrl
         if (mrl.isNotBlank()) component.mediaPlayer().media().play(mrl)
     }
     SwingPanel(factory = { component }, modifier = modifier)
