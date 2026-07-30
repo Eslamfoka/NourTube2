@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -20,7 +21,8 @@ object TikTok {
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
     private val hosts = listOf("https://www.tikwm.com", "https://tikwm.com")
 
-    suspend fun trending(): List<TikTokVideo> = list("/api/feed/list?count=30")
+    // feed/list needs a region; without it tikwm returns {"code":-1,"msg":"region empty"}.
+    suspend fun trending(): List<TikTokVideo> = list("/api/feed/list?region=US&count=30")
 
     suspend fun search(query: String): List<TikTokVideo> =
         list("/api/feed/search?keywords=${enc(query)}&count=30")
@@ -41,8 +43,14 @@ object TikTok {
     }
 
     private fun parse(json: String, host: String): List<TikTokVideo> = runCatching {
-        val data = JSONObject(json).optJSONObject("data") ?: return@runCatching emptyList()
-        val arr = data.optJSONArray("videos") ?: return@runCatching emptyList()
+        val root = JSONObject(json)
+        if (root.optInt("code", -1) != 0) return@runCatching emptyList()
+        // search returns data.videos (object); feed/list returns data as a bare array.
+        val arr: JSONArray = when (val data = root.opt("data")) {
+            is JSONArray -> data
+            is JSONObject -> data.optJSONArray("videos") ?: return@runCatching emptyList()
+            else -> return@runCatching emptyList()
+        }
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val play = listOf("hdplay", "play", "wmplay")

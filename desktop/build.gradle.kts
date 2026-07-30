@@ -48,6 +48,15 @@ kotlin {
     sourceSets["main"].kotlin.srcDir(generateFlavor)
 }
 
+// Headless smoke test of the non-GUI code paths (network, download, bundled data). See SmokeTest.kt.
+tasks.register<JavaExec>("runSmokeTest") {
+    group = "verification"
+    mainClass.set("com.nourtube.desktop.SmokeTestKt")
+    classpath = sourceSets["main"].runtimeClasspath
+    // Force the shared flavor's bundled account for the login test.
+    systemProperty("nourtube.flavor", "shared")
+}
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
