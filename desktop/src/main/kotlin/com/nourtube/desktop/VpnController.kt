@@ -30,6 +30,8 @@ object VpnController {
 
     /** The path to a usable `openvpn.exe`, or null if OpenVPN isn't installed. */
     fun openvpnPath(): String? {
+        // Explicit override (a portable OpenVPN, or a non-standard install) wins.
+        System.getenv("NOURTUBE_OPENVPN")?.takeIf { File(it).exists() }?.let { return it }
         val candidates = listOf(
             "C:\\Program Files\\OpenVPN\\bin\\openvpn.exe",
             "C:\\Program Files (x86)\\OpenVPN\\bin\\openvpn.exe",
@@ -76,8 +78,14 @@ object VpnController {
                     when {
                         line.contains("Initialization Sequence Completed") -> state = VpnState.Connected
                         line.contains("AUTH_FAILED", ignoreCase = true) -> message = "Authentication failed."
-                        line.contains("There are no TAP-Windows", ignoreCase = true) ->
-                            message = "No VPN network adapter — reinstall OpenVPN (it installs the driver)."
+                        // No network adapter (driver not installed) — the most common real failure.
+                        line.contains("tap-windows6 adapters", ignoreCase = true) ||
+                            line.contains("There are no TAP", ignoreCase = true) ->
+                            message = "The VPN connected but couldn't create a network adapter. Install OpenVPN " +
+                                "from openvpn.net (it installs the adapter), then run NourTube as administrator."
+                        // Can't reach the OpenVPN service — needs administrator.
+                        line.contains("could not talk to service", ignoreCase = true) ->
+                            message = "Run NourTube as administrator to let the VPN configure the network."
                     }
                 }
             }

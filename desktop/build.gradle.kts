@@ -57,6 +57,13 @@ tasks.register<JavaExec>("runSmokeTest") {
     systemProperty("nourtube.flavor", "shared")
 }
 
+// Headless test of the real VPN connect flow (needs NOURTUBE_OPENVPN pointing at openvpn.exe).
+tasks.register<JavaExec>("runVpnTest") {
+    group = "verification"
+    mainClass.set("com.nourtube.desktop.VpnConnectTestKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
