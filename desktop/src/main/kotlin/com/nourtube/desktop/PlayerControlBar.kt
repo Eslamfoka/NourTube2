@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -84,6 +86,13 @@ fun PlayerControlBar(
         )
         Text(formatTime(lengthMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
         extra()
+        IconButton(onClick = { FullscreenController.toggle() }) {
+            Icon(
+                if (FullscreenController.active) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                contentDescription = if (FullscreenController.active) "Exit fullscreen" else "Fullscreen",
+                tint = Color.White,
+            )
+        }
     }
 }
 

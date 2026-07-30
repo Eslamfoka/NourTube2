@@ -154,6 +154,7 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
             }
         }
         Row(Modifier.fillMaxSize()) {
+            if (!FullscreenController.active) {
             Column(Modifier.width(340.dp).fillMaxHeight()) {
                 CategoryDropdown(categories, selectedCat) { selectedCat = it }
                 OutlinedTextField(
@@ -181,7 +182,8 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
                     }
                 }
             }
-            Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp)) {
+            } // end if (!fullscreen) — hide the channel list in fullscreen
+            Column(Modifier.weight(1f).fillMaxHeight().padding(start = if (FullscreenController.active) 0.dp else 12.dp)) {
                 val url = state.currentUrl
                 if (url != null && vlcAvailable) {
                     Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {

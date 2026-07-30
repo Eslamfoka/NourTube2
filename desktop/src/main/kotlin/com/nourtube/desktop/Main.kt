@@ -1,7 +1,9 @@
 package com.nourtube.desktop
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.sun.jna.NativeLibrary
@@ -17,10 +19,16 @@ fun main() {
     // Prefer libVLC bundled inside the app (no VLC install needed); fall back to a system VLC in dev.
     val vlcAvailable = setUpBundledVlc() || runCatching { NativeDiscovery().discover() }.getOrDefault(false)
     application {
+        val windowState = rememberWindowState(width = 1100.dp, height = 720.dp)
+        // Flip the whole window to OS fullscreen when a video requests it, and back on exit.
+        LaunchedEffect(FullscreenController.active) {
+            windowState.placement =
+                if (FullscreenController.active) WindowPlacement.Fullscreen else WindowPlacement.Floating
+        }
         Window(
             onCloseRequest = ::exitApplication,
             title = if (BuildFlavor.isShared) "NourTube" else "NourTube — Personal",
-            state = rememberWindowState(width = 1100.dp, height = 720.dp),
+            state = windowState,
         ) {
             NourTubeApp(vlcAvailable = vlcAvailable)
         }

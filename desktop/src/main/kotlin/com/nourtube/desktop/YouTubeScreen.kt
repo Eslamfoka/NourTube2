@@ -119,21 +119,23 @@ fun YouTubeScreen(vlcAvailable: Boolean) {
         note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
 
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.width(360.dp).fillMaxHeight()) {
-                if (loading) {
-                    Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        items(results, key = { it.url }) { r ->
-                            Column(Modifier.fillMaxWidth().clickable { play(r.url) }.padding(horizontal = 8.dp, vertical = 8.dp)) {
-                                Text(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                if (r.uploader.isNotBlank()) Text(r.uploader, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!FullscreenController.active) {
+                Box(Modifier.width(360.dp).fillMaxHeight()) {
+                    if (loading) {
+                        Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                    } else {
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            items(results, key = { it.url }) { r ->
+                                Column(Modifier.fillMaxWidth().clickable { play(r.url) }.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                                    Text(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                    if (r.uploader.isNotBlank()) Text(r.uploader, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
                 }
             }
-            Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight().padding(start = if (FullscreenController.active) 0.dp else 12.dp)) {
                 val url = currentUrl
                 when {
                     loadingStream -> Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) { CircularProgressIndicator() }

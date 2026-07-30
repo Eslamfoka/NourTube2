@@ -60,13 +60,15 @@ fun NourTubeApp(vlcAvailable: Boolean) {
     val state = remember { NourTubeState() }
     MaterialTheme(colorScheme = NourColorScheme) {
         var dest by remember { mutableStateOf(Dest.LiveTv) }
+        val fs = FullscreenController.active
         Scaffold(
             containerColor = NourColors.BgTop,
-            topBar = { BrandHeader() },
-            bottomBar = { NourBottomBar(selected = dest, onSelect = { dest = it }) },
+            topBar = { if (!fs) BrandHeader() },
+            bottomBar = { if (!fs) NourBottomBar(selected = dest, onSelect = { dest = it }) },
         ) { padding ->
             Box(
-                Modifier.fillMaxSize().padding(padding).padding(horizontal = 22.dp, vertical = 14.dp),
+                if (fs) Modifier.fillMaxSize().padding(padding)
+                else Modifier.fillMaxSize().padding(padding).padding(horizontal = 22.dp, vertical = 14.dp),
             ) {
                 when (dest) {
                     Dest.LiveTv -> LiveTvScreen(state = state, vlcAvailable = vlcAvailable)

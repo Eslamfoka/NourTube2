@@ -45,7 +45,7 @@ fun PlayerOverlay(url: String, title: String, vlcAvailable: Boolean, onClose: ()
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White) }
+            IconButton(onClick = { FullscreenController.exit(); onClose() }) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White) }
             Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
         }
 
