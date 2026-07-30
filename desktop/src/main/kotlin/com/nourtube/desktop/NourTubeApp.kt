@@ -1,10 +1,11 @@
 package com.nourtube.desktop
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LiveTv
@@ -14,19 +15,23 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.Surface
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private enum class Dest(val label: String, val icon: ImageVector) {
     LiveTv("Live TV", Icons.Filled.LiveTv),
@@ -36,35 +41,68 @@ private enum class Dest(val label: String, val icon: ImageVector) {
     Settings("Settings", Icons.Filled.Settings),
 }
 
-/** The app shell: a side navigation rail (Live TV / Library / Settings) and the content area. */
+/**
+ * The app shell, styled to match the phone app: the NourTube ember/gold wordmark up top, a dark
+ * **bottom** navigation bar (Live TV / YouTube / Library / Browser / Settings), and content between.
+ */
 @Composable
 fun NourTubeApp(vlcAvailable: Boolean) {
     val state = remember { NourTubeState() }
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    MaterialTheme(colorScheme = NourColorScheme) {
         var dest by remember { mutableStateOf(Dest.LiveTv) }
-        Surface(color = MaterialTheme.colorScheme.background) {
-            Row(Modifier.fillMaxSize()) {
-                NavigationRail {
-                    Spacer(Modifier.height(12.dp))
-                    Dest.entries.forEach { d ->
-                        NavigationRailItem(
-                            selected = dest == d,
-                            onClick = { dest = d },
-                            icon = { Icon(d.icon, contentDescription = d.label) },
-                            label = { Text(d.label) },
-                        )
-                    }
-                }
-                Box(Modifier.fillMaxSize().padding(24.dp)) {
-                    when (dest) {
-                        Dest.LiveTv -> LiveTvScreen(state = state, vlcAvailable = vlcAvailable)
-                        Dest.YouTube -> YouTubeScreen(vlcAvailable = vlcAvailable)
-                        Dest.Library -> LibraryScreen(state = state, onOpenLiveTv = { dest = Dest.LiveTv })
-                        Dest.Browser -> BrowserScreen()
-                        Dest.Settings -> SettingsScreen(state = state, vlcAvailable = vlcAvailable)
-                    }
+        Scaffold(
+            containerColor = NourColors.BgTop,
+            topBar = { BrandHeader() },
+            bottomBar = { NourBottomBar(selected = dest, onSelect = { dest = it }) },
+        ) { padding ->
+            Box(
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 22.dp, vertical = 14.dp),
+            ) {
+                when (dest) {
+                    Dest.LiveTv -> LiveTvScreen(state = state, vlcAvailable = vlcAvailable)
+                    Dest.YouTube -> YouTubeScreen(vlcAvailable = vlcAvailable)
+                    Dest.Library -> LibraryScreen(state = state, onOpenLiveTv = { dest = Dest.LiveTv })
+                    Dest.Browser -> BrowserScreen()
+                    Dest.Settings -> SettingsScreen(state = state, vlcAvailable = vlcAvailable)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BrandHeader() {
+    Row(
+        modifier = Modifier.fillMaxWidth().background(NourColors.BgBottom).padding(horizontal = 22.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("NourTube", style = TextStyle(brush = NourColors.brandBrush, fontSize = 22.sp, fontWeight = FontWeight.Black))
+        Spacer(Modifier.weight(1f))
+        Text(
+            if (BuildFlavor.isShared) "Nour TV" else "Personal",
+            style = MaterialTheme.typography.labelMedium,
+            color = NourColors.TextDim,
+        )
+    }
+}
+
+@Composable
+private fun NourBottomBar(selected: Dest, onSelect: (Dest) -> Unit) {
+    NavigationBar(containerColor = NourColors.Bar) {
+        Dest.entries.forEach { d ->
+            NavigationBarItem(
+                selected = selected == d,
+                onClick = { onSelect(d) },
+                icon = { Icon(d.icon, contentDescription = d.label) },
+                label = { Text(d.label) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = NourColors.Gold,
+                    selectedTextColor = NourColors.Gold,
+                    indicatorColor = NourColors.SurfaceVariant,
+                    unselectedIconColor = NourColors.TextDim,
+                    unselectedTextColor = NourColors.TextDim,
+                ),
+            )
         }
     }
 }

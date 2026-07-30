@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -26,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,8 +70,13 @@ private fun LoginForm(vlcAvailable: Boolean, onLoggedIn: (IptvCredentials) -> Un
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.width(420.dp)) {
-        Text("Sign in to Nour TV", style = MaterialTheme.typography.headlineMedium)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Surface(color = NourColors.Surface, shape = RoundedCornerShape(18.dp), tonalElevation = 2.dp) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.width(440.dp).padding(32.dp),
+            ) {
+                Text("Sign in to Nour TV", style = MaterialTheme.typography.headlineMedium)
         if (!vlcAvailable) {
             Text(
                 "VLC isn't installed on this PC — install it from videolan.org (free) and restart, or " +
@@ -105,6 +112,8 @@ private fun LoginForm(vlcAvailable: Boolean, onLoggedIn: (IptvCredentials) -> Un
             enabled = !busy && server.isNotBlank() && user.isNotBlank() && pass.isNotBlank(),
         ) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Sign in")
+                }
+            }
         }
     }
 }
