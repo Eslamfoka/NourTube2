@@ -50,8 +50,23 @@ class NourTubeState {
         persist()
     }
 
-    private fun persist() {
+    /** The current login + favourites as a persistable/exportable snapshot. */
+    fun currentPersisted(): PersistedState {
         val c = credentials
-        AppStore.save(PersistedState(c?.serverUrl, c?.username, c?.password, favorites.toList()))
+        return PersistedState(c?.serverUrl, c?.username, c?.password, favorites.toList())
+    }
+
+    /** Replace the session + favourites from an imported subscription file. */
+    fun importSubscription(imported: PersistedState) {
+        credentials = bundledCredentials() ?: imported.credentials()
+        favorites.clear()
+        favorites.addAll(imported.favorites)
+        currentUrl = null
+        currentTitle = ""
+        persist()
+    }
+
+    private fun persist() {
+        AppStore.save(currentPersisted())
     }
 }
