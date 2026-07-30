@@ -219,21 +219,3 @@ private fun ChannelRow(
     }
 }
 
-@Composable
-private fun CategoryDropdown(
-    categories: List<IptvCategory>,
-    selected: IptvCategory?,
-    onSelect: (IptvCategory) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        OutlinedButton(onClick = { open = true }, enabled = categories.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-            Text(selected?.name ?: "Categories", maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            categories.forEach { cat ->
-                DropdownMenuItem(text = { Text(cat.name) }, onClick = { onSelect(cat); open = false })
-            }
-        }
-    }
-}

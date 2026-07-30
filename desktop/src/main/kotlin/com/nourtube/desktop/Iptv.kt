@@ -18,6 +18,15 @@ data class IptvCategory(val id: String, val name: String)
 /** A live channel (Xtream `get_live_streams`). */
 data class IptvChannel(val streamId: String, val name: String, val icon: String?, val categoryId: String?)
 
+/** A VOD movie (Xtream `get_vod_streams`). */
+data class IptvMovie(val streamId: String, val name: String, val poster: String?, val ext: String)
+
+/** A series (Xtream `get_series`). */
+data class IptvSeries(val seriesId: String, val name: String, val cover: String?)
+
+/** One episode of a series (from `get_series_info`). */
+data class IptvEpisode(val id: String, val title: String, val season: String, val ext: String)
+
 /**
  * Talks to an Xtream Codes panel — the protocol behind Nour TV — over its `player_api.php` endpoint,
  * mirroring the Android app: login, live categories, live streams, and the
@@ -71,6 +80,80 @@ object XtreamClient {
                 }.filter { it.streamId.isNotBlank() }
             }.getOrDefault(emptyList())
         }
+
+    // --- VOD (movies) ---
+
+    suspend fun vodCategories(c: IptvCredentials): List<IptvCategory> =
+        fetchCategories(c, "get_vod_categories")
+
+    suspend fun vodStreams(c: IptvCredentials, categoryId: String): List<IptvMovie> = withContext(Dispatchers.IO) {
+        val body = get(playerApi(c, "get_vod_streams", "&category_id=${enc(categoryId)}")) ?: return@withContext emptyList()
+        runCatching {
+            JSONArray(body).mapObjects {
+                IptvMovie(
+                    streamId = it.opt("stream_id")?.toString().orEmpty(),
+                    name = it.optString("name"),
+                    poster = it.optString("stream_icon").takeIf { s -> s.isNotBlank() },
+                    ext = it.optString("container_extension").ifBlank { "mp4" },
+                )
+            }.filter { it.streamId.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    fun movieUrl(c: IptvCredentials, streamId: String, ext: String): String =
+        "${c.serverUrl}/movie/${enc(c.username)}/${enc(c.password)}/$streamId.$ext"
+
+    // --- Series ---
+
+    suspend fun seriesCategories(c: IptvCredentials): List<IptvCategory> =
+        fetchCategories(c, "get_series_categories")
+
+    suspend fun seriesList(c: IptvCredentials, categoryId: String): List<IptvSeries> = withContext(Dispatchers.IO) {
+        val body = get(playerApi(c, "get_series", "&category_id=${enc(categoryId)}")) ?: return@withContext emptyList()
+        runCatching {
+            JSONArray(body).mapObjects {
+                IptvSeries(
+                    seriesId = it.opt("series_id")?.toString().orEmpty(),
+                    name = it.optString("name"),
+                    cover = it.optString("cover").takeIf { s -> s.isNotBlank() },
+                )
+            }.filter { it.seriesId.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Flattened episodes for a series, in season then episode order. */
+    suspend fun seriesEpisodes(c: IptvCredentials, seriesId: String): List<IptvEpisode> = withContext(Dispatchers.IO) {
+        val body = get(playerApi(c, "get_series_info", "&series_id=${enc(seriesId)}")) ?: return@withContext emptyList()
+        runCatching {
+            val episodes = JSONObject(body).optJSONObject("episodes") ?: return@runCatching emptyList()
+            val out = mutableListOf<IptvEpisode>()
+            episodes.keys().forEach { season ->
+                val arr = episodes.optJSONArray(season) ?: return@forEach
+                for (i in 0 until arr.length()) {
+                    val e = arr.optJSONObject(i) ?: continue
+                    val id = e.opt("id")?.toString().orEmpty()
+                    if (id.isBlank()) continue
+                    out += IptvEpisode(
+                        id = id,
+                        title = e.optString("title").ifBlank { "Episode ${e.opt("episode_num") ?: ""}" },
+                        season = season,
+                        ext = e.optString("container_extension").ifBlank { "mp4" },
+                    )
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    fun episodeUrl(c: IptvCredentials, episodeId: String, ext: String): String =
+        "${c.serverUrl}/series/${enc(c.username)}/${enc(c.password)}/$episodeId.$ext"
+
+    private suspend fun fetchCategories(c: IptvCredentials, action: String): List<IptvCategory> = withContext(Dispatchers.IO) {
+        val body = get(playerApi(c, action)) ?: return@withContext emptyList()
+        runCatching {
+            JSONArray(body).mapObjects { IptvCategory(it.optString("category_id"), it.optString("category_name")) }
+        }.getOrDefault(emptyList())
+    }
 
     private fun playerApi(c: IptvCredentials, action: String?, extra: String = ""): String {
         val base = "${c.serverUrl}/player_api.php?username=${enc(c.username)}&password=${enc(c.password)}"
