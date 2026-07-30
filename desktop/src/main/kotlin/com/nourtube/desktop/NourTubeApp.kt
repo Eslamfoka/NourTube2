@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -41,6 +42,7 @@ private enum class Dest(val label: String, val icon: ImageVector) {
     Series("Series", Icons.Filled.Tv),
     YouTube("YouTube", Icons.Filled.PlayCircle),
     Library("Library", Icons.Filled.VideoLibrary),
+    Vpn("VPN", Icons.Filled.VpnKey),
     Browser("Browser", Icons.Filled.Public),
     Settings("Settings", Icons.Filled.Settings),
 }
@@ -68,6 +70,7 @@ fun NourTubeApp(vlcAvailable: Boolean) {
                     Dest.Series -> SeriesScreen(state = state, vlcAvailable = vlcAvailable)
                     Dest.YouTube -> YouTubeScreen(vlcAvailable = vlcAvailable)
                     Dest.Library -> LibraryScreen(state = state, onOpenLiveTv = { dest = Dest.LiveTv })
+                    Dest.Vpn -> VpnScreen()
                     Dest.Browser -> BrowserScreen()
                     Dest.Settings -> SettingsScreen(state = state, vlcAvailable = vlcAvailable)
                 }

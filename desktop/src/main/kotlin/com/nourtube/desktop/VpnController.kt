@@ -1,0 +1,105 @@
+package com.nourtube.desktop
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.File
+import kotlin.concurrent.thread
+
+enum class VpnState { Disconnected, Connecting, Connected, Failed }
+
+/**
+ * Drives a Windows OpenVPN client to bring up a tunnel — the desktop counterpart to the phone app's
+ * bundled ics-openvpn. It launches the installed `openvpn.exe` with a server's `.ovpn` config and
+ * watches its output for the connection state.
+ *
+ * **Honest requirements** (the same ones any Windows VPN has): OpenVPN must be installed (it ships the
+ * TAP/Wintun network driver), and bringing a tunnel up needs administrator rights — so NourTube must
+ * be run as administrator. Without either, connecting reports why rather than failing silently. A
+ * singleton so the tunnel survives switching tabs.
+ */
+object VpnController {
+    var state by mutableStateOf(VpnState.Disconnected)
+        private set
+    var serverLabel by mutableStateOf<String?>(null)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+
+    private var process: Process? = null
+
+    /** The path to a usable `openvpn.exe`, or null if OpenVPN isn't installed. */
+    fun openvpnPath(): String? {
+        val candidates = listOf(
+            "C:\\Program Files\\OpenVPN\\bin\\openvpn.exe",
+            "C:\\Program Files (x86)\\OpenVPN\\bin\\openvpn.exe",
+        )
+        candidates.firstOrNull { File(it).exists() }?.let { return it }
+        return runCatching {
+            val p = ProcessBuilder("openvpn", "--version").redirectErrorStream(true).start()
+            p.waitFor()
+            "openvpn"
+        }.getOrNull()
+    }
+
+    fun connect(label: String, ovpnConfig: String) {
+        disconnect()
+        val exe = openvpnPath()
+        if (exe == null) {
+            state = VpnState.Failed
+            message = "OpenVPN isn't installed. Install it free from openvpn.net, then restart NourTube."
+            return
+        }
+        val configFile = runCatching {
+            File.createTempFile("nourtube-", ".ovpn").apply { writeText(ovpnConfig); deleteOnExit() }
+        }.getOrNull()
+        if (configFile == null) {
+            state = VpnState.Failed
+            message = "Couldn't write the VPN config."
+            return
+        }
+        state = VpnState.Connecting
+        serverLabel = label
+        message = null
+        val proc = runCatching {
+            ProcessBuilder(exe, "--config", configFile.absolutePath).redirectErrorStream(true).start()
+        }.getOrNull()
+        if (proc == null) {
+            state = VpnState.Failed
+            message = "Couldn't start OpenVPN. Try running NourTube as administrator."
+            return
+        }
+        process = proc
+        thread(isDaemon = true, name = "openvpn-watch") {
+            runCatching {
+                proc.inputStream.bufferedReader().forEachLine { line ->
+                    when {
+                        line.contains("Initialization Sequence Completed") -> state = VpnState.Connected
+                        line.contains("AUTH_FAILED", ignoreCase = true) -> message = "Authentication failed."
+                        line.contains("There are no TAP-Windows", ignoreCase = true) ->
+                            message = "No VPN network adapter — reinstall OpenVPN (it installs the driver)."
+                    }
+                }
+            }
+            // The reader ends when the process exits.
+            when (state) {
+                VpnState.Connected -> state = VpnState.Disconnected
+                VpnState.Connecting -> {
+                    state = VpnState.Failed
+                    if (message == null) message = "Connection failed. On Windows a VPN needs administrator rights — run NourTube as administrator."
+                }
+                else -> Unit
+            }
+            process = null
+        }
+    }
+
+    fun disconnect() {
+        process?.destroy()
+        process = null
+        if (state != VpnState.Failed) {
+            state = VpnState.Disconnected
+        }
+        serverLabel = null
+    }
+}
