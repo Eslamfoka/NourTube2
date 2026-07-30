@@ -15,6 +15,7 @@ repositories {
     mavenCentral()
     maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
     maven("https://jitpack.io") // NewPipeExtractor
+    maven("https://jogamp.org/deployment/maven") // JogAmp (JCEF/KCEF native bindings)
 }
 
 // personal (owner) vs shared (handed out) — mirrors the Android flavors. Pick with -Pflavor=shared.
@@ -57,11 +58,19 @@ dependencies {
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.3")
     // IPTV playback via the same libVLC engine the Android app uses, through desktop bindings.
     implementation("uk.co.caprica:vlcj:4.8.3")
+    // Embedded Chromium browser (JCEF wrapper) — downloads the CEF native bundle on first run.
+    implementation("dev.datlag:kcef:2024.04.20.4")
 }
 
 compose.desktop {
     application {
         mainClass = "com.nourtube.desktop.MainKt"
+        // The embedded Chromium browser (JCEF) reaches into java.desktop internals; open them up.
+        jvmArgs += listOf(
+            "--add-opens=java.base/java.lang=ALL-UNNAMED",
+            "--add-opens=java.desktop/sun.awt=ALL-UNNAMED",
+            "--add-opens=java.desktop/java.awt.peer=ALL-UNNAMED",
+        )
         nativeDistributions {
             // Msi = installer; the portable no-install build is `createDistributable` (an app image).
             targetFormats(TargetFormat.Msi)
