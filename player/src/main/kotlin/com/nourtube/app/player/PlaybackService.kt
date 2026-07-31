@@ -2,13 +2,20 @@ package com.nourtube.app.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +51,9 @@ private const val MAIN_ACTIVITY_CLASS = "com.nourtube.app.MainActivity"
 private const val SESSION_ACTIVITY_REQUEST_CODE = 4501
 
 /** How often playback position is written while anything is playing — bounds loss on a hard kill. */
+/** Custom session command backing the notification's "Close" button. */
+private const val ACTION_CLOSE = "com.nourtube.app.player.CLOSE"
+
 private const val POSITION_SAVE_INTERVAL_MS = 5_000L
 
 /** Ceiling on the blocking save during teardown, so a slow disk can't become an ANR. */
@@ -117,10 +127,48 @@ class PlaybackService : MediaSessionService() {
                 mediaSession?.setSessionActivity(buildSessionActivityPendingIntent(mediaItem?.mediaId))
             }
         })
+        // A "Close" button in the YouTube notification (user request), so background playback can be
+        // stopped from the notification bar without opening the app.
+        val closeButton = CommandButton.Builder(CommandButton.ICON_STOP)
+            .setDisplayName("Close")
+            .setSessionCommand(SessionCommand(ACTION_CLOSE, Bundle.EMPTY))
+            .build()
         mediaSession = MediaSession.Builder(this, player)
             // Seed with a videoId-less intent so tapping the notification opens the app even before
             // the first media item lands (the listener above refreshes it with the real id after).
             .setSessionActivity(buildSessionActivityPendingIntent(videoId = null))
+            .setCustomLayout(ImmutableList.of(closeButton))
+            .setCallback(object : MediaSession.Callback {
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult =
+                    MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(
+                            MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                                .add(SessionCommand(ACTION_CLOSE, Bundle.EMPTY))
+                                .build(),
+                        )
+                        .build()
+
+                override fun onCustomCommand(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    customCommand: SessionCommand,
+                    args: Bundle,
+                ): ListenableFuture<SessionResult> {
+                    if (customCommand.customAction == ACTION_CLOSE) {
+                        runCatching {
+                            savePositionNow()
+                            player.stop()
+                            player.clearMediaItems()
+                        }
+                        stopSelf()
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                }
+            })
             .build()
 
         // Record where the user is, for as long as anything is playing — mini-player, background

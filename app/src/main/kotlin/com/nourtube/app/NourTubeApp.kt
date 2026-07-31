@@ -1065,6 +1065,20 @@ private fun NourTubeScaffold(
                 val bridge: PlayerDownloadBridge = hiltViewModel()
                 val isDownloadingFullVideo by bridge.isDownloadingFullVideo.collectAsStateWithLifecycle()
 
+                // BUGFIX (user report): opening a YouTube video while IPTV was left playing in the
+                // background left BOTH playing at once. Stop the IPTV background service here so only
+                // one plays. (The IPTV player already stops itself; this covers the background audio.)
+                val playerCtx = androidx.compose.ui.platform.LocalContext.current
+                LaunchedEffect(Unit) {
+                    runCatching {
+                        playerCtx.startService(
+                            Intent(playerCtx, IptvPlaybackService::class.java).apply {
+                                action = ACTION_IPTV_PLAYBACK_STOP
+                            },
+                        )
+                    }
+                }
+
                 val libraryBridge: PlayerLibraryBridge = hiltViewModel()
                 // Round 20: feed the app-scoped auto-advancer this video's context so a queued/auto-
                 // queue next still plays even if the video ends while the user is off the player
