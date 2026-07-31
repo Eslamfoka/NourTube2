@@ -140,6 +140,8 @@ fun PlayerScreen(
     // N6: download a specific chosen quality variant (by stream URL), or the audio track only.
     onDownloadVideoQuality: (streamUrl: String) -> Unit = {},
     onDownloadAudio: () -> Unit = {},
+    // An overlay drawn over the video surface (used by :app for the "Music" player-skin waveform).
+    videoOverlay: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {},
     onUpgradeClick: () -> Unit = {},
     isLiked: Boolean = false,
     onToggleLike: () -> Unit = {},
@@ -592,6 +594,9 @@ fun PlayerScreen(
                                         .padding(horizontal = 18.dp, vertical = 10.dp),
                                 )
                             }
+
+                            // App-supplied overlay over the video (the Music player-skin waveform).
+                            videoOverlay()
 
                             // GreenTuber-style top overlay row: quality/speed/caption chips plus
                             // queue/settings icons. Round 20: now follows the PlayerView controller's

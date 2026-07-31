@@ -680,6 +680,22 @@ fun IptvPlayerScreen(
             }
         }
 
+        // Music player skin: a PERSISTENT waveform bar along the bottom — visible even when the
+        // controls auto-hide, so the chosen design is always on screen (like a music player).
+        if (playerSkin == com.nourtube.app.PlayerSkin.MUSIC && status == VlcStatus.Playing && !isLocked) {
+            com.nourtube.app.WaveformVisualizer(
+                progress = if (durationMs > 0) (positionMs.toFloat() / durationMs) else 0f,
+                playing = isPlaying,
+                accent = skinAccent,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(if (controlsVisible) 40.dp else 64.dp)
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = if (controlsVisible) 96.dp else 20.dp),
+            )
+        }
+
         if (status == VlcStatus.Playing && controlsVisible && !isLocked) {
             // --- Top scrim: back / title / record / lock / audio ---
             Row(
@@ -904,18 +920,6 @@ fun IptvPlayerScreen(
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                // Music player skin: the pulsing waveform bar from the reference design.
-                if (playerSkin == com.nourtube.app.PlayerSkin.MUSIC) {
-                    com.nourtube.app.WaveformVisualizer(
-                        progress = if (durationMs > 0) (positionMs.toFloat() / durationMs) else 0f,
-                        playing = isPlaying,
-                        accent = skinAccent,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                    )
-                }
                 if (vm.isSeekable && durationMs > 0) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(formatMs(positionMs), color = Color.White, style = MaterialTheme.typography.labelSmall)

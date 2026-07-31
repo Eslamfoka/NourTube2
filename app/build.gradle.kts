@@ -148,6 +148,8 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.android.material)
+    // MediaStyle notification (music-player look) for IPTV background playback.
+    implementation("androidx.media:media:1.7.0")
     // On-device OCR (Tesseract) for "Extract text from a status photo" — supports Arabic + English
     // offline. ML Kit was rejected because its on-device text recognition has no Arabic model.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.7.0")

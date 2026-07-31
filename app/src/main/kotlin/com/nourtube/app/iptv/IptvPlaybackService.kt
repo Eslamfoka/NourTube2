@@ -9,7 +9,12 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
 import com.nourtube.app.R
 import org.videolan.libvlc.LibVLC
@@ -64,6 +69,17 @@ class IptvPlaybackService : Service() {
     private var currentReopenRoute: String? = null
     private var isPaused: Boolean = false
 
+    // A MediaSession backs the notification's seek bar + elapsed/remaining time (like a music player).
+    // The session also lets the lock-screen/notification scrubber seek the stream.
+    private var mediaSession: MediaSessionCompat? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val positionTicker = object : Runnable {
+        override fun run() {
+            updatePlaybackState()
+            handler.postDelayed(this, 1_000)
+        }
+    }
+
     /** Round 15: background audio also yields to other apps' audio and resumes after (transient). */
     private val audioFocus by lazy { VlcAudioFocus(this) }
 
@@ -72,10 +88,10 @@ class IptvPlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_IPTV_PLAY_AUDIO -> start(intent)
-            ACTION_IPTV_PAUSE -> { runCatching { mediaPlayer?.pause() }; isPaused = true; refreshNotification() }
-            ACTION_IPTV_RESUME -> { runCatching { mediaPlayer?.play() }; isPaused = false; refreshNotification() }
-            ACTION_IPTV_SEEK_BACK -> seekBy(-10_000)
-            ACTION_IPTV_SEEK_FWD -> seekBy(10_000)
+            ACTION_IPTV_PAUSE -> { runCatching { mediaPlayer?.pause() }; isPaused = true; updatePlaybackState(); refreshNotification() }
+            ACTION_IPTV_RESUME -> { runCatching { mediaPlayer?.play() }; isPaused = false; updatePlaybackState(); refreshNotification() }
+            ACTION_IPTV_SEEK_BACK -> { seekBy(-10_000); updatePlaybackState() }
+            ACTION_IPTV_SEEK_FWD -> { seekBy(10_000); updatePlaybackState() }
             else -> {
                 teardown()
                 stopSelf()
@@ -108,6 +124,8 @@ class IptvPlaybackService : Service() {
         currentTitle = title
         currentReopenRoute = reopenRoute
         isPaused = false
+        ensureSession()
+        updateMetadata()
         startForegroundNotification(title, reopenRoute)
         if (url.isNullOrBlank()) {
             teardown()
@@ -115,6 +133,8 @@ class IptvPlaybackService : Service() {
             return
         }
         playStream(url, positionMs)
+        handler.removeCallbacks(positionTicker)
+        handler.postDelayed(positionTicker, 1_000)
     }
 
     private fun playStream(url: String, resumeMs: Long) {
@@ -172,6 +192,54 @@ class IptvPlaybackService : Service() {
         }
     }
 
+    /** Create the MediaSession (once) with a callback so the notification/lock-screen scrubber works. */
+    private fun ensureSession(): MediaSessionCompat {
+        mediaSession?.let { return it }
+        val session = MediaSessionCompat(this, "NourTubeIptv").apply {
+            setCallback(object : MediaSessionCompat.Callback() {
+                override fun onPlay() { runCatching { mediaPlayer?.play() }; isPaused = false; updatePlaybackState(); refreshNotification() }
+                override fun onPause() { runCatching { mediaPlayer?.pause() }; isPaused = true; updatePlaybackState(); refreshNotification() }
+                override fun onStop() { teardown(); stopSelf() }
+                override fun onSeekTo(pos: Long) { runCatching { mediaPlayer?.time = pos }; updatePlaybackState() }
+            })
+            isActive = true
+        }
+        mediaSession = session
+        return session
+    }
+
+    /** Push the current title + duration into the session so the notification shows the track + times. */
+    private fun updateMetadata() {
+        val len = runCatching { mediaPlayer?.length ?: 0L }.getOrDefault(0L)
+        mediaSession?.setMetadata(
+            MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "NourTube")
+                // Duration drives the seek bar + remaining-time; 0/negative (live) = no bar (correct).
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, if (len > 0) len else 0L)
+                .build(),
+        )
+    }
+
+    /** Update the session's position/state each tick so the notification seek bar + times advance. */
+    private fun updatePlaybackState() {
+        val player = mediaPlayer ?: return
+        val pos = runCatching { player.time }.getOrDefault(0L)
+        val len = runCatching { player.length }.getOrDefault(0L)
+        if (len > 0) updateMetadata() // refresh duration once it's known
+        val state = if (isPaused) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING
+        mediaSession?.setPlaybackState(
+            PlaybackStateCompat.Builder()
+                .setActions(
+                    PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_PLAY or
+                        PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_SEEK_TO or
+                        PlaybackStateCompat.ACTION_STOP,
+                )
+                .setState(state, pos, if (isPaused) 0f else 1f)
+                .build(),
+        )
+    }
+
     /** Rebuild the notification in place (e.g. after pause/resume flips the play button). */
     private fun refreshNotification() {
         val notification = buildNotification(currentTitle, currentReopenRoute)
@@ -190,14 +258,23 @@ class IptvPlaybackService : Service() {
             .setContentText(if (isPaused) "Paused" else "Playing in background")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(!isPaused)
-            // Transport controls, like a music player: −10s, play/pause, +10s, close.
-            .addAction(0, "−10s", action(ACTION_IPTV_SEEK_BACK, 2))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            // Transport controls like a music player, with real media icons so MediaStyle shows them
+            // as buttons: −10s, play/pause, +10s, close.
+            .addAction(android.R.drawable.ic_media_rew, "−10s", action(ACTION_IPTV_SEEK_BACK, 2))
             .apply {
-                if (isPaused) addAction(0, "Play", action(ACTION_IPTV_RESUME, 3))
-                else addAction(0, "Pause", action(ACTION_IPTV_PAUSE, 4))
+                if (isPaused) addAction(android.R.drawable.ic_media_play, "Play", action(ACTION_IPTV_RESUME, 3))
+                else addAction(android.R.drawable.ic_media_pause, "Pause", action(ACTION_IPTV_PAUSE, 4))
             }
-            .addAction(0, "+10s", action(ACTION_IPTV_SEEK_FWD, 5))
-            .addAction(0, "Close", action(ACTION_IPTV_PLAYBACK_STOP, 0))
+            .addAction(android.R.drawable.ic_media_ff, "+10s", action(ACTION_IPTV_SEEK_FWD, 5))
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", action(ACTION_IPTV_PLAYBACK_STOP, 0))
+            // The music-player notification: seek bar + elapsed/remaining time come from the session;
+            // compact view shows −10s / play-pause / +10s.
+            .setStyle(
+                androidx.media.app.NotificationCompat.MediaStyle()
+                    .setMediaSession(mediaSession?.sessionToken)
+                    .setShowActionsInCompactView(0, 1, 2),
+            )
         // Round 9: tapping the notification reopens the in-app IPTV player for this content. Target
         // MainActivity by class name to avoid a circular dependency on :app's Activity type.
         if (reopenRoute != null) {
@@ -230,6 +307,10 @@ class IptvPlaybackService : Service() {
     }
 
     private fun teardown() {
+        handler.removeCallbacks(positionTicker)
+        runCatching { mediaSession?.isActive = false }
+        runCatching { mediaSession?.release() }
+        mediaSession = null
         mediaPlayer?.let { player ->
             runCatching { player.setEventListener(null) }
             runCatching { player.stop() }

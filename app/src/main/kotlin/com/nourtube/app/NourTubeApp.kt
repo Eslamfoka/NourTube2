@@ -16,7 +16,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.ConnectedTv
@@ -1064,6 +1067,9 @@ private fun NourTubeScaffold(
                 val videoId = backStackEntry.arguments?.getString("videoId")
                 val bridge: PlayerDownloadBridge = hiltViewModel()
                 val isDownloadingFullVideo by bridge.isDownloadingFullVideo.collectAsStateWithLifecycle()
+                // Music player-skin waveform over the YouTube video (same design as IPTV).
+                val ytSkinVm: AppSettingsViewModel = hiltViewModel()
+                val ytPlayerSkin by ytSkinVm.store.playerSkin.collectAsStateWithLifecycle()
 
                 // BUGFIX (user report): opening a YouTube video while IPTV was left playing in the
                 // background left BOTH playing at once. Stop the IPTV background service here so only
@@ -1191,6 +1197,20 @@ private fun NourTubeScaffold(
                 PlayerScreen(
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
+                    videoOverlay = {
+                        if (ytPlayerSkin == com.nourtube.app.PlayerSkin.MUSIC) {
+                            com.nourtube.app.WaveformVisualizer(
+                                progress = 0f,
+                                playing = true,
+                                accent = com.nourtube.app.accent(ytPlayerSkin),
+                                modifier = Modifier
+                                    .align(androidx.compose.ui.Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    },
                     onSearch = { navController.navigate(ROUTE_SEARCH) },
                     isDownloadingFullVideo = isDownloadingFullVideo,
                     onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },
