@@ -38,6 +38,7 @@ enum class PlayerSkin(val label: String) {
     NEON("Neon"),
     GLASS("Glass"),
     SUNSET("Sunset"),
+    MUSIC("Music (waveform)"),
 }
 
 /**

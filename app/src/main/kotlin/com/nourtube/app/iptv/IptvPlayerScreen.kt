@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -377,6 +378,11 @@ fun IptvPlayerScreen(
                 } else {
                     autoNextSeconds = 0
                 }
+            }
+            // Repeat-one (e.g. the Music skin's repeat button) loops the current video.
+            status == VlcStatus.Finished && QueuePlaybackController.repeatMode == RepeatMode.ONE -> {
+                runCatching { mediaPlayer.time = 0; mediaPlayer.play() }
+                autoNextSeconds = 0
             }
             status == VlcStatus.Finished && next != null -> {
                 autoNextSeconds = AUTO_NEXT_SECONDS
@@ -860,13 +866,17 @@ fun IptvPlayerScreen(
                         )
                     }
                 }
-                // Queue: next / repeat / shuffle (when playing through the play queue).
+                // Queue: next in queue (only when actually playing through the queue).
                 if (QueuePlaybackController.active) {
                     IconButton(onClick = {
                         QueuePlaybackController.next()?.let { onPlayQueueItem(it) }; interactionTick++
                     }) {
                         Icon(Icons.Filled.SkipNext, "Next in queue", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
+                }
+                // Repeat / shuffle: shown when playing a queue OR when the Music player skin is on
+                // (the reference layout has them). Repeat-one also loops a single video (below).
+                if (QueuePlaybackController.active || playerSkin == com.nourtube.app.PlayerSkin.MUSIC) {
                     IconButton(onClick = { QueuePlaybackController.cycleRepeat(); interactionTick++ }) {
                         Icon(
                             if (QueuePlaybackController.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
@@ -894,6 +904,18 @@ fun IptvPlayerScreen(
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
+                // Music player skin: the pulsing waveform bar from the reference design.
+                if (playerSkin == com.nourtube.app.PlayerSkin.MUSIC) {
+                    com.nourtube.app.WaveformVisualizer(
+                        progress = if (durationMs > 0) (positionMs.toFloat() / durationMs) else 0f,
+                        playing = isPlaying,
+                        accent = skinAccent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
                 if (vm.isSeekable && durationMs > 0) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(formatMs(positionMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
