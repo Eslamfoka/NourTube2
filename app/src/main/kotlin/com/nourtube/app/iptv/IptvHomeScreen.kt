@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.MenuBook
@@ -180,6 +181,7 @@ fun IptvHomeScreen(
     onEpg: () -> Unit,
     onMultiScreen: () -> Unit,
     onCatchUp: () -> Unit,
+    onOpenQueue: () -> Unit = {},
 ) {
     val homeVm: IptvHomeViewModel = hiltViewModel()
     val iptvVm: IptvViewModel = hiltViewModel()
@@ -359,6 +361,10 @@ fun IptvHomeScreen(
                 HomeFeaturePill(Icons.Filled.MenuBook, "LIVE WITH EPG", onEpg, Modifier.weight(1f))
                 HomeFeaturePill(Icons.Filled.GridView, "MULTI-SCREEN", onMultiScreen, Modifier.weight(1f))
                 HomeFeaturePill(Icons.Filled.History, "CATCH UP", onCatchUp, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeFeaturePill(Icons.AutoMirrored.Filled.PlaylistPlay, "PLAY QUEUE", onOpenQueue, Modifier.weight(1f))
             }
 
             Spacer(Modifier.height(20.dp))

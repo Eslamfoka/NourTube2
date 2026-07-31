@@ -134,6 +134,7 @@ private const val ROUTE_IPTV_MASTER_SEARCH = "iptvMasterSearch"
 private const val ROUTE_IPTV_EPG = "iptvEpg"
 private const val ROUTE_IPTV_MULTI = "iptvMultiScreen"
 private const val ROUTE_IPTV_CATCH_UP = "iptvCatchUp"
+private const val ROUTE_IPTV_QUEUE = "iptvQueue"
 private const val ROUTE_IPTV_PLAYER =
     "iptvPlayer/{kind}/{id}/{ext}/{title}?seriesId={seriesId}&season={season}"
 private const val ROUTE_IPTV_SERIES = "iptvSeries/{seriesId}/{name}?cover={cover}"
@@ -619,8 +620,19 @@ private fun NourTubeScaffold(
                         onEpg = { navController.navigate(ROUTE_IPTV_EPG) },
                         onMultiScreen = { navController.navigate(ROUTE_IPTV_MULTI) },
                         onCatchUp = { navController.navigate(ROUTE_IPTV_CATCH_UP) },
+                        onOpenQueue = { navController.navigate(ROUTE_IPTV_QUEUE) },
                     )
                 }
+            }
+            composable(ROUTE_IPTV_QUEUE) {
+                com.nourtube.app.iptv.IptvQueueScreen(
+                    onBack = { navController.popBackStack() },
+                    onPlay = { item ->
+                        navController.navigate(
+                            iptvPlayerRoute(item.kind, item.id, item.ext, item.title, item.seriesId ?: "", item.season ?: ""),
+                        )
+                    },
+                )
             }
             composable(ROUTE_NOUR_TV) {
                 // Round 16: free/open live TV — iptv-org playlists, no login. A channel tap goes

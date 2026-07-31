@@ -128,6 +128,16 @@ fun IptvMovieDetailScreen(
                     text = "Play",
                     onClick = { onPlayMovie(vm.streamId, vm.ext, vm.name) },
                 )
+                val queueContext = androidx.compose.ui.platform.LocalContext.current
+                val queueStore = remember { IptvQueueStore(queueContext) }
+                var queued by remember { mutableStateOf(queueStore.contains("movie", vm.streamId)) }
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        queueStore.add(IptvQueueItem("movie", vm.streamId, vm.ext, vm.name))
+                        queued = true
+                    },
+                    enabled = !queued,
+                ) { Text(if (queued) "In queue" else "Add to queue") }
                 when (val status = downloadStatus) {
                     is DownloadStatus.Running -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         CircularProgressIndicator(
