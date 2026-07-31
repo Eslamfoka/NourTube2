@@ -71,7 +71,10 @@ class DashboardReporter @Inject constructor(
             prefs.edit().putLong(KEY_FIRST_SEEN, now).apply()
             now
         }
-        val name = runCatching { nameStore.displayName.first() }.getOrNull().orEmpty()
+        // Chosen name if the person set one; otherwise fall back to the phone model so the dashboard
+        // shows something identifiable ("Samsung SM-A536") instead of a blank "(no name)".
+        val chosen = runCatching { nameStore.displayName.first() }.getOrNull().orEmpty()
+        val name = chosen.ifBlank { deviceLabel() }
         client.setDocument(
             collection = DashboardCollections.INSTALLS,
             docId = installId(),
@@ -107,5 +110,12 @@ class DashboardReporter @Inject constructor(
 }
 
 /** Firestore doc ids can't contain `/` and have a length cap; keep it id-safe. Pure. */
+/** A human-readable phone label, e.g. "Samsung SM-A536" — used when no name was chosen. */
+private fun deviceLabel(): String {
+    val maker = android.os.Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+    val model = android.os.Build.MODEL.orEmpty()
+    return listOf(maker, model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Unknown phone" }
+}
+
 internal fun sanitizeDocId(raw: String): String =
     raw.replace(Regex("""[/\\.#\[\]* ]"""), "_").take(200).ifBlank { "unknown" }

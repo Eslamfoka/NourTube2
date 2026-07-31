@@ -164,6 +164,8 @@ fun IptvPlayerScreen(
     onOpenChannel: (streamId: String, title: String) -> Unit = { _, _ -> },
 ) {
     val vm: IptvPlayerViewModel = hiltViewModel()
+    // Keep the screen awake while watching Live TV / movies / series (user complaint: screen slept).
+    com.nourtube.app.KeepScreenOn()
     val streamUrl by vm.streamUrl.collectAsStateWithLifecycle()
     val episodeContext by vm.episodeContext.collectAsStateWithLifecycle()
     val context = LocalContext.current

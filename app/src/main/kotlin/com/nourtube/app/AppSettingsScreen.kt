@@ -74,6 +74,12 @@ fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}, onReportProblem: () -> U
         androidx.compose.material3.TextButton(onClick = onReportProblem) {
             Text("Report a problem")
         }
+        // Manual update check — for anyone who never got the automatic prompt.
+        com.nourtube.app.update.CheckForUpdates { onClick ->
+            androidx.compose.material3.TextButton(onClick = onClick) {
+                Text("Check for updates")
+            }
+        }
 
         SettingSectionHeader(Icons.Filled.DarkMode, stringResource(R.string.settings_theme))
         RadioRow(stringResource(R.string.settings_theme_system), theme == ThemeMode.SYSTEM) { vm.store.setThemeMode(ThemeMode.SYSTEM) }

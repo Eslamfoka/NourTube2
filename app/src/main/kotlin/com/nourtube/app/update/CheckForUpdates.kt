@@ -1,0 +1,111 @@
+package com.nourtube.app.update
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.nourtube.app.R
+import kotlinx.coroutines.launch
+
+private sealed interface CheckState {
+    data object Idle : CheckState
+    data object Checking : CheckState
+    data object UpToDate : CheckState
+    data object Failed : CheckState
+    data class Available(val config: RemoteUpdateConfig) : CheckState
+    data class Downloading(val config: RemoteUpdateConfig, val progress: Float) : CheckState
+}
+
+/**
+ * A manual "Check for updates" control for the Settings screen — so a user who never got the
+ * automatic/forced prompt (network hiccup on launch, dismissed install, etc.) can pull the latest
+ * build themselves. It reuses the same config fetch and installer as the forced [RemoteUpdateGate].
+ *
+ * The owner bumps `min_version_code` to the new build on every release, so "installed < min_version_code"
+ * is exactly "a newer build is out". Up to date → says so; behind → downloads and installs.
+ *
+ * [content] renders the tappable row (given an `onClick`), so callers style it like their other rows.
+ */
+@Composable
+fun CheckForUpdates(content: @Composable (onClick: () -> Unit) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf<CheckState>(CheckState.Idle) }
+    val configUrl = context.getString(R.string.update_config_url)
+
+    content {
+        if (state is CheckState.Checking || state is CheckState.Downloading) return@content
+        state = CheckState.Checking
+        scope.launch {
+            val config = if (configUrl.isBlank()) null else fetchRemoteConfig(configUrl)
+            state = when {
+                config == null -> CheckState.Failed
+                installedVersionCode(context) < config.minVersionCode -> CheckState.Available(config)
+                else -> CheckState.UpToDate
+            }
+        }
+    }
+
+    when (val s = state) {
+        is CheckState.Checking -> InfoDialog("Checking for updates…", showSpinner = true) {}
+        is CheckState.UpToDate -> InfoDialog("You're on the latest version.", onDismiss = { state = CheckState.Idle })
+        is CheckState.Failed -> InfoDialog("Couldn't check right now. Try again later.", onDismiss = { state = CheckState.Idle })
+        is CheckState.Available -> AlertDialog(
+            onDismissRequest = { state = CheckState.Idle },
+            title = { Text("Update available") },
+            text = { Text(s.config.message) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val url = s.config.downloadUrl
+                    if (url.isBlank()) { state = CheckState.Idle; return@TextButton }
+                    state = CheckState.Downloading(s.config, 0f)
+                    scope.launch {
+                        val apk = ApkUpdateInstaller.download(context, url) { p ->
+                            state = CheckState.Downloading(s.config, p)
+                        }
+                        state = if (apk != null && ApkUpdateInstaller.install(context, apk)) CheckState.Idle
+                        else CheckState.Failed
+                    }
+                }) { Text("Update now") }
+            },
+            dismissButton = { TextButton(onClick = { state = CheckState.Idle }) { Text("Later") } },
+        )
+        is CheckState.Downloading -> AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Downloading update…") },
+            text = {
+                Column(Modifier.fillMaxWidth()) {
+                    LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
+                    Text("${(s.progress * 100).toInt()}%")
+                }
+            },
+            confirmButton = {},
+        )
+        CheckState.Idle -> Unit
+    }
+}
+
+@Composable
+private fun InfoDialog(text: String, showSpinner: Boolean = false, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                if (showSpinner) CircularProgressIndicator()
+                Text(text)
+            }
+        },
+        confirmButton = { if (!showSpinner) TextButton(onClick = onDismiss) { Text("OK") } },
+    )
+}

@@ -163,12 +163,12 @@ fun RemoteUpdateGate() {
 }
 
 @Suppress("DEPRECATION")
-private fun installedVersionCode(context: android.content.Context): Long {
+internal fun installedVersionCode(context: android.content.Context): Long {
     val info: PackageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
 }
 
-private suspend fun fetchRemoteConfig(configUrl: String): RemoteUpdateConfig? = withContext(Dispatchers.IO) {
+internal suspend fun fetchRemoteConfig(configUrl: String): RemoteUpdateConfig? = withContext(Dispatchers.IO) {
     val connection = runCatching { URL(configUrl).openConnection() as HttpURLConnection }.getOrNull()
         ?: return@withContext null
     connection.apply {

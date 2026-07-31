@@ -548,6 +548,9 @@ fun PlayerScreen(
                                         PlayerView(androidContext).apply {
                                             player = viewModel.playerConnection.player
                                             playerView = this
+                                            // Keep the screen awake while watching (user complaint:
+                                            // the phone dimmed/locked during YouTube playback).
+                                            keepScreenOn = true
                                             // Sync our Compose overlays to this controller's own
                                             // auto-hide/tap-to-show, so one tap toggles everything.
                                             setControllerVisibilityListener(
