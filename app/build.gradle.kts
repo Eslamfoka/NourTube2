@@ -148,6 +148,9 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.android.material)
+    // On-device OCR (Tesseract) for "Extract text from a status photo" — supports Arabic + English
+    // offline. ML Kit was rejected because its on-device text recognition has no Arabic model.
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.7.0")
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)

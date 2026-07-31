@@ -41,7 +41,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +67,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
@@ -432,6 +436,12 @@ private fun FullScreenPreview(
 ) {
     val pagerState = rememberPagerState(initialPage = startIndex, pageCount = { items.size })
     androidx.activity.compose.BackHandler(onBack = onClose)
+    val ocrContext = LocalContext.current
+    val ocrScope = androidx.compose.runtime.rememberCoroutineScope()
+    val ocrClipboard = LocalClipboardManager.current
+    var ocrRunning by remember { mutableStateOf(false) }
+    var ocrResult by remember { mutableStateOf<String?>(null) }
+    var ocrShow by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.98f))) {
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             val item = items[page]
@@ -493,6 +503,60 @@ private fun FullScreenPreview(
                 Spacer(Modifier.size(6.dp))
                 Text("Share", color = Color.White)
             }
+            // Extract text (OCR) — photos only. Reads Arabic + English off the image so it can be copied.
+            if (!current.isVideo) {
+                OutlinedButton(
+                    onClick = {
+                        ocrRunning = true; ocrResult = null; ocrShow = true
+                        ocrScope.launch {
+                            val text = OcrEngine.extractText(ocrContext, current.uri)
+                            ocrRunning = false
+                            ocrResult = text
+                        }
+                    },
+                    enabled = !ocrRunning,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Filled.TextFields, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+                    Spacer(Modifier.size(6.dp))
+                    Text("Extract text", color = Color.White)
+                }
+            }
+        }
+
+        if (ocrShow) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { ocrShow = false },
+                title = { Text("Text from photo") },
+                text = {
+                    when {
+                        ocrRunning -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.size(10.dp))
+                            Text("Reading the text…")
+                        }
+                        ocrResult.isNullOrBlank() -> Text("Couldn't find any readable text in this photo.")
+                        else -> androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(ocrResult.orEmpty())
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (!ocrResult.isNullOrBlank()) {
+                        androidx.compose.material3.TextButton(onClick = {
+                            ocrClipboard.setText(androidx.compose.ui.text.AnnotatedString(ocrResult.orEmpty()))
+                            ocrShow = false
+                        }) { Text("Copy") }
+                    } else {
+                        androidx.compose.material3.TextButton(onClick = { ocrShow = false }) { Text("OK") }
+                    }
+                },
+                dismissButton = {
+                    if (!ocrResult.isNullOrBlank()) {
+                        androidx.compose.material3.TextButton(onClick = { ocrShow = false }) { Text("Close") }
+                    }
+                },
+            )
         }
     }
 }

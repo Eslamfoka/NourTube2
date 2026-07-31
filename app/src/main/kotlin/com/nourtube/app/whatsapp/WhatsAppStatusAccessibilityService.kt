@@ -25,27 +25,38 @@ class WhatsAppStatusAccessibilityService : AccessibilityService() {
     private val store by lazy { CapturedTextStore(this) }
     private var lastCaptured: String? = null
     private var lastCaptureAtMs = 0L
+    // Whether the foreground WhatsApp screen is the STATUS viewer (not a chat). Updated on every
+    // window change; capture only happens while true — that's what keeps chat messages out.
+    private var inStatusViewer = false
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val pkg = event.packageName?.toString() ?: return
         if (pkg != WhatsAppSource.Standard.packageName && pkg != WhatsAppSource.Business.packageName) return
+
+        // Track which WhatsApp screen is open. The status player activity's class name contains
+        // "status" (e.g. com.whatsapp.status.playback.StatusPlaybackActivity); the chat screen
+        // (com.whatsapp.Conversation) and everything else do not — so this cleanly excludes chats.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val cls = event.className?.toString().orEmpty()
+            inStatusViewer = cls.contains("status", ignoreCase = true) &&
+                !cls.contains("StatusesActivity", ignoreCase = true) // that's "My status" list, not a viewer
+        }
+        if (!inStatusViewer) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) return
 
         val root = rootInActiveWindow ?: return
         val texts = mutableListOf<String>()
-        val hasTextInput = booleanArrayOf(false)
-        collect(root, texts, hasTextInput)
+        collect(root, texts)
 
-        // A conversation (or search) screen has a text-input field; the status viewer does not. Using
-        // that to gate capture is the single most effective way to keep chat messages out of the list.
-        if (hasTextInput[0]) return
-
+        // A text status is one dominant text block. Take the longest visible line, skipping the
+        // reply-box hint and other chrome. (The status viewer's reply field is fine — we no longer
+        // gate on text input; being in the status window is the gate.)
         val candidate = texts
             .map { it.trim() }
-            .filter { it.length in 1..1000 && it.lowercase() !in UI_NOISE }
+            .filter { it.length in 2..1000 && it.lowercase() !in UI_NOISE }
             .maxByOrNull { it.length } ?: return
 
         val now = System.currentTimeMillis()
@@ -57,20 +68,22 @@ class WhatsAppStatusAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
-    /** Depth-first gather of visible text; flips [hasInput] if a focusable text field is present. */
-    private fun collect(node: AccessibilityNodeInfo?, out: MutableList<String>, hasInput: BooleanArray) {
+    /** Depth-first gather of visible on-screen text (skipping edit fields — that's the reply box). */
+    private fun collect(node: AccessibilityNodeInfo?, out: MutableList<String>) {
         node ?: return
         val className = node.className?.toString().orEmpty()
-        if (className.contains("EditText") || node.isEditable) hasInput[0] = true
         if (node.isVisibleToUser && !TextUtils.isEmpty(node.text) && !className.contains("EditText")) {
             out += node.text.toString()
         }
-        for (i in 0 until node.childCount) collect(node.getChild(i), out, hasInput)
+        for (i in 0 until node.childCount) collect(node.getChild(i), out)
     }
 
     companion object {
         /** Short UI words that are never a status but often the longest visible text on some screens. */
-        private val UI_NOISE = setOf("reply", "mute", "forward", "share", "delete", "add status")
+        private val UI_NOISE = setOf(
+            "reply", "mute", "forward", "share", "delete", "add status", "tap for more",
+            "type a reply", "reply privately",
+        )
 
         private val COMPONENT_SUFFIX =
             WhatsAppStatusAccessibilityService::class.java.name
