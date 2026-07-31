@@ -22,6 +22,12 @@ const val ACTION_IPTV_PLAY_AUDIO = "com.nourtube.app.iptv.action.PLAY_AUDIO"
 /** Stop whatever this service is playing and dismiss it. */
 const val ACTION_IPTV_PLAYBACK_STOP = "com.nourtube.app.iptv.action.STOP"
 
+/** Notification transport controls (Round 28): pause/resume the audio and skip ±10s. */
+const val ACTION_IPTV_PAUSE = "com.nourtube.app.iptv.action.PAUSE"
+const val ACTION_IPTV_RESUME = "com.nourtube.app.iptv.action.RESUME"
+const val ACTION_IPTV_SEEK_BACK = "com.nourtube.app.iptv.action.SEEK_BACK"
+const val ACTION_IPTV_SEEK_FWD = "com.nourtube.app.iptv.action.SEEK_FWD"
+
 const val EXTRA_IPTV_STREAM_URL = "streamUrl"
 const val EXTRA_IPTV_TITLE = "title"
 
@@ -53,6 +59,11 @@ class IptvPlaybackService : Service() {
     private var libVLC: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
 
+    // Kept so the notification's transport buttons can be rebuilt (pause/resume toggle) in place.
+    private var currentTitle: String = "IPTV"
+    private var currentReopenRoute: String? = null
+    private var isPaused: Boolean = false
+
     /** Round 15: background audio also yields to other apps' audio and resumes after (transient). */
     private val audioFocus by lazy { VlcAudioFocus(this) }
 
@@ -61,6 +72,10 @@ class IptvPlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_IPTV_PLAY_AUDIO -> start(intent)
+            ACTION_IPTV_PAUSE -> { runCatching { mediaPlayer?.pause() }; isPaused = true; refreshNotification() }
+            ACTION_IPTV_RESUME -> { runCatching { mediaPlayer?.play() }; isPaused = false; refreshNotification() }
+            ACTION_IPTV_SEEK_BACK -> seekBy(-10_000)
+            ACTION_IPTV_SEEK_FWD -> seekBy(10_000)
             else -> {
                 teardown()
                 stopSelf()
@@ -90,6 +105,9 @@ class IptvPlaybackService : Service() {
         val title = intent.getStringExtra(EXTRA_IPTV_TITLE) ?: "IPTV"
         val reopenRoute = intent.getStringExtra(EXTRA_IPTV_REOPEN_ROUTE)
         val positionMs = intent.getLongExtra(EXTRA_IPTV_POSITION_MS, 0L)
+        currentTitle = title
+        currentReopenRoute = reopenRoute
+        isPaused = false
         startForegroundNotification(title, reopenRoute)
         if (url.isNullOrBlank()) {
             teardown()
@@ -143,23 +161,43 @@ class IptvPlaybackService : Service() {
         )
     }
 
-    private fun startForegroundNotification(title: String, reopenRoute: String?) {
-        val notificationManager = getSystemService(NotificationManager::class.java)
-        notificationManager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "IPTV playback", NotificationManager.IMPORTANCE_LOW),
-        )
-        val stopIntent = PendingIntent.getService(
-            this,
-            0,
-            Intent(this, IptvPlaybackService::class.java).apply { action = ACTION_IPTV_PLAYBACK_STOP },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+    /** Skip the audio by [deltaMs] (negative = back). Live streams ignore seeks; VOD honours them. */
+    private fun seekBy(deltaMs: Long) {
+        mediaPlayer?.let { p ->
+            runCatching {
+                val len = p.length
+                val target = (p.time + deltaMs).coerceAtLeast(0)
+                p.time = if (len > 0) target.coerceAtMost(len) else target
+            }
+        }
+    }
+
+    /** Rebuild the notification in place (e.g. after pause/resume flips the play button). */
+    private fun refreshNotification() {
+        val notification = buildNotification(currentTitle, currentReopenRoute)
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+    }
+
+    private fun action(name: String, requestCode: Int): PendingIntent = PendingIntent.getService(
+        this, requestCode,
+        Intent(this, IptvPlaybackService::class.java).apply { action = name },
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun buildNotification(title: String, reopenRoute: String?): Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
-            .setContentText("Playing in background")
+            .setContentText(if (isPaused) "Paused" else "Playing in background")
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setOngoing(true)
-            .addAction(0, "Stop", stopIntent)
+            .setOngoing(!isPaused)
+            // Transport controls, like a music player: −10s, play/pause, +10s, close.
+            .addAction(0, "−10s", action(ACTION_IPTV_SEEK_BACK, 2))
+            .apply {
+                if (isPaused) addAction(0, "Play", action(ACTION_IPTV_RESUME, 3))
+                else addAction(0, "Pause", action(ACTION_IPTV_PAUSE, 4))
+            }
+            .addAction(0, "+10s", action(ACTION_IPTV_SEEK_FWD, 5))
+            .addAction(0, "Close", action(ACTION_IPTV_PLAYBACK_STOP, 0))
         // Round 9: tapping the notification reopens the in-app IPTV player for this content. Target
         // MainActivity by class name to avoid a circular dependency on :app's Activity type.
         if (reopenRoute != null) {
@@ -170,14 +208,20 @@ class IptvPlaybackService : Service() {
             }
             builder.setContentIntent(
                 PendingIntent.getActivity(
-                    this,
-                    1,
-                    openIntent,
+                    this, 1, openIntent,
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
         }
-        val notification: Notification = builder.build()
+        return builder.build()
+    }
+
+    private fun startForegroundNotification(title: String, reopenRoute: String?) {
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "IPTV playback", NotificationManager.IMPORTANCE_LOW),
+        )
+        val notification = buildNotification(title, reopenRoute)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
