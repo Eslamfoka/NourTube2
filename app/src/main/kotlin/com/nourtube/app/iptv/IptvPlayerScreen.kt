@@ -166,6 +166,10 @@ fun IptvPlayerScreen(
     val vm: IptvPlayerViewModel = hiltViewModel()
     // Keep the screen awake while watching Live TV / movies / series (user complaint: screen slept).
     com.nourtube.app.KeepScreenOn()
+    // The user's chosen player design — tints the controls (seek bar, play button).
+    val settingsVm: com.nourtube.app.AppSettingsViewModel = hiltViewModel()
+    val playerSkin by settingsVm.store.playerSkin.collectAsStateWithLifecycle()
+    val skinAccent = com.nourtube.app.accent(playerSkin)
     val streamUrl by vm.streamUrl.collectAsStateWithLifecycle()
     val episodeContext by vm.episodeContext.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -797,7 +801,7 @@ fun IptvPlayerScreen(
                     Icon(
                         if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color.White,
+                        tint = skinAccent,
                         modifier = Modifier.size(48.dp),
                     )
                 }
@@ -851,8 +855,8 @@ fun IptvPlayerScreen(
                                 isScrubbing = false
                             },
                             colors = SliderDefaults.colors(
-                                thumbColor = IptvPalette.AccentRed,
-                                activeTrackColor = IptvPalette.AccentRed,
+                                thumbColor = skinAccent,
+                                activeTrackColor = skinAccent,
                                 inactiveTrackColor = Color.White.copy(alpha = 0.3f),
                             ),
                             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),

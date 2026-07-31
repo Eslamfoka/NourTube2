@@ -26,6 +26,19 @@ const val KEY_WELCOME_SHOWN = "welcome_shown_v2"  // bumped for the v1 launch
 const val KEY_NEW_VIDEO_NOTIFICATIONS = "new_video_notifications"
 const val KEY_IPTV_ALERTS = "iptv_alerts"
 const val KEY_NAV_STYLE = "nav_style"
+const val KEY_PLAYER_SKIN = "player_skin"
+
+/**
+ * The video-player control design the user picked, applied to the Live TV / movies / series player
+ * (and the YouTube player where plumbed). Differ by accent colour and control-scrim style — a visible
+ * skin choice without changing the control layout the player depends on.
+ */
+enum class PlayerSkin(val label: String) {
+    CLASSIC("Classic"),
+    NEON("Neon"),
+    GLASS("Glass"),
+    SUNSET("Sunset"),
+}
 
 /**
  * Round 23: user settings for theme + language. Backed by [android.content.SharedPreferences] (not
@@ -68,6 +81,19 @@ class AppSettingsStore @Inject constructor(
     // `.random()` here runs once per launch. `setNavStyle` still works within a session.
     private val _navStyle = MutableStateFlow(NavStyle.entries.random())
     val navStyle: StateFlow<NavStyle> = _navStyle.asStateFlow()
+
+    /** Chosen player-control design; persisted so it sticks across launches. Default CLASSIC. */
+    private val _playerSkin = MutableStateFlow(readPlayerSkin())
+    val playerSkin: StateFlow<PlayerSkin> = _playerSkin.asStateFlow()
+
+    private fun readPlayerSkin(): PlayerSkin =
+        runCatching { PlayerSkin.valueOf(prefs.getString(KEY_PLAYER_SKIN, PlayerSkin.CLASSIC.name)!!) }
+            .getOrDefault(PlayerSkin.CLASSIC)
+
+    fun setPlayerSkin(skin: PlayerSkin) {
+        prefs.edit().putString(KEY_PLAYER_SKIN, skin.name).apply()
+        _playerSkin.value = skin
+    }
 
     private fun readNavStyle(): NavStyle =
         runCatching { NavStyle.valueOf(prefs.getString(KEY_NAV_STYLE, NavStyle.LIGHTBOX.name)!!) }

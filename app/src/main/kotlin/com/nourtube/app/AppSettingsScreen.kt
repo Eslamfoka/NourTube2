@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.ViewCarousel
 
 /**
@@ -52,6 +53,7 @@ fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}, onReportProblem: () -> U
     val iptvAlerts by vm.store.iptvAlerts.collectAsStateWithLifecycle()
     val lastAlertRun by vm.iptvAlertLastRun.collectAsStateWithLifecycle()
     val navStyle by vm.store.navStyle.collectAsStateWithLifecycle()
+    val playerSkin by vm.store.playerSkin.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     Column(
@@ -112,6 +114,16 @@ fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}, onReportProblem: () -> U
         }
         Text(
             stringResource(R.string.settings_nav_style_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        )
+
+        SettingSectionHeader(Icons.Filled.Slideshow, "Player design")
+        PlayerSkin.entries.forEach { skin ->
+            RadioRow(skin.label, playerSkin == skin) { vm.store.setPlayerSkin(skin) }
+        }
+        Text(
+            "Choose the look of the video player controls (Live TV, movies, series and YouTube).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
