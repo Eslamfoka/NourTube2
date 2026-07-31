@@ -948,6 +948,14 @@ private fun NourTubeScaffold(
                             popUpTo(ROUTE_IPTV_PLAYER) { inclusive = true }
                         }
                     },
+                    onPlayQueueItem = { item ->
+                        // Auto-advance / next / previous through the play queue — replace this player.
+                        navController.navigate(
+                            iptvPlayerRoute(item.kind, item.id, item.ext, item.title, item.seriesId ?: "", item.season ?: ""),
+                        ) {
+                            popUpTo(ROUTE_IPTV_PLAYER) { inclusive = true }
+                        }
+                    },
                     isRecording = isIptvRecording,
                     onToggleScreenRecord = {
                         when {

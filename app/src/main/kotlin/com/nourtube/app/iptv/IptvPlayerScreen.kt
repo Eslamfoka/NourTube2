@@ -35,7 +35,10 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
@@ -162,6 +165,8 @@ fun IptvPlayerScreen(
         { _, _, _, _, _ -> },
     /** Round 11: open a sibling live channel (prev/next within the same category). */
     onOpenChannel: (streamId: String, title: String) -> Unit = { _, _ -> },
+    /** Play a queue item (auto-advance / next / previous through the IPTV play queue). */
+    onPlayQueueItem: (IptvQueueItem) -> Unit = {},
 ) {
     val vm: IptvPlayerViewModel = hiltViewModel()
     // Keep the screen awake while watching Live TV / movies / series (user complaint: screen slept).
@@ -170,6 +175,14 @@ fun IptvPlayerScreen(
     val settingsVm: com.nourtube.app.AppSettingsViewModel = hiltViewModel()
     val playerSkin by settingsVm.store.playerSkin.collectAsStateWithLifecycle()
     val skinAccent = com.nourtube.app.accent(playerSkin)
+    // If this player was opened directly (not through the queue), end any leftover queue session so
+    // its next/repeat/shuffle controls and auto-advance don't apply to a one-off play.
+    LaunchedEffect(vm.kind, vm.id) {
+        val cur = QueuePlaybackController.current()
+        if (QueuePlaybackController.active && (cur == null || cur.kind != vm.kind || cur.id != vm.id)) {
+            QueuePlaybackController.stop()
+        }
+    }
     val streamUrl by vm.streamUrl.collectAsStateWithLifecycle()
     val episodeContext by vm.episodeContext.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -353,15 +366,24 @@ fun IptvPlayerScreen(
     var autoNextSeconds by remember { mutableStateOf(0) }
     LaunchedEffect(status, episodeContext) {
         val next = episodeContext?.next
-        if (status == VlcStatus.Finished && next != null) {
-            autoNextSeconds = AUTO_NEXT_SECONDS
-            while (autoNextSeconds > 0) {
-                delay(1_000)
-                autoNextSeconds--
+        when {
+            // Queue playback takes precedence: on finish, advance to the next queue item (repeat/shuffle).
+            status == VlcStatus.Finished && QueuePlaybackController.active -> {
+                val nextItem = QueuePlaybackController.next()
+                if (nextItem != null) {
+                    autoNextSeconds = AUTO_NEXT_SECONDS
+                    while (autoNextSeconds > 0) { delay(1_000); autoNextSeconds-- }
+                    onPlayQueueItem(nextItem)
+                } else {
+                    autoNextSeconds = 0
+                }
             }
-            onOpenEpisode(next.id, next.containerExtension, next.title, vm.seriesId, vm.seasonNumber)
-        } else {
-            autoNextSeconds = 0
+            status == VlcStatus.Finished && next != null -> {
+                autoNextSeconds = AUTO_NEXT_SECONDS
+                while (autoNextSeconds > 0) { delay(1_000); autoNextSeconds-- }
+                onOpenEpisode(next.id, next.containerExtension, next.title, vm.seriesId, vm.seasonNumber)
+            }
+            else -> autoNextSeconds = 0
         }
     }
 
@@ -792,6 +814,14 @@ fun IptvPlayerScreen(
                         )
                     }
                 }
+                // Queue: previous item (when playing through the play queue).
+                if (QueuePlaybackController.active) {
+                    IconButton(onClick = {
+                        QueuePlaybackController.previous()?.let { onPlayQueueItem(it) }; interactionTick++
+                    }) {
+                        Icon(Icons.Filled.SkipPrevious, "Previous in queue", tint = Color.White, modifier = Modifier.size(36.dp))
+                    }
+                }
                 IconButton(
                     onClick = {
                         if (isPlaying) mediaPlayer.pause() else mediaPlayer.play()
@@ -827,6 +857,30 @@ fun IptvPlayerScreen(
                             "Next channel",
                             tint = if (nextChannel != null) Color.White else Color.White.copy(alpha = 0.3f),
                             modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
+                // Queue: next / repeat / shuffle (when playing through the play queue).
+                if (QueuePlaybackController.active) {
+                    IconButton(onClick = {
+                        QueuePlaybackController.next()?.let { onPlayQueueItem(it) }; interactionTick++
+                    }) {
+                        Icon(Icons.Filled.SkipNext, "Next in queue", tint = Color.White, modifier = Modifier.size(36.dp))
+                    }
+                    IconButton(onClick = { QueuePlaybackController.cycleRepeat(); interactionTick++ }) {
+                        Icon(
+                            if (QueuePlaybackController.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                            "Repeat",
+                            tint = if (QueuePlaybackController.repeatMode == RepeatMode.OFF) Color.White.copy(alpha = 0.4f) else skinAccent,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                    IconButton(onClick = { QueuePlaybackController.toggleShuffle(); interactionTick++ }) {
+                        Icon(
+                            Icons.Filled.Shuffle,
+                            "Shuffle",
+                            tint = if (QueuePlaybackController.shuffle) skinAccent else Color.White.copy(alpha = 0.4f),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
                 }

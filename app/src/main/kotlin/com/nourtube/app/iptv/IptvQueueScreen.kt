@@ -61,6 +61,10 @@ fun IptvQueueScreen(
                 },
                 actions = {
                     if (items.isNotEmpty()) {
+                        TextButton(onClick = {
+                            QueuePlaybackController.start(items, 0)
+                            onPlay(items.first())
+                        }) { Text("Play all") }
                         TextButton(onClick = { store.clear() }) { Text("Clear") }
                     }
                 },
@@ -81,7 +85,10 @@ fun IptvQueueScreen(
                 items(items, key = { it.kind + it.id }) { item ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().clickable { onPlay(item) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            QueuePlaybackController.start(items, items.indexOf(item))
+                            onPlay(item)
+                        }.padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Icon(iconFor(item.kind), contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
