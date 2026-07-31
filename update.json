@@ -1,6 +1,6 @@
 {
-  "min_version_code": 48,
+  "min_version_code": 49,
   "kill": false,
-  "message": "🆕 تشغيل تلقائي لقائمة التشغيل\n\n• شغّل القائمة كاملة — ينتقل تلقائيًا للعنصر التالي عند الانتهاء.\n• أزرار: التالي/السابق، التكرار (إيقاف/الكل/واحد)، والتشغيل العشوائي داخل المشغّل.\n\n🆕 Queue auto-play\n\n• Play the whole queue — it advances to the next item automatically.\n• Next/previous, repeat (off/all/one) and shuffle buttons in the player.",
+  "message": "🔧 إصلاحات\n\n• عند فتح فيديو يوتيوب يتوقف بث IPTV في الخلفية — لن يعمل صوتان معًا.\n• زر «إغلاق» في إشعار يوتيوب لإيقاف الفيديو من شريط الإشعارات.\n\n🔧 Fixes\n\n• Opening a YouTube video now stops IPTV background playback — no more two at once.\n• “Close” button on the YouTube notification to stop it from the notification bar.",
   "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk"
 }
