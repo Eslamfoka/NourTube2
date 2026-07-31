@@ -119,6 +119,25 @@ fun IptvSeriesDetailScreen(
                                             )
                                         },
                                     )
+                                    val qContext = androidx.compose.ui.platform.LocalContext.current
+                                    val qStore = remember { IptvQueueStore(qContext) }
+                                    var qed by remember(firstEpisode.id) { mutableStateOf(qStore.contains("series", firstEpisode.id)) }
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            qStore.add(
+                                                IptvQueueItem(
+                                                    kind = "series",
+                                                    id = firstEpisode.id,
+                                                    ext = firstEpisode.containerExtension,
+                                                    title = episodeDisplayTitle(vm.seriesName, season.orEmpty(), firstEpisode),
+                                                    seriesId = vm.seriesId,
+                                                    season = season.orEmpty(),
+                                                ),
+                                            )
+                                            qed = true
+                                        },
+                                        enabled = !qed,
+                                    ) { Text(if (qed) "In queue" else "Add to queue", color = IptvPalette.TextPrimary) }
                                 }
                                 SeasonDropdown(
                                     seasons = info.seasons,

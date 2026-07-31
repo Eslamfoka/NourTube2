@@ -26,6 +26,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -334,6 +336,23 @@ private fun LiveChannelRow(
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // Add this channel to the play queue.
+        val qContext = androidx.compose.ui.platform.LocalContext.current
+        val qStore = remember { IptvQueueStore(qContext) }
+        var qed by remember(channel.streamId) { mutableStateOf(qStore.contains("live", channel.streamId)) }
+        androidx.compose.material3.IconButton(
+            onClick = {
+                qStore.add(IptvQueueItem("live", channel.streamId, "ts", channel.name))
+                qed = true
+            },
+        ) {
+            androidx.compose.material3.Icon(
+                if (qed) Icons.Filled.Check else Icons.Filled.Add,
+                contentDescription = if (qed) "In queue" else "Add to queue",
+                tint = if (qed) IptvPalette.AccentRed else IptvPalette.TextSecondary,
+                modifier = Modifier.size(20.dp),
             )
         }
     }
