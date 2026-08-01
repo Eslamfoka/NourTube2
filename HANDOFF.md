@@ -4,7 +4,27 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: 0.21.0 (versionCode 32), 2026-07._
+_Last updated: **v1.8 (versionCode 51), 2026-08-01**._
+
+> **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
+> **personal** build first. When you ship: build BOTH APKs and bump `versionCode`, but only bump
+> **`update.json` (personal)** to the new `min_version_code` so **personal is force-updated**. **LEAVE
+> `update-shared.json` at its OLD `min_version_code`** so shared users are NOT forced to update yet.
+> Only when the owner explicitly says "accept / build it and ask for update" do you bump
+> `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
+> controlled purely by each config's `min_version_code`.)
+>
+> **PENDING TASK (owner, Aug 2026): unified "Music/waveform" player design across the whole app.** The
+> owner wants ONE playback visual language everywhere — the reference is a Snapchat-style music player:
+> minimal top icons, a big animated **equalizer/waveform** bar, a **centered progress bar with a
+> draggable thumb**, and a bold high-contrast control row: **repeat · ⏮ · ⏸ (large center) · ⏭ · 🔀**,
+> dark media-first look. Apply the SAME composition + motion to: **YouTube player, IPTV/Live TV player,
+> the mini-player, and the notification controls** — so the user instantly recognises it as NourTube's
+> player. A first "Music" PlayerSkin already exists (v1.7–1.8: `WaveformVisualizer`, persistent in both
+> players; MediaSession notification with seek bar + elapsed/remaining). Next step is to make it the
+> polished, consistent design language (not just a color skin) — improve the waveform, unify the
+> control row across all players + mini-player, and keep the notification's music-player look. Adapt the
+> visual idea, not exact pixels.
 
 ---
 
@@ -77,23 +97,61 @@ built-in **forced auto-update**.
   { "min_version_code": 23, "kill": false, "message": "<bilingual AR+EN what's-new>",
     "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk" }
   ```
-- **Current state:** versionCode **44** / versionName **1.1**; both `update.json` and
-  `update-shared.json` at `min_version_code = 44`. Release `v1.1` on nourtubeapk holds both APKs.
-  Bump `versionCode` (and `versionName`) in `app/build.gradle.kts` on every release.
-  **Gotcha:** the ad-hoc publish script hardcodes the what's-new text — set it to the release's
-  message or the configs ship the previous version's notes (happened on v1.1, fixed by re-PUTting
-  both configs).
-- **Desktop app (separate build):** `desktop/` is a standalone **Compose Multiplatform (JVM)** app —
-  NOT included by the root Android build (its own wrapper + settings; `app/` untouched). Feature-complete
-  MVP: **Nour TV/IPTV** (Xtream login → categories/channels/search/play via **libVLC/VLCJ**),
-  **YouTube** (NewPipeExtractor + VLCJ), **Browser** (system-browser handoff), **Favourites+Library**,
-  **auto-login + persistence** (`~/.nourtube-desktop/` JSON = desktop DataStore), **shared build
-  auto-signs-in** with the bundled account (same XOR'd line as Android `src/shared`). personal+shared
-  flavors (`-Pflavor=shared`), portable no-install app-image (`createDistributable` → ~166 MB
-  self-contained `.exe`, bundles JRE) + `.msi`. Needs VLC installed on the PC to play. **NOT yet
-  run/verified on a device** (GUI + playback need on-machine testing). **Dropped on desktop:** WhatsApp
-  saver (no phone folders/accessibility). Optional later: YouTube downloads, embedded JCEF browser.
-  See `desktop/README.md`.
+- **Current state:** versionCode **51** / versionName **1.8**; `update.json` (personal) at
+  `min_version_code = 51`. **`update-shared.json` may lag** per the new workflow rule at the top — check
+  it before assuming shared is on the same version. Release `v1.8` on nourtubeapk holds both APKs. Bump
+  `versionCode` (and `versionName`) in `app/build.gradle.kts` on every release.
+  **Gotchas:** (1) the ad-hoc publish script (`scratchpad/publish_release.py`) hardcodes the what's-new
+  text — update it each release. (2) release R8 for each flavour exceeds the 10-min foreground cap;
+  it moves to background/gets killed — just **re-run the same assemble command**, it resumes from cache
+  in ~1 min. (3) the `raw.githubusercontent` CDN lags a few min; verify configs via the GitHub
+  **contents API** (base64-decode) not the raw URL.
+- **v1.2–v1.8 (Aug 2026) shipped since v1.1:**
+  - **v1.2 (45):** keep-screen-on during playback (YouTube + IPTV); dashboard shows phone model when no
+    name chosen; **"Check for updates"** button in Settings; IPTV notification transport controls
+    (pause/resume, ±10s, close).
+  - **v1.3 (46):** IPTV **Play Queue** (movies) + Play-Queue screen; choosable **Player design** skins
+    (Classic/Neon/Glass/Sunset — colour only at first).
+  - **v1.4 (47):** queue extended to **series + live** ("Add to queue" on series detail + a + on each
+    live row).
+  - **v1.5 (48):** queue **auto-play** with **next/repeat(off/all/one)/shuffle** (`QueuePlaybackController`).
+  - **v1.6 (49):** opening YouTube stops IPTV background (no double-play) + **Close** on YouTube's Media3
+    notification; WhatsApp **text capture gated to the status-viewer window only** (not chats); **OCR
+    "Extract text" from status photos** (on-device Tesseract `ara+eng`, `assets/tessdata/`, +5.5MB).
+  - **v1.7 (50):** **"Music (waveform)" PlayerSkin** (`WaveformVisualizer` + repeat/skip/shuffle);
+    **cloud OCR** (OCR.space, key `helloworld` demo — owner can swap a free registered key) primary for
+    Arabic with on-device Tesseract offline fallback.
+  - **v1.8 (51):** Music waveform **persistent** in IPTV **and** YouTube players (YouTube via new
+    `PlayerScreen(videoOverlay=)` slot); IPTV notification is now a **MediaSessionCompat** MediaStyle —
+    seek bar + elapsed/remaining time + scrubber-seek.
+  - **OCR reality:** cloud reads plain/colored-bg Arabic well; heavy **calligraphy** (Thuluth/Diwani)
+    fails even for cloud — an OCR limit, disclosed to owner. Files: `whatsapp/OcrEngine.kt` (on-device),
+    `whatsapp/CloudOcr.kt` (OCR.space).
+- **Desktop app (`desktop/`, separate build — Windows .exe):** a standalone **Compose Multiplatform
+  (JVM)** app, **NOT part of the root Android Gradle build** (own wrapper/settings; `app/` untouched).
+  The **owner has run it and confirmed video plays.** Full nav: **Live TV** (Xtream) · **Movies** ·
+  **Series** (VOD) · **YouTube** (Home/Subscriptions/Search via NewPipeExtractor) · **TikTok** (tikwm) ·
+  **Downloads** (serial queue) · **Library** (favourites) · **VPN** (VPN Gate + import .ovpn, drives
+  Windows `openvpn.exe` — needs OpenVPN installed + run-as-admin) · **Browser** (embedded Chromium via
+  KCEF, downloads ~150MB on first use, system-browser fallback) · **Settings**.
+  - **Internal player = bundled libVLC** (`vlc-runtime/`, gitignored ~145MB, fetched by
+    `scripts/fetch-vlc.sh`) — **no VLC install needed** (app image ~329MB). VLCJ `VlcController`:
+    play/pause, **seek**, **±10s skip**, screenshot, record-to-`.ts`, snapshot. Full-screen mode
+    (OS-fullscreen window, hides chrome). Control bar sits **below** the video (Swing surface renders
+    above Compose overlays — key gotcha).
+  - **Phone-matched theme** (ember/gold `NourColorScheme`, bottom nav, brand header). **Shared build
+    auto-signs-in** to Nour TV with the same XOR'd bundled account as Android `src/shared`, and bundles
+    the owner's **61 YouTube subscriptions** (`resources/default_subscriptions.json`). **Personal** also
+    auto-signs-in now. **Import/Export subscription** (JSON) in Settings.
+  - Flavours: `-Pflavor=shared` vs default `personal`, baked into generated `BuildFlavor`. Build:
+    `./gradlew.bat createDistributable[ -Pflavor=shared]` → `build/compose/binaries/main/app/<name>/`.
+    Copy to `dist/` + zip for delivery. `packageMsi` for an installer. **Kotlin daemon flaky** here too
+    (`kotlin.compiler.execution.strategy=in-process` in `desktop/gradle.properties`).
+  - Verified headless via `runSmokeTest`/`runVpnTest` (IPTV login, VOD, subs, downloads, TikTok, VPN
+    Gate, real openvpn connect handshake). **Dropped on desktop:** WhatsApp saver (no phone folders /
+    accessibility). See `desktop/README.md`.
+  - **Desktop is NOT auto-updated/published** like the phone — it's built + handed over as a zip/folder
+    on request. No `update.json` for desktop.
 - **v1.1 (R29) — WhatsApp saver rework:** tap a status → full-screen preview (swipe pager; images
   fit, visible video plays via `VideoView`) → per-status Download + Share (Share copies through
   `${applicationId}.fileprovider`, `whatsapp-share/` cache path). New **"Text" tab**: text statuses
