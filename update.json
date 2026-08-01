@@ -1,6 +1,6 @@
 {
-  "min_version_code": 51,
+  "min_version_code": 52,
   "kill": false,
-  "message": "🆕 تصميم «Music» صار أوضح\n\n• الموجة الصوتية تظهر باستمرار في مشغّل IPTV واليوتيوب (وليس عند اللمس فقط).\n• إشعار التشغيل صار بشكل مشغّل موسيقى: شريط تقدّم مع الوقت المنقضي والمتبقّي وأزرار التحكم.\n\n🆕 “Music” design, now clearer\n\n• The waveform stays on screen in both the IPTV and YouTube players (not just on tap).\n• The playback notification is now a music-player: a progress bar with elapsed/remaining time and transport controls.",
+  "message": "🆕 تصميم مشغّل موحّد (تجريبي في نسختك)\n\n• شكل مشغّل واحد للنور تيوب: موجة صوتية + شريط تقدّم قابل للسحب مع الوقت المنقضي/المتبقّي + صف أزرار (تكرار · ⏮ · تشغيل · ⏭ · عشوائي) في مشغّل IPTV واليوتيوب.\n• شريط تقدّم في المشغّل المصغّر أيضًا.\n• اختر «Music» من الإعدادات › «تصميم المشغّل».\n\n🆕 Unified player design (testing in your build)\n\n• One NourTube player look: waveform + draggable progress with elapsed/remaining + a bold control row across IPTV & YouTube; progress line in the mini-player too. Pick “Music” in Settings › Player design.",
   "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk"
 }
