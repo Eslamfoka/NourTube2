@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
@@ -77,15 +78,24 @@ fun NourPlayerControls(
     onToggleShuffle: (() -> Unit)? = null,
 ) {
     val dim = Color.White.copy(alpha = 0.45f)
-    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    // Centered, width-capped panel so in landscape the controls form one compact group (like the
+    // reference) instead of stretching edge-to-edge across the whole screen.
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Column(
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
         if (showWaveform) {
             NourWaveform(
                 progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
                 playing = isPlaying,
                 accent = accent,
-                modifier = Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 20.dp),
+                modifier = Modifier.fillMaxWidth().height(36.dp),
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
         }
 
         // Progress bar + times — only for seekable content (live has no fixed duration).
@@ -102,9 +112,9 @@ fun NourPlayerControls(
                     activeTrackColor = accent,
                     inactiveTrackColor = Color.White.copy(alpha = 0.25f),
                 ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                 Text(formatTime(positionMs), color = Color.White, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 // Remaining time, like the reference — "-3:20".
@@ -112,10 +122,10 @@ fun NourPlayerControls(
             }
         }
 
-        // The bold control row: repeat · ⏮ · ⏯ · ⏭ · 🔀.
+        // The bold control row: repeat · ⏮ · ⏯ · ⏭ · 🔀 — one compact centered group.
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier.padding(top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (repeat != null && onCycleRepeat != null) {
@@ -159,6 +169,7 @@ fun NourPlayerControls(
                 }
             }
         }
+      }
     }
 }
 
