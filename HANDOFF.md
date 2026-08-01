@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.9.1 (versionCode 53), 2026-08-01** — personal only; shared held at 51._
+_Last updated: **v1.9.2 (versionCode 54), 2026-08-01** — personal only; shared held at 51._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
 > **personal** build first. When you ship: build BOTH APKs and bump `versionCode`, but only bump
@@ -14,37 +14,51 @@ _Last updated: **v1.9.1 (versionCode 53), 2026-08-01** — personal only; shared
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — next session picks up on THIS (owner feedback on v1.9.1, Aug 2026)
+> ## ⏯️ RESUME HERE — v1.9.2 is BUILT and awaiting the owner's verdict (Aug 2026)
 >
-> Current: phone **v1.9.1 (versionCode 53)** published to **personal only** (`update.json`=53);
-> `update-shared.json` still **51** (shared held per the rule below). Owner is testing the unified
-> "Music" player. The unified control component is `core-ui/.../components/NourPlayerControls.kt`; it's
-> wired into IPTV (`IptvPlayerScreen`, persistent for the MUSIC skin), YouTube (`PlayerScreen` via the
-> `musicSkinAccent` param), and the mini-player (`MiniPlayerBar` progress line). **Owner rejected the
-> current result — do these next (all in PERSONAL first, publish personal only, then ask before shared):**
+> Current: phone **v1.9.2 (versionCode 54)** published to **personal only** (`update.json`=54);
+> `update-shared.json` still **51** (shared held per the rule above). **All six of the owner's v1.9.1
+> complaints are implemented.** Nothing is device-verified — the next session's job is to take the
+> owner's reaction and iterate, then (only on their word) apply the same to **shared** + **desktop**.
 >
-> 1. **Controls wrong / incomplete.** Owner's screenshot shows only −10 / pause / +10 — the
->    **repeat · ⏮ · pause · ⏭ · 🔀** row (skip-prev/skip-next + repeat + shuffle) is NOT visible.
->    Make the row show the FULL set (the Snapchat reference they circled): repeat, skip-back, pause,
->    skip-forward, shuffle. (They only circled the CONTROL ROW in the reference, not the waveform.)
-> 2. **REMOVE the waveform** — "waves im not need". Owner does NOT want the animated waveform bars, and
->    there's an unwanted **yellow vertical line on the left** (leftmost waveform bar). Drop the waveform
->    from `NourPlayerControls` (or make it off by default); keep the progress bar + time + control row.
-> 3. **Make this the DEFAULT player design, not a "Music" skin** — "add this control to default video
->    player design and also to notification player bar". So: the unified control row (repeat/⏮/pause/⏭/🔀)
->    should be the default controls in ALL players (IPTV + YouTube), and the notification. (Keeping the
->    other colour skins is fine, but the CONTROL LAYOUT should be the default everywhere.)
-> 4. **Notification** must also get this control row (repeat/⏮/pause/⏭/🔀). NOTE the hard Android limit,
->    already told to owner: no custom waveform/design INSIDE a notification — only standard MediaStyle
->    (art + title + progress + ≤5 buttons). Do repeat/prev/play/next/shuffle as the 5 MediaStyle actions.
-> 5. **Repeat + queue behaviour:** repeat-one loops the CURRENT video; with a queue, when NOT repeat-one,
->    finishing a video continues to the next; the **⏮/⏭ arrows navigate previous/next in the queue**.
->    Wire skip-prev/skip-next to `QueuePlaybackController.previous()/next()` (they exist), and repeat-one
->    to loop (already partly done in `IptvPlayerScreen`'s Finished handler).
-> 6. **Browser fixes (owner report):** (a) opening the browser opens the owner's homepage — good — but
->    the user must be able to **open NEW tabs** to browse other sites and **close tabs**; (b) on app
->    restart the browser must open the homepage in **ONE fresh tab, NOT restore all previous tabs**
->    (currently it restores every old tab). Browser code: `app/.../browser/` (BrowserScreen/ViewModel).
+> What changed, and where, so a follow-up complaint maps straight to code:
+>
+> 1. **Full control row, always.** `core-ui/.../components/NourPlayerControls.kt` renders all five —
+>    **repeat · ⏮ · ⏯ · ⏭ · 🔀** — unconditionally. It used to hide any button whose callback was
+>    null, which is why YouTube showed only −10 / pause / +10. Unavailable skips are *dimmed*, never
+>    removed.
+> 2. **Waveform deleted** (`NourWaveform` is gone), which also removed the stray yellow line on the
+>    left edge — that was its first bar drawn in the accent colour.
+> 3. **Default, not a skin.** Both players draw it: `IptvPlayerScreen` (persistent bottom Column, with
+>    the episodes/aspect/speed/subtitles row stacked above it) and `PlayerScreen` (**Media3's own
+>    controller is now off** — `useController = false` — so a plain tap toggles the chrome through
+>    `videoSurfaceGestures`' new `onSingleTap`, auto-hiding after 4s). ±10s moved to a centre row in
+>    both. `PlayerSkin` is colour-only now; `MUSIC` lost its "(waveform)" label.
+> 4. **Notifications** carry the same five as MediaStyle actions. IPTV (`IptvPlaybackService`):
+>    repeat/shuffle drive `QueuePlaybackController`, prev/next hand the queue item to the in-app
+>    player (a queue item is an id, not a URL). YouTube (`PlaybackService`): repeat/shuffle drive the
+>    session player itself, next is a custom command routed through the new
+>    `player/.../PlaybackCommands.kt` to `:app`'s existing queue advance, and
+>    `NourMediaNotificationProvider` fixes the button ORDER. **Cost, tell the owner if they ask:** the
+>    template renders at most 5 actions, so IPTV's ±10s buttons and its "Close" gave up their slots —
+>    the seek bar still scrubs, and swiping the notification away stops playback.
+> 5. **Repeat + queue.** Repeat-one is checked BEFORE the queue branch in `IptvPlayerScreen`'s
+>    Finished handler, so it loops in place instead of re-navigating behind a 5s countdown. ⏮/⏭ walk
+>    the queue, else sibling live channels, else sibling episodes; on YouTube, ⏭ plays the next queued
+>    video (random when shuffle is on) and ⏮ restarts the current one.
+> 6. **Browser.** The owner's site is the browser's HOME (what it opens on, the Home button, the first
+>    tile); **"+" now opens a blank New Tab page** so other sites are reachable — before, every new tab
+>    landed on the owner's site and `loadUrl` rewrote the New-Tab sentinel back to it, so a blank tab
+>    was unreachable. **One fresh tab on restart** via `BrowserSession` (a one-bit process singleton
+>    set in `MainActivity.onCreate`, consumed on first entry to the Browser screen). Closing tabs
+>    already worked (per-card ×, "close all") and is unchanged.
+>
+> **Not verified on device (no build can prove these):** that the owner reads the 5-button row as the
+> reference they circled; that disabling Media3's controller didn't cost a YouTube-player behaviour
+> they relied on (its old rewind/ffwd buttons are gone — gestures and the new centre row cover it);
+> that the notification renders all five on their Huawei's EMUI media template; that the fresh-tab
+> reset fires on the exact "restart" they mean (it keys off a real Activity launch, not a return from
+> Recents with the process alive).
 >
 > After personal is approved by the owner → apply to **shared** (bump `update-shared.json`) AND the
 > **desktop** app, per [[nourtube-shared-personal-update-rule]] / [[nourtube-unified-player-design]].
