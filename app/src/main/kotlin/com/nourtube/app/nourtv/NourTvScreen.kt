@@ -86,6 +86,12 @@ import com.nourtube.app.iptv.categoryVisual
 @Composable
 fun NourTvScreen(
     onPlayChannel: (channel: IptvChannel) -> Unit,
+    /**
+     * Plays a channel from the user's own Xtream subscription, by portal stream id. The LIVE EVENT
+     * tab needs this and [onPlayChannel] can't serve it: Nour TV's own channels are free m3u URLs
+     * played as "direct", while a match is almost always on a subscription channel ("live").
+     */
+    onPlayIptvChannel: (streamId: String, name: String) -> Unit = { _, _ -> },
 ) {
     val vm: NourTvViewModel = hiltViewModel()
     val tab by vm.tab.collectAsStateWithLifecycle()
@@ -117,11 +123,12 @@ fun NourTvScreen(
                         onAddPlaylist = { showAddDialog = true },
                         onImportSubscription = vm::importFromSubscription,
                     )
-                    NourTvTab.LiveEvent -> LiveEventList(
-                        vm = vm,
-                        onOpenSports = vm::openSportsFromEvent,
-                        onAddPlaylist = { showAddDialog = true },
-                        onImportSubscription = vm::importFromSubscription,
+                    // v1.9.6: the old "every soccer match on earth today" list is replaced by the
+                    // football feature — Live / Today / Upcoming over followed competitions, with
+                    // scores and a "which of MY channels is this on?" picker.
+                    NourTvTab.LiveEvent -> com.nourtube.app.football.FootballMatchesScreen(
+                        onOpenChannel = onPlayIptvChannel,
+                        onBrowseSports = vm::openSportsFromEvent,
                     )
                 }
             }
@@ -606,159 +613,5 @@ private fun NourTvChannelTile(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
         }
-    }
-}
-
-/** The LIVE EVENT tab: today's football fixtures as Yacine-style match cards. */
-@Composable
-private fun LiveEventList(
-    vm: NourTvViewModel,
-    onOpenSports: () -> Unit,
-    onAddPlaylist: () -> Unit,
-    onImportSubscription: () -> Unit,
-) {
-    val eventsState by vm.eventsState.collectAsStateWithLifecycle()
-    when (val state = eventsState) {
-        is NourTvEventsState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = IptvPalette.AccentRed)
-        }
-        is NourTvEventsState.Empty -> Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                Icons.Filled.SportsSoccer,
-                null,
-                tint = IptvPalette.TextSecondary,
-                modifier = Modifier.size(48.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "No football matches listed right now (or the free schedule is rate-limited). " +
-                    "Check back later.",
-                color = IptvPalette.TextSecondary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(12.dp))
-            IptvPrimaryButton("Refresh", onClick = vm::loadEvents)
-        }
-        is NourTvEventsState.Content -> LazyColumn(
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            // Honest banner: matches are a schedule; watching needs a channel source the user
-            // is entitled to (free lists don't carry beIN).
-            item(key = "watch_note") {
-                WatchNoteBanner(onAddPlaylist = onAddPlaylist, onImportSubscription = onImportSubscription)
-            }
-            items(state.events, key = { it.id }) { event ->
-                MatchCard(event, onClick = onOpenSports)
-            }
-        }
-    }
-}
-
-/** Explains — honestly — how to actually WATCH the listed matches. */
-@Composable
-private fun WatchNoteBanner(onAddPlaylist: () -> Unit, onImportSubscription: () -> Unit) {
-    IptvFrostedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Text(
-                "Today's matches. beIN and premium sports aren't in free lists — import your own " +
-                    "IPTV subscription (one tap, uses your saved login) to watch them, or tap a " +
-                    "match to browse the free Sports channels.",
-                color = IptvPalette.TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IptvPrimaryButton("Import my subscription", onClick = onImportSubscription)
-                IptvPrimaryButton("Add URL", onClick = onAddPlaylist)
-            }
-        }
-    }
-}
-
-/** Yacine's LIVE EVENT card: home badge/name — status/time — away badge/name, league + broadcaster. */
-@Composable
-private fun MatchCard(event: NourTvEvent, onClick: () -> Unit) {
-    IptvFrostedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TeamColumn(event.homeTeam, event.homeBadgeUrl, Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(IptvPalette.CardWhite)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        event.timeLabel.ifBlank { "vs" },
-                        color = IptvPalette.AccentGold,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                TeamColumn(event.awayTeam, event.awayBadgeUrl, Modifier.weight(1f))
-            }
-            if (event.league.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    event.league,
-                    color = IptvPalette.TextSecondary,
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (event.broadcaster.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Filled.LiveTv,
-                        null,
-                        tint = IptvPalette.AccentRed,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        event.broadcaster,
-                        color = IptvPalette.TextPrimary,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TeamColumn(name: String, badgeUrl: String?, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (badgeUrl != null) {
-            AsyncImage(
-                model = badgeUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(44.dp),
-            )
-            Spacer(Modifier.height(6.dp))
-        }
-        Text(
-            name,
-            color = IptvPalette.TextPrimary,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
     }
 }

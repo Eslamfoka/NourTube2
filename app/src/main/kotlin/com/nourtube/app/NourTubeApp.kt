@@ -658,6 +658,11 @@ private fun NourTubeScaffold(
                 // through the SAME IPTV player via the credential-free "direct" kind (the channel's
                 // streamId IS its URL in M3U-land, Base64-packed into the id nav arg).
                 com.nourtube.app.nourtv.NourTvScreen(
+                    // LIVE EVENT's "watch this match on…" opens a channel from the user's own
+                    // Xtream subscription, which is the "live" player kind, not Nour TV's "direct".
+                    onPlayIptvChannel = { streamId, name ->
+                        navController.navigate(iptvPlayerRoute("live", streamId, "ts", name))
+                    },
                     onPlayChannel = { channel ->
                         navController.navigate(
                             iptvPlayerRoute(

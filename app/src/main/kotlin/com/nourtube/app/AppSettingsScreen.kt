@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.ViewCarousel
 
 /**
@@ -129,6 +130,11 @@ fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}, onReportProblem: () -> U
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
 
+        // Live scores need a TheSportsDB Patreon key. It lives in settings, not in the source, so
+        // the owner can add it without a rebuild — and so it never ends up in a public APK or repo.
+        SettingSectionHeader(Icons.Filled.SportsSoccer, "Live scores")
+        FootballKeyRow()
+
         SettingSectionHeader(Icons.Filled.Notifications, stringResource(R.string.settings_notifications))
         SwitchRow(
             label = stringResource(R.string.settings_notifications_new_videos),
@@ -189,6 +195,46 @@ fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}, onReportProblem: () -> U
         )
         Text(
             stringResource(R.string.settings_resolver_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        )
+    }
+}
+
+/**
+ * The TheSportsDB Patreon key that unlocks live in-play scores.
+ *
+ * Deliberately typed in rather than compiled in: the app shipped before the key existed and has to
+ * light up without a rebuild, and a key in the source would be published inside a sideloaded APK
+ * and to a public repo. Blank is a valid state — fixtures and kick-off times work without it, only
+ * live scores go dark, and the football screen says so in plain words.
+ */
+@Composable
+private fun FootballKeyRow() {
+    val context = LocalContext.current
+    val store = remember { com.nourtube.app.football.FootballKeyStore(context) }
+    var key by remember { mutableStateOf(store.key) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        OutlinedTextField(
+            value = key,
+            onValueChange = {
+                key = it.trim()
+                store.key = key
+            },
+            singleLine = true,
+            label = { Text("TheSportsDB Patreon key") },
+            placeholder = { Text("Leave empty for fixtures only") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            modifier = Modifier.padding(top = 4.dp),
+            text = if (key.isBlank()) {
+                "Without a key you still get the schedule, kick-off times and which channel a match " +
+                    "is on. Live in-play scores are a paid TheSportsDB feature — subscribe on their " +
+                    "Patreon and paste the key here."
+            } else {
+                "Live scores are on. Matches update while the Live tab is open."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
