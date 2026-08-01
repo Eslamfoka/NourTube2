@@ -215,8 +215,20 @@ private fun FootballKeyRow() {
     val store = remember { com.nourtube.app.football.FootballKeyStore(context) }
     val scoreStore = remember { com.nourtube.app.football.LastScoreStore(context) }
     var key by remember { mutableStateOf(store.key) }
+    var apiFootballKey by remember { mutableStateOf(store.apiFootballKey) }
     var goalAlerts by remember { mutableStateOf(scoreStore.goalAlertsEnabled) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        OutlinedTextField(
+            value = apiFootballKey,
+            onValueChange = {
+                apiFootballKey = it.trim()
+                store.apiFootballKey = apiFootballKey
+            },
+            singleLine = true,
+            label = { Text("API-Football key (api-sports.io)") },
+            placeholder = { Text("Recommended — free tier covers Egypt") },
+            modifier = Modifier.fillMaxWidth(),
+        )
         OutlinedTextField(
             value = key,
             onValueChange = {
@@ -225,17 +237,21 @@ private fun FootballKeyRow() {
             },
             singleLine = true,
             label = { Text("TheSportsDB Patreon key") },
-            placeholder = { Text("Leave empty for fixtures only") },
-            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Alternative provider") },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
         Text(
             modifier = Modifier.padding(top = 4.dp),
-            text = if (key.isBlank()) {
-                "Without a key you still get the schedule, kick-off times and which channel a match " +
-                    "is on. Live in-play scores are a paid TheSportsDB feature — subscribe on their " +
-                    "Patreon and paste the key here."
-            } else {
-                "Live scores are on. Matches update while the Live tab is open."
+            text = when {
+                apiFootballKey.isNotBlank() ->
+                    "Using API-Football. Live scores are on. Its free plan allows 100 requests a " +
+                        "day shared by everyone using this build, so the schedule is cached."
+                key.isNotBlank() ->
+                    "Using TheSportsDB. Live scores are on."
+                else ->
+                    "No key yet, so the schedule is TheSportsDB's free tier — which returns only a " +
+                        "couple of matches a day worldwide. A free api-sports.io key fixes that and " +
+                        "covers the Egyptian league. Either key also turns on live scores."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),

@@ -13,7 +13,23 @@ import javax.inject.Singleton
  * A competition the user can follow. The names are what TheSportsDB calls them in `strLeague`,
  * because that is the only thing the fixture feed gives us to match on — see [matchesFollowedLeague].
  */
-data class FootballCompetition(val id: String, val label: String, val labelAr: String, val apiName: String)
+data class FootballCompetition(
+    val id: String,
+    val label: String,
+    val labelAr: String,
+    /** How TheSportsDB spells it in `strLeague`; matched by substring. */
+    val apiName: String,
+    /**
+     * API-Football's numeric league id. Needed because that provider names leagues by country
+     * ("Premier League" + country "Egypt"), so the NAME can't be matched against a fixed list — two
+     * dozen countries have a "Premier League".
+     *
+     * **These ids are from API-Football's published league list and have not been verified against a
+     * live key** (there is none yet). If a competition silently shows no fixtures once a key is in,
+     * a wrong id here is the first thing to check: `GET /leagues?search=<name>` returns the right one.
+     */
+    val apiFootballId: Int?,
+)
 
 /**
  * The competitions the owner asked for, in the order they matter to them: Egypt first, then the big
@@ -21,16 +37,16 @@ data class FootballCompetition(val id: String, val label: String, val labelAr: S
  * covers what they actually watch, which is also what keeps the fixture list readable.
  */
 val FOOTBALL_COMPETITIONS = listOf(
-    FootballCompetition("egy_pl", "Egyptian Premier League", "الدوري المصري الممتاز", "Egyptian Premier League"),
-    FootballCompetition("caf_cl", "CAF Champions League", "دوري أبطال أفريقيا", "CAF Champions League"),
-    FootballCompetition("afcon", "Africa Cup of Nations", "كأس الأمم الأفريقية", "African Cup of Nations"),
-    FootballCompetition("ucl", "UEFA Champions League", "دوري أبطال أوروبا", "UEFA Champions League"),
-    FootballCompetition("uel", "UEFA Europa League", "الدوري الأوروبي", "UEFA Europa League"),
-    FootballCompetition("epl", "English Premier League", "الدوري الإنجليزي", "English Premier League"),
-    FootballCompetition("laliga", "Spanish La Liga", "الدوري الإسباني", "Spanish La Liga"),
-    FootballCompetition("seriea", "Italian Serie A", "الدوري الإيطالي", "Italian Serie A"),
-    FootballCompetition("bundesliga", "German Bundesliga", "الدوري الألماني", "German Bundesliga"),
-    FootballCompetition("ligue1", "French Ligue 1", "الدوري الفرنسي", "French Ligue 1"),
+    FootballCompetition("egy_pl", "Egyptian Premier League", "الدوري المصري الممتاز", "Egyptian Premier League", 233),
+    FootballCompetition("caf_cl", "CAF Champions League", "دوري أبطال أفريقيا", "CAF Champions League", 12),
+    FootballCompetition("afcon", "Africa Cup of Nations", "كأس الأمم الأفريقية", "African Cup of Nations", 6),
+    FootballCompetition("ucl", "UEFA Champions League", "دوري أبطال أوروبا", "UEFA Champions League", 2),
+    FootballCompetition("uel", "UEFA Europa League", "الدوري الأوروبي", "UEFA Europa League", 3),
+    FootballCompetition("epl", "English Premier League", "الدوري الإنجليزي", "English Premier League", 39),
+    FootballCompetition("laliga", "Spanish La Liga", "الدوري الإسباني", "Spanish La Liga", 140),
+    FootballCompetition("seriea", "Italian Serie A", "الدوري الإيطالي", "Italian Serie A", 135),
+    FootballCompetition("bundesliga", "German Bundesliga", "الدوري الألماني", "German Bundesliga", 78),
+    FootballCompetition("ligue1", "French Ligue 1", "الدوري الفرنسي", "French Ligue 1", 61),
 )
 
 /** Teams offered as one-tap follows. The owner's picks first; the rest are the usual suspects. */
@@ -129,13 +145,22 @@ fun String.normaliseTeam(): String =
         .filter { it.isNotBlank() && it !in TEAM_NOISE_TOKENS }
         .joinToString("")
 
-/** Whether [league] (as the feed spells it) is one of the followed competitions. */
-fun matchesFollowedLeague(league: String, followedCompetitionIds: Set<String>): Boolean {
+/**
+ * Whether this fixture's competition is followed.
+ *
+ * Prefers [leagueId] when the provider supplies one — API-Football's league names are ambiguous
+ * across countries ("Premier League" exists in dozens), so the numeric id is the only reliable
+ * handle. Falls back to substring-matching the name, which is all TheSportsDB gives.
+ */
+fun matchesFollowedLeague(
+    league: String,
+    followedCompetitionIds: Set<String>,
+    leagueId: String? = null,
+): Boolean {
+    val followed = FOOTBALL_COMPETITIONS.filter { it.id in followedCompetitionIds }
+    if (leagueId != null && followed.any { it.apiFootballId?.toString() == leagueId }) return true
     if (league.isBlank()) return false
-    return FOOTBALL_COMPETITIONS.any { competition ->
-        competition.id in followedCompetitionIds &&
-            league.contains(competition.apiName, ignoreCase = true)
-    }
+    return followed.any { league.contains(it.apiName, ignoreCase = true) }
 }
 
 /**
@@ -152,8 +177,9 @@ fun matchesFollow(
     league: String,
     followedTeams: Set<String>,
     followedCompetitionIds: Set<String>,
+    leagueId: String? = null,
 ): Boolean {
     if (followedTeams.isEmpty() && followedCompetitionIds.isEmpty()) return true
     if (followedTeams.any { it.equalsTeam(homeTeam) || it.equalsTeam(awayTeam) }) return true
-    return matchesFollowedLeague(league, followedCompetitionIds)
+    return matchesFollowedLeague(league, followedCompetitionIds, leagueId)
 }

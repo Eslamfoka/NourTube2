@@ -28,10 +28,28 @@ class FootballKeyStore @Inject constructor(
 ) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** The premium key, or "" when the owner hasn't entered one. */
+    /** The TheSportsDB premium key, or "" when the owner hasn't entered one. */
     var key: String
         get() = prefs.getString(KEY_SPORTSDB, "").orEmpty().trim()
         set(value) = prefs.edit().putString(KEY_SPORTSDB, value.trim()).apply()
+
+    /**
+     * An api-sports.io (API-Football) key — the fallback provider, added after TheSportsDB's free
+     * tier measured at three fixtures a day worldwide.
+     *
+     * **When this is set it WINS**, because someone who entered it did so to escape the other
+     * provider's limits. Its own free tier is 100 requests/day shared across every install, which is
+     * why it isn't the default.
+     */
+    var apiFootballKey: String
+        get() = prefs.getString(KEY_API_FOOTBALL, "").orEmpty().trim()
+        set(value) = prefs.edit().putString(KEY_API_FOOTBALL, value.trim()).apply()
+
+    /** Which provider the repository should use, given what has been entered. */
+    fun provider(): FootballProvider = when {
+        apiFootballKey.isNotBlank() -> FootballProvider.ApiFootball
+        else -> FootballProvider.SportsDb
+    }
 
     /** What to put in a v1 URL path: the premium key when there is one, else the free test key. */
     fun effectiveKey(): String = key.ifBlank { SPORTSDB_FREE_KEY }
@@ -39,5 +57,9 @@ class FootballKeyStore @Inject constructor(
     private companion object {
         const val PREFS = "nourtube_football"
         const val KEY_SPORTSDB = "sportsdb_premium_key"
+        const val KEY_API_FOOTBALL = "api_football_key"
     }
 }
+
+/** The two schedule/score back ends the app can talk to. */
+enum class FootballProvider { SportsDb, ApiFootball }

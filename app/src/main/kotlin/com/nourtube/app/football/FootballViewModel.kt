@@ -169,7 +169,9 @@ class FootballViewModel @Inject constructor(
         val source = if (_showAll.value) {
             allMatches
         } else {
-            allMatches.filter { matchesFollow(it.homeTeam, it.awayTeam, it.league, teams, competitions) }
+            allMatches.filter {
+                matchesFollow(it.homeTeam, it.awayTeam, it.league, teams, competitions, it.leagueId)
+            }
         }
         val filtered = when (_filter.value) {
             MatchFilter.Live -> source.filter {

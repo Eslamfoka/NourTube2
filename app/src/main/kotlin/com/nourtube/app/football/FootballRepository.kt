@@ -46,20 +46,38 @@ class FootballRepository @Inject constructor(
         fun isFresh(ttlMs: Long) = System.currentTimeMillis() - fetchedAtMs < ttlMs
     }
 
-    /** Whether live scores are available at all. False on the free key — the UI hides the score slot. */
-    fun hasLiveScoreKey(): Boolean = keyStore.key.isNotBlank()
-
     /**
-     * Fixtures for [date]. Uses the free key unless a premium one is stored, since the day feed is
-     * free either way and a premium key just gets better rate limits.
+     * Whether live scores are available at all — the UI hides the score slot when false.
+     *
+     * True for API-Football as soon as a key exists (live scores are on its free plan); for
+     * TheSportsDB only with a premium key, since its livescore endpoint is paid.
      */
+    fun hasLiveScoreKey(): Boolean = when (keyStore.provider()) {
+        FootballProvider.ApiFootball -> keyStore.apiFootballKey.isNotBlank()
+        FootballProvider.SportsDb -> keyStore.key.isNotBlank()
+    }
+
+    /** Fixtures for [date], from whichever provider is configured. */
     suspend fun fixturesOn(date: LocalDate): List<FootballMatch> = withContext(Dispatchers.IO) {
         val day = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
         fixturesCache[day]?.takeIf { it.isFresh(FIXTURES_TTL_MS) }?.let { return@withContext it.value }
-        val key = keyStore.effectiveKey()
-        val body = get("https://www.thesportsdb.com/api/v1/json/$key/eventsday.php?d=$day&s=Soccer")
-            ?: return@withContext fixturesCache[day]?.value.orEmpty() // keep stale over empty
-        val parsed = parseFixtures(body)
+        val parsed = when (keyStore.provider()) {
+            FootballProvider.ApiFootball -> {
+                // One request returns the whole day worldwide — which is what makes a 100/day
+                // allowance workable at all.
+                val body = get(
+                    "$API_FOOTBALL_HOST/fixtures?date=$day",
+                    apiFootballKey = keyStore.apiFootballKey,
+                ) ?: return@withContext fixturesCache[day]?.value.orEmpty()
+                parseApiFootballFixtures(body)
+            }
+            FootballProvider.SportsDb -> {
+                val key = keyStore.effectiveKey()
+                val body = get("https://www.thesportsdb.com/api/v1/json/$key/eventsday.php?d=$day&s=Soccer")
+                    ?: return@withContext fixturesCache[day]?.value.orEmpty() // keep stale over empty
+                parseFixtures(body)
+            }
+        }
         fixturesCache[day] = CacheEntry(parsed, System.currentTimeMillis())
         parsed
     }
@@ -72,13 +90,22 @@ class FootballRepository @Inject constructor(
      * afternoon with nothing being played.
      */
     suspend fun liveScores(): List<FootballMatch> = withContext(Dispatchers.IO) {
-        val key = keyStore.key
-        if (key.isBlank()) return@withContext emptyList()
+        if (!hasLiveScoreKey()) return@withContext emptyList()
         liveCache?.takeIf { it.isFresh(LIVE_TTL_MS) }?.let { return@withContext it.value }
-        val body = get("https://www.thesportsdb.com/api/v2/json/livescore/soccer", apiKeyHeader = key)
-            ?: get("https://www.thesportsdb.com/api/v1/json/$key/livescore.php?s=Soccer")
-            ?: return@withContext liveCache?.value.orEmpty()
-        val parsed = parseLiveScores(body)
+        val parsed = when (keyStore.provider()) {
+            FootballProvider.ApiFootball -> {
+                val body = get("$API_FOOTBALL_HOST/fixtures?live=all", apiFootballKey = keyStore.apiFootballKey)
+                    ?: return@withContext liveCache?.value.orEmpty()
+                parseApiFootballFixtures(body)
+            }
+            FootballProvider.SportsDb -> {
+                val key = keyStore.key
+                val body = get("https://www.thesportsdb.com/api/v2/json/livescore/soccer", apiKeyHeader = key)
+                    ?: get("https://www.thesportsdb.com/api/v1/json/$key/livescore.php?s=Soccer")
+                    ?: return@withContext liveCache?.value.orEmpty()
+                parseLiveScores(body)
+            }
+        }
         liveCache = CacheEntry(parsed, System.currentTimeMillis())
         parsed
     }
@@ -102,7 +129,9 @@ class FootballRepository @Inject constructor(
         val all = (0..days).flatMap { offset -> fixturesOn(today.plusDays(offset.toLong())) }
         val merged = mergeLive(all, liveScores()).sortedBy { it.kickoffUtc ?: Instant.MAX }
         return FixtureResult(
-            followed = merged.filter { matchesFollow(it.homeTeam, it.awayTeam, it.league, teams, competitions) },
+            followed = merged.filter {
+                matchesFollow(it.homeTeam, it.awayTeam, it.league, teams, competitions, it.leagueId)
+            },
             all = merged,
         )
     }
@@ -110,7 +139,7 @@ class FootballRepository @Inject constructor(
     /** [followed] is what the user asked to see; [all] is everything the feed actually returned. */
     data class FixtureResult(val followed: List<FootballMatch>, val all: List<FootballMatch>)
 
-    private fun get(url: String, apiKeyHeader: String? = null): String? {
+    private fun get(url: String, apiKeyHeader: String? = null, apiFootballKey: String? = null): String? {
         val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return null
         connection.apply {
             requestMethod = "GET"
@@ -119,6 +148,9 @@ class FootballRepository @Inject constructor(
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "Mozilla/5.0")
             if (apiKeyHeader != null) setRequestProperty("X-API-KEY", apiKeyHeader)
+            // api-sports.io's own header. Verified against the live host: a request without it
+            // returns 403 with {"errors":{"token":"Missing application key…"}}.
+            if (apiFootballKey != null) setRequestProperty("x-apisports-key", apiFootballKey)
         }
         return try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) null

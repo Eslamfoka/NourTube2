@@ -28,6 +28,12 @@ data class FootballMatch(
     val homeTeam: String,
     val awayTeam: String,
     val league: String,
+    /**
+     * The provider's numeric league id, when it has one. API-Football names leagues by country
+     * ("Premier League" + country "Egypt"), so its *name* can't be matched against a fixed list —
+     * the id is the only stable handle. Null for TheSportsDB, which is matched by name.
+     */
+    val leagueId: String? = null,
     /** Kick-off in UTC, or null when the feed omits a time (some fixtures only carry a date). */
     val kickoffUtc: Instant?,
     val broadcaster: String,
