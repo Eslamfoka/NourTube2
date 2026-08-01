@@ -138,7 +138,11 @@ built-in **forced auto-update**.
   `min_version_code = 51`. **`update-shared.json` may lag** per the new workflow rule at the top — check
   it before assuming shared is on the same version. Release `v1.8` on nourtubeapk holds both APKs. Bump
   `versionCode` (and `versionName`) in `app/build.gradle.kts` on every release.
-  **Gotchas:** (1) the ad-hoc publish script (`scratchpad/publish_release.py`) hardcodes the what's-new
+  **Gotchas:** (0) **upload BOTH APKs to every release, even when only personal is being forced.**
+  Both configs' `download_url`s use `releases/latest/download/...`, so cutting a release that holds
+  only the personal APK makes the SHARED url 404 until the next release carries it — silent, because
+  a held `min_version_code` means nobody is downloading yet. (v1.9.2 holds both; v1.9/v1.9.1 did not.)
+  (1) the ad-hoc publish script (`scratchpad/publish_release.py`) hardcodes the what's-new
   text — update it each release. (2) release R8 for each flavour exceeds the 10-min foreground cap;
   it moves to background/gets killed — just **re-run the same assemble command**, it resumes from cache
   in ~1 min. (3) the `raw.githubusercontent` CDN lags a few min; verify configs via the GitHub
