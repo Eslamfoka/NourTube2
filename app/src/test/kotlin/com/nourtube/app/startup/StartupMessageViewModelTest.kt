@@ -2,6 +2,7 @@ package com.nourtube.app.startup
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.cash.turbine.test
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,21 +28,30 @@ class StartupMessageViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
 
     /**
-     * DataStore is given a scope this test OWNS, cancelled in [tearDown] — but kept on
-     * [Dispatchers.IO], which is where DataStore puts itself by default.
+     * The scope DataStore runs on: owned by this test, cancelled in [tearDown], on
+     * [Dispatchers.IO] (where DataStore puts itself by default), **and carrying an exception
+     * handler**.
      *
-     * **Both halves matter.** Owning it closes the leak: previously each DataStore kept a
-     * background coroutine alive on its own scope while [TemporaryFolder] deleted the file
-     * underneath it, and the resulting IOException surfaced uncaught, failing whichever test class
-     * happened to run NEXT with "There were uncaught exceptions before the test started" — a
-     * failure that accused an innocent test and disappeared when run alone.
+     * All three parts earn their place, and the third was learned the hard way:
      *
-     * Keeping it on IO preserves behaviour: moving it onto the unconfined test dispatcher made
-     * DataStore resolve synchronously, so the deliberate `null` seed these tests assert on never
-     * appeared. Cancelling here still runs before the rule deletes the folder, so the leak is
-     * closed either way — the dispatcher was never the part that fixed it.
+     * - **Owned + cancelled**, so it doesn't outlive the test.
+     * - **On IO**, because moving it to the unconfined test dispatcher made DataStore resolve
+     *   synchronously and skip the deliberate `null` seed these tests assert on.
+     * - **With a handler**, because cancelling does not *await* anything. [TemporaryFolder] deletes
+     *   the file while a DataStore write may still be in flight; that write then fails with an
+     *   IOException which — with no handler — reaches the global uncaught handler and fails
+     *   whichever `runTest` starts next with "There were uncaught exceptions before the test
+     *   started", accusing an innocent test.
+     *
+     * Swallowing here is correct rather than a cover-up: the scope is this test's own, and the
+     * exception is a direct consequence of the fixture tearing its file down. It hides nothing
+     * about production behaviour.
      */
-    private var storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private fun newStoreScope() = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> },
+    )
+
+    private var storeScope = newStoreScope()
 
     private fun newViewModel(policy: StartupMessagePolicy) = StartupMessageViewModel(
         PreferenceDataStoreFactory.create(
@@ -54,7 +64,7 @@ class StartupMessageViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        storeScope = newStoreScope()
     }
 
     @After
