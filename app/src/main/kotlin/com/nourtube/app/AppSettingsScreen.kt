@@ -123,7 +123,8 @@ fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}, onReportProblem: () -> U
             RadioRow(skin.label, playerSkin == skin) { vm.store.setPlayerSkin(skin) }
         }
         Text(
-            "Choose the look of the video player controls (Live TV, movies, series and YouTube).",
+            "Every player uses NourTube's control layout (repeat · previous · play · next · shuffle). " +
+                "This picks its colour, in Live TV, movies, series and YouTube alike.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )

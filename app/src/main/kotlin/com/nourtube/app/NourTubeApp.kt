@@ -175,7 +175,7 @@ private fun playlistRoute(playlistId: String) = "playlist/$playlistId"
  * it raw). `seriesId`/`season` (redesign T11) give a series episode its Episodes/Next-Episode
  * context in the player; both are portal-numeric, so path-safe.
  */
-private fun iptvPlayerRoute(
+internal fun iptvPlayerRoute(
     kind: String,
     id: String,
     ext: String,
@@ -359,6 +359,19 @@ private fun NourTubeScaffold(
     // coroutine). The player route feeds QueueAutoAdvancer the current/related/auto-queue context.
     LaunchedEffect(Unit) {
         miniPlayerViewModel.playbackEnded.collect {
+            miniPlayerViewModel.advanceQueue { videoId ->
+                navController.navigate(playerRoute(videoId)) {
+                    popUpTo(ROUTE_PLAYER) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+    // v1.9.2: the media notification's ⏭ runs the SAME advance as a video finishing. The service
+    // can't reach the play queue itself (it lives here, and :player can't depend on :app), so it
+    // signals through PlaybackCommands — see that object's doc.
+    LaunchedEffect(Unit) {
+        com.nourtube.app.player.PlaybackCommands.skipNext.collect {
             miniPlayerViewModel.advanceQueue { videoId ->
                 navController.navigate(playerRoute(videoId)) {
                     popUpTo(ROUTE_PLAYER) { inclusive = true }
@@ -1200,8 +1213,9 @@ private fun NourTubeScaffold(
                 PlayerScreen(
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
-                    musicSkinAccent = if (ytPlayerSkin == com.nourtube.app.PlayerSkin.MUSIC)
-                        com.nourtube.app.accent(ytPlayerSkin) else null,
+                    // v1.9.2: the unified controls are the default layout for every skin — the skin
+                    // now only chooses their accent colour.
+                    controlsAccent = com.nourtube.app.accent(ytPlayerSkin),
                     onSearch = { navController.navigate(ROUTE_SEARCH) },
                     isDownloadingFullVideo = isDownloadingFullVideo,
                     onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },

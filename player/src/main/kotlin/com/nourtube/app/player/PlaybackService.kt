@@ -54,6 +54,18 @@ private const val SESSION_ACTIVITY_REQUEST_CODE = 4501
 /** Custom session command backing the notification's "Close" button. */
 private const val ACTION_CLOSE = "com.nourtube.app.player.CLOSE"
 
+/**
+ * v1.9.2: the media notification carries NourTube's control row — repeat · ⏮ · ⏯ · ⏭ · 🔀 — the
+ * same five controls as the in-app player. Repeat and shuffle drive the session player directly, so
+ * the notification's buttons and the on-screen ones are the same switches. ⏭ is a custom command
+ * rather than Media3's own next button because this player holds ONE media item at a time (the play
+ * queue is app-level, not an ExoPlayer playlist), so `COMMAND_SEEK_TO_NEXT` is never available and
+ * Media3 would simply leave the button out — see [PlaybackCommands].
+ */
+private const val ACTION_REPEAT = "com.nourtube.app.player.REPEAT"
+private const val ACTION_SHUFFLE = "com.nourtube.app.player.SHUFFLE"
+private const val ACTION_NEXT = "com.nourtube.app.player.NEXT"
+
 private const val POSITION_SAVE_INTERVAL_MS = 5_000L
 
 /** Ceiling on the blocking save during teardown, so a slow disk can't become an ANR. */
@@ -127,17 +139,11 @@ class PlaybackService : MediaSessionService() {
                 mediaSession?.setSessionActivity(buildSessionActivityPendingIntent(mediaItem?.mediaId))
             }
         })
-        // A "Close" button in the YouTube notification (user request), so background playback can be
-        // stopped from the notification bar without opening the app.
-        val closeButton = CommandButton.Builder(CommandButton.ICON_STOP)
-            .setDisplayName("Close")
-            .setSessionCommand(SessionCommand(ACTION_CLOSE, Bundle.EMPTY))
-            .build()
         mediaSession = MediaSession.Builder(this, player)
             // Seed with a videoId-less intent so tapping the notification opens the app even before
             // the first media item lands (the listener above refreshes it with the real id after).
             .setSessionActivity(buildSessionActivityPendingIntent(videoId = null))
-            .setCustomLayout(ImmutableList.of(closeButton))
+            .setCustomLayout(buildCustomLayout(player))
             .setCallback(object : MediaSession.Callback {
                 override fun onConnect(
                     session: MediaSession,
@@ -147,6 +153,9 @@ class PlaybackService : MediaSessionService() {
                         .setAvailableSessionCommands(
                             MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                                 .add(SessionCommand(ACTION_CLOSE, Bundle.EMPTY))
+                                .add(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
+                                .add(SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY))
+                                .add(SessionCommand(ACTION_NEXT, Bundle.EMPTY))
                                 .build(),
                         )
                         .build()
@@ -156,20 +165,57 @@ class PlaybackService : MediaSessionService() {
                     controller: MediaSession.ControllerInfo,
                     customCommand: SessionCommand,
                     args: Bundle,
-                ): ListenableFuture<SessionResult> {
-                    if (customCommand.customAction == ACTION_CLOSE) {
+                ): ListenableFuture<SessionResult> = when (customCommand.customAction) {
+                    ACTION_CLOSE -> {
                         runCatching {
                             savePositionNow()
                             player.stop()
                             player.clearMediaItems()
                         }
                         stopSelf()
-                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                        Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
-                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                    // Two-state, matching the in-app repeat button and the persisted "Repeat"
+                    // setting: off, or loop this video. (Repeat-ALL would need a real player
+                    // playlist, which this single-item session doesn't have.)
+                    ACTION_REPEAT -> {
+                        player.repeatMode = if (player.repeatMode == Player.REPEAT_MODE_OFF) {
+                            Player.REPEAT_MODE_ONE
+                        } else {
+                            Player.REPEAT_MODE_OFF
+                        }
+                        session.setCustomLayout(buildCustomLayout(player))
+                        Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    ACTION_SHUFFLE -> {
+                        player.shuffleModeEnabled = !player.shuffleModeEnabled
+                        session.setCustomLayout(buildCustomLayout(player))
+                        Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    ACTION_NEXT -> {
+                        PlaybackCommands.requestSkipNext()
+                        Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    else -> Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
                 }
             })
             .build()
+
+        // Take over the notification's button row so it reads repeat · ⏮ · ⏯ · ⏭ · 🔀 in that
+        // order — Media3's default provider appends custom buttons AFTER its own transport ones.
+        setMediaNotificationProvider(NourMediaNotificationProvider(this))
+
+        // Repeat/shuffle can also change from the player screen (or from another controller), so
+        // keep the notification's icons in step with whatever the player actually is.
+        player.addListener(object : Player.Listener {
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                mediaSession?.setCustomLayout(buildCustomLayout(player))
+            }
+
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                mediaSession?.setCustomLayout(buildCustomLayout(player))
+            }
+        })
 
         // Record where the user is, for as long as anything is playing — mini-player, background
         // audio, screen off, all of it. Five seconds bounds how much a hard kill can lose.
@@ -259,6 +305,44 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /**
+     * The custom half of the notification row: repeat (icon follows the player's repeat mode),
+     * shuffle (follows `shuffleModeEnabled`), ⏭, and the long-standing "Close". Rebuilt — rather
+     * than mutated — whenever one of those states changes, because a [CommandButton] is immutable.
+     * [NourMediaNotificationProvider] is what decides where each of these lands in the row.
+     */
+    private fun buildCustomLayout(player: Player): ImmutableList<CommandButton> = ImmutableList.of(
+        CommandButton.Builder(
+            if (player.repeatMode == Player.REPEAT_MODE_ONE) {
+                CommandButton.ICON_REPEAT_ONE
+            } else {
+                CommandButton.ICON_REPEAT_OFF
+            },
+        )
+            .setDisplayName("Repeat")
+            .setSessionCommand(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
+            .build(),
+        CommandButton.Builder(
+            if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF,
+        )
+            .setDisplayName("Shuffle")
+            .setSessionCommand(SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY))
+            .build(),
+        CommandButton.Builder(CommandButton.ICON_NEXT)
+            .setDisplayName("Next")
+            .setSessionCommand(SessionCommand(ACTION_NEXT, Bundle.EMPTY))
+            .build(),
+        // A "Close" button in the YouTube notification (user request), so background playback can be
+        // stopped from the notification bar without opening the app. The media template renders at
+        // most five actions, and the five above it are the control row the owner asked for — so this
+        // one only survives where the platform has room; swiping the paused notification away, and
+        // the player screen's own Back → "Stop", both still stop playback.
+        CommandButton.Builder(CommandButton.ICON_STOP)
+            .setDisplayName("Close")
+            .setSessionCommand(SessionCommand(ACTION_CLOSE, Bundle.EMPTY))
+            .build(),
+    )
+
     private fun buildSessionActivityPendingIntent(videoId: String?): PendingIntent =
         PendingIntent.getActivity(
             this,
@@ -279,4 +363,43 @@ class PlaybackService : MediaSessionService() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             if (videoId != null) putExtra(EXTRA_OPEN_VIDEO_ID, videoId)
         }
+}
+
+/**
+ * Orders the media notification's buttons into NourTube's control row — **repeat · ⏮ · ⏯ · ⏭ · 🔀**
+ * (v1.9.2, owner request: the notification must carry the same five controls as the players).
+ *
+ * The default provider emits its own transport buttons first and appends the session's custom layout
+ * after them, which would read ⏮ · ⏯ · 🔁 · 🔀 · ⏭ — the right buttons in the wrong order. This
+ * interleaves them instead: repeat (custom) · previous (Media3's, so it keeps the player's own
+ * seek-to-previous behaviour) · play/pause (Media3's) · next (custom — see [ACTION_NEXT]) · shuffle
+ * (custom). "Close" trails the five; Android's media template renders at most five actions, so it
+ * shows only where the platform makes room.
+ */
+private class NourMediaNotificationProvider(
+    context: android.content.Context,
+) : androidx.media3.session.DefaultMediaNotificationProvider(context) {
+
+    override fun getMediaButtons(
+        session: MediaSession,
+        playerCommands: Player.Commands,
+        customLayout: ImmutableList<CommandButton>,
+        showPauseButton: Boolean,
+    ): ImmutableList<CommandButton> {
+        // Media3's own row, asked for WITHOUT the custom layout so it yields exactly the transport
+        // buttons (previous / play-pause / next-if-available) that this reorders around.
+        val transport = super.getMediaButtons(session, playerCommands, ImmutableList.of(), showPauseButton)
+        fun custom(action: String) =
+            customLayout.firstOrNull { it.sessionCommand?.customAction == action }
+
+        val ordered = ImmutableList.Builder<CommandButton>()
+        custom(ACTION_REPEAT)?.let { ordered.add(it) }
+        // Everything except Media3's own "next": this session holds one media item, so its next
+        // button is either absent or dead — ACTION_NEXT below is the working one.
+        transport.filterNot { it.playerCommand == Player.COMMAND_SEEK_TO_NEXT }.forEach { ordered.add(it) }
+        custom(ACTION_NEXT)?.let { ordered.add(it) }
+        custom(ACTION_SHUFFLE)?.let { ordered.add(it) }
+        custom(ACTION_CLOSE)?.let { ordered.add(it) }
+        return ordered.build()
+    }
 }

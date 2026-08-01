@@ -36,11 +36,13 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -124,6 +126,9 @@ private val TOP_BAR_SCRIM = Color.Black.copy(alpha = 0.35f)
 /** How far a double-tap on the right (forward) / left (rewind) half of the video seeks (Round 6 Task 7). */
 private const val SEEK_INCREMENT_MS = 10_000L
 
+/** How long the tap-revealed overlay chrome stays up before hiding itself again (v1.9.2). */
+private const val CONTROLS_AUTO_HIDE_MS = 4_000L
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PlayerScreen(
@@ -141,9 +146,11 @@ fun PlayerScreen(
     // N6: download a specific chosen quality variant (by stream URL), or the audio track only.
     onDownloadVideoQuality: (streamUrl: String) -> Unit = {},
     onDownloadAudio: () -> Unit = {},
-    // Non-null when the "Music" player skin is active — PlayerScreen then draws NourTube's unified
-    // player controls (waveform + progress + transport) over the video in that accent colour.
-    musicSkinAccent: androidx.compose.ui.graphics.Color? = null,
+    // The accent colour of NourTube's unified player controls (progress bar + play/pause + the
+    // active repeat/shuffle state). v1.9.2: those controls are the DEFAULT for this player, no
+    // longer a "Music skin" opt-in, so this is a plain colour rather than a nullable on/off flag —
+    // the chosen skin only decides which colour arrives here.
+    controlsAccent: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(0xFFE53935),
     onUpgradeClick: () -> Unit = {},
     isLiked: Boolean = false,
     onToggleLike: () -> Unit = {},
@@ -252,6 +259,16 @@ fun PlayerScreen(
     // tap-to-show/hide controller, so a tap on the video reveals/hides them together — a clean
     // video by default. Starts visible (matches the controller's initial shown state).
     var controlsVisible by remember { mutableStateOf(true) }
+    // Bumped on every tap so the auto-hide countdown below restarts, exactly like the IPTV player's
+    // `interactionTick`. Needed since v1.9.2: with Media3's controller disabled, its auto-hide went
+    // with it, and without this the top bar / action icons / ±10s row would never go away again.
+    var controlsInteractionTick by remember { mutableStateOf(0) }
+    LaunchedEffect(controlsVisible, controlsInteractionTick) {
+        if (controlsVisible) {
+            kotlinx.coroutines.delay(CONTROLS_AUTO_HIDE_MS)
+            controlsVisible = false
+        }
+    }
     // Owned locally, unlike every other settings-sheet value above: PlayerSettingsSheet itself
     // lives in :player (it needs no app-level data to exist), so its visibility never needs to
     // cross the :app boundary the way its rows' persisted values do.
@@ -385,17 +402,18 @@ fun PlayerScreen(
                     // ContentSource.
                     var durationMs by remember { mutableStateOf(0L) }
                     var clipRange by remember { mutableStateOf(0f..0f) }
-                    // Live position + playing state for the "Music" unified controls (below). Polled
-                    // only when that skin is on, so the default player pays nothing for it.
+                    // Live position + playing state for the unified controls (below). Polled at 2Hz —
+                    // the same rate the IPTV player uses — which is what drives the progress bar and
+                    // the elapsed/remaining labels.
                     var nourPositionMs by remember { mutableStateOf(0L) }
                     var nourIsPlaying by remember { mutableStateOf(false) }
-                    if (musicSkinAccent != null) {
-                        LaunchedEffect(connectedPlayer) {
-                            while (true) {
-                                nourPositionMs = connectedPlayer?.currentPosition ?: 0L
-                                nourIsPlaying = connectedPlayer?.isPlaying == true
-                                kotlinx.coroutines.delay(500)
-                            }
+                    var nourShuffle by remember { mutableStateOf(false) }
+                    LaunchedEffect(connectedPlayer) {
+                        while (true) {
+                            nourPositionMs = connectedPlayer?.currentPosition ?: 0L
+                            nourIsPlaying = connectedPlayer?.isPlaying == true
+                            nourShuffle = connectedPlayer?.shuffleModeEnabled == true
+                            kotlinx.coroutines.delay(500)
                         }
                     }
                     // Round 21: the seek-gesture preview delta (ms), non-null only while a horizontal
@@ -560,6 +578,10 @@ fun PlayerScreen(
                                                     player.seekTo(seekTargetMs(player.currentPosition, delta, player.duration))
                                                 }
                                             },
+                                            onSingleTap = {
+                                                controlsVisible = !controlsVisible
+                                                controlsInteractionTick++
+                                            },
                                         ),
                                     factory = { androidContext ->
                                         PlayerView(androidContext).apply {
@@ -568,13 +590,15 @@ fun PlayerScreen(
                                             // Keep the screen awake while watching (user complaint:
                                             // the phone dimmed/locked during YouTube playback).
                                             keepScreenOn = true
-                                            // Sync our Compose overlays to this controller's own
-                                            // auto-hide/tap-to-show, so one tap toggles everything.
-                                            setControllerVisibilityListener(
-                                                PlayerView.ControllerVisibilityListener { visibility ->
-                                                    controlsVisible = visibility == android.view.View.VISIBLE
-                                                },
-                                            )
+                                            // v1.9.2: Media3's built-in controller is OFF. NourTube's
+                                            // unified controls (NourPlayerControls) are the player's
+                                            // one control surface now, and the two bottom bars would
+                                            // otherwise stack on top of each other. This View is just
+                                            // the video surface; `controlsVisible` — which gates all
+                                            // the Compose overlay chrome — is driven by the single-tap
+                                            // handler in videoSurfaceGestures below instead of by this
+                                            // controller's visibility listener.
+                                            useController = false
                                         }
                                     },
                                     update = { view ->
@@ -610,25 +634,86 @@ fun PlayerScreen(
                                 )
                             }
 
-                            // "Music" skin: NourTube's unified player controls over the video —
-                            // waveform + progress + repeat/skip/play/skip, the same design as the IPTV
-                            // player. Persistent (not tied to the tap-to-show controller).
-                            musicSkinAccent?.let { accent ->
+                            // NourTube's unified player controls over the video — progress + times +
+                            // repeat · ⏮ · ⏯ · ⏭ · 🔀, identical to the IPTV player. Since v1.9.2
+                            // this is the DEFAULT control layout (not a skin opt-in) and it replaces
+                            // Media3's own controller UI, which is why `useController = false` above:
+                            // two bottom control bars would otherwise draw on top of each other.
+                            //
+                            // ⏭ plays the next video in the play queue (a random one when shuffle is
+                            // on); ⏮ restarts the current video, since a watch session has no
+                            // "previous" item to step back to. Shuffle rides the session player's own
+                            // `shuffleModeEnabled` so the in-app button and the notification's
+                            // shuffle button are the same switch.
+                            run {
+                                val nextQueued = when {
+                                    queuedVideos.isEmpty() -> null
+                                    nourShuffle -> queuedVideos.random()
+                                    else -> queuedVideos.first()
+                                }
                                 com.nourtube.app.core.ui.components.NourPlayerControls(
-                                    accent = accent,
+                                    accent = controlsAccent,
                                     isPlaying = nourIsPlaying,
                                     positionMs = nourPositionMs,
                                     durationMs = durationMs,
                                     onPlayPause = { connectedPlayer?.let { if (it.isPlaying) it.pause() else it.play() } },
                                     onSeekTo = { pos -> connectedPlayer?.seekTo(pos) },
-                                    onSkipBack = { connectedPlayer?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } },
-                                    onSkipForward = { connectedPlayer?.let { p -> p.seekTo(seekTargetMs(p.currentPosition, 10_000, p.duration)) } },
+                                    onSkipPrevious = { connectedPlayer?.seekTo(0) },
+                                    onSkipNext = { nextQueued?.let(onPlayQueued) },
+                                    hasNext = nextQueued != null,
+                                    repeat = if (repeatEnabled) {
+                                        com.nourtube.app.core.ui.components.NourRepeat.ONE
+                                    } else {
+                                        com.nourtube.app.core.ui.components.NourRepeat.OFF
+                                    },
+                                    onCycleRepeat = onToggleRepeat,
+                                    shuffleOn = nourShuffle,
+                                    onToggleShuffle = {
+                                        connectedPlayer?.let {
+                                            it.shuffleModeEnabled = !it.shuffleModeEnabled
+                                            nourShuffle = it.shuffleModeEnabled
+                                        }
+                                    },
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
                                         .fillMaxWidth()
                                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
                                         .padding(bottom = 8.dp, top = 6.dp),
                                 )
+                            }
+
+                            // ±10s, revealed by a tap like the rest of the overlay chrome. The
+                            // unified 5-button row deliberately has no room for these (owner's
+                            // reference layout), and Media3's own rewind/fast-forward buttons went
+                            // away with its controller — the double-tap and horizontal-swipe seek
+                            // gestures still work regardless.
+                            if (controlsVisible && !isMusicPlayerMode) {
+                                Row(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(48.dp),
+                                ) {
+                                    IconButton(onClick = {
+                                        connectedPlayer?.let { it.seekTo(seekTargetMs(it.currentPosition, -SEEK_INCREMENT_MS, it.duration)) }
+                                    }) {
+                                        Icon(
+                                            Icons.Filled.Replay10,
+                                            "Back 10 seconds",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(40.dp),
+                                        )
+                                    }
+                                    IconButton(onClick = {
+                                        connectedPlayer?.let { it.seekTo(seekTargetMs(it.currentPosition, SEEK_INCREMENT_MS, it.duration)) }
+                                    }) {
+                                        Icon(
+                                            Icons.Filled.Forward10,
+                                            "Forward 10 seconds",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(40.dp),
+                                        )
+                                    }
+                                }
                             }
 
                             // GreenTuber-style top overlay row: quality/speed/caption chips plus
@@ -1562,6 +1647,11 @@ private fun Modifier.videoSurfaceGestures(
     onHoldSpeedStart: (multiplier: Float) -> Unit,
     onHoldSpeedEnd: () -> Unit,
     onDoubleTapSeek: (forward: Boolean) -> Unit,
+    // v1.9.2: a plain tap toggles the overlay chrome. This used to fall through to PlayerView's own
+    // controller (hence the "never swallow plain taps" contract documented above -- still honoured:
+    // the tap is reported, never consumed), but that controller is disabled now that NourTube's
+    // unified controls replaced it, so nothing else would react to a tap.
+    onSingleTap: () -> Unit,
 ): Modifier = pointerInput(brightnessGestureEnabled, volumeGestureEnabled, seekGestureEnabled, zoomGestureEnabled, holdSpeedMultiplier) {
     // Persists across gestures within this same pointerInput instance (reset only when one of the
     // keys above changes) so a second drag continues from where the first left off, rather than
@@ -1732,10 +1822,13 @@ private fun Modifier.videoSurfaceGestures(
                 }
                 // The gesture ended without committing to brightness/pinch/hold and without
                 // drifting or a second finger -- i.e. a plain tap. Record it as the potential first
-                // tap of a double-tap (the second tap is caught by the fast path at the next down).
+                // tap of a double-tap (the second tap is caught by the fast path at the next down),
+                // and toggle the overlay chrome: since v1.9.2 [PlayerView]'s own controller is
+                // disabled, so this is the only thing that shows/hides the controls.
                 if (mode == VideoGestureMode.NONE && !holdActive && !movedBeyondSlop && !wasMultiPointer) {
                     lastTapUptimeMs = down.uptimeMillis
                     lastTapForward = downForward
+                    onSingleTap()
                 }
             } finally {
                 longPressJob?.cancel()

@@ -368,7 +368,14 @@ fun IptvPlayerScreen(
     LaunchedEffect(status, episodeContext) {
         val next = episodeContext?.next
         when {
-            // Queue playback takes precedence: on finish, advance to the next queue item (repeat/shuffle).
+            // Repeat-one wins over everything, queue included (owner, v1.9.2): it loops the CURRENT
+            // video in place — instantly, with no "next in Ns" countdown. Checked BEFORE the queue
+            // branch, which would otherwise re-navigate to the same item behind a 5s countdown.
+            status == VlcStatus.Finished && QueuePlaybackController.repeatMode == RepeatMode.ONE -> {
+                runCatching { mediaPlayer.time = 0; mediaPlayer.play() }
+                autoNextSeconds = 0
+            }
+            // Queue playback next: on finish, advance to the next queue item (honours shuffle/repeat-all).
             status == VlcStatus.Finished && QueuePlaybackController.active -> {
                 val nextItem = QueuePlaybackController.next()
                 if (nextItem != null) {
@@ -378,11 +385,6 @@ fun IptvPlayerScreen(
                 } else {
                     autoNextSeconds = 0
                 }
-            }
-            // Repeat-one (e.g. the Music skin's repeat button) loops the current video.
-            status == VlcStatus.Finished && QueuePlaybackController.repeatMode == RepeatMode.ONE -> {
-                runCatching { mediaPlayer.time = 0; mediaPlayer.play() }
-                autoNextSeconds = 0
             }
             status == VlcStatus.Finished && next != null -> {
                 autoNextSeconds = AUTO_NEXT_SECONDS
@@ -680,10 +682,12 @@ fun IptvPlayerScreen(
             }
         }
 
-        // Music skin: NourTube's unified player controls, PERSISTENT along the bottom (waveform +
-        // progress + repeat/skip/play/skip/shuffle) — the app-wide design language. Replaces the
-        // default center row + seek bar (hidden below when this skin is on).
-        if (playerSkin == com.nourtube.app.PlayerSkin.MUSIC && status == VlcStatus.Playing && !isLocked) {
+        // NourTube's unified player controls — the DEFAULT design for every player since v1.9.2, no
+        // longer gated on the "Music" skin (the skins are now colour only). PERSISTENT along the
+        // bottom: progress + times + repeat · ⏮ · ⏯ · ⏭ · 🔀. The tap-revealed secondary action row
+        // (episodes / aspect / speed / subtitles) stacks directly above it in the same Column, so
+        // the two bottom overlays can never collide.
+        if (status == VlcStatus.Playing && !isLocked) {
             val prevCh by vm.prevChannel.collectAsStateWithLifecycle()
             val nextCh by vm.nextChannel.collectAsStateWithLifecycle()
             val nourRepeat = when (QueuePlaybackController.repeatMode) {
@@ -691,35 +695,92 @@ fun IptvPlayerScreen(
                 RepeatMode.ONE -> com.nourtube.app.core.ui.components.NourRepeat.ONE
                 else -> com.nourtube.app.core.ui.components.NourRepeat.OFF
             }
-            com.nourtube.app.core.ui.components.NourPlayerControls(
-                accent = skinAccent,
-                isPlaying = isPlaying,
-                positionMs = positionMs,
-                durationMs = if (vm.isSeekable) durationMs else 0L,
-                onPlayPause = { if (isPlaying) mediaPlayer.pause() else mediaPlayer.play(); interactionTick++ },
-                onSeekTo = { pos -> runCatching { mediaPlayer.time = pos }; interactionTick++ },
-                onSkipBack = {
-                    if (vm.isSeekable) mediaPlayer.time = (mediaPlayer.time - SEEK_STEP_MS).coerceAtLeast(0)
-                    else prevCh?.let { onOpenChannel(it.streamId, it.name) }
-                    interactionTick++
-                },
-                onSkipForward = {
-                    if (vm.isSeekable) {
-                        val t = mediaPlayer.time + SEEK_STEP_MS
-                        mediaPlayer.time = if (durationMs > 0) t.coerceAtMost(durationMs) else t
-                    } else nextCh?.let { onOpenChannel(it.streamId, it.name) }
-                    interactionTick++
-                },
-                repeat = nourRepeat,
-                onCycleRepeat = { QueuePlaybackController.cycleRepeat(); interactionTick++ },
-                shuffleOn = QueuePlaybackController.shuffle,
-                onToggleShuffle = { QueuePlaybackController.toggleShuffle(); interactionTick++ },
+            // ⏮/⏭ mean "previous/next ITEM", in the order that actually applies to what's playing:
+            // the play queue first (it's an explicit user list), then sibling live channels, then
+            // sibling series episodes. ±10s seeking stays on the tap-revealed centre row + the
+            // horizontal swipe gesture.
+            val queueActive = QueuePlaybackController.active
+            val episodes = episodeContext
+            val prevEpisode = episodes?.episodes?.getOrNull(episodes.currentIndex - 1)
+            val nextEpisode = episodes?.next
+            val hasPrev = queueActive || (vm.isLiveChannel && prevCh != null) || prevEpisode != null
+            val hasNext = queueActive || (vm.isLiveChannel && nextCh != null) || nextEpisode != null
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
-                    .padding(bottom = 12.dp, top = 8.dp),
-            )
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (controlsVisible) {
+                    IptvSecondaryActions(
+                        hasEpisodes = episodes != null,
+                        onOpenEpisodes = { showEpisodesSheet = true; interactionTick++ },
+                        aspectLabel = aspectMode.label,
+                        onCycleAspect = {
+                            aspectMode = aspectMode.next()
+                            mediaPlayer.applyAspectMode(aspectMode)
+                            interactionTick++
+                        },
+                        isSeekable = vm.isSeekable,
+                        speedLabel = formatSpeed(playbackRate),
+                        speedMenuExpanded = speedMenuExpanded,
+                        onOpenSpeedMenu = { speedMenuExpanded = true; interactionTick++ },
+                        onDismissSpeedMenu = { speedMenuExpanded = false },
+                        onSelectSpeed = { speed ->
+                            mediaPlayer.rate = speed
+                            playbackRate = speed
+                            speedMenuExpanded = false
+                            interactionTick++
+                        },
+                        currentSpeed = playbackRate,
+                        spuTracks = spuTracks,
+                        currentSpuTrackId = currentSpuTrackId,
+                        spuMenuExpanded = spuMenuExpanded,
+                        onOpenSpuMenu = { refreshTracks(); spuMenuExpanded = true; interactionTick++ },
+                        onDismissSpuMenu = { spuMenuExpanded = false },
+                        onSelectSpuTrack = { id ->
+                            mediaPlayer.setSpuTrack(id)
+                            currentSpuTrackId = id
+                            spuMenuExpanded = false
+                            interactionTick++
+                        },
+                    )
+                }
+                com.nourtube.app.core.ui.components.NourPlayerControls(
+                    accent = skinAccent,
+                    isPlaying = isPlaying,
+                    positionMs = positionMs,
+                    durationMs = if (vm.isSeekable) durationMs else 0L,
+                    onPlayPause = { if (isPlaying) mediaPlayer.pause() else mediaPlayer.play(); interactionTick++ },
+                    onSeekTo = { pos -> runCatching { mediaPlayer.time = pos }; interactionTick++ },
+                    onSkipPrevious = {
+                        when {
+                            queueActive -> QueuePlaybackController.previous()?.let { onPlayQueueItem(it) }
+                            vm.isLiveChannel -> prevCh?.let { onOpenChannel(it.streamId, it.name) }
+                            prevEpisode != null ->
+                                onOpenEpisode(prevEpisode.id, prevEpisode.containerExtension, prevEpisode.title, vm.seriesId, vm.seasonNumber)
+                        }
+                        interactionTick++
+                    },
+                    onSkipNext = {
+                        when {
+                            queueActive -> QueuePlaybackController.next()?.let { onPlayQueueItem(it) }
+                            vm.isLiveChannel -> nextCh?.let { onOpenChannel(it.streamId, it.name) }
+                            nextEpisode != null ->
+                                onOpenEpisode(nextEpisode.id, nextEpisode.containerExtension, nextEpisode.title, vm.seriesId, vm.seasonNumber)
+                        }
+                        interactionTick++
+                    },
+                    hasPrevious = hasPrev,
+                    hasNext = hasNext,
+                    repeat = nourRepeat,
+                    onCycleRepeat = { QueuePlaybackController.cycleRepeat(); interactionTick++ },
+                    shuffleOn = QueuePlaybackController.shuffle,
+                    onToggleShuffle = { QueuePlaybackController.toggleShuffle(); interactionTick++ },
+                    modifier = Modifier.padding(bottom = 12.dp, top = 4.dp),
+                )
+            }
         }
 
         if (status == VlcStatus.Playing && controlsVisible && !isLocked) {
@@ -830,237 +891,31 @@ fun IptvPlayerScreen(
                 }
             }
 
-            // --- Center transport: prev/next channel (live) or ±10s (seekable) + play/pause ---
-            // Hidden for the Music skin, which shows the unified NourPlayerControls persistently instead.
-            val prevChannel by vm.prevChannel.collectAsStateWithLifecycle()
-            val nextChannel by vm.nextChannel.collectAsStateWithLifecycle()
-            if (playerSkin != com.nourtube.app.PlayerSkin.MUSIC) Row(
+            // --- Center transport: ±10s only ---
+            // Item skipping (prev/next channel, queue, episode) and play/pause now live in the
+            // persistent unified control row along the bottom, so this row is purely the fine seek
+            // that the unified 5-button layout deliberately has no room for.
+            if (vm.isSeekable) Row(
                 modifier = Modifier.align(Alignment.Center),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                horizontalArrangement = Arrangement.spacedBy(48.dp),
             ) {
-                if (vm.isSeekable) {
-                    IconButton(
-                        onClick = {
-                            mediaPlayer.time = (mediaPlayer.time - SEEK_STEP_MS).coerceAtLeast(0)
-                            interactionTick++
-                        },
-                    ) {
-                        Icon(Icons.Filled.Replay10, "Back 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
-                    }
-                }
-                // Round 11: previous channel in the same category (live only).
-                if (vm.isLiveChannel) {
-                    IconButton(
-                        onClick = { prevChannel?.let { onOpenChannel(it.streamId, it.name) }; interactionTick++ },
-                        enabled = prevChannel != null,
-                    ) {
-                        Icon(
-                            Icons.Filled.SkipPrevious,
-                            "Previous channel",
-                            tint = if (prevChannel != null) Color.White else Color.White.copy(alpha = 0.3f),
-                            modifier = Modifier.size(36.dp),
-                        )
-                    }
-                }
-                // Queue: previous item (when playing through the play queue).
-                if (QueuePlaybackController.active) {
-                    IconButton(onClick = {
-                        QueuePlaybackController.previous()?.let { onPlayQueueItem(it) }; interactionTick++
-                    }) {
-                        Icon(Icons.Filled.SkipPrevious, "Previous in queue", tint = Color.White, modifier = Modifier.size(36.dp))
-                    }
-                }
                 IconButton(
                     onClick = {
-                        if (isPlaying) mediaPlayer.pause() else mediaPlayer.play()
+                        mediaPlayer.time = (mediaPlayer.time - SEEK_STEP_MS).coerceAtLeast(0)
                         interactionTick++
                     },
                 ) {
-                    Icon(
-                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = skinAccent,
-                        modifier = Modifier.size(48.dp),
-                    )
+                    Icon(Icons.Filled.Replay10, "Back 10 seconds", tint = Color.White, modifier = Modifier.size(40.dp))
                 }
-                if (vm.isSeekable) {
-                    IconButton(
-                        onClick = {
-                            val target = mediaPlayer.time + SEEK_STEP_MS
-                            mediaPlayer.time = if (durationMs > 0) target.coerceAtMost(durationMs) else target
-                            interactionTick++
-                        },
-                    ) {
-                        Icon(Icons.Filled.Forward10, "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
-                    }
-                }
-                // Round 11: next channel in the same category (live only).
-                if (vm.isLiveChannel) {
-                    IconButton(
-                        onClick = { nextChannel?.let { onOpenChannel(it.streamId, it.name) }; interactionTick++ },
-                        enabled = nextChannel != null,
-                    ) {
-                        Icon(
-                            Icons.Filled.SkipNext,
-                            "Next channel",
-                            tint = if (nextChannel != null) Color.White else Color.White.copy(alpha = 0.3f),
-                            modifier = Modifier.size(36.dp),
-                        )
-                    }
-                }
-                // Queue: next in queue (only when actually playing through the queue).
-                if (QueuePlaybackController.active) {
-                    IconButton(onClick = {
-                        QueuePlaybackController.next()?.let { onPlayQueueItem(it) }; interactionTick++
-                    }) {
-                        Icon(Icons.Filled.SkipNext, "Next in queue", tint = Color.White, modifier = Modifier.size(36.dp))
-                    }
-                }
-                // Repeat / shuffle: shown when playing a queue OR when the Music player skin is on
-                // (the reference layout has them). Repeat-one also loops a single video (below).
-                if (QueuePlaybackController.active || playerSkin == com.nourtube.app.PlayerSkin.MUSIC) {
-                    IconButton(onClick = { QueuePlaybackController.cycleRepeat(); interactionTick++ }) {
-                        Icon(
-                            if (QueuePlaybackController.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                            "Repeat",
-                            tint = if (QueuePlaybackController.repeatMode == RepeatMode.OFF) Color.White.copy(alpha = 0.4f) else skinAccent,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
-                    IconButton(onClick = { QueuePlaybackController.toggleShuffle(); interactionTick++ }) {
-                        Icon(
-                            Icons.Filled.Shuffle,
-                            "Shuffle",
-                            tint = if (QueuePlaybackController.shuffle) skinAccent else Color.White.copy(alpha = 0.4f),
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
-                }
-            }
-
-            // --- Bottom scrim: seek bar + action row ---
-            // Hidden for the Music skin (its unified controls already carry the seek bar + times).
-            if (playerSkin != com.nourtube.app.PlayerSkin.MUSIC) Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                if (vm.isSeekable && durationMs > 0) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(formatMs(positionMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                        Slider(
-                            value = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
-                            onValueChange = { fraction ->
-                                isScrubbing = true
-                                positionMs = (fraction * durationMs).toLong()
-                                interactionTick++
-                            },
-                            onValueChangeFinished = {
-                                mediaPlayer.time = positionMs
-                                isScrubbing = false
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = skinAccent,
-                                activeTrackColor = skinAccent,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                            ),
-                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                        )
-                        Text(formatMs(durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (episodeContext != null) {
-                        PlayerBottomAction(Icons.Filled.VideoLibrary, "Episodes") {
-                            showEpisodesSheet = true
-                            interactionTick++
-                        }
-                    }
-                    PlayerBottomAction(Icons.Filled.AspectRatio, aspectMode.label) {
-                        aspectMode = aspectMode.next()
-                        mediaPlayer.applyAspectMode(aspectMode)
+                IconButton(
+                    onClick = {
+                        val target = mediaPlayer.time + SEEK_STEP_MS
+                        mediaPlayer.time = if (durationMs > 0) target.coerceAtMost(durationMs) else target
                         interactionTick++
-                    }
-                    if (vm.isSeekable) {
-                        Box {
-                            PlayerBottomAction(Icons.Filled.Speed, "Speed (${formatSpeed(playbackRate)})") {
-                                speedMenuExpanded = true
-                                interactionTick++
-                            }
-                            DropdownMenu(
-                                expanded = speedMenuExpanded,
-                                onDismissRequest = { speedMenuExpanded = false },
-                            ) {
-                                SPEED_OPTIONS.forEach { speed ->
-                                    DropdownMenuItem(
-                                        text = { Text(formatSpeed(speed)) },
-                                        leadingIcon = {
-                                            if (speed == playbackRate) Icon(Icons.Filled.Check, null)
-                                        },
-                                        onClick = {
-                                            mediaPlayer.rate = speed
-                                            playbackRate = speed
-                                            speedMenuExpanded = false
-                                            interactionTick++
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (spuTracks.isNotEmpty()) {
-                        Box {
-                            PlayerBottomAction(Icons.Filled.Subtitles, "Subtitles") {
-                                refreshTracks()
-                                spuMenuExpanded = true
-                                interactionTick++
-                            }
-                            DropdownMenu(
-                                expanded = spuMenuExpanded,
-                                onDismissRequest = { spuMenuExpanded = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Off") },
-                                    leadingIcon = {
-                                        if (currentSpuTrackId == -1) Icon(Icons.Filled.Check, null)
-                                    },
-                                    onClick = {
-                                        mediaPlayer.setSpuTrack(-1)
-                                        currentSpuTrackId = -1
-                                        spuMenuExpanded = false
-                                        interactionTick++
-                                    },
-                                )
-                                spuTracks.forEach { track ->
-                                    DropdownMenuItem(
-                                        text = { Text(track.name) },
-                                        leadingIcon = {
-                                            if (track.id == currentSpuTrackId) Icon(Icons.Filled.Check, null)
-                                        },
-                                        onClick = {
-                                            mediaPlayer.setSpuTrack(track.id)
-                                            currentSpuTrackId = track.id
-                                            spuMenuExpanded = false
-                                            interactionTick++
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    val next = episodeContext?.next
-                    if (next != null) {
-                        PlayerBottomAction(Icons.Filled.SkipNext, "Next Episode") {
-                            onOpenEpisode(next.id, next.containerExtension, next.title, vm.seriesId, vm.seasonNumber)
-                        }
-                    }
+                    },
+                ) {
+                    Icon(Icons.Filled.Forward10, "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(40.dp))
                 }
             }
         }
@@ -1120,6 +975,79 @@ fun IptvPlayerScreen(
 
 private fun formatSpeed(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
+
+/**
+ * The tap-revealed secondary row (episodes / aspect / speed / subtitles), stacked directly above the
+ * persistent [com.nourtube.app.core.ui.components.NourPlayerControls]. Split out of the player body
+ * in v1.9.2 when the unified controls became the default: both used to be independent
+ * `BottomCenter`-aligned overlays and would have drawn on top of each other.
+ *
+ * "Next episode" is deliberately not here any more — ⏭ in the unified row does it.
+ */
+@Composable
+private fun IptvSecondaryActions(
+    hasEpisodes: Boolean,
+    onOpenEpisodes: () -> Unit,
+    aspectLabel: String,
+    onCycleAspect: () -> Unit,
+    isSeekable: Boolean,
+    speedLabel: String,
+    currentSpeed: Float,
+    speedMenuExpanded: Boolean,
+    onOpenSpeedMenu: () -> Unit,
+    onDismissSpeedMenu: () -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    spuTracks: List<MediaPlayer.TrackDescription>,
+    currentSpuTrackId: Int,
+    spuMenuExpanded: Boolean,
+    onOpenSpuMenu: () -> Unit,
+    onDismissSpuMenu: () -> Unit,
+    onSelectSpuTrack: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (hasEpisodes) {
+            PlayerBottomAction(Icons.Filled.VideoLibrary, "Episodes", onOpenEpisodes)
+        }
+        PlayerBottomAction(Icons.Filled.AspectRatio, aspectLabel, onCycleAspect)
+        if (isSeekable) {
+            Box {
+                PlayerBottomAction(Icons.Filled.Speed, "Speed ($speedLabel)", onOpenSpeedMenu)
+                DropdownMenu(expanded = speedMenuExpanded, onDismissRequest = onDismissSpeedMenu) {
+                    SPEED_OPTIONS.forEach { speed ->
+                        DropdownMenuItem(
+                            text = { Text(formatSpeed(speed)) },
+                            leadingIcon = { if (speed == currentSpeed) Icon(Icons.Filled.Check, null) },
+                            onClick = { onSelectSpeed(speed) },
+                        )
+                    }
+                }
+            }
+        }
+        if (spuTracks.isNotEmpty()) {
+            Box {
+                PlayerBottomAction(Icons.Filled.Subtitles, "Subtitles", onOpenSpuMenu)
+                DropdownMenu(expanded = spuMenuExpanded, onDismissRequest = onDismissSpuMenu) {
+                    DropdownMenuItem(
+                        text = { Text("Off") },
+                        leadingIcon = { if (currentSpuTrackId == -1) Icon(Icons.Filled.Check, null) },
+                        onClick = { onSelectSpuTrack(-1) },
+                    )
+                    spuTracks.forEach { track ->
+                        DropdownMenuItem(
+                            text = { Text(track.name) },
+                            leadingIcon = { if (track.id == currentSpuTrackId) Icon(Icons.Filled.Check, null) },
+                            onClick = { onSelectSpuTrack(track.id) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun PlayerBottomAction(

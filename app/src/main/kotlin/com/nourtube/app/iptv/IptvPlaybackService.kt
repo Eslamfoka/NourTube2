@@ -33,6 +33,17 @@ const val ACTION_IPTV_RESUME = "com.nourtube.app.iptv.action.RESUME"
 const val ACTION_IPTV_SEEK_BACK = "com.nourtube.app.iptv.action.SEEK_BACK"
 const val ACTION_IPTV_SEEK_FWD = "com.nourtube.app.iptv.action.SEEK_FWD"
 
+/**
+ * v1.9.2: the notification carries NourTube's own control row — repeat · ⏮ · ⏯ · ⏭ · 🔀 — the same
+ * five controls as the in-app players. (Android allows no custom layout inside a media notification:
+ * it's the standard MediaStyle template only — art, title, seek bar and up to five action buttons —
+ * so this is the row, not a copy of the on-screen design.)
+ */
+const val ACTION_IPTV_PREV = "com.nourtube.app.iptv.action.PREV"
+const val ACTION_IPTV_NEXT = "com.nourtube.app.iptv.action.NEXT"
+const val ACTION_IPTV_REPEAT = "com.nourtube.app.iptv.action.REPEAT"
+const val ACTION_IPTV_SHUFFLE = "com.nourtube.app.iptv.action.SHUFFLE"
+
 const val EXTRA_IPTV_STREAM_URL = "streamUrl"
 const val EXTRA_IPTV_TITLE = "title"
 
@@ -92,6 +103,10 @@ class IptvPlaybackService : Service() {
             ACTION_IPTV_RESUME -> { runCatching { mediaPlayer?.play() }; isPaused = false; updatePlaybackState(); refreshNotification() }
             ACTION_IPTV_SEEK_BACK -> { seekBy(-10_000); updatePlaybackState() }
             ACTION_IPTV_SEEK_FWD -> { seekBy(10_000); updatePlaybackState() }
+            ACTION_IPTV_REPEAT -> { QueuePlaybackController.cycleRepeat(); refreshNotification() }
+            ACTION_IPTV_SHUFFLE -> { QueuePlaybackController.toggleShuffle(); refreshNotification() }
+            ACTION_IPTV_PREV -> skipTo(QueuePlaybackController.previous())
+            ACTION_IPTV_NEXT -> skipTo(QueuePlaybackController.next())
             else -> {
                 teardown()
                 stopSelf()
@@ -181,6 +196,35 @@ class IptvPlaybackService : Service() {
         )
     }
 
+    /**
+     * ⏮/⏭ from the notification (v1.9.2). [item] is whatever [QueuePlaybackController] moved to —
+     * null means there is no play queue running, in which case "previous" restarts the current
+     * stream (the usual music-player behaviour) and "next" has nowhere to go.
+     *
+     * A queue item is an id + kind, not a URL: building its stream URL needs the stored Xtream
+     * credentials and, for series, the episode list — all of which live behind the in-app player.
+     * So this hands the item to the app the same way a notification tap already does
+     * ([EXTRA_OPEN_IPTV_ROUTE]); the player opens on that item, and stops this service as it starts,
+     * exactly like any other in-app play.
+     */
+    private fun skipTo(item: IptvQueueItem?) {
+        if (item == null) {
+            runCatching { mediaPlayer?.time = 0 }
+            updatePlaybackState()
+            return
+        }
+        val route = com.nourtube.app.iptvPlayerRoute(
+            item.kind, item.id, item.ext, item.title, item.seriesId ?: "", item.season ?: "",
+        )
+        startActivity(
+            Intent().apply {
+                setClassName(this@IptvPlaybackService, "com.nourtube.app.MainActivity")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(EXTRA_OPEN_IPTV_ROUTE, route)
+            },
+        )
+    }
+
     /** Skip the audio by [deltaMs] (negative = back). Live streams ignore seeks; VOD honours them. */
     private fun seekBy(deltaMs: Long) {
         mediaPlayer?.let { p ->
@@ -201,6 +245,10 @@ class IptvPlaybackService : Service() {
                 override fun onPause() { runCatching { mediaPlayer?.pause() }; isPaused = true; updatePlaybackState(); refreshNotification() }
                 override fun onStop() { teardown(); stopSelf() }
                 override fun onSeekTo(pos: Long) { runCatching { mediaPlayer?.time = pos }; updatePlaybackState() }
+                // Lock screen / Bluetooth / car head-unit skip buttons land here, not on the
+                // notification's PendingIntents — same queue navigation either way.
+                override fun onSkipToNext() = skipTo(QueuePlaybackController.next())
+                override fun onSkipToPrevious() = skipTo(QueuePlaybackController.previous())
             })
             isActive = true
         }
@@ -233,7 +281,9 @@ class IptvPlaybackService : Service() {
                 .setActions(
                     PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_PLAY or
                         PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_SEEK_TO or
-                        PlaybackStateCompat.ACTION_STOP,
+                        PlaybackStateCompat.ACTION_STOP or
+                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                        PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS,
                 )
                 .setState(state, pos, if (isPaused) 0f else 1f)
                 .build(),
@@ -259,21 +309,34 @@ class IptvPlaybackService : Service() {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(!isPaused)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            // Transport controls like a music player, with real media icons so MediaStyle shows them
-            // as buttons: −10s, play/pause, +10s, close.
-            .addAction(android.R.drawable.ic_media_rew, "−10s", action(ACTION_IPTV_SEEK_BACK, 2))
+            // NourTube's control row (v1.9.2), as the five MediaStyle actions Android allows:
+            // repeat · ⏮ · ⏯ · ⏭ · 🔀. This is the ceiling — a media notification is the system
+            // template only, so the five buttons ARE the design; ±10s moved to the seek bar (drag
+            // the scrubber), which the MediaSession below still provides.
+            .addAction(
+                when (QueuePlaybackController.repeatMode) {
+                    RepeatMode.ONE -> R.drawable.ic_notif_repeat_one
+                    else -> R.drawable.ic_notif_repeat
+                },
+                "Repeat",
+                action(ACTION_IPTV_REPEAT, 6),
+            )
+            .addAction(android.R.drawable.ic_media_previous, "Previous", action(ACTION_IPTV_PREV, 7))
             .apply {
                 if (isPaused) addAction(android.R.drawable.ic_media_play, "Play", action(ACTION_IPTV_RESUME, 3))
                 else addAction(android.R.drawable.ic_media_pause, "Pause", action(ACTION_IPTV_PAUSE, 4))
             }
-            .addAction(android.R.drawable.ic_media_ff, "+10s", action(ACTION_IPTV_SEEK_FWD, 5))
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", action(ACTION_IPTV_PLAYBACK_STOP, 0))
+            .addAction(android.R.drawable.ic_media_next, "Next", action(ACTION_IPTV_NEXT, 8))
+            .addAction(R.drawable.ic_notif_shuffle, "Shuffle", action(ACTION_IPTV_SHUFFLE, 9))
+            // Swiping the notification away stops playback — this is where "Close" went when the
+            // five control buttons took every slot the template has.
+            .setDeleteIntent(action(ACTION_IPTV_PLAYBACK_STOP, 0))
             // The music-player notification: seek bar + elapsed/remaining time come from the session;
-            // compact view shows −10s / play-pause / +10s.
+            // the collapsed view shows the middle three (⏮ / play-pause / ⏭).
             .setStyle(
                 androidx.media.app.NotificationCompat.MediaStyle()
                     .setMediaSession(mediaSession?.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2),
+                    .setShowActionsInCompactView(1, 2, 3),
             )
         // Round 9: tapping the notification reopens the in-app IPTV player for this content. Target
         // MainActivity by class name to avoid a circular dependency on :app's Activity type.
