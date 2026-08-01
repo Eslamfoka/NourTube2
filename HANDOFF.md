@@ -4,7 +4,8 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.9.3 (versionCode 55), 2026-08-01** — personal only; shared held at 51._
+_Last updated: **v1.9.5 (versionCode 57), 2026-08-01** — personal AND shared (the owner approved the
+v1.9.x round for shared); desktop ported._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
 > **personal** build first. When you ship: build BOTH APKs and bump `versionCode`, but only bump
@@ -14,12 +15,37 @@ _Last updated: **v1.9.3 (versionCode 55), 2026-08-01** — personal only; shared
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — v1.9.3 shipped to personal; awaiting the owner's verdict (Aug 2026)
+> ## ⏯️ RESUME HERE — v1.9.5 goes to BOTH tracks; next up is a new-features discussion
 >
-> Current: phone **v1.9.3 (versionCode 55)** published to **personal only** (`update.json`=55);
-> `update-shared.json` still **51** (shared held per the rule above — the owner reconfirmed this
-> explicitly during the v1.9.2 round). Next session: take the owner's reaction, iterate, and only on
-> their word apply everything to **shared** + **desktop**.
+> Current: phone **v1.9.5 (versionCode 57)**. **The owner approved the whole v1.9.x round for
+> SHARED**, so this is the first release since v1.8 where `update-shared.json` moves too (51 → 57).
+> The desktop app is ported as well. **The owner's next ask is a design conversation about new
+> features they have in mind — start there, don't start building.**
+>
+> ### v1.9.5 — approve-and-spread round (owner: "make same in shared and desktop")
+>
+> - **Welcome tour rewritten as a FIRST VERSION, not an update note** (owner's framing): 12 blocks
+>   covering the whole app, bilingual. `KEY_WELCOME_SHOWN` → `welcome_shown_v3` so existing installs
+>   see it once — on the old key they never would.
+> - **Update notification** (`app/.../update/UpdateNotifications.kt`) — a 6-hourly WorkManager check
+>   that posts "NourTube update available", the way new-video alerts work. Tapping it opens the app
+>   and lets `RemoteUpdateGate` install, so there is still exactly one install path. It remembers the
+>   version it announced (one notification per release) and honours `auto_update_enabled`.
+>   `RemoteUpdateConfig` gained optional **`latest_version_code`** so a release can be *announced*
+>   without being *forced* — `availableVersionCode()` falls back to the forced floor.
+> - **Desktop ported** (`desktop/.../PlayerControlBar.kt`): the phone's hairline track + round dot and
+>   the same control row. Live TV's ⏮/⏭ walk the channel list; elsewhere ⏮ restarts and ⏭ dims.
+>   Shuffle is dimmed — **desktop has no play queue yet**, which is a real gap, not an oversight.
+>   The bar sits BELOW the video because the Swing surface always renders above Compose content.
+>
+> ### ⚠️ Review lesson worth keeping (v1.9.5)
+>
+> `testPersonalDebugUnitTest` — the gate in §5 — builds **`:app` only**. A `playStream` signature
+> change left `:player`'s test fakes uncompilable and the gate stayed green through it. **Run
+> `gradlew test` before claiming the suite passes.** Worse: two `:player` tests asserted the OLD
+> resume design and passed for the entire life of the owner's "it starts from the beginning" bug,
+> because they only covered the player screen's own path. They now assert the start position travels
+> WITH the play command, which is the thing all the broken paths had in common.
 >
 > ### v1.9.3 — the owner's feedback on v1.9.2 (all five done, none device-verified)
 >
@@ -427,13 +453,9 @@ Subscriptions, Channel, Music) · `:feature-downloads` · `:feature-library` · 
     PERMISSION_DENIED, verified against live Firestore). Current `docs/firestore.rules` is the simple
     permissive-within-3-collections version; **owner must paste it and click PUBLISH** or the feature
     stays dead. The auth-gated rules above supersede this once built.
-- **`:player` review — `PlaybackService.saveBlocking()` can deadlock (found, not fixed).**
-  `serviceScope` is `Dispatchers.Main.immediate`; the 5s save loop calls `resumePositions.save`
-  (DataStore `edit`, mutex-serialised) on it; `onTaskRemoved`/`onDestroy` then `runBlocking { save }`
-  on Main. If a periodic save holds the DataStore lock when teardown fires, `runBlocking` blocks Main
-  waiting for a lock whose holder can only resume on the now-blocked Main → ~700ms frozen main thread
-  on app-close (bounded by `withTimeoutOrNull`, so no ANR) and the final save is silently lost. Fix:
-  move `serviceScope` to `Dispatchers.IO`, hop to Main only for the player read in `snapshotPosition`.
+- ~~**`PlaybackService.saveBlocking()` can deadlock**~~ — **FIXED and verified in the v1.9.5 review.**
+  `serviceScope` is `Dispatchers.IO` now (with a `mainScope` used only for the Media3-required
+  player read in `snapshotPosition`), which is exactly the fix this entry called for. Nothing to do.
 - **`:player` review is ~5% done.** Only `PlaybackService.kt` (218 lines) reviewed. Remaining ~4,400
   lines — `PlayerScreen.kt` (1,719, gestures/lifecycle/surface, likely home of the frozen-frame
   reports) is the next target. Two `ClickableViewAccessibility` lint warnings are in

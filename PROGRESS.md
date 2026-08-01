@@ -1,9 +1,43 @@
 # NourTube — Autonomous Work Progress
 
-> ⚠️ **For the CURRENT status, read [`HANDOFF.md`](HANDOFF.md) instead.** This file is the original
-> Round-6-era task log (July 2026) and is no longer maintained. `HANDOFF.md` is the up-to-date,
-> code-free snapshot of the app, the owner's way of working, the feature inventory, and the exact
-> build/release runbook.
+> ⚠️ **For the CURRENT status, read [`HANDOFF.md`](HANDOFF.md) instead.** Everything below the
+> "Current state" block is the original Round-6-era task log (July 2026) and is not maintained.
+> `HANDOFF.md` is the up-to-date, code-free snapshot of the app, the owner's way of working, the
+> feature inventory, and the exact build/release runbook.
+
+---
+
+## Current state (2026-08-01) — where a new-features conversation starts
+
+**Shipped: v1.9.5 / versionCode 57, on BOTH tracks** (personal `update.json` and shared
+`update-shared.json`) — the first time shared has moved since v1.8/51. The desktop app carries the
+same player design. See HANDOFF.md's "⏯️ RESUME HERE" for the per-item detail of the v1.9.x round
+(unified control row, screen lock everywhere, resume fix, tap-to-hide controls, update notification,
+first-version welcome tour).
+
+**Open work, roughly by value — the menu for "what do we build next":**
+
+1. **Desktop has no play queue.** Its control row therefore has a permanently dimmed shuffle and a
+   prev/next that only means something on Live TV. The phone's `QueuePlaybackController` has no
+   desktop equivalent.
+2. **Dashboard read is still unauthenticated.** The analytics collections are readable by anyone
+   holding the app's public API key. The plan (Firebase Auth email/password baked into the personal
+   flavour only) is written up in HANDOFF §8a and not built. The owner also still has to publish
+   `docs/firestore.rules` or the dashboard stays dead.
+3. **Full-app review is still outstanding.** Only R26/R27's own changes and the v1.9.x round have
+   been reviewed. Suggested order by risk-per-line: `:player` → `:feature-downloads` (thin coverage,
+   writes to the gallery) → `:app` by package.
+4. **VPN tunnel has never been observed connecting** on the owner's device, and VPN Gate has no
+   Egyptian or Arab exit — an Egyptian IP needs a paid provider's `.ovpn` through the import path.
+5. **TikTok/Reels has no background audio** (screen-off stops it); it would need its own service.
+6. **Deferred by choice:** YouTube channel tabs (Videos/Playlists/Live/Shorts), an EPG daily grid,
+   per-tab counters (data often unavailable), smarter interest ranking (declined once as noisy).
+
+**Rules that constrain any new feature:** no piracy integrations (the Yacine decline stands — see
+HANDOFF §3), personal/legal sources only, and the test-first release rule (force personal, hold
+shared until the owner approves).
+
+---
 
 
 Spec received 2026-07-16 (owner asleep; full autonomous authorization: implement → test → commit each
