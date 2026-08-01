@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.8 (versionCode 51), 2026-08-01**._
+_Last updated: **v1.9.1 (versionCode 53), 2026-08-01** — personal only; shared held at 51._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
 > **personal** build first. When you ship: build BOTH APKs and bump `versionCode`, but only bump
@@ -14,17 +14,40 @@ _Last updated: **v1.8 (versionCode 51), 2026-08-01**._
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> **PENDING TASK (owner, Aug 2026): unified "Music/waveform" player design across the whole app.** The
-> owner wants ONE playback visual language everywhere — the reference is a Snapchat-style music player:
-> minimal top icons, a big animated **equalizer/waveform** bar, a **centered progress bar with a
-> draggable thumb**, and a bold high-contrast control row: **repeat · ⏮ · ⏸ (large center) · ⏭ · 🔀**,
-> dark media-first look. Apply the SAME composition + motion to: **YouTube player, IPTV/Live TV player,
-> the mini-player, and the notification controls** — so the user instantly recognises it as NourTube's
-> player. A first "Music" PlayerSkin already exists (v1.7–1.8: `WaveformVisualizer`, persistent in both
-> players; MediaSession notification with seek bar + elapsed/remaining). Next step is to make it the
-> polished, consistent design language (not just a color skin) — improve the waveform, unify the
-> control row across all players + mini-player, and keep the notification's music-player look. Adapt the
-> visual idea, not exact pixels.
+> ## ⏯️ RESUME HERE — next session picks up on THIS (owner feedback on v1.9.1, Aug 2026)
+>
+> Current: phone **v1.9.1 (versionCode 53)** published to **personal only** (`update.json`=53);
+> `update-shared.json` still **51** (shared held per the rule below). Owner is testing the unified
+> "Music" player. The unified control component is `core-ui/.../components/NourPlayerControls.kt`; it's
+> wired into IPTV (`IptvPlayerScreen`, persistent for the MUSIC skin), YouTube (`PlayerScreen` via the
+> `musicSkinAccent` param), and the mini-player (`MiniPlayerBar` progress line). **Owner rejected the
+> current result — do these next (all in PERSONAL first, publish personal only, then ask before shared):**
+>
+> 1. **Controls wrong / incomplete.** Owner's screenshot shows only −10 / pause / +10 — the
+>    **repeat · ⏮ · pause · ⏭ · 🔀** row (skip-prev/skip-next + repeat + shuffle) is NOT visible.
+>    Make the row show the FULL set (the Snapchat reference they circled): repeat, skip-back, pause,
+>    skip-forward, shuffle. (They only circled the CONTROL ROW in the reference, not the waveform.)
+> 2. **REMOVE the waveform** — "waves im not need". Owner does NOT want the animated waveform bars, and
+>    there's an unwanted **yellow vertical line on the left** (leftmost waveform bar). Drop the waveform
+>    from `NourPlayerControls` (or make it off by default); keep the progress bar + time + control row.
+> 3. **Make this the DEFAULT player design, not a "Music" skin** — "add this control to default video
+>    player design and also to notification player bar". So: the unified control row (repeat/⏮/pause/⏭/🔀)
+>    should be the default controls in ALL players (IPTV + YouTube), and the notification. (Keeping the
+>    other colour skins is fine, but the CONTROL LAYOUT should be the default everywhere.)
+> 4. **Notification** must also get this control row (repeat/⏮/pause/⏭/🔀). NOTE the hard Android limit,
+>    already told to owner: no custom waveform/design INSIDE a notification — only standard MediaStyle
+>    (art + title + progress + ≤5 buttons). Do repeat/prev/play/next/shuffle as the 5 MediaStyle actions.
+> 5. **Repeat + queue behaviour:** repeat-one loops the CURRENT video; with a queue, when NOT repeat-one,
+>    finishing a video continues to the next; the **⏮/⏭ arrows navigate previous/next in the queue**.
+>    Wire skip-prev/skip-next to `QueuePlaybackController.previous()/next()` (they exist), and repeat-one
+>    to loop (already partly done in `IptvPlayerScreen`'s Finished handler).
+> 6. **Browser fixes (owner report):** (a) opening the browser opens the owner's homepage — good — but
+>    the user must be able to **open NEW tabs** to browse other sites and **close tabs**; (b) on app
+>    restart the browser must open the homepage in **ONE fresh tab, NOT restore all previous tabs**
+>    (currently it restores every old tab). Browser code: `app/.../browser/` (BrowserScreen/ViewModel).
+>
+> After personal is approved by the owner → apply to **shared** (bump `update-shared.json`) AND the
+> **desktop** app, per [[nourtube-shared-personal-update-rule]] / [[nourtube-unified-player-design]].
 
 ---
 
