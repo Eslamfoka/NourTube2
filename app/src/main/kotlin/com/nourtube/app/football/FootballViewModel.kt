@@ -67,8 +67,24 @@ class FootballViewModel @Inject constructor(
     val followedCompetitions: Set<String> get() = followStore.followedCompetitions
 
     private var allMatches: List<FootballMatch> = emptyList()
+
+    /** Everything the feed returned, followed or not — needed to explain an empty screen honestly. */
+    private var feedTotal: Int = 0
     private var loadJob: Job? = null
     private var livePollJob: Job? = null
+
+    /**
+     * "Show everything the feed has, not just what I follow." Off by default, but the escape hatch
+     * matters on the free key, where the feed carries so little that the follow filter legitimately
+     * leaves nothing — an empty screen with no way to look behind it reads as a broken feature.
+     */
+    private val _showAll = MutableStateFlow(false)
+    val showAll: StateFlow<Boolean> = _showAll.asStateFlow()
+
+    fun toggleShowAll() {
+        _showAll.value = !_showAll.value
+        applyFilter()
+    }
 
     init {
         refresh()
@@ -84,7 +100,10 @@ class FootballViewModel @Inject constructor(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _isRefreshing.value = true
-            allMatches = runCatching { repository.upcoming(UPCOMING_DAYS, followStore) }.getOrDefault(emptyList())
+            val result = runCatching { repository.upcoming(UPCOMING_DAYS, followStore) }
+                .getOrDefault(FootballRepository.FixtureResult(emptyList(), emptyList()))
+            allMatches = result.all
+            feedTotal = result.all.size
             _isRefreshing.value = false
             applyFilter()
         }
@@ -145,12 +164,19 @@ class FootballViewModel @Inject constructor(
 
     private fun applyFilter() {
         val today = LocalDate.now()
+        val teams = followStore.followedTeams
+        val competitions = followStore.followedCompetitions
+        val source = if (_showAll.value) {
+            allMatches
+        } else {
+            allMatches.filter { matchesFollow(it.homeTeam, it.awayTeam, it.league, teams, competitions) }
+        }
         val filtered = when (_filter.value) {
-            MatchFilter.Live -> allMatches.filter {
+            MatchFilter.Live -> source.filter {
                 it.status == MatchStatus.Live || it.status == MatchStatus.HalfTime
             }
-            MatchFilter.Today -> allMatches.filter { it.localDate() == today }
-            MatchFilter.Upcoming -> allMatches.filter {
+            MatchFilter.Today -> source.filter { it.localDate() == today }
+            MatchFilter.Upcoming -> source.filter {
                 val date = it.localDate()
                 date != null && date.isAfter(today)
             }
@@ -163,16 +189,41 @@ class FootballViewModel @Inject constructor(
     }
 
     /**
-     * Why the list is empty, in the user's terms. "No live matches" and "live scores need a key" are
-     * completely different problems and must not look the same.
+     * Why the list is empty, in the user's terms.
+     *
+     * The distinction that matters most (v1.9.7, after measuring the free tier): when the feed
+     * itself returned almost nothing, say THAT. The earlier wording — "no matches for the teams and
+     * competitions you follow" — blamed the user's follow list for a data-source limit, sending
+     * them to fiddle with a setting that was never the problem. The free key returns roughly three
+     * events a DAY worldwide; on it, an empty screen is the normal case, not a misconfiguration.
      */
-    private fun emptyReason(filter: MatchFilter): String = when {
-        filter == MatchFilter.Live && !repository.hasLiveScoreKey() ->
-            "Live scores need a TheSportsDB Patreon key. Add it in Settings ▸ Live scores. " +
-                "Fixtures and kick-off times work without it."
-        filter == MatchFilter.Live -> "No matches being played right now."
-        filter == MatchFilter.Today -> "No matches today for the teams and competitions you follow."
-        else -> "Nothing scheduled in the next $UPCOMING_DAYS days for what you follow."
+    private fun emptyReason(filter: MatchFilter): String {
+        val starved = feedTotal <= FREE_TIER_SUSPICIOUS_TOTAL && !repository.hasLiveScoreKey()
+        return when {
+            starved ->
+                "The free schedule only returns a couple of matches a day worldwide — that's a limit " +
+                    "of the free TheSportsDB key, not your follow list. A Patreon key in " +
+                    "Settings ▸ Live scores unlocks the real schedule and live scores."
+            filter == MatchFilter.Live && !repository.hasLiveScoreKey() ->
+                "Live in-play scores need a TheSportsDB Patreon key. Add it in Settings ▸ Live scores."
+            filter == MatchFilter.Live -> "No matches being played right now."
+            _showAll.value && filter == MatchFilter.Today -> "The schedule has no matches listed today."
+            filter == MatchFilter.Today ->
+                "No matches today for what you follow. Tap \"Show all\" to see everything the " +
+                    "schedule has."
+            _showAll.value -> "Nothing scheduled in the next $UPCOMING_DAYS days."
+            else ->
+                "Nothing in the next $UPCOMING_DAYS days for what you follow. Tap \"Show all\" to " +
+                    "see everything the schedule has."
+        }
+    }
+
+    private companion object {
+        /**
+         * Below this many fixtures across a whole week, the feed — not the filter — is the problem.
+         * The free key measured at 3 events/day worldwide, so a real week should be far above this.
+         */
+        const val FREE_TIER_SUSPICIOUS_TOTAL = 40
     }
 
     override fun onCleared() {

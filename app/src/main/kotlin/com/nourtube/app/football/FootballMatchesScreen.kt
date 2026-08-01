@@ -83,9 +83,12 @@ fun FootballMatchesScreen(
             onSelect = vm::selectFilter,
             onRefresh = vm::refresh,
         )
+        val showAll by vm.showAll.collectAsStateWithLifecycle()
         CompetitionChips(
             followed = vm.followedCompetitions,
             onToggle = vm::toggleCompetition,
+            showAll = showAll,
+            onToggleShowAll = vm::toggleShowAll,
         )
 
         when (val state = uiState) {
@@ -162,13 +165,40 @@ private fun FilterRow(
     }
 }
 
-/** One-tap follow/unfollow per competition — the filter that keeps the list readable. */
+/**
+ * One-tap follow/unfollow per competition — the filter that keeps the list readable — plus a
+ * leading "Show all" escape hatch. That one matters on the free key, where the feed carries so
+ * little that following anything legitimately empties the screen; without a way to look behind the
+ * filter, a correct empty state is indistinguishable from a broken feature.
+ */
 @Composable
-private fun CompetitionChips(followed: Set<String>, onToggle: (String) -> Unit) {
+private fun CompetitionChips(
+    followed: Set<String>,
+    onToggle: (String) -> Unit,
+    showAll: Boolean,
+    onToggleShowAll: () -> Unit,
+) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        item(key = "show_all") {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (showAll) IptvPalette.AccentRed else IptvPalette.CardWhite)
+                    .clickable { onToggleShowAll() }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    "Show all",
+                    color = if (showAll) Color.White else IptvPalette.TextSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (showAll) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                )
+            }
+        }
         items(FOOTBALL_COMPETITIONS, key = { it.id }) { competition ->
             val active = competition.id in followed
             Box(

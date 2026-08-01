@@ -84,17 +84,31 @@ class FootballRepository @Inject constructor(
     }
 
     /**
-     * Today's and the next [days] days of fixtures, filtered to what the user follows and merged
-     * with any live score we hold for the same match.
+     * Today's and the next [days] days of fixtures, merged with any live score we hold.
+     *
+     * Returns BOTH the followed subset and the raw total. The caller needs the total to tell two
+     * very different situations apart: "the feed gave us plenty and none of it is yours" versus
+     * "the feed gave us almost nothing" — which on the free key is the normal case, and blaming the
+     * user's follow list for it would send them hunting a setting that isn't the problem.
+     *
+     * **Measured, not assumed (v1.9.7):** the free key returns exactly THREE events per day from
+     * `eventsday`, and one per league from `eventsnextleague` — verified across seven consecutive
+     * days. The schedule is effectively unusable without a premium key, not just the live scores.
      */
-    suspend fun upcoming(days: Int, follow: FootballFollowStore): List<FootballMatch> {
+    suspend fun upcoming(days: Int, follow: FootballFollowStore): FixtureResult {
         val teams = follow.followedTeams
         val competitions = follow.followedCompetitions
         val today = LocalDate.now()
-        val fixtures = (0..days).flatMap { offset -> fixturesOn(today.plusDays(offset.toLong())) }
-            .filter { matchesFollow(it.homeTeam, it.awayTeam, it.league, teams, competitions) }
-        return mergeLive(fixtures, liveScores()).sortedBy { it.kickoffUtc ?: Instant.MAX }
+        val all = (0..days).flatMap { offset -> fixturesOn(today.plusDays(offset.toLong())) }
+        val merged = mergeLive(all, liveScores()).sortedBy { it.kickoffUtc ?: Instant.MAX }
+        return FixtureResult(
+            followed = merged.filter { matchesFollow(it.homeTeam, it.awayTeam, it.league, teams, competitions) },
+            all = merged,
+        )
     }
+
+    /** [followed] is what the user asked to see; [all] is everything the feed actually returned. */
+    data class FixtureResult(val followed: List<FootballMatch>, val all: List<FootballMatch>)
 
     private fun get(url: String, apiKeyHeader: String? = null): String? {
         val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return null
