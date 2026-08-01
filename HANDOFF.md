@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.9.6 (versionCode 58), 2026-08-01** — personal only (new feature); shared held at
+_Last updated: **v1.9.8 (versionCode 60), 2026-08-01** — personal only (new feature); shared held at
 57. Desktop ported at 1.9.5._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
@@ -15,11 +15,48 @@ _Last updated: **v1.9.6 (versionCode 58), 2026-08-01** — personal only (new fe
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — v1.9.6 football (live scores + schedule), personal only
+> ## ⏯️ RESUME HERE — v1.9.8 football (live scores + schedule), personal only
 >
-> Current: **v1.9.6 (versionCode 58)**, `update.json` = 58, **`update-shared.json` held at 57**. New
+> Current: **v1.9.8 (versionCode 60)**, `update.json` = 60, **`update-shared.json` held at 57**. New
 > feature, so the test-first rule applies — the owner reconfirmed it mid-round ("any new feature add
 > first in personal virsion if good publish to shared").
+>
+> ### 🩹 v1.9.8 — the Nour TV tabs were never clickable
+>
+> The owner reported "i cant shift between live tv and live event". `NourTvTabChip` declared an
+> `onClick` parameter and **never used it** — no `.clickable` in the composable. Both tabs had been
+> inert since the Round 17 Nour TV rebuild, so **LIVE EVENT was unreachable for its entire
+> existence**. A declared-but-unused lambda parameter draws no compiler warning, and the other four
+> `onClick`s in that file are wired correctly through `IptvFrostedCard`, so nothing stood out.
+>
+> **Two process lessons from this, both mine:**
+> 1. Their first report ("live event not clickable when i click nothing") was accurate and specific;
+>    I read it as "the match cards don't respond" and spent a round measuring the data feed. **Check
+>    the surface is reachable before investigating what's on it** — and before shipping a screen
+>    behind it.
+> 2. The flaky `StartupMessageViewModelTest` fix was verified with `testPersonalDebugUnitTest` and
+>    then failed in `testSharedDebugUnitTest` — the exact single-flavour false green already written
+>    into this file as a lesson. **`gradlew test`, always.** (Root cause was real: `cancel()` doesn't
+>    await, so `TemporaryFolder` deleted the file mid-write; the scope now carries a
+>    `CoroutineExceptionHandler`.)
+>
+> ### 🔀 v1.9.7 — API-Football as a second, switchable provider
+>
+> The app now speaks to **either** back end and picks by which key is present (`FootballKeyStore
+> .provider()`); an api-sports.io key **wins** over a TheSportsDB one. Parsing lives in
+> `football/ApiFootball.kt`, is pure, and has 11 tests — there is no key to test against, so the
+> parser carries the whole burden of being right.
+>
+> `FootballMatch.leagueId` exists for this provider: it names leagues by country ("Premier League" +
+> country "Egypt"), so dozens of countries share a name and only the numeric id can be filtered on.
+> **The ids (Egypt 233, EPL 39, UCL 2, …) come from their published list and are NOT verified against
+> a live key.** If a competition shows no fixtures once a key is in, a wrong id is the first thing to
+> check: `GET /leagues?search=<name>`.
+>
+> **Recommend the owner try the FREE api-sports.io key before paying TheSportsDB anything** — it does
+> live scores *and* the full schedule *and* Egypt. Caveat to repeat: its 100 requests/day are shared
+> by every install of a sideloaded APK, so it is fine for personal and **not viable for shared**
+> without a paid plan.
 >
 > ### ⛔ BLOCKED ON THE OWNER: the TheSportsDB Patreon key
 >
@@ -72,7 +109,7 @@ _Last updated: **v1.9.6 (versionCode 58), 2026-08-01** — personal only (new fe
 >
 > The UI now says this instead of blaming the user's follow list, and a **"Show all"** chip lets them
 > look behind the filter — on a starved feed a *correct* empty state is indistinguishable from a
-> broken feature.
+> broken feature. (v1.9.7 then added API-Football as a way out of the cap entirely — see above.)
 >
 > ### ⚠️ Still unverified
 >
@@ -585,6 +622,15 @@ per-source:
 
 ## 10. Key files (where to look)
 
+- **`docs/VIDEO_PLAYER.md` — the complete video-player reference.** Written because the owner wants
+  to rebuild this player in other projects: architecture, file map, exact control sizes, gestures,
+  screenshot / clip-export / screen-record / queue / resume / notification / lock, and §16's eleven
+  traps (M3 `Slider` can't draw a clean progress line; TextureView not SurfaceView or recordings are
+  black; resume must ride with `setMediaItem`; 5 notification actions max; …). **Keep it current when
+  the player changes** — it is read away from this repo.
+- Football (live scores + schedule): `app/.../football/` — `FootballRepository` (provider switch),
+  `ApiFootball.kt`, `FootballModels.kt`, `MatchChannelFinder.kt`, `FootballMatchesScreen.kt`,
+  `GoalNotifications.kt`. Keys in Settings ▸ Live scores (`FootballKeyStore`).
 - Version/build + flavour config (ids, labels, update URLs): `app/build.gradle.kts`.
   Update configs: `update.json` + `update-shared.json` in the **nourtubeapk** repo
   (`update.json` is mirrored at this repo's root; `update-shared.json` is not).
