@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,12 +48,25 @@ fun MiniPlayerBar(
     onPlayPause: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    // Unified NourTube design: a thin progress line + accent play/pause, matching the full players.
+    progress: Float = 0f,
+    accent: androidx.compose.ui.graphics.Color? = null,
 ) {
     Surface(
         tonalElevation = 2.dp,
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = modifier.fillMaxWidth(),
     ) {
+      Column {
+        // Thin progress line at the very top of the bar (the consistent NourTube progress indicator).
+        if (accent != null && progress > 0f) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { progress },
+                color = accent,
+                trackColor = accent.copy(alpha = 0.2f),
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -92,11 +106,13 @@ fun MiniPlayerBar(
                 Icon(
                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play",
+                    tint = accent ?: androidx.compose.material3.LocalContentColor.current,
                 )
             }
             IconButton(onClick = onClose) {
                 Icon(Icons.Filled.Close, contentDescription = "Close mini player")
             }
         }
+      }
     }
 }

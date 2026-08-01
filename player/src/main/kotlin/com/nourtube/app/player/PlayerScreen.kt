@@ -85,6 +85,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -140,8 +141,9 @@ fun PlayerScreen(
     // N6: download a specific chosen quality variant (by stream URL), or the audio track only.
     onDownloadVideoQuality: (streamUrl: String) -> Unit = {},
     onDownloadAudio: () -> Unit = {},
-    // An overlay drawn over the video surface (used by :app for the "Music" player-skin waveform).
-    videoOverlay: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {},
+    // Non-null when the "Music" player skin is active — PlayerScreen then draws NourTube's unified
+    // player controls (waveform + progress + transport) over the video in that accent colour.
+    musicSkinAccent: androidx.compose.ui.graphics.Color? = null,
     onUpgradeClick: () -> Unit = {},
     isLiked: Boolean = false,
     onToggleLike: () -> Unit = {},
@@ -383,6 +385,19 @@ fun PlayerScreen(
                     // ContentSource.
                     var durationMs by remember { mutableStateOf(0L) }
                     var clipRange by remember { mutableStateOf(0f..0f) }
+                    // Live position + playing state for the "Music" unified controls (below). Polled
+                    // only when that skin is on, so the default player pays nothing for it.
+                    var nourPositionMs by remember { mutableStateOf(0L) }
+                    var nourIsPlaying by remember { mutableStateOf(false) }
+                    if (musicSkinAccent != null) {
+                        LaunchedEffect(connectedPlayer) {
+                            while (true) {
+                                nourPositionMs = connectedPlayer?.currentPosition ?: 0L
+                                nourIsPlaying = connectedPlayer?.isPlaying == true
+                                kotlinx.coroutines.delay(500)
+                            }
+                        }
+                    }
                     // Round 21: the seek-gesture preview delta (ms), non-null only while a horizontal
                     // scrub drag is in progress — drives the centered "+Ns / -Ns" chip over the video.
                     var seekPreviewDeltaMs by remember { mutableStateOf<Long?>(null) }
@@ -595,8 +610,26 @@ fun PlayerScreen(
                                 )
                             }
 
-                            // App-supplied overlay over the video (the Music player-skin waveform).
-                            videoOverlay()
+                            // "Music" skin: NourTube's unified player controls over the video —
+                            // waveform + progress + repeat/skip/play/skip, the same design as the IPTV
+                            // player. Persistent (not tied to the tap-to-show controller).
+                            musicSkinAccent?.let { accent ->
+                                com.nourtube.app.core.ui.components.NourPlayerControls(
+                                    accent = accent,
+                                    isPlaying = nourIsPlaying,
+                                    positionMs = nourPositionMs,
+                                    durationMs = durationMs,
+                                    onPlayPause = { connectedPlayer?.let { if (it.isPlaying) it.pause() else it.play() } },
+                                    onSeekTo = { pos -> connectedPlayer?.seekTo(pos) },
+                                    onSkipBack = { connectedPlayer?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } },
+                                    onSkipForward = { connectedPlayer?.let { p -> p.seekTo(seekTargetMs(p.currentPosition, 10_000, p.duration)) } },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
+                                        .padding(bottom = 8.dp, top = 6.dp),
+                                )
+                            }
 
                             // GreenTuber-style top overlay row: quality/speed/caption chips plus
                             // queue/settings icons. Round 20: now follows the PlayerView controller's

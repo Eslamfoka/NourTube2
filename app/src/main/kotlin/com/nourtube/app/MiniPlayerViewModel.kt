@@ -25,6 +25,7 @@ data class MiniPlayerUiState(
     val channelName: String,
     val thumbnailUrl: String,
     val isPlaying: Boolean,
+    val progress: Float = 0f,
 )
 
 /**
@@ -117,15 +118,22 @@ class MiniPlayerViewModel @Inject constructor(
         autoAdvancer.onPlaybackEnded { navigate(it.id) }
     }
 
+    // A 1s ticker so the mini-player's progress line advances (position isn't a flow on the session).
+    private val progressTicker = kotlinx.coroutines.flow.flow {
+        while (true) { emit(Unit); kotlinx.coroutines.delay(1_000) }
+    }
+
     val uiState: StateFlow<MiniPlayerUiState?> =
-        combine(playerConnection.nowPlaying, playerConnection.isPlaying) { nowPlaying, isPlaying ->
+        combine(playerConnection.nowPlaying, playerConnection.isPlaying, progressTicker) { nowPlaying, isPlaying, _ ->
             nowPlaying?.let {
+                val dur = playerConnection.durationMs()
                 MiniPlayerUiState(
                     videoId = it.videoId,
                     title = it.title,
                     channelName = it.channelName,
                     thumbnailUrl = youtubeThumbnailUrl(it.videoId),
                     isPlaying = isPlaying,
+                    progress = if (dur > 0) (playerConnection.currentPositionMs().toFloat() / dur).coerceIn(0f, 1f) else 0f,
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, null)

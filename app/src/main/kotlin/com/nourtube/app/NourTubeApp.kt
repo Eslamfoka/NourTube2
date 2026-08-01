@@ -324,6 +324,7 @@ private fun NourTubeScaffold(
     // shown above the nav bar on every screen except the full player while something is playing.
     val miniPlayerViewModel: MiniPlayerViewModel = hiltViewModel()
     val miniPlayerState by miniPlayerViewModel.uiState.collectAsStateWithLifecycle()
+    val miniPlayerSkin by hiltViewModel<AppSettingsViewModel>().store.playerSkin.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     /**
@@ -527,6 +528,8 @@ private fun NourTubeScaffold(
                             onClick = { navController.navigate(playerRoute(miniState.videoId)) },
                             onPlayPause = miniPlayerViewModel::onPlayPause,
                             onClose = miniPlayerViewModel::onClose,
+                            progress = miniState.progress,
+                            accent = com.nourtube.app.accent(miniPlayerSkin),
                         )
                     }
                     NourTubeBottomBar(navController, currentRoute)
@@ -1197,20 +1200,8 @@ private fun NourTubeScaffold(
                 PlayerScreen(
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
-                    videoOverlay = {
-                        if (ytPlayerSkin == com.nourtube.app.PlayerSkin.MUSIC) {
-                            com.nourtube.app.WaveformVisualizer(
-                                progress = 0f,
-                                playing = true,
-                                accent = com.nourtube.app.accent(ytPlayerSkin),
-                                modifier = Modifier
-                                    .align(androidx.compose.ui.Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(56.dp)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
-                    },
+                    musicSkinAccent = if (ytPlayerSkin == com.nourtube.app.PlayerSkin.MUSIC)
+                        com.nourtube.app.accent(ytPlayerSkin) else null,
                     onSearch = { navController.navigate(ROUTE_SEARCH) },
                     isDownloadingFullVideo = isDownloadingFullVideo,
                     onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },

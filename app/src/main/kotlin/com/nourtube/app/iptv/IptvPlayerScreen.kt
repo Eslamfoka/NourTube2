@@ -680,19 +680,45 @@ fun IptvPlayerScreen(
             }
         }
 
-        // Music player skin: a PERSISTENT waveform bar along the bottom — visible even when the
-        // controls auto-hide, so the chosen design is always on screen (like a music player).
+        // Music skin: NourTube's unified player controls, PERSISTENT along the bottom (waveform +
+        // progress + repeat/skip/play/skip/shuffle) — the app-wide design language. Replaces the
+        // default center row + seek bar (hidden below when this skin is on).
         if (playerSkin == com.nourtube.app.PlayerSkin.MUSIC && status == VlcStatus.Playing && !isLocked) {
-            com.nourtube.app.WaveformVisualizer(
-                progress = if (durationMs > 0) (positionMs.toFloat() / durationMs) else 0f,
-                playing = isPlaying,
+            val prevCh by vm.prevChannel.collectAsStateWithLifecycle()
+            val nextCh by vm.nextChannel.collectAsStateWithLifecycle()
+            val nourRepeat = when (QueuePlaybackController.repeatMode) {
+                RepeatMode.ALL -> com.nourtube.app.core.ui.components.NourRepeat.ALL
+                RepeatMode.ONE -> com.nourtube.app.core.ui.components.NourRepeat.ONE
+                else -> com.nourtube.app.core.ui.components.NourRepeat.OFF
+            }
+            com.nourtube.app.core.ui.components.NourPlayerControls(
                 accent = skinAccent,
+                isPlaying = isPlaying,
+                positionMs = positionMs,
+                durationMs = if (vm.isSeekable) durationMs else 0L,
+                onPlayPause = { if (isPlaying) mediaPlayer.pause() else mediaPlayer.play(); interactionTick++ },
+                onSeekTo = { pos -> runCatching { mediaPlayer.time = pos }; interactionTick++ },
+                onSkipBack = {
+                    if (vm.isSeekable) mediaPlayer.time = (mediaPlayer.time - SEEK_STEP_MS).coerceAtLeast(0)
+                    else prevCh?.let { onOpenChannel(it.streamId, it.name) }
+                    interactionTick++
+                },
+                onSkipForward = {
+                    if (vm.isSeekable) {
+                        val t = mediaPlayer.time + SEEK_STEP_MS
+                        mediaPlayer.time = if (durationMs > 0) t.coerceAtMost(durationMs) else t
+                    } else nextCh?.let { onOpenChannel(it.streamId, it.name) }
+                    interactionTick++
+                },
+                repeat = nourRepeat,
+                onCycleRepeat = { QueuePlaybackController.cycleRepeat(); interactionTick++ },
+                shuffleOn = QueuePlaybackController.shuffle,
+                onToggleShuffle = { QueuePlaybackController.toggleShuffle(); interactionTick++ },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(if (controlsVisible) 40.dp else 64.dp)
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = if (controlsVisible) 96.dp else 20.dp),
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
+                    .padding(bottom = 12.dp, top = 8.dp),
             )
         }
 
@@ -805,9 +831,10 @@ fun IptvPlayerScreen(
             }
 
             // --- Center transport: prev/next channel (live) or ±10s (seekable) + play/pause ---
+            // Hidden for the Music skin, which shows the unified NourPlayerControls persistently instead.
             val prevChannel by vm.prevChannel.collectAsStateWithLifecycle()
             val nextChannel by vm.nextChannel.collectAsStateWithLifecycle()
-            Row(
+            if (playerSkin != com.nourtube.app.PlayerSkin.MUSIC) Row(
                 modifier = Modifier.align(Alignment.Center),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
@@ -913,7 +940,8 @@ fun IptvPlayerScreen(
             }
 
             // --- Bottom scrim: seek bar + action row ---
-            Column(
+            // Hidden for the Music skin (its unified controls already carry the seek bar + times).
+            if (playerSkin != com.nourtube.app.PlayerSkin.MUSIC) Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
