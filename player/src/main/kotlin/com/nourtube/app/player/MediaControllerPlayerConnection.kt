@@ -161,12 +161,24 @@ class MediaControllerPlayerConnection @Inject constructor(
         }
     }
 
-    override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) {
+    override fun playStream(
+        streamUrl: String,
+        videoId: String,
+        title: String,
+        channelName: String,
+        subtitles: List<SubtitleTrack>,
+        startPositionMs: Long,
+    ) {
         val activeController = controller ?: return
         currentTitle = title
         currentChannelName = channelName
         currentVideoId = videoId
-        activeController.setMediaItem(buildMediaItem(streamUrl, videoId, title, channelName, subtitles))
+        // The startPositionMs overload, exactly as switchVariant uses it below: playback begins at
+        // the resume point instead of starting at zero and being seeked afterwards.
+        activeController.setMediaItem(
+            buildMediaItem(streamUrl, videoId, title, channelName, subtitles),
+            startPositionMs.coerceAtLeast(0L),
+        )
         activeController.prepare()
         activeController.play()
         // Set eagerly (rather than waiting for onMediaItemTransition) so the mini-player reflects

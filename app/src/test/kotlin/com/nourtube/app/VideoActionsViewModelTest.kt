@@ -193,6 +193,9 @@ class VideoActionsViewModelTest {
         override val player: Player? = null
         var connectCallCount = 0
         var playedUrl: String? = null
+
+        /** v1.9.3: where playback was told to start -- the resume position, or 0. */
+        var playedStartPositionMs: Long = -1L
         var playedVideoId: String? = null
         var playedTitle: String? = null
         var playedChannelName: String? = null
@@ -220,8 +223,9 @@ class VideoActionsViewModelTest {
             connectCallCount++
         }
 
-        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) {
+        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>, startPositionMs: Long) {
             playedUrl = streamUrl
+            playedStartPositionMs = startPositionMs
             playedVideoId = videoId
             playedTitle = title
             playedChannelName = channelName
@@ -300,6 +304,8 @@ class VideoActionsViewModelTest {
     private fun newViewModel(
         playerConnection: PlayerConnection = FakePlayerConnection(),
         streamResolver: StreamResolver = FakeStreamResolver(AppResult.Success(sampleStreamOptions)),
+        resumePositions: com.nourtube.app.player.ResumePositionSource =
+            com.nourtube.app.player.NoOpResumePositionSource,
     ) = VideoActionsViewModel(
         watchLaterRepository = watchLaterRepository,
         likedVideosRepository = likedVideosRepository,
@@ -312,6 +318,7 @@ class VideoActionsViewModelTest {
         playQueue = playQueue,
         playerConnection = playerConnection,
         streamResolver = streamResolver,
+        resumePositions = resumePositions,
     )
 
     // ---- activeVideo / options list construction ----
@@ -502,6 +509,57 @@ class VideoActionsViewModelTest {
         // Round 6 Task 5: the channel travels with the title into media metadata (notification subtitle).
         assertEquals(target.channelName, playerConnection.playedChannelName)
         assertNull(viewModel.activeVideo.value)
+    }
+
+    /**
+     * v1.9.3 regression guard for the owner's repeat complaint — "I watched a video, closed the app,
+     * opened it again and it started from the beginning".
+     *
+     * Background/popup playback starts the stream on the session ITSELF, and the player screen then
+     * sees the video already live and takes its "reattach, don't restart" path — so if the resume
+     * position isn't applied right here, nothing downstream ever applies it. Asserting the position
+     * reaches `playStream` is what pins that down; asserting merely that a position was *read* would
+     * not have caught the original bug.
+     */
+    @Test
+    fun `background playback starts at the saved resume position, not zero`() = runTest {
+        val target = video(id = "v41")
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            playerConnection = playerConnection,
+            resumePositions = FakeResumePositions(mapOf("v41" to 90_000L)),
+        )
+        viewModel.open(target)
+
+        viewModel.events.test {
+            viewModel.onOption("background")
+            assertEquals(VideoActionEvent.ShowSnackbar("Playing in background"), awaitItem())
+        }
+        assertEquals(90_000L, playerConnection.playedStartPositionMs)
+    }
+
+    @Test
+    fun `background playback of a never-watched video starts at zero`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            playerConnection = playerConnection,
+            resumePositions = FakeResumePositions(emptyMap()),
+        )
+        viewModel.open(video(id = "v42"))
+
+        viewModel.events.test {
+            viewModel.onOption("background")
+            assertEquals(VideoActionEvent.ShowSnackbar("Playing in background"), awaitItem())
+        }
+        assertEquals(0L, playerConnection.playedStartPositionMs)
+    }
+
+    /** Saved positions by video id; [save] is irrelevant to these tests, so it's dropped. */
+    private class FakeResumePositions(
+        private val positions: Map<String, Long>,
+    ) : com.nourtube.app.player.ResumePositionSource {
+        override suspend fun positionFor(videoId: String): Long = positions[videoId] ?: 0L
+        override suspend fun save(videoId: String, positionMs: Long, durationMs: Long) = Unit
     }
 
     @Test

@@ -104,6 +104,8 @@ class IptvPlaybackService : Service() {
             ACTION_IPTV_SEEK_BACK -> { seekBy(-10_000); updatePlaybackState() }
             ACTION_IPTV_SEEK_FWD -> { seekBy(10_000); updatePlaybackState() }
             ACTION_IPTV_REPEAT -> { QueuePlaybackController.cycleRepeat(); refreshNotification() }
+            // No notification button routes here since v1.9.3 (shuffle gave its slot to Close —
+            // see buildNotification). Kept wired so putting the button back is a one-line change.
             ACTION_IPTV_SHUFFLE -> { QueuePlaybackController.toggleShuffle(); refreshNotification() }
             ACTION_IPTV_PREV -> skipTo(QueuePlaybackController.previous())
             ACTION_IPTV_NEXT -> skipTo(QueuePlaybackController.next())
@@ -309,10 +311,13 @@ class IptvPlaybackService : Service() {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(!isPaused)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            // NourTube's control row (v1.9.2), as the five MediaStyle actions Android allows:
-            // repeat · ⏮ · ⏯ · ⏭ · 🔀. This is the ceiling — a media notification is the system
-            // template only, so the five buttons ARE the design; ±10s moved to the seek bar (drag
-            // the scrubber), which the MediaSession below still provides.
+            // NourTube's control row, as the five MediaStyle actions Android allows:
+            // repeat · ⏮ · ⏯ · ⏭ · ✕. Five is the hard ceiling — a media notification is the
+            // system template only — so the owner chose which five (v1.9.3): **shuffle gives up its
+            // slot to Close**, since shuffle only does anything while a play queue is running and
+            // you would be inside the app to build one, whereas Close always matters. Shuffle is
+            // still on the in-app control row. ±10s lives on the seek bar (drag the scrubber),
+            // which the MediaSession below provides.
             .addAction(
                 when (QueuePlaybackController.repeatMode) {
                     RepeatMode.ONE -> R.drawable.ic_notif_repeat_one
@@ -327,10 +332,10 @@ class IptvPlaybackService : Service() {
                 else addAction(android.R.drawable.ic_media_pause, "Pause", action(ACTION_IPTV_PAUSE, 4))
             }
             .addAction(android.R.drawable.ic_media_next, "Next", action(ACTION_IPTV_NEXT, 8))
-            .addAction(R.drawable.ic_notif_shuffle, "Shuffle", action(ACTION_IPTV_SHUFFLE, 9))
-            // Swiping the notification away stops playback — this is where "Close" went when the
-            // five control buttons took every slot the template has.
-            .setDeleteIntent(action(ACTION_IPTV_PLAYBACK_STOP, 0))
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", action(ACTION_IPTV_PLAYBACK_STOP, 0))
+            // Swiping the notification away stops playback too. Request code 10, not 1 — 1 belongs
+            // to the content intent below, and a PendingIntent is keyed on (requestCode, intent).
+            .setDeleteIntent(action(ACTION_IPTV_PLAYBACK_STOP, 10))
             // The music-player notification: seek bar + elapsed/remaining time come from the session;
             // the collapsed view shows the middle three (⏮ / play-pause / ⏭).
             .setStyle(

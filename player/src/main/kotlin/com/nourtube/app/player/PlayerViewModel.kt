@@ -13,6 +13,7 @@ import com.nourtube.app.vip.api.FeatureGate
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 private const val NAV_ARG_VIDEO_ID = "videoId"
@@ -49,6 +51,23 @@ class PlayerViewModel @Inject constructor(
 
     /** One-off UI events (e.g. screenshot result messages) — collect from the Composable to show Snackbars. */
     val events: SharedFlow<PlayerUiEvent> = _events
+
+    private val _resumedFromMs = MutableStateFlow(0L)
+
+    /**
+     * Non-zero for one shot right after this video resumed part-way through, carrying the position
+     * it resumed at. [PlayerScreen] turns it into a "Resumed from 3:20 · Start over" Snackbar and
+     * then calls [clearResumeNotice].
+     *
+     * The owner asked for "an icon to start from the beginning" after resume kept failing them —
+     * this is that, offered exactly when it's useful rather than as another permanent button. (⏮ on
+     * the control row also restarts the video, any time.)
+     */
+    val resumedFromMs: StateFlow<Long> = _resumedFromMs.asStateFlow()
+
+    fun clearResumeNotice() {
+        _resumedFromMs.value = 0L
+    }
 
     /**
      * Whether the user has unlocked background playback.
@@ -250,19 +269,22 @@ class PlayerViewModel @Inject constructor(
                     // Round 6 Task 5: pass the real resolved title + channel as media metadata, so the
                     // Media3 notification shows the video's title/channel instead of the raw videoId
                     // (videoId fallback only when the extractor returned a blank title).
+                    // Round 9 resume-on-rewatch: a video watched partway and left incomplete
+                    // resumes where the user stopped instead of restarting. Read BEFORE starting
+                    // playback and handed to playStream (v1.9.3) rather than seeked afterwards —
+                    // see PlayerConnection.playStream's doc for why that ordering mattered.
+                    val resumeMs = resumePositions.positionFor(videoId)
                     playerConnection.playStream(
                         defaultVariant.url,
                         videoId,
                         options.title.ifBlank { videoId },
                         options.channelName,
                         options.subtitles,
+                        startPositionMs = resumeMs,
                     )
-                    // Round 9 resume-on-rewatch: a video watched partway and left incomplete
-                    // resumes where the user stopped instead of restarting. Only on a fresh open
-                    // (the reattach branch above returns early), and only when there's a saved
-                    // position; seekTo right after playStream sets the start position in Media3.
-                    val resumeMs = resumePositions.positionFor(videoId)
-                    if (resumeMs > 0) playerConnection.seekTo(resumeMs)
+                    // Tell the user it resumed, and offer one tap back to the start — the owner
+                    // asked for a way to start from the beginning.
+                    if (resumeMs > 0) _resumedFromMs.value = resumeMs
                     // Reset the player-level settings a *previous* video may have left on the singleton
                     // controller (mute, Music-player video-track-disable, speed), so a fresh video never
                     // silently inherits them -- the single authoritative reset point (Round 5 Task 8/9 +
@@ -452,7 +474,12 @@ class PlayerViewModel @Inject constructor(
         val positionMs = playerConnection.currentPositionMs()
         val durationMs = playerConnection.durationMs()
         if (durationMs <= 0 || positionMs <= 0) return
-        viewModelScope.launch { resumePositions.save(videoId, positionMs, durationMs) }
+        // NonCancellable because the most important call is the one from PlayerScreen's onDispose,
+        // which fires as this ViewModel is on its way out: a plain viewModelScope write can be
+        // cancelled part-way and lose exactly the position the user just stopped at.
+        viewModelScope.launch {
+            withContext(NonCancellable) { resumePositions.save(videoId, positionMs, durationMs) }
+        }
     }
 
     /** Guards against overlapping captures if the screenshot button is double-tapped. */

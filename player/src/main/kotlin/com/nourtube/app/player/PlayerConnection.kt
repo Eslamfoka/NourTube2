@@ -64,6 +64,16 @@ interface PlayerConnection {
      * to restart playback from zero, even a reattach to a still-running session). [subtitles], when
      * non-empty, are attached to the media item as selectable text tracks (off by default) -- see
      * [selectSubtitle] to turn one on.
+     *
+     * [startPositionMs] is where playback begins — the saved resume position, or 0 to start at the
+     * beginning. **Every caller that starts a video must pass it** (v1.9.3). It used to be applied
+     * by the player screen alone, as a `seekTo` issued *after* this call, which meant the two
+     * `:app` entry points that start a stream themselves — background/popup playback and queue
+     * auto-advance — always began at zero. Worse, once they had, the player screen saw the video
+     * already live on the session, took its "reattach, don't restart" path, and never applied the
+     * resume either: the owner's "I closed the app, opened the video again and it started from the
+     * beginning". Handing the position to `setMediaItem` also removes the flash of frame 0 the
+     * seek-after-play ordering left behind.
      */
     fun playStream(
         streamUrl: String,
@@ -71,6 +81,7 @@ interface PlayerConnection {
         title: String,
         channelName: String = "",
         subtitles: List<SubtitleTrack> = emptyList(),
+        startPositionMs: Long = 0L,
     )
 
     /**

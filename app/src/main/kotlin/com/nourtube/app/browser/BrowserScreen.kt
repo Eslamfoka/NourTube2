@@ -196,6 +196,9 @@ fun BrowserScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showVpnSheet by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
+    // v1.9.3: the same screen lock the players have (owner wanted it here too — a video playing in
+    // a web page is still a video, and a stray touch on a page can navigate away from it).
+    var isLocked by remember { mutableStateOf(false) }
     var isStartingScreenRecord by remember { mutableStateOf(false) }
     var pageHasPullableVideo by remember { mutableStateOf(false) }
 
@@ -372,6 +375,9 @@ fun BrowserScreen(
         }
     }
 
+    // Boxed (v1.9.3) purely so the screen lock can sit over the whole browser — toolbar and bottom
+    // bar included, not just the page — the way it covers every other player.
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize()) {
         when {
             findQuery != null -> FindBar(viewModel = viewModel, query = findQuery.orEmpty())
@@ -438,6 +444,10 @@ fun BrowserScreen(
             )
         }
     }
+    if (isLocked) {
+        com.nourtube.app.core.ui.components.NourScreenLock(onUnlock = { isLocked = false })
+    }
+    }
 
     if (showMenu) {
         BrowserMenuSheet(
@@ -452,6 +462,7 @@ fun BrowserScreen(
             onShare = { sharePage() },
             onOpenVpn = { showVpnSheet = true },
             onOpenBookmarks = { showBookmarks = true },
+            onLockScreen = { isLocked = true },
         )
     }
 
@@ -1281,6 +1292,7 @@ private fun BrowserMenuSheet(
     onShare: () -> Unit,
     onOpenVpn: () -> Unit,
     onOpenBookmarks: () -> Unit,
+    onLockScreen: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isBookmarked by viewModel.isCurrentPageBookmarked.collectAsStateWithLifecycle()
@@ -1319,6 +1331,7 @@ private fun BrowserMenuSheet(
             MenuRow(Icons.Filled.Add, "New tab") { close { viewModel.newTab() } }
             MenuRow(Icons.Filled.Lock, "New private tab") { close { viewModel.newTab(isPrivate = true) } }
             MenuRow(Icons.Filled.Search, "Find in page") { close { viewModel.openFindInPage() } }
+            MenuRow(Icons.Filled.Lock, "Lock screen") { close { onLockScreen() } }
             MenuRow(
                 icon = if (isDesktop) Icons.Filled.DesktopWindows else Icons.Filled.Public,
                 label = "Desktop site",

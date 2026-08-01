@@ -71,7 +71,9 @@ import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -259,6 +261,9 @@ fun PlayerScreen(
     // tap-to-show/hide controller, so a tap on the video reveals/hides them together — a clean
     // video by default. Starts visible (matches the controller's initial shown state).
     var controlsVisible by remember { mutableStateOf(true) }
+    // v1.9.3: the Live TV player's screen lock, now here too (owner: they want it on every player).
+    // Input-only — the video keeps playing, every control just stops listening. See NourScreenLock.
+    var isLocked by remember { mutableStateOf(false) }
     // Bumped on every tap so the auto-hide countdown below restarts, exactly like the IPTV player's
     // `interactionTick`. Needed since v1.9.2: with Media3's controller disabled, its auto-hide went
     // with it, and without this the top bar / action icons / ±10s row would never go away again.
@@ -294,6 +299,22 @@ fun PlayerScreen(
             when (event) {
                 is PlayerUiEvent.Message -> snackbarHostState.showSnackbar(event.text)
             }
+        }
+    }
+
+    // "Resumed from 3:20 · Start over" — shown once, right after a part-watched video resumes, so
+    // the owner always has a one-tap way back to the beginning (v1.9.3).
+    val resumedFromMs by viewModel.resumedFromMs.collectAsStateWithLifecycle()
+    LaunchedEffect(resumedFromMs) {
+        if (resumedFromMs > 0) {
+            val result = snackbarHostState.showSnackbar(
+                message = "Resumed from ${com.nourtube.app.core.ui.components.formatTime(resumedFromMs)}",
+                actionLabel = "Start over",
+                withDismissAction = true,
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.playerConnection.seekTo(0)
+            viewModel.clearResumeNotice()
         }
     }
 
@@ -645,7 +666,7 @@ fun PlayerScreen(
                             // "previous" item to step back to. Shuffle rides the session player's own
                             // `shuffleModeEnabled` so the in-app button and the notification's
                             // shuffle button are the same switch.
-                            run {
+                            if (!isLocked) {
                                 val nextQueued = when {
                                     queuedVideos.isEmpty() -> null
                                     nourShuffle -> queuedVideos.random()
@@ -687,7 +708,7 @@ fun PlayerScreen(
                             // reference layout), and Media3's own rewind/fast-forward buttons went
                             // away with its controller — the double-tap and horizontal-swipe seek
                             // gestures still work regardless.
-                            if (controlsVisible && !isMusicPlayerMode) {
+                            if (controlsVisible && !isMusicPlayerMode && !isLocked) {
                                 Row(
                                     modifier = Modifier.align(Alignment.Center),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -721,7 +742,7 @@ fun PlayerScreen(
                             // show/hide (via controlsVisible) instead of always showing, so the video
                             // is clean until tapped. Music mode has no PlayerView to tap, so its
                             // controls stay visible.
-                            val overlayControlsVisible = isMusicPlayerMode || controlsVisible
+                            val overlayControlsVisible = (isMusicPlayerMode || controlsVisible) && !isLocked
                             if (overlayControlsVisible) {
                                 PlayerControlsTopBar(
                                     controlsUiState = controlsUiState,
@@ -798,6 +819,15 @@ fun PlayerScreen(
                                         Icon(Icons.Filled.ContentCut, contentDescription = "Clip a segment")
                                     }
                                 }
+
+                                // Screen lock — same as the Live TV player's (v1.9.3).
+                                com.nourtube.app.core.ui.components.NourLockButton(
+                                    onClick = {
+                                        isLocked = true
+                                        controlsVisible = false
+                                    },
+                                    tint = LocalContentColor.current,
+                                )
 
                                 IconButton(onClick = onToggleLike) {
                                     Icon(
@@ -947,6 +977,18 @@ fun PlayerScreen(
                                         }
                                     }
                                 }
+                            }
+
+                            // LAST child of the video Box, so it covers every control above and
+                            // swallows the touches that would otherwise reach them.
+                            if (isLocked) {
+                                com.nourtube.app.core.ui.components.NourScreenLock(
+                                    onUnlock = {
+                                        isLocked = false
+                                        controlsVisible = true
+                                        controlsInteractionTick++
+                                    },
+                                )
                             }
                         }
 

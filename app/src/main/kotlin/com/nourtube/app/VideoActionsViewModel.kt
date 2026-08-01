@@ -129,6 +129,7 @@ class VideoActionsViewModel @Inject constructor(
     private val playQueue: PlayQueue,
     private val playerConnection: PlayerConnection,
     private val streamResolver: StreamResolver,
+    private val resumePositions: com.nourtube.app.player.ResumePositionSource,
 ) : ViewModel() {
 
     private val _activeVideo = MutableStateFlow<Video?>(null)
@@ -345,7 +346,18 @@ class VideoActionsViewModel @Inject constructor(
             is AppResult.Success -> {
                 val options = result.value
                 val defaultVariant = options.variants[options.defaultVariantIndex]
-                playerConnection.playStream(defaultVariant.url, video.id, video.title, video.channelName, options.subtitles)
+                // Resume where the user left off, not at zero (v1.9.3). Background/popup playback
+                // used to always restart the video, and — because the player screen then saw it
+                // already live and took its reattach path — opening the player afterwards left it
+                // at the beginning too. See PlayerConnection.playStream's doc.
+                playerConnection.playStream(
+                    defaultVariant.url,
+                    video.id,
+                    video.title,
+                    video.channelName,
+                    options.subtitles,
+                    startPositionMs = resumePositions.positionFor(video.id),
+                )
                 true
             }
             is AppResult.Failure -> {

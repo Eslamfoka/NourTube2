@@ -37,6 +37,7 @@ class QueueAutoAdvancer @Inject constructor(
     private val watchHistoryRepository: WatchHistoryRepository,
     private val streamResolver: StreamResolver,
     private val playerConnection: PlayerConnection,
+    private val resumePositions: com.nourtube.app.player.ResumePositionSource,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -104,7 +105,17 @@ class QueueAutoAdvancer @Inject constructor(
             watchHistoryRepository.record(candidate, System.currentTimeMillis())
         }
         if (fromQueue) playQueue.remove(candidate.id)
-        playerConnection.playStream(resolved.value.streamUrl, candidate.id, candidate.title, candidate.channelName)
+        // Start where the user left this video, not at zero — an auto-advanced video can perfectly
+        // well be one they part-watched before. Passing it to playStream (rather than seeking
+        // after) is also what keeps the player screen's reattach path from stranding it at the
+        // beginning; see PlayerConnection.playStream's doc.
+        playerConnection.playStream(
+            resolved.value.streamUrl,
+            candidate.id,
+            candidate.title,
+            candidate.channelName,
+            startPositionMs = resumePositions.positionFor(candidate.id),
+        )
         navigate(candidate)
         return true
     }

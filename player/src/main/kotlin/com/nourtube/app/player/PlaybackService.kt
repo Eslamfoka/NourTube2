@@ -332,11 +332,9 @@ class PlaybackService : MediaSessionService() {
             .setDisplayName("Next")
             .setSessionCommand(SessionCommand(ACTION_NEXT, Bundle.EMPTY))
             .build(),
-        // A "Close" button in the YouTube notification (user request), so background playback can be
-        // stopped from the notification bar without opening the app. The media template renders at
-        // most five actions, and the five above it are the control row the owner asked for — so this
-        // one only survives where the platform has room; swiping the paused notification away, and
-        // the player screen's own Back → "Stop", both still stop playback.
+        // "Close" stops background playback from the notification bar without opening the app. It
+        // holds the fifth and last slot the media template has — the owner picked it over shuffle
+        // (v1.9.3), after v1.9.2 spent all five on controls and left them asking where Close went.
         CommandButton.Builder(CommandButton.ICON_STOP)
             .setDisplayName("Close")
             .setSessionCommand(SessionCommand(ACTION_CLOSE, Bundle.EMPTY))
@@ -366,15 +364,14 @@ class PlaybackService : MediaSessionService() {
 }
 
 /**
- * Orders the media notification's buttons into NourTube's control row — **repeat · ⏮ · ⏯ · ⏭ · 🔀**
- * (v1.9.2, owner request: the notification must carry the same five controls as the players).
+ * Orders the media notification's buttons into NourTube's control row — **repeat · ⏮ · ⏯ · ⏭ · ✕**.
  *
  * The default provider emits its own transport buttons first and appends the session's custom layout
  * after them, which would read ⏮ · ⏯ · 🔁 · 🔀 · ⏭ — the right buttons in the wrong order. This
  * interleaves them instead: repeat (custom) · previous (Media3's, so it keeps the player's own
- * seek-to-previous behaviour) · play/pause (Media3's) · next (custom — see [ACTION_NEXT]) · shuffle
- * (custom). "Close" trails the five; Android's media template renders at most five actions, so it
- * shows only where the platform makes room.
+ * seek-to-previous behaviour) · play/pause (Media3's) · next (custom — see [ACTION_NEXT]) · close
+ * (custom). Android's media template renders at most FIVE actions, which is why shuffle is left out
+ * — see the ordering code for the owner's call on that.
  */
 private class NourMediaNotificationProvider(
     context: android.content.Context,
@@ -398,7 +395,9 @@ private class NourMediaNotificationProvider(
         // button is either absent or dead — ACTION_NEXT below is the working one.
         transport.filterNot { it.playerCommand == Player.COMMAND_SEEK_TO_NEXT }.forEach { ordered.add(it) }
         custom(ACTION_NEXT)?.let { ordered.add(it) }
-        custom(ACTION_SHUFFLE)?.let { ordered.add(it) }
+        // Shuffle is deliberately NOT here: five buttons is the template's ceiling and the owner
+        // chose Close for the fifth slot (v1.9.3). It stays in the custom layout above, so other
+        // controllers (Android Auto, Wear) still get it, and it stays on the in-app control row.
         custom(ACTION_CLOSE)?.let { ordered.add(it) }
         return ordered.build()
     }

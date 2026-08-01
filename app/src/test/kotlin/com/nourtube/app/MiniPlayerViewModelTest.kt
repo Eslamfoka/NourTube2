@@ -11,6 +11,7 @@ import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.library.api.HistoryEntry
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.player.NowPlaying
+import com.nourtube.app.player.NoOpResumePositionSource
 import com.nourtube.app.player.PlayerConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -149,7 +150,7 @@ class MiniPlayerViewModelTest {
         var stopCount = 0
 
         override suspend fun connect() = Unit
-        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) = Unit
+        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>, startPositionMs: Long) = Unit
         override fun switchVariant(streamUrl: String, subtitles: List<SubtitleTrack>) = Unit
         override fun setPlaybackSpeed(speed: Float) = Unit
         override fun selectSubtitle(languageCode: String?) = Unit
@@ -175,7 +176,7 @@ class MiniPlayerViewModelTest {
 
     // Round 20: MiniPlayerViewModel now also takes the app-scoped QueueAutoAdvancer. These tests
     // only exercise the mini-player projection/controls, so a no-op-history advancer is enough.
-    private fun advancer() = QueueAutoAdvancer(PlayQueue(), NoopWatchHistory(), NoopStreamResolver(), FakePlayerConnection())
+    private fun advancer() = QueueAutoAdvancer(PlayQueue(), NoopWatchHistory(), NoopStreamResolver(), FakePlayerConnection(), NoOpResumePositionSource)
 
     private class NoopWatchHistory : WatchHistoryRepository {
         override val history: Flow<List<HistoryEntry>> = flowOf(emptyList())

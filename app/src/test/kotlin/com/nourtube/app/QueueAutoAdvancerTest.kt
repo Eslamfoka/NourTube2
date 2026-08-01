@@ -11,6 +11,7 @@ import com.nourtube.app.extractor.api.StreamResolver
 import com.nourtube.app.library.api.HistoryEntry
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.player.NowPlaying
+import com.nourtube.app.player.NoOpResumePositionSource
 import com.nourtube.app.player.PlayerConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -54,7 +55,7 @@ class QueueAutoAdvancerTest {
         val queue = PlayQueue().apply { add(video("a")); add(video("b")) }
         val history = FakeHistory()
         val conn = FakeConn()
-        val advancer = QueueAutoAdvancer(queue, history, FakeStreamResolver(), conn)
+        val advancer = QueueAutoAdvancer(queue, history, FakeStreamResolver(), conn, NoOpResumePositionSource)
         val navigated = mutableListOf<String>()
 
         advancer.onPlaybackEnded { navigated += it.id }
@@ -68,7 +69,7 @@ class QueueAutoAdvancerTest {
 
     @Test
     fun `is a no-op when the queue is empty and auto-queue is off`() {
-        val advancer = QueueAutoAdvancer(PlayQueue(), FakeHistory(), FakeStreamResolver(), FakeConn())
+        val advancer = QueueAutoAdvancer(PlayQueue(), FakeHistory(), FakeStreamResolver(), FakeConn(), NoOpResumePositionSource)
         advancer.updateContext(currentVideoId = "x", relatedVideos = listOf(video("r")), autoQueueEnabled = false)
         var navigated = false
 
@@ -79,7 +80,7 @@ class QueueAutoAdvancerTest {
 
     @Test
     fun `uses a related video when the queue is empty, auto-queue is on, skipping the current one`() {
-        val advancer = QueueAutoAdvancer(PlayQueue(), FakeHistory(), FakeStreamResolver(), FakeConn())
+        val advancer = QueueAutoAdvancer(PlayQueue(), FakeHistory(), FakeStreamResolver(), FakeConn(), NoOpResumePositionSource)
         advancer.updateContext(
             currentVideoId = "cur",
             relatedVideos = listOf(video("cur"), video("next")),
@@ -99,7 +100,7 @@ class QueueAutoAdvancerTest {
         val queue = PlayQueue().apply { add(video("bad")); add(video("good")) }
         val history = FakeHistory()
         val conn = FakeConn()
-        val advancer = QueueAutoAdvancer(queue, history, FakeStreamResolver(failIds = setOf("bad")), conn)
+        val advancer = QueueAutoAdvancer(queue, history, FakeStreamResolver(failIds = setOf("bad")), conn, NoOpResumePositionSource)
         val navigated = mutableListOf<String>()
 
         advancer.onPlaybackEnded { navigated += it.id }
@@ -116,7 +117,7 @@ class QueueAutoAdvancerTest {
     fun `does not navigate to a dead-end when no queued item resolves`() {
         val queue = PlayQueue().apply { add(video("bad1")); add(video("bad2")) }
         val conn = FakeConn()
-        val advancer = QueueAutoAdvancer(queue, FakeHistory(), FakeStreamResolver(failIds = setOf("bad1", "bad2")), conn)
+        val advancer = QueueAutoAdvancer(queue, FakeHistory(), FakeStreamResolver(failIds = setOf("bad1", "bad2")), conn, NoOpResumePositionSource)
         val navigated = mutableListOf<String>()
 
         advancer.onPlaybackEnded { navigated += it.id }
@@ -129,7 +130,7 @@ class QueueAutoAdvancerTest {
 
     @Test
     fun `skips an unresolvable related video and advances to the next playable related`() {
-        val advancer = QueueAutoAdvancer(PlayQueue(), FakeHistory(), FakeStreamResolver(failIds = setOf("badrel")), FakeConn())
+        val advancer = QueueAutoAdvancer(PlayQueue(), FakeHistory(), FakeStreamResolver(failIds = setOf("badrel")), FakeConn(), NoOpResumePositionSource)
         advancer.updateContext(
             currentVideoId = "cur",
             relatedVideos = listOf(video("cur"), video("badrel"), video("goodrel")),
@@ -156,13 +157,15 @@ class QueueAutoAdvancerTest {
     /** Minimal PlayerConnection fake that only records the last playStream call. */
     private class FakeConn : PlayerConnection {
         var lastPlayedVideoId: String? = null
+        var lastStartPositionMs: Long = -1L
         override val isPlaying = kotlinx.coroutines.flow.MutableStateFlow(false)
         override val isConnected = kotlinx.coroutines.flow.MutableStateFlow(true)
         override val nowPlaying = kotlinx.coroutines.flow.MutableStateFlow<NowPlaying?>(null)
         override val player: Player? = null
         override suspend fun connect() = Unit
-        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) {
+        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>, startPositionMs: Long) {
             lastPlayedVideoId = videoId
+            lastStartPositionMs = startPositionMs
         }
         override fun switchVariant(streamUrl: String, subtitles: List<SubtitleTrack>) = Unit
         override fun setPlaybackSpeed(speed: Float) = Unit

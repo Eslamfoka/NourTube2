@@ -442,6 +442,9 @@ private fun FullScreenPreview(
     var ocrRunning by remember { mutableStateOf(false) }
     var ocrResult by remember { mutableStateOf<String?>(null) }
     var ocrShow by remember { mutableStateOf(false) }
+    // v1.9.3: the same screen lock as the players (owner wanted it here too). Watching a status is
+    // exactly when a stray touch is costly — one swipe skips to the next one and statuses expire.
+    var isLocked by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.98f))) {
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             val item = items[page]
@@ -482,6 +485,8 @@ private fun FullScreenPreview(
                 color = Color.White,
                 style = MaterialTheme.typography.labelLarge,
             )
+            Spacer(Modifier.weight(1f))
+            com.nourtube.app.core.ui.components.NourLockButton(onClick = { isLocked = true })
         }
 
         val current = items[pagerState.currentPage]
@@ -561,6 +566,12 @@ private fun FullScreenPreview(
                     }
                 },
             )
+        }
+
+        // LAST child: covers the pager and the Download/Share/Extract row, swallowing every touch
+        // (including the horizontal swipe that would otherwise page to the next status).
+        if (isLocked) {
+            com.nourtube.app.core.ui.components.NourScreenLock(onUnlock = { isLocked = false })
         }
     }
 }

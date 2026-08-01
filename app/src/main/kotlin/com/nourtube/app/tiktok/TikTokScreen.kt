@@ -89,6 +89,10 @@ fun TikTokScreen(
     var query by remember { mutableStateOf("") }
     // Round 11: the search box is open by default — pasting a TikTok link is the primary action.
     var showSearch by remember { mutableStateOf(true) }
+    // v1.9.3: the same screen lock as every other player (owner request). Input-only — the feed
+    // keeps playing, it just stops reacting, which matters most here: this is a vertical pager, so
+    // an accidental brush of the thumb normally skips to another video.
+    var isLocked by remember { mutableStateOf(false) }
 
     // Round 25: resolve a shared URL exactly once per non-null value, then report back so the holder
     // in NourTubeApp clears it and this doesn't re-fire on recomposition.
@@ -123,8 +127,8 @@ fun TikTokScreen(
             )
         }
 
-        // Top overlay: feed switch + search.
-        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)) {
+        // Top overlay: feed switch + search. Hidden while locked, like every other player's chrome.
+        if (!isLocked) Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TabRow(
                     selectedTabIndex = when (feedKind) {
@@ -164,6 +168,7 @@ fun TikTokScreen(
                 IconButton(onClick = { showSearch = !showSearch }) {
                     Icon(Icons.Filled.Search, "Search", tint = Color.White)
                 }
+                com.nourtube.app.core.ui.components.NourLockButton(onClick = { isLocked = true })
             }
             if (showSearch) {
                 // Round 13: searches run on the keyboard's Search action, not on every keystroke
@@ -207,6 +212,11 @@ fun TikTokScreen(
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
+        }
+
+        // LAST child of the screen Box: covers the pager and the chrome, swallowing every touch.
+        if (isLocked) {
+            com.nourtube.app.core.ui.components.NourScreenLock(onUnlock = { isLocked = false })
         }
     }
 
