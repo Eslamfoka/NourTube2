@@ -1,6 +1,6 @@
 {
-  "min_version_code": 52,
+  "min_version_code": 54,
   "kill": false,
-  "message": "🆕 تصميم مشغّل موحّد (تجريبي في نسختك)\n\n• شكل مشغّل واحد للنور تيوب: موجة صوتية + شريط تقدّم قابل للسحب مع الوقت المنقضي/المتبقّي + صف أزرار (تكرار · ⏮ · تشغيل · ⏭ · عشوائي) في مشغّل IPTV واليوتيوب.\n• شريط تقدّم في المشغّل المصغّر أيضًا.\n• اختر «Music» من الإعدادات › «تصميم المشغّل».\n\n🆕 Unified player design (testing in your build)\n\n• One NourTube player look: waveform + draggable progress with elapsed/remaining + a bold control row across IPTV & YouTube; progress line in the mini-player too. Pick “Music” in Settings › Player design.",
+  "message": "🎮 أزرار موحّدة لكل المشغلات\n\n• صف التحكم (تكرار · ⏮ · تشغيل/إيقاف · ⏭ · عشوائي) أصبح التصميم الافتراضي في كل المشغلات (IPTV ويوتيوب) وفي الإشعار.\n• تمّ حذف الموجة الصوتية والخط الأصفر على اليسار.\n• أسهم ⏮/⏭ تتنقل في قائمة التشغيل، و«تكرار واحد» يعيد الفيديو الحالي.\n• المتصفّح: زر «+» يفتح تبويبًا جديدًا فارغًا لتصفّح أي موقع، وعند إعادة فتح التطبيق يبدأ بتبويب واحد فقط.\n\n🎮 One control row in every player\n\n• repeat · ⏮ · play/pause · ⏭ · shuffle is now the DEFAULT layout in both players and in the notification.\n• Waveform removed (and the yellow line on the left with it).\n• ⏮/⏭ move through the play queue; repeat-one loops the current video.\n• Browser: “+” opens a blank new tab so you can browse any site, and reopening the app starts on ONE fresh tab.\n• ±10s moved to the centre of the video (tap to show).",
   "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk"
 }
