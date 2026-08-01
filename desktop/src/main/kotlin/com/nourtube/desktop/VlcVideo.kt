@@ -58,6 +58,22 @@ class VlcController {
     /** Jump [deltaMs] (negative = back). The -10s / +10s buttons. */
     fun skip(deltaMs: Long) { runCatching { component?.mediaPlayer()?.controls()?.skipTime(deltaMs) } }
     fun stop() { runCatching { component?.mediaPlayer()?.controls()?.stop() } }
+
+    /**
+     * Repeat-one: when on, the current item restarts instead of ending — the desktop half of the
+     * phone's repeat button. libVLC owns the looping, so it survives whatever the UI is doing.
+     * Held here as well because vlcj exposes no getter for it.
+     */
+    var repeatOne: Boolean = false
+        private set
+
+    fun toggleRepeatOne() {
+        repeatOne = !repeatOne
+        runCatching { component?.mediaPlayer()?.controls()?.setRepeat(repeatOne) }
+    }
+
+    /** Restart the current item from the beginning — what the phone's prev button does with no queue. */
+    fun restart() { runCatching { component?.mediaPlayer()?.controls()?.setPosition(0f) } }
 }
 
 @Composable

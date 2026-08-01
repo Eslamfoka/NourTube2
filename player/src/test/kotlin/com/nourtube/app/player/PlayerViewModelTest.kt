@@ -155,13 +155,17 @@ class PlayerViewModelTest {
          */
         var stubIsIdleOrEnded: Boolean = true
 
+        /** v1.9.3: where playStream was told to begin -- the resume position, or 0. */
+        var playedStartPositionMs: Long = -1L
+
         override suspend fun connect() {
             connectCalled = true
         }
 
-        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) {
+        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>, startPositionMs: Long) {
             playStreamCallCount++
             playedUrl = streamUrl
+            playedStartPositionMs = startPositionMs
             playedVideoId = videoId
             playedTitle = title
             playedChannelName = channelName
@@ -233,7 +237,7 @@ class PlayerViewModelTest {
             throw SecurityException("session connect failed")
         }
 
-        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>) = Unit
+        override fun playStream(streamUrl: String, videoId: String, title: String, channelName: String, subtitles: List<SubtitleTrack>, startPositionMs: Long) = Unit
         override fun switchVariant(streamUrl: String, subtitles: List<SubtitleTrack>) = Unit
         override fun setPlaybackSpeed(speed: Float) = Unit
         override fun selectSubtitle(languageCode: String?) = Unit
@@ -279,8 +283,18 @@ class PlayerViewModelTest {
         resumePositions = resumePositions,
     )
 
+    /**
+     * v1.9.3: the saved position is handed to [PlayerConnection.playStream] itself, not applied as
+     * a `seekTo` afterwards.
+     *
+     * These two tests used to assert the opposite (`seekedToMs == 42_000`) and passed the whole
+     * time the owner's "it started from the beginning" bug was live — because a seek issued *here*
+     * is only reached on the player screen's own fresh-open path, and the paths that actually
+     * restarted their videos (background/popup playback, queue auto-advance) never came through it.
+     * Asserting the start position travels WITH the play command is what covers all of them.
+     */
     @Test
-    fun `a fresh open with a saved position seeks to it after playStream`() = runTest {
+    fun `a fresh open starts playback at the saved position`() = runTest {
         val playerConnection = FakePlayerConnection()
         val resume = FakeResumePositionSource(mutableMapOf("big-buck-bunny" to 42_000L))
         newViewModel(
@@ -288,18 +302,45 @@ class PlayerViewModelTest {
             playerConnection = playerConnection,
             resumePositions = resume,
         )
-        assertEquals(42_000L, playerConnection.seekedToMs)
+        assertEquals(42_000L, playerConnection.playedStartPositionMs)
+        // No separate seek: seeking after the fact is what left a visible flash of frame 0.
+        assertNull(playerConnection.seekedToMs)
     }
 
     @Test
-    fun `a fresh open with no saved position does not seek`() = runTest {
+    fun `a fresh open with no saved position starts at zero`() = runTest {
         val playerConnection = FakePlayerConnection()
         newViewModel(
             streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
             playerConnection = playerConnection,
             resumePositions = FakeResumePositionSource(),
         )
+        assertEquals(0L, playerConnection.playedStartPositionMs)
         assertNull(playerConnection.seekedToMs)
+    }
+
+    /** The resume notice ("Resumed from 0:42 · Start over") only appears when it really resumed. */
+    @Test
+    fun `resuming surfaces the resumed-from position, and clears on request`() = runTest {
+        val resume = FakeResumePositionSource(mutableMapOf("big-buck-bunny" to 42_000L))
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = FakePlayerConnection(),
+            resumePositions = resume,
+        )
+        assertEquals(42_000L, viewModel.resumedFromMs.value)
+        viewModel.clearResumeNotice()
+        assertEquals(0L, viewModel.resumedFromMs.value)
+    }
+
+    @Test
+    fun `starting from the beginning surfaces no resume notice`() = runTest {
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = FakePlayerConnection(),
+            resumePositions = FakeResumePositionSource(),
+        )
+        assertEquals(0L, viewModel.resumedFromMs.value)
     }
 
     @Test

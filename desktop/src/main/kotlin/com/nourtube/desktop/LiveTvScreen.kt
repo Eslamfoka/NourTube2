@@ -195,7 +195,18 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
                             modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.7f)).padding(4.dp),
                         )
                     }
-                    PlayerControlBar(liveController) {
+                    // ⏮/⏭ walk the channel list you're looking at, matching the phone's
+                    // prev/next-channel behaviour (v1.9.5). Dimmed at either end of the list.
+                    val playable = if (query.isBlank()) channels
+                        else channels.filter { it.name.contains(query.trim(), ignoreCase = true) }
+                    val currentIndex = playable.indexOfFirst { it.name == state.currentTitle }
+                    val prevChannel = playable.getOrNull(currentIndex - 1).takeIf { currentIndex > 0 }
+                    val nextChannel = playable.getOrNull(currentIndex + 1).takeIf { currentIndex >= 0 }
+                    PlayerControlBar(
+                        controller = liveController,
+                        onSkipPrevious = prevChannel?.let { ch -> { state.play(ch.streamId, ch.name) } },
+                        onSkipNext = nextChannel?.let { ch -> { state.play(ch.streamId, ch.name) } },
+                    ) {
                         IconButton(onClick = {
                             val f = MediaFiles.screenshotFile()
                             liveMsg = if (liveController.snapshot(f)) "Screenshot: ${f.name}" else "Screenshot failed"

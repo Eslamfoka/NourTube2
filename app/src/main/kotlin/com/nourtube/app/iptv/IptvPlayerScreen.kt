@@ -34,14 +34,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -54,8 +47,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,8 +80,7 @@ private enum class VlcStatus { Buffering, Playing, Error, Finished }
 /** How long to wait for a channel to start before showing the error/retry overlay (stall watchdog). */
 private const val STALL_TIMEOUT_MS = 15_000L
 
-/** How long the controls overlay stays up after the last tap/interaction. */
-/** How long the controls stay up with no interaction. 10s at the owner's request (v1.9.4). */
+/** How long the controls overlay stays up after the last tap/interaction. 10s (owner, v1.9.4). */
 private const val CONTROLS_AUTO_HIDE_MS = 10_000L
 
 /** The ±10s skip buttons' step (redesign T11). */
@@ -717,41 +707,39 @@ fun IptvPlayerScreen(
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                run {
-                    IptvSecondaryActions(
-                        hasEpisodes = episodes != null,
-                        onOpenEpisodes = { showEpisodesSheet = true; interactionTick++ },
-                        aspectLabel = aspectMode.label,
-                        onCycleAspect = {
-                            aspectMode = aspectMode.next()
-                            mediaPlayer.applyAspectMode(aspectMode)
-                            interactionTick++
-                        },
-                        isSeekable = vm.isSeekable,
-                        speedLabel = formatSpeed(playbackRate),
-                        speedMenuExpanded = speedMenuExpanded,
-                        onOpenSpeedMenu = { speedMenuExpanded = true; interactionTick++ },
-                        onDismissSpeedMenu = { speedMenuExpanded = false },
-                        onSelectSpeed = { speed ->
-                            mediaPlayer.rate = speed
-                            playbackRate = speed
-                            speedMenuExpanded = false
-                            interactionTick++
-                        },
-                        currentSpeed = playbackRate,
-                        spuTracks = spuTracks,
-                        currentSpuTrackId = currentSpuTrackId,
-                        spuMenuExpanded = spuMenuExpanded,
-                        onOpenSpuMenu = { refreshTracks(); spuMenuExpanded = true; interactionTick++ },
-                        onDismissSpuMenu = { spuMenuExpanded = false },
-                        onSelectSpuTrack = { id ->
-                            mediaPlayer.setSpuTrack(id)
-                            currentSpuTrackId = id
-                            spuMenuExpanded = false
-                            interactionTick++
-                        },
-                    )
-                }
+                IptvSecondaryActions(
+                    hasEpisodes = episodes != null,
+                    onOpenEpisodes = { showEpisodesSheet = true; interactionTick++ },
+                    aspectLabel = aspectMode.label,
+                    onCycleAspect = {
+                        aspectMode = aspectMode.next()
+                        mediaPlayer.applyAspectMode(aspectMode)
+                        interactionTick++
+                    },
+                    isSeekable = vm.isSeekable,
+                    speedLabel = formatSpeed(playbackRate),
+                    speedMenuExpanded = speedMenuExpanded,
+                    onOpenSpeedMenu = { speedMenuExpanded = true; interactionTick++ },
+                    onDismissSpeedMenu = { speedMenuExpanded = false },
+                    onSelectSpeed = { speed ->
+                        mediaPlayer.rate = speed
+                        playbackRate = speed
+                        speedMenuExpanded = false
+                        interactionTick++
+                    },
+                    currentSpeed = playbackRate,
+                    spuTracks = spuTracks,
+                    currentSpuTrackId = currentSpuTrackId,
+                    spuMenuExpanded = spuMenuExpanded,
+                    onOpenSpuMenu = { refreshTracks(); spuMenuExpanded = true; interactionTick++ },
+                    onDismissSpuMenu = { spuMenuExpanded = false },
+                    onSelectSpuTrack = { id ->
+                        mediaPlayer.setSpuTrack(id)
+                        currentSpuTrackId = id
+                        spuMenuExpanded = false
+                        interactionTick++
+                    },
+                )
                 com.nourtube.app.core.ui.components.NourPlayerControls(
                     accent = skinAccent,
                     isPlaying = isPlaying,

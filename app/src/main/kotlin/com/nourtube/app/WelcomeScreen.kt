@@ -26,34 +26,76 @@ private data class WelcomeFeature(val emoji: String, val title: String, val body
 
 private val FEATURES_EN = listOf(
     WelcomeFeature("🎬", "YouTube — no ads, ever",
-        "Any YouTube video, zero ads, no sign-in. Download video or audio in any quality, play in the background or a pop-up, screenshot, trim clips, subtitles. Your subscriptions newest-first, with new-video notifications."),
+        "Any YouTube video, zero ads, no sign-in and no account. Home feed, search, channels, and " +
+            "your subscriptions newest-first, with a notification when someone you follow posts."),
+    WelcomeFeature("▶️", "A player built for watching",
+        "Swipe for brightness and volume, swipe across to seek, double-tap to skip 10s, pinch to " +
+            "zoom, hold to speed up. Pick the quality, the subtitles and the speed. Lock the screen " +
+            "so nothing reacts to your palm — the video keeps playing."),
+    WelcomeFeature("🎧", "Keep listening, keep watching",
+        "Play in the background or in a floating pop-up while you use other apps, with full controls " +
+            "in the notification. Close the app and a video picks up where you stopped."),
+    WelcomeFeature("📺", "Live TV, movies and series",
+        "Live channels, films and full series with a TV guide, catch-up on what already aired, " +
+            "next-episode autoplay, and a play queue with repeat and shuffle."),
+    WelcomeFeature("🌙", "Nour TV — free channels",
+        "Hundreds of free-to-air live channels from around the world. No login, nothing to buy."),
     WelcomeFeature("🌐", "Browser — the whole web, with a download button",
-        "A real browser with tabs and pull-to-refresh. On almost any site, one tap saves the video you're watching to your gallery."),
+        "A real browser: tabs, private tabs, search suggestions, bookmarks, find-in-page, " +
+            "pull-to-refresh. On almost any site, one tap saves the video you're watching."),
     WelcomeFeature("🎵", "TikTok & Reels",
-        "Scroll TikTok in the app, and paste any public link — TikTok, Facebook, Instagram, X — to watch or save it."),
+        "Scroll TikTok in the app, and paste or share any public link — TikTok, Facebook, " +
+            "Instagram, X — to watch it, keep it, or save it to your gallery."),
     WelcomeFeature("⬇️", "Downloads — all in one place",
-        "Every download — YouTube, web videos, live TV — in one manager with progress and your files."),
-    WelcomeFeature("📺", "Live TV",
-        "Live channels, movies, and full series, with a TV guide, catch-up, and multi-screen. Notifications for new episodes and match kick-offs."),
+        "Video or audio, any quality, or just a trimmed clip. YouTube, web videos and live TV all " +
+            "land in one manager with progress you can watch and cancel."),
     WelcomeFeature("💬", "WhatsApp saver",
-        "Save the WhatsApp statuses you've viewed, and chat photos and videos, to your gallery in one tap."),
-    WelcomeFeature("🔒", "Built-in VPN", "Browse privately with a VPN built right in."),
+        "Save the statuses you've viewed before they disappear, plus chat photos and videos — one " +
+            "tap to your gallery. It can even read the Arabic or English text off a status image."),
+    WelcomeFeature("📚", "Your library",
+        "History, Watch Later, liked videos, playlists and favourites — and a Continue row that " +
+            "remembers exactly where you stopped in everything."),
+    WelcomeFeature("🔒", "Built-in VPN", "Browse privately with a VPN built in. No extra app, no account."),
+    WelcomeFeature("🎨", "Make it yours",
+        "Six bottom-bar styles, player colours, light or dark, English or Arabic. Screen-record " +
+            "anything you're watching. Updates arrive by themselves."),
 )
 
 private val FEATURES_AR = listOf(
     WelcomeFeature("🎬", "يوتيوب — بدون إعلانات نهائيًا",
-        "أي فيديو على يوتيوب بلا إعلانات وبدون تسجيل دخول. حمّل الفيديو أو الصوت بأي جودة، وشغّل في الخلفية أو نافذة عائمة، والتقط لقطات، وقص المقاطع، وشغّل الترجمة. اشتراكاتك بالأحدث أولًا مع إشعارات الفيديوهات الجديدة."),
+        "أي فيديو على يوتيوب بلا إعلانات وبدون تسجيل دخول أو حساب. الصفحة الرئيسية والبحث والقنوات " +
+            "واشتراكاتك بالأحدث أولًا، مع إشعار عند نزول فيديو جديد لمن تتابعه."),
+    WelcomeFeature("▶️", "مشغّل مصنوع للمشاهدة",
+        "اسحب للسطوع والصوت، واسحب أفقيًا للتقديم، وانقر مرتين لتخطي ١٠ ثوانٍ، وقرّص للتكبير، " +
+            "واضغط مطولًا للتسريع. اختر الجودة والترجمة والسرعة. واقفل الشاشة فلا تستجيب لأي لمسة " +
+            "بينما يكمل الفيديو."),
+    WelcomeFeature("🎧", "استمر في السماع والمشاهدة",
+        "شغّل في الخلفية أو في نافذة عائمة أثناء استخدامك تطبيقات أخرى، مع تحكّم كامل في الإشعار. " +
+            "أغلق التطبيق وسيُكمل الفيديو من حيث توقفت."),
+    WelcomeFeature("📺", "بث مباشر وأفلام ومسلسلات",
+        "قنوات مباشرة وأفلام ومسلسلات كاملة، مع دليل القنوات وإعادة مشاهدة ما فاتك، وتشغيل تلقائي " +
+            "للحلقة التالية، وقائمة تشغيل بالتكرار والعشوائي."),
+    WelcomeFeature("🌙", "نور تي في — قنوات مجانية",
+        "مئات القنوات المفتوحة من كل العالم. بدون تسجيل ولا اشتراك."),
     WelcomeFeature("🌐", "المتصفّح — كل الإنترنت مع زر تحميل",
-        "متصفّح كامل بتبويبات وسحب للتحديث. في أغلب المواقع، ضغطة واحدة تحفظ الفيديو الذي تشاهده إلى المعرض."),
+        "متصفّح حقيقي: تبويبات، وتصفّح خفي، واقتراحات بحث، ومفضلة، وبحث داخل الصفحة، وسحب للتحديث. " +
+            "وفي أغلب المواقع، ضغطة واحدة تحفظ الفيديو الذي تشاهده."),
     WelcomeFeature("🎵", "تيك توك و Reels",
-        "تصفّح تيك توك داخل التطبيق، والصق أي رابط عام — تيك توك، فيسبوك، إنستغرام، X — لمشاهدته أو حفظه."),
+        "تصفّح تيك توك داخل التطبيق، والصق أو شارك أي رابط عام — تيك توك، فيسبوك، إنستغرام، X — " +
+            "لمشاهدته أو حفظه في معرضك."),
     WelcomeFeature("⬇️", "التنزيلات — كلها في مكان واحد",
-        "كل ما تُنزّله — يوتيوب، فيديوهات المواقع، البث المباشر — في مدير واحد مع التقدّم وملفاتك."),
-    WelcomeFeature("📺", "البث المباشر",
-        "قنوات وأفلام ومسلسلات كاملة، مع دليل القنوات وإعادة المشاهدة وشاشة متعددة. إشعارات للحلقات الجديدة وبدء المباريات."),
+        "فيديو أو صوت، بأي جودة، أو مقطع مقصوص فقط. يوتيوب وفيديوهات المواقع والبث المباشر كلها في " +
+            "مدير واحد ترى فيه التقدّم وتستطيع الإلغاء."),
     WelcomeFeature("💬", "حافظ حالات واتساب",
-        "احفظ حالات واتساب التي شاهدتها وصور وفيديوهات محادثاتك إلى معرضك بضغطة واحدة."),
-    WelcomeFeature("🔒", "VPN مدمج", "تصفّح بخصوصية عبر VPN مدمج داخل التطبيق."),
+        "احفظ الحالات التي شاهدتها قبل أن تختفي، وصور وفيديوهات محادثاتك — بضغطة واحدة إلى معرضك. " +
+            "ويستطيع أيضًا قراءة النص العربي أو الإنجليزي من صورة الحالة."),
+    WelcomeFeature("📚", "مكتبتك",
+        "السجل، والمشاهدة لاحقًا، والفيديوهات المعجب بها، وقوائم التشغيل، والمفضلة — وصف «إكمال» " +
+            "يتذكّر أين توقفت بالضبط في كل شيء."),
+    WelcomeFeature("🔒", "VPN مدمج", "تصفّح بخصوصية عبر VPN مدمج. بدون تطبيق إضافي وبدون حساب."),
+    WelcomeFeature("🎨", "على ذوقك",
+        "ستة أشكال للشريط السفلي، وألوان للمشغّل، وفاتح أو داكن، وعربي أو إنجليزي. وسجّل شاشتك أثناء " +
+            "المشاهدة. والتحديثات تصلك وحدها."),
 )
 
 /**

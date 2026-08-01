@@ -93,6 +93,10 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
             // Owner's build only (no-op in Shared): poll the shared-app dashboard for new users /
             // trending channels and notify.
             com.nourtube.app.dashboard.applyDashboardSchedule(this)
+            // v1.9.5 (owner request): tell the user a new version is out the same way a new video
+            // is announced, instead of only finding out on next launch via RemoteUpdateGate.
+            com.nourtube.app.update.createUpdatesNotificationChannel(this)
+            com.nourtube.app.update.applyUpdateCheckSchedule(this)
         }.start()
     }
 

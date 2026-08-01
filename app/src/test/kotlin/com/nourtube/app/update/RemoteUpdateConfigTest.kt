@@ -46,4 +46,32 @@ class RemoteUpdateConfigTest {
         val config = RemoteUpdateConfig(minVersionCode = 0, kill = true)
         assertTrue(config.blocks(installedVersionCode = 999))
     }
+
+    /**
+     * v1.9.5: `latest_version_code` lets the owner announce a release without forcing it, so the
+     * update NOTIFICATION can fire on a version the update GATE would still let pass.
+     */
+    @Test
+    fun `available version prefers latest_version_code when it is ahead of the floor`() {
+        val config = parseRemoteUpdateConfig(
+            """{"min_version_code":51,"latest_version_code":57}""",
+        )!!
+        assertEquals(57L, config.availableVersionCode())
+        assertFalse(config.blocks(installedVersionCode = 56))
+    }
+
+    @Test
+    fun `available version falls back to the forced floor when latest is absent`() {
+        val config = parseRemoteUpdateConfig("""{"min_version_code":57}""")!!
+        assertEquals(57L, config.availableVersionCode())
+        assertTrue(config.blocks(installedVersionCode = 56))
+    }
+
+    @Test
+    fun `a stale latest_version_code never lowers the announced version`() {
+        val config = parseRemoteUpdateConfig(
+            """{"min_version_code":57,"latest_version_code":51}""",
+        )!!
+        assertEquals(57L, config.availableVersionCode())
+    }
 }

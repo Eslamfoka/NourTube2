@@ -26,9 +26,23 @@ data class RemoteUpdateConfig(
     val kill: Boolean = false,
     val message: String = "A new version of NourTube is required.",
     val downloadUrl: String = "",
+    /**
+     * The newest version on offer, when it is ahead of [minVersionCode] — i.e. an update that is
+     * available but not yet *forced*. Optional: `0` means "there is nothing beyond the floor", and
+     * [availableVersionCode] falls back to [minVersionCode].
+     */
+    val latestVersionCode: Long = 0,
 ) {
     /** Whether an install at [installedVersionCode] must be blocked from proceeding. */
     fun blocks(installedVersionCode: Long): Boolean = kill || installedVersionCode < minVersionCode
+
+    /**
+     * The newest version this config announces — what [UpdateNotificationWorker] compares against to
+     * decide there's something worth telling the user about. Usually the forced floor, since the
+     * owner's flow raises `min_version_code` on every release; `latest_version_code` lets them
+     * announce a release without forcing it.
+     */
+    fun availableVersionCode(): Long = maxOf(minVersionCode, latestVersionCode)
 }
 
 /** Parses the remote config JSON. Returns null on anything malformed so the caller can fail OPEN. */
@@ -40,6 +54,7 @@ fun parseRemoteUpdateConfig(json: String): RemoteUpdateConfig? {
         kill = root["kill"]?.jsonPrimitive?.booleanOrNull ?: default.kill,
         message = root["message"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: default.message,
         downloadUrl = root["download_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: default.downloadUrl,
+        latestVersionCode = root["latest_version_code"]?.jsonPrimitive?.longOrNull ?: default.latestVersionCode,
     )
 }
 

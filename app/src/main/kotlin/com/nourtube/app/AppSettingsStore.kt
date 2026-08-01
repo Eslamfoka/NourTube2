@@ -22,7 +22,11 @@ enum class AppLanguage(val tag: String) { SYSTEM("system"), ENGLISH("en"), ARABI
 const val SETTINGS_PREFS = "nourtube_settings"
 const val KEY_THEME = "theme_mode"
 const val KEY_LANGUAGE = "language"
-const val KEY_WELCOME_SHOWN = "welcome_shown_v2"  // bumped for the v1 launch
+// Bumped whenever the welcome tour is rewritten, so everyone sees the new one once. v3 (v1.9.5):
+// the owner asked for the SHARED build's welcome to read as a complete first-version tour of the
+// whole app rather than the earlier summary -- existing installs have the v2 flag set, so without a
+// new key they would never see it.
+const val KEY_WELCOME_SHOWN = "welcome_shown_v3"
 const val KEY_NEW_VIDEO_NOTIFICATIONS = "new_video_notifications"
 const val KEY_IPTV_ALERTS = "iptv_alerts"
 const val KEY_NAV_STYLE = "nav_style"
