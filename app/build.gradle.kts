@@ -15,8 +15,8 @@ android {
         targetSdk = 34
         // Bump on every build shared with others so the Round 9 remote-update gate can compare
         // "installed vs required" (RemoteUpdateGate / RemoteUpdateConfig.min_version_code).
-        versionCode = 58
-        versionName = "1.9.6"
+        versionCode = 59
+        versionName = "1.9.7"
     }
     buildFeatures { compose = true }
 
