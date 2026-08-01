@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.9.2 (versionCode 54), 2026-08-01** — personal only; shared held at 51._
+_Last updated: **v1.9.3 (versionCode 55), 2026-08-01** — personal only; shared held at 51._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
 > **personal** build first. When you ship: build BOTH APKs and bump `versionCode`, but only bump
@@ -14,14 +14,42 @@ _Last updated: **v1.9.2 (versionCode 54), 2026-08-01** — personal only; shared
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — v1.9.2 is BUILT and awaiting the owner's verdict (Aug 2026)
+> ## ⏯️ RESUME HERE — v1.9.3 shipped to personal; awaiting the owner's verdict (Aug 2026)
 >
-> Current: phone **v1.9.2 (versionCode 54)** published to **personal only** (`update.json`=54);
-> `update-shared.json` still **51** (shared held per the rule above). **All six of the owner's v1.9.1
-> complaints are implemented.** Nothing is device-verified — the next session's job is to take the
-> owner's reaction and iterate, then (only on their word) apply the same to **shared** + **desktop**.
+> Current: phone **v1.9.3 (versionCode 55)** published to **personal only** (`update.json`=55);
+> `update-shared.json` still **51** (shared held per the rule above — the owner reconfirmed this
+> explicitly during the v1.9.2 round). Next session: take the owner's reaction, iterate, and only on
+> their word apply everything to **shared** + **desktop**.
 >
-> What changed, and where, so a follow-up complaint maps straight to code:
+> ### v1.9.3 — the owner's feedback on v1.9.2 (all five done, none device-verified)
+>
+> 1. **"this line im not need … i need it small like that."** The yellow vertical line was **never
+>    the waveform** — an earlier session (mine) said it was, and that was wrong. It is Material3's
+>    `Slider`: a fat pill thumb plus a separate stop-indicator tick, tinted with the player accent.
+>    Neither can be turned off via `SliderColors`, so `NourProgressLine` (in `NourPlayerControls.kt`)
+>    now draws the bar by hand — 3dp track, 5dp round dot, drag/tap to scrub. **If a stray line or a
+>    fat thumb is ever reported again, look at the slider, not the waveform.** The whole block was
+>    also shrunk to the reference's proportions (play 30dp, prev/next 24dp, repeat/shuffle 19dp).
+> 2. **"where is close icon to close the video."** A media notification renders at most **FIVE**
+>    actions and v1.9.2 spent all five on controls. Asked the owner which five; **they chose to drop
+>    shuffle**, so both notifications read repeat / ⏮ / ⏯ / ⏭ / **✕**. Shuffle stays on the in-app row
+>    and in the Media3 custom layout (so Android Auto/Wear still get it).
+> 3. **Lock on every player**, not just Live TV — `core-ui/.../components/NourScreenLock.kt`, wired
+>    into `PlayerScreen` (YouTube), `TikTokScreen`, `BrowserScreen` (menu ▸ "Lock screen", covering
+>    the toolbar and bottom bar too) and `WhatsAppStatusScreen`'s full-screen viewer. Input-only;
+>    consumes whole gestures, not just taps, so a swipe can't reach the pager/WebView underneath.
+> 4. **Resume was broken and is fixed** — the owner had reported this before, so treat it as
+>    load-bearing. Root cause: the resume seek lived in `PlayerViewModel` alone, issued **after**
+>    `playStream`. The two `:app` entry points that start a stream themselves (background/popup via
+>    `VideoActionsViewModel`, and `QueueAutoAdvancer`) never applied it — and once they had started
+>    the video at zero, the player screen saw it already live, took its **reattach** path, and never
+>    applied it either. `PlayerConnection.playStream` now takes `startPositionMs` and every caller
+>    passes the saved position into `setMediaItem`. Two tests in `VideoActionsViewModelTest` assert
+>    the position REACHES `playStream` (asserting it was merely *read* would not have caught this).
+> 5. **"or can add one icon to start from begain"** — resuming shows a "Resumed from 3:20 · **Start
+>    over**" snackbar; ⏮ on the control row also restarts at any time.
+>
+> ### v1.9.2 — the six v1.9.1 complaints (all still in, unchanged unless noted above)
 >
 > 1. **Full control row, always.** `core-ui/.../components/NourPlayerControls.kt` renders all five —
 >    **repeat · ⏮ · ⏯ · ⏭ · 🔀** — unconditionally. It used to hide any button whose callback was
@@ -34,14 +62,14 @@ _Last updated: **v1.9.2 (versionCode 54), 2026-08-01** — personal only; shared
 >    controller is now off** — `useController = false` — so a plain tap toggles the chrome through
 >    `videoSurfaceGestures`' new `onSingleTap`, auto-hiding after 4s). ±10s moved to a centre row in
 >    both. `PlayerSkin` is colour-only now; `MUSIC` lost its "(waveform)" label.
-> 4. **Notifications** carry the same five as MediaStyle actions. IPTV (`IptvPlaybackService`):
->    repeat/shuffle drive `QueuePlaybackController`, prev/next hand the queue item to the in-app
->    player (a queue item is an id, not a URL). YouTube (`PlaybackService`): repeat/shuffle drive the
->    session player itself, next is a custom command routed through the new
->    `player/.../PlaybackCommands.kt` to `:app`'s existing queue advance, and
+> 4. **Notifications** carry the control row as MediaStyle actions (now with ✕ instead of 🔀, per
+>    v1.9.3 above). IPTV (`IptvPlaybackService`): repeat drives `QueuePlaybackController`, prev/next
+>    hand the queue item to the in-app player (a queue item is an id, not a URL). YouTube
+>    (`PlaybackService`): repeat/shuffle drive the session player itself, next is a custom command
+>    routed through `player/.../PlaybackCommands.kt` to `:app`'s existing queue advance, and
 >    `NourMediaNotificationProvider` fixes the button ORDER. **Cost, tell the owner if they ask:** the
->    template renders at most 5 actions, so IPTV's ±10s buttons and its "Close" gave up their slots —
->    the seek bar still scrubs, and swiping the notification away stops playback.
+>    template renders at most 5 actions, so IPTV's ±10s buttons lost their slots — the notification
+>    seek bar still scrubs.
 > 5. **Repeat + queue.** Repeat-one is checked BEFORE the queue branch in `IptvPlayerScreen`'s
 >    Finished handler, so it loops in place instead of re-navigating behind a 5s countdown. ⏮/⏭ walk
 >    the queue, else sibling live channels, else sibling episodes; on YouTube, ⏭ plays the next queued
@@ -53,12 +81,14 @@ _Last updated: **v1.9.2 (versionCode 54), 2026-08-01** — personal only; shared
 >    set in `MainActivity.onCreate`, consumed on first entry to the Browser screen). Closing tabs
 >    already worked (per-card ×, "close all") and is unchanged.
 >
-> **Not verified on device (no build can prove these):** that the owner reads the 5-button row as the
-> reference they circled; that disabling Media3's controller didn't cost a YouTube-player behaviour
-> they relied on (its old rewind/ffwd buttons are gone — gestures and the new centre row cover it);
-> that the notification renders all five on their Huawei's EMUI media template; that the fresh-tab
-> reset fires on the exact "restart" they mean (it keys off a real Activity launch, not a return from
-> Recents with the process alive).
+> **Not verified on device (no build can prove these):** that the control block now reads as "small
+> like that"; that the hand-drawn progress line feels right to scrub; that the lock overlay actually
+> swallows every gesture on their Huawei (especially over the WebView, which handles its own touch);
+> that the notification renders all five on EMUI's media template; that resume now holds across a
+> real app close (the fix is provable in tests, the owner's exact close/reopen sequence is not);
+> that disabling Media3's controller didn't cost a YouTube behaviour they relied on; that the
+> fresh-tab reset fires on the exact "restart" they mean (it keys off a real Activity launch, not a
+> return from Recents with the process alive).
 >
 > After personal is approved by the owner → apply to **shared** (bump `update-shared.json`) AND the
 > **desktop** app, per [[nourtube-shared-personal-update-rule]] / [[nourtube-unified-player-design]].

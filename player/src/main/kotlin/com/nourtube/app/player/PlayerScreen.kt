@@ -500,6 +500,11 @@ fun PlayerScreen(
                     // non-empty) scrolls below it, GreenTuber-style -- the same "video on top,
                     // content below" shape Round 5's later rich-player-page task extends with
                     // title/description/related videos.
+                    // Boxed so the screen lock can cover the WHOLE player — search bar, video, info
+                    // panel, queue and related list — rather than only the video (owner: "make lock
+                    // cover all screen in youtube"). Inline, the content below the video scrolls, so
+                    // covering just the video would have left it scrollable while "locked".
+                    Box(modifier = Modifier.fillMaxSize()) {
                     Column(
                         // Fullscreen (Round 6 Task 7): the video Box fills the whole screen and the
                         // scrolling info/queue/related content below is dropped entirely, so
@@ -1050,6 +1055,19 @@ fun PlayerScreen(
                                 onToggleAutoQueue = onToggleAutoQueue,
                             )
                         }
+                    }
+
+                    // LAST child of the full-screen Box, so it covers every part of the player and
+                    // swallows the touches — including the scroll — that would reach them.
+                    if (isLocked) {
+                        com.nourtube.app.core.ui.components.NourScreenLock(
+                            onUnlock = {
+                                isLocked = false
+                                controlsVisible = true
+                                controlsInteractionTick++
+                            },
+                        )
+                    }
                     }
 
                     if (showSettingsSheet) {
