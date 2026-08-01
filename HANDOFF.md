@@ -4,8 +4,8 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.9.5 (versionCode 57), 2026-08-01** — personal AND shared (the owner approved the
-v1.9.x round for shared); desktop ported._
+_Last updated: **v1.9.6 (versionCode 58), 2026-08-01** — personal only (new feature); shared held at
+57. Desktop ported at 1.9.5._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
 > **personal** build first. When you ship: build BOTH APKs and bump `versionCode`, but only bump
@@ -15,7 +15,56 @@ v1.9.x round for shared); desktop ported._
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — v1.9.5 goes to BOTH tracks; next up is a new-features discussion
+> ## ⏯️ RESUME HERE — v1.9.6 football (live scores + schedule), personal only
+>
+> Current: **v1.9.6 (versionCode 58)**, `update.json` = 58, **`update-shared.json` held at 57**. New
+> feature, so the test-first rule applies — the owner reconfirmed it mid-round ("any new feature add
+> first in personal virsion if good publish to shared").
+>
+> ### ⛔ BLOCKED ON THE OWNER: the TheSportsDB Patreon key
+>
+> Live scores are **built but dark**. TheSportsDB's livescore endpoint is premium-only; the free key
+> the app has ("3") can list fixtures but never an in-play score. The owner agreed to subscribe
+> (~$5/mo) — **when they hand over the key it goes in Settings ▸ Live scores, no rebuild needed**
+> (`FootballKeyStore`, deliberately not compiled in so it never rides inside a public APK).
+>
+> Without the key: schedule, kick-off times, badges and the channel picker all work. With it: live
+> score + minute on the cards, and goal notifications. `FootballRepository.hasLiveScoreKey()` is what
+> everything branches on, and the empty states say which situation the user is in.
+>
+> ### What was built (`app/.../football/`)
+>
+> - **`FootballFollowStore`** — followed teams + competitions; defaults to Al Ahly, Zamalek, Egypt.
+>   The raw feed is *every soccer match on earth today*, so this filter is what makes the screen
+>   usable and the polling affordable. Empty follow sets mean "show everything", not "show nothing".
+> - **`FootballModels`** — fixture/live parsing, kickoff from the feed's split date+time, and an
+>   in-play window (kickoff → +2.5h) that bounds all polling. Scores are **nullable on purpose**:
+>   null is unknown, 0 is nil.
+> - **`FootballRepository`** — free day-feed fixtures, premium-only live scores, 30min/25s caches.
+>   **The key is baked into a sideloaded APK, so every install shares one quota** — that constraint
+>   drives the caching and the "only poll matches actually in play" rule.
+> - **`MatchChannelFinder`** — ranks the user's OWN Xtream channels for a fixture (broadcaster name,
+>   then club channels, then a weak sports fallback). **This is the feature's real value** — a
+>   schedule is commodity; "beIN Sports 1, which you already have, is showing this" is not. Returns
+>   empty when nothing scores so the UI can fall back honestly instead of opening a random channel.
+> - **`FootballMatchesScreen`** — replaced Nour TV's old LIVE EVENT list (153 lines deleted). Live /
+>   Today / Upcoming, competition chips, score-or-kickoff in the card centre (never a fake 0-0).
+> - **`GoalNotifications`** — two-stage schedule: WorkManager's 15-min floor is too slow for a goal,
+>   so the periodic job is a *scout* that hands to a 2-minute self-rearming chain only while a
+>   followed match is in play. **Teams only, never whole competitions** (a goal alert per UCL fixture
+>   is spam). A first sighting records the score WITHOUT notifying, so joining at 2-1 doesn't fire
+>   three phantom alerts.
+>
+> ### ⚠️ Unverified, and the owner knows
+>
+> **TheSportsDB's Egyptian-league coverage and score latency have never been checked** — there was no
+> key to check with. If Egyptian PL fixtures look thin on the Today tab *before* they pay, that is the
+> early warning to reassess the provider (API-Football covers it but its free tier is 100 req/day
+> across ALL installs, which is why it lost). Nothing else about the feature is device-tested either.
+>
+> ---
+>
+> ## v1.9.5 — both tracks; the new-features discussion that produced the football round
 >
 > Current: phone **v1.9.5 (versionCode 57)**. **The owner approved the whole v1.9.x round for
 > SHARED**, so this is the first release since v1.8 where `update-shared.json` moves too (51 → 57).
