@@ -30,6 +30,31 @@ const val BROWSER_HOME_URL = "about:nourtube-newtab"
 /** True when [url] is the internal New Tab page rather than a real web page. */
 fun isNewTabUrl(url: String): Boolean = url == BROWSER_HOME_URL || url.isBlank()
 
+/**
+ * "Has the app been launched since the browser last opened?" — the one bit behind v1.9.2's
+ * **one fresh tab on restart** (owner: the browser was coming back with every tab from last time).
+ *
+ * Tabs are held in memory by [BrowserTabManager], which lives on [BrowserViewModel], which the
+ * bottom nav's saved back stack keeps alive for the whole app session. That's deliberate — leaving
+ * the browser and coming back must not reload anything — but it also meant a stack of old tabs
+ * greeted the owner every time they reopened the app without the process having actually died.
+ *
+ * A process singleton rather than persisted state: it only has to outlive one ViewModel, and if the
+ * process *did* die there are no tabs to restore anyway. Starts `true` so the first browser open in
+ * a new process counts as fresh.
+ */
+object BrowserSession {
+    private var freshLaunch = true
+
+    /** Called from `MainActivity.onCreate` on a real launch (not a configuration change). */
+    fun markFreshLaunch() {
+        freshLaunch = true
+    }
+
+    /** Returns whether this is the first browser open since the app launched, and clears the flag. */
+    fun consumeFreshLaunch(): Boolean = freshLaunch.also { freshLaunch = false }
+}
+
 /** What the browser is showing right now — the page, the tab grid, or the omnibox's suggestions. */
 enum class BrowserMode { PAGE, TABS, OMNIBOX }
 
@@ -66,8 +91,11 @@ class BrowserViewModel @Inject constructor(
     )
 
     init {
-        // Start with one tab on the New Tab page, so there's always something to show.
+        // Start with exactly one tab, on the owner's site (the browser's home).
         tabManager.openTab(OWNER_SITE_URL)
+        // This IS the fresh state [onBrowserOpened] would otherwise reset to, so swallow the flag —
+        // a brand-new ViewModel means the process was killed and there is nothing stale to clear.
+        BrowserSession.consumeFreshLaunch()
     }
 
     // ---- tabs ----
@@ -126,13 +154,45 @@ class BrowserViewModel @Inject constructor(
 
     fun closeAllTabs(isPrivate: Boolean) = tabManager.closeAll(isPrivate)
 
-    /** Open a new tab. A background tab bumps the counter without leaving the current page. */
-    fun newTab(url: String = OWNER_SITE_URL, isPrivate: Boolean = false, background: Boolean = false) {
+    /**
+     * Open a new tab. A background tab bumps the counter without leaving the current page.
+     *
+     * Lands on NourTube's New Tab page (omnibox + top-site tiles), NOT the owner's site — v1.9.2,
+     * owner request: "the user must be able to open NEW tabs to browse other sites". The owner's
+     * site stays the browser's *home*: it's what the browser opens on, what the Home button loads,
+     * and the first tile on the New Tab page.
+     */
+    fun newTab(url: String = BROWSER_HOME_URL, isPrivate: Boolean = false, background: Boolean = false) {
         tabManager.openTab(url, isPrivate, background)
         if (!background) {
             _mode.value = BrowserMode.PAGE
             _omniboxText.value = ""
         }
+    }
+
+    /**
+     * Called every time the Browser screen is entered. On the first entry after an app launch it
+     * throws away whatever was open and starts again on one fresh home tab (owner request); on
+     * every later entry within the same session it does nothing, so switching to another bottom-nav
+     * tab and back keeps the page you were reading. See [BrowserSession].
+     */
+    fun onBrowserOpened() {
+        if (BrowserSession.consumeFreshLaunch()) resetToHomeTab()
+    }
+
+    /** Close every tab (private included) and open one on the owner's site. */
+    fun resetToHomeTab() {
+        tabManager.closeEveryTab()
+        tabManager.openTab(OWNER_SITE_URL)
+        _omniboxText.value = ""
+        _mode.value = BrowserMode.PAGE
+    }
+
+    /** Home: the owner's site. */
+    fun goHome() {
+        tabManager.loadInActiveTab(OWNER_SITE_URL)
+        _omniboxText.value = ""
+        _mode.value = BrowserMode.PAGE
     }
 
     // ---- navigation ----
@@ -186,9 +246,10 @@ class BrowserViewModel @Inject constructor(
     /** Load [raw] in the active tab, normalizing search terms / bare hosts / app-scheme links first. */
     fun loadUrl(raw: String) {
         if (isNewTabUrl(raw)) {
-            // Owner request: "home" is the owner's website, opened fresh — not the internal new-tab
-            // page. So every time the browser is opened (or Home tapped) it lands on the site.
-            tabManager.loadInActiveTab(OWNER_SITE_URL)
+            // The New Tab page (omnibox + tiles). Until v1.9.2 this quietly redirected to the
+            // owner's site, which left no way to reach a blank tab at all; "home is the owner's
+            // site" now lives in [goHome] and in what the browser opens on.
+            tabManager.loadInActiveTab(BROWSER_HOME_URL)
             _mode.value = BrowserMode.PAGE
             return
         }

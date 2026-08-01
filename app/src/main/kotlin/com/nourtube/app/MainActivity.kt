@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.nourtube.app.browser.BrowserSession
 import com.nourtube.app.iptv.EXTRA_OPEN_IPTV_ROUTE
 import com.nourtube.app.player.EXTRA_OPEN_VIDEO_ID
 import com.nourtube.app.player.PlayerConnection
@@ -84,6 +85,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A real launch (not a rotation/config-change recreate): the browser should start over on
+        // one fresh home tab rather than restoring last session's tabs. See [BrowserSession].
+        if (savedInstanceState == null) BrowserSession.markFreshLaunch()
         requestNotificationPermissionIfNeeded()
         pendingExpandVideoId = intent?.openOrExpandVideoId()
         pendingIptvRoute = intent?.getStringExtra(EXTRA_OPEN_IPTV_ROUTE)

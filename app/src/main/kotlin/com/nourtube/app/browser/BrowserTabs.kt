@@ -281,8 +281,29 @@ class BrowserTabManager(
     fun loadInActiveTab(url: String) {
         val tab = activeTab ?: openTab()
         tab.setUrl(url)
+        // The New Tab page is a Compose screen, not a page: handing its `about:` sentinel to the
+        // WebView is what produced the net::ERR_INVALID_URL of 0.20.1. Drop the WebView instead —
+        // the screen renders the New Tab page whenever the active tab's url is the sentinel, and
+        // [ensureLive] rebuilds a WebView as soon as the tab navigates somewhere real.
+        if (isNewTabUrl(url)) {
+            tab.evict()
+            return
+        }
         ensureLive(tab)
         tab.webView?.loadUrl(url)
+    }
+
+    /**
+     * Close everything, private and normal alike, leaving no active tab — the caller is expected to
+     * open one immediately (see `BrowserViewModel.resetToHomeTab`). Unlike [destroyAll] this also
+     * clears private browsing data, since it does close every private tab.
+     */
+    fun closeEveryTab() {
+        _tabs.value.forEach { it.destroy() }
+        val hadPrivate = _tabs.value.any { it.isPrivate }
+        _tabs.value = emptyList()
+        _activeTabId.value = 0L
+        if (hadPrivate) clearPrivateBrowsingData()
     }
 
     fun destroyAll() {

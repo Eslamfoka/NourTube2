@@ -356,6 +356,11 @@ fun BrowserScreen(
         context.startActivity(Intent.createChooser(send, "Share link"))
     }
 
+    // v1.9.2: the first time the browser is opened after an app launch, start over on one fresh
+    // home tab instead of restoring the pile of tabs from last time (owner request). A no-op on
+    // every later open in the same session — see BrowserSession.
+    LaunchedEffect(Unit) { viewModel.onBrowserOpened() }
+
     // Back walks the browser's own layers first — omnibox, find bar, tab switcher, page history —
     // and only falls through to leaving the tab when there's nothing left to unwind.
     BackHandler(enabled = mode != BrowserMode.PAGE || findQuery != null || canGoBack) {
@@ -425,7 +430,7 @@ fun BrowserScreen(
                 tabCount = tabs.count { it.isPrivate == isPrivate },
                 onBack = { viewModel.goBack() },
                 onForward = { viewModel.goForward() },
-                onHome = { viewModel.loadUrl(BROWSER_HOME_URL) },
+                onHome = { viewModel.goHome() },
                 onNewTab = { viewModel.newTab(isPrivate = isPrivate) },
                 onCloseAll = { viewModel.closeAllTabs(isPrivate) },
                 onShowTabs = { viewModel.showTabs() },
@@ -1119,7 +1124,8 @@ private fun BrowserBottomBar(
             IconButton(onClick = onForward, enabled = canGoForward) {
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
             }
-            IconButton(onClick = onHome) { Icon(Icons.Filled.Home, contentDescription = "New tab page") }
+            // Home = the owner's site; "+" = a blank New Tab page to browse anywhere else.
+            IconButton(onClick = onHome) { Icon(Icons.Filled.Home, contentDescription = "Home page") }
             IconButton(onClick = onNewTab) { Icon(Icons.Filled.Add, contentDescription = "New tab") }
             IconButton(onClick = onShowTabs) {
                 TabCounter(count = tabCount, isPrivate = isPrivate, onClick = onShowTabs)
