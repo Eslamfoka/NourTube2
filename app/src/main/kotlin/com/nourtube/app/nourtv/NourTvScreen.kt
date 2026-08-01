@@ -3,6 +3,7 @@ package com.nourtube.app.nourtv
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -193,6 +194,11 @@ private fun NourTvTabChip(
                     Modifier.background(IptvPalette.CardWhite)
                 },
             )
+            // This was MISSING: the composable took an onClick and never wired it, so neither tab
+            // was ever tappable and LIVE EVENT could not be reached at all. Clipped first so the
+            // ripple follows the rounded corners, and before padding so the whole chip is the
+            // target rather than just the text.
+            .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
