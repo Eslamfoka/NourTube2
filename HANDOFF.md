@@ -55,12 +55,33 @@ _Last updated: **v1.9.6 (versionCode 58), 2026-08-01** — personal only (new fe
 >   is spam). A first sighting records the score WITHOUT notifying, so joining at 2-1 doesn't fire
 >   three phantom alerts.
 >
-> ### ⚠️ Unverified, and the owner knows
+> ### 📏 MEASURED (v1.9.7) — the free tier is far more crippled than assumed
 >
-> **TheSportsDB's Egyptian-league coverage and score latency have never been checked** — there was no
-> key to check with. If Egyptian PL fixtures look thin on the Today tab *before* they pay, that is the
-> early warning to reassess the provider (API-Football covers it but its free tier is 100 req/day
-> across ALL installs, which is why it lost). Nothing else about the feature is device-tested either.
+> The owner reported the tab as dead ("live event not clickable"). It wasn't: **the screen was empty
+> because the free feed is nearly empty.** Tested directly against TheSportsDB with the free key "3":
+>
+> | endpoint | free-key result |
+> |---|---|
+> | `eventsday.php?s=Soccer` | **exactly 3 events per day**, worldwide — same on 7 consecutive days |
+> | `eventsnextleague.php?id=…` | **1 event** per league (normally 15) |
+> | `search_all_leagues.php?c=Egypt` | Egyptian Premier League **exists** (id 4829) |
+>
+> So it is a free-**tier** cap, not missing coverage — and it means **an earlier claim of mine was
+> wrong: the schedule does NOT work usefully without a premium key either**, only the live scores
+> were supposed to need one. The owner has been told.
+>
+> The UI now says this instead of blaming the user's follow list, and a **"Show all"** chip lets them
+> look behind the filter — on a starved feed a *correct* empty state is indistinguishable from a
+> broken feature.
+>
+> ### ⚠️ Still unverified
+>
+> **Whether the premium key actually lifts those caps, and what Egyptian PL coverage looks like in
+> season.** Egypt's league runs roughly Aug–May, and the test above ran on 1 Aug with `events: None`
+> for id 4829 — that is consistent with pre-season and proves nothing either way. **If the owner pays
+> and the caps stay, the provider choice was wrong**; the fallback is API-Football (covers Egypt, but
+> its free tier is 100 req/day across ALL installs, which is why it lost the first time). Nothing
+> about the feature is device-tested.
 >
 > ---
 >
