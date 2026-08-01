@@ -97,6 +97,10 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
             // is announced, instead of only finding out on next launch via RemoteUpdateGate.
             com.nourtube.app.update.createUpdatesNotificationChannel(this)
             com.nourtube.app.update.applyUpdateCheckSchedule(this)
+            // v1.9.6: goals for followed teams. The scout is cheap — it exits immediately unless a
+            // followed match is actually in play (and does nothing at all without a live-score key).
+            com.nourtube.app.football.createGoalsNotificationChannel(this)
+            com.nourtube.app.football.applyGoalAlertSchedule(this, enabled = true)
         }.start()
     }
 

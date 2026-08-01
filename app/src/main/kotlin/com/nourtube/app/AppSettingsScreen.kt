@@ -213,7 +213,9 @@ fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}, onReportProblem: () -> U
 private fun FootballKeyRow() {
     val context = LocalContext.current
     val store = remember { com.nourtube.app.football.FootballKeyStore(context) }
+    val scoreStore = remember { com.nourtube.app.football.LastScoreStore(context) }
     var key by remember { mutableStateOf(store.key) }
+    var goalAlerts by remember { mutableStateOf(scoreStore.goalAlertsEnabled) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         OutlinedTextField(
             value = key,
@@ -239,6 +241,24 @@ private fun FootballKeyRow() {
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
     }
+    // Offered even without a key so the preference is discoverable, but it can only ever fire once
+    // live scores exist — the worker exits immediately when there's no key.
+    SwitchRow(
+        label = "Goal alerts for teams I follow",
+        checked = goalAlerts,
+        onCheckedChange = {
+            goalAlerts = it
+            scoreStore.goalAlertsEnabled = it
+            com.nourtube.app.football.applyGoalAlertSchedule(context, it)
+        },
+    )
+    Text(
+        "Only your followed TEAMS, not whole competitions — a goal alert for every Champions League " +
+            "match would be spam. Checks run only while one of your matches is being played.",
+        modifier = Modifier.padding(horizontal = 16.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+    )
 }
 
 @Composable
