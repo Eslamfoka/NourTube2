@@ -90,7 +90,8 @@ private enum class VlcStatus { Buffering, Playing, Error, Finished }
 private const val STALL_TIMEOUT_MS = 15_000L
 
 /** How long the controls overlay stays up after the last tap/interaction. */
-private const val CONTROLS_AUTO_HIDE_MS = 4_000L
+/** How long the controls stay up with no interaction. 10s at the owner's request (v1.9.4). */
+private const val CONTROLS_AUTO_HIDE_MS = 10_000L
 
 /** The ±10s skip buttons' step (redesign T11). */
 private const val SEEK_STEP_MS = 10_000L
@@ -683,11 +684,15 @@ fun IptvPlayerScreen(
         }
 
         // NourTube's unified player controls — the DEFAULT design for every player since v1.9.2, no
-        // longer gated on the "Music" skin (the skins are now colour only). PERSISTENT along the
-        // bottom: progress + times + repeat · ⏮ · ⏯ · ⏭ · 🔀. The tap-revealed secondary action row
-        // (episodes / aspect / speed / subtitles) stacks directly above it in the same Column, so
-        // the two bottom overlays can never collide.
-        if (status == VlcStatus.Playing && !isLocked) {
+        // longer gated on the "Music" skin (the skins are now colour only): progress + times +
+        // repeat · ⏮ · ⏯ · ⏭ · 🔀, with the secondary action row (episodes / aspect / speed /
+        // subtitles) stacked directly above it in the same Column so the two bottom overlays can
+        // never collide.
+        //
+        // v1.9.4: tap-to-show like the rest of the chrome, NOT persistent — the owner wants a clean
+        // picture by default ("can i head it or appear it when i click"). One tap shows everything,
+        // another hides it, and it auto-hides after CONTROLS_AUTO_HIDE_MS of no interaction.
+        if (status == VlcStatus.Playing && !isLocked && controlsVisible) {
             val prevCh by vm.prevChannel.collectAsStateWithLifecycle()
             val nextCh by vm.nextChannel.collectAsStateWithLifecycle()
             val nourRepeat = when (QueuePlaybackController.repeatMode) {
@@ -712,7 +717,7 @@ fun IptvPlayerScreen(
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (controlsVisible) {
+                run {
                     IptvSecondaryActions(
                         hasEpisodes = episodes != null,
                         onOpenEpisodes = { showEpisodesSheet = true; interactionTick++ },

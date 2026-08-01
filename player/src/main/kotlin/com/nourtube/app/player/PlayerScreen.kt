@@ -128,8 +128,8 @@ private val TOP_BAR_SCRIM = Color.Black.copy(alpha = 0.35f)
 /** How far a double-tap on the right (forward) / left (rewind) half of the video seeks (Round 6 Task 7). */
 private const val SEEK_INCREMENT_MS = 10_000L
 
-/** How long the tap-revealed overlay chrome stays up before hiding itself again (v1.9.2). */
-private const val CONTROLS_AUTO_HIDE_MS = 4_000L
+/** How long the tap-revealed overlay chrome stays up before hiding itself again. 10s (v1.9.4). */
+private const val CONTROLS_AUTO_HIDE_MS = 10_000L
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -660,6 +660,12 @@ fun PlayerScreen(
                                 )
                             }
 
+                            // One flag for the whole overlay chrome — the unified control bar, the
+                            // top bar, the ±10s row and the right-hand action column all show and
+                            // hide together on a tap. Music mode has no video surface to tap (and
+                            // nothing to keep clean), so its controls stay up.
+                            val overlayControlsVisible = (isMusicPlayerMode || controlsVisible) && !isLocked
+
                             // NourTube's unified player controls over the video — progress + times +
                             // repeat · ⏮ · ⏯ · ⏭ · 🔀, identical to the IPTV player. Since v1.9.2
                             // this is the DEFAULT control layout (not a skin opt-in) and it replaces
@@ -671,7 +677,11 @@ fun PlayerScreen(
                             // "previous" item to step back to. Shuffle rides the session player's own
                             // `shuffleModeEnabled` so the in-app button and the notification's
                             // shuffle button are the same switch.
-                            if (!isLocked) {
+                            // v1.9.4: tap-to-show, not persistent — the owner wants the video clean
+                            // until they ask for the controls. Shares `controlsVisible` (and its
+                            // 10s auto-hide) with the top bar and the ±10s row, so one tap moves
+                            // the whole chrome together. Music mode has no video to keep clean.
+                            if (overlayControlsVisible) {
                                 val nextQueued = when {
                                     queuedVideos.isEmpty() -> null
                                     nourShuffle -> queuedVideos.random()
@@ -743,11 +753,8 @@ fun PlayerScreen(
                             }
 
                             // GreenTuber-style top overlay row: quality/speed/caption chips plus
-                            // queue/settings icons. Round 20: now follows the PlayerView controller's
-                            // show/hide (via controlsVisible) instead of always showing, so the video
-                            // is clean until tapped. Music mode has no PlayerView to tap, so its
-                            // controls stay visible.
-                            val overlayControlsVisible = (isMusicPlayerMode || controlsVisible) && !isLocked
+                            // queue/settings icons — shown with the rest of the chrome, so the video
+                            // is clean until tapped.
                             if (overlayControlsVisible) {
                                 PlayerControlsTopBar(
                                     controlsUiState = controlsUiState,
