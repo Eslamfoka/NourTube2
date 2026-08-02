@@ -81,6 +81,12 @@ sealed interface ReceiveState {
 fun QrReceiverScreen(
     onComplete: (name: String, kind: PayloadKind, payload: ByteArray) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Called when the scanned code turns out to be a Wi-Fi transfer URL rather than a data frame.
+     * The camera's work ends there: the file comes over the network instead, hundreds of times
+     * faster and with nothing to hold still.
+     */
+    onWifiUrl: (String) -> Unit = {},
 ) {
     KeepScreenOn()
     val context = LocalContext.current
@@ -161,7 +167,9 @@ fun QrReceiverScreen(
                             .build()
                             .apply {
                                 setAnalyzer(analysisExecutor) { image ->
-                                    handleFrame(image, decoderHolder) { newState -> state = newState }
+                                    handleFrame(image, decoderHolder, onWifiUrl) { newState ->
+                                        state = newState
+                                    }
                                 }
                             }
                         runCatching {
@@ -220,6 +228,10 @@ fun QrReceiverScreen(
 /** Mutable decoder state, deliberately outside Compose — see the call site. */
 internal class DecoderHolder {
     var decoder: FountainDecoder? = null
+
+    /** Set once a Wi-Fi URL has been handed over, so a re-read doesn't start a second download. */
+    @Volatile
+    var wifiUrlSeen: String? = null
 }
 
 /**
@@ -233,6 +245,7 @@ internal class DecoderHolder {
 private fun handleFrame(
     image: ImageProxy,
     holder: DecoderHolder,
+    onWifiUrl: (String) -> Unit,
     onState: (ReceiveState) -> Unit,
 ) {
     try {
@@ -247,6 +260,19 @@ private fun handleFrame(
             height = image.height,
             rowStride = plane.rowStride,
         ) ?: return
+
+        // A transfer URL means the sender is offering the fast Wi-Fi path. Checked BEFORE trying to
+        // parse a data frame, because the two are different shapes entirely and the URL is the one
+        // worth having: it ends the camera's involvement immediately.
+        val text = String(raw, Charsets.ISO_8859_1).trim()
+        if (WifiTransferClient.isTransferUrl(text)) {
+            if (holder.wifiUrlSeen == null) {
+                holder.wifiUrlSeen = text
+                onWifiUrl(text)
+            }
+            return
+        }
+
         val frame = FrameFormat.decode(raw) ?: return
 
         // First frame, or the sender restarted with a new session: (re)build for what we can see.

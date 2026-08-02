@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -84,13 +85,53 @@ fun QrTransferScreen(
         Spacer(Modifier.height(12.dp))
 
         when (side) {
-            Side.Receive -> QrReceiverScreen(onComplete = vm::onReceived)
+            Side.Receive -> {
+                var wifiProgress by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+                var downloading by remember { mutableStateOf(false) }
+                if (downloading) {
+                    WifiReceivePane(progress = wifiProgress)
+                } else {
+                    QrReceiverScreen(
+                        onComplete = vm::onReceived,
+                        onWifiUrl = { url ->
+                            downloading = true
+                            vm.downloadOverWifi(
+                                url = url,
+                                onProgress = { read, total -> wifiProgress = read to total },
+                                onDone = { downloading = false },
+                            )
+                        },
+                    )
+                }
+            }
             Side.Send -> {
                 val current = outgoing
                 if (current != null) {
-                    QrSenderScreen(payload = current.bytes, name = current.name, kind = current.kind)
+                    val wifiUrl by vm.wifiUrl.collectAsStateWithLifecycle()
+                    val wifiSent by vm.wifiSentBytes.collectAsStateWithLifecycle()
+                    val wifiDone by vm.wifiDone.collectAsStateWithLifecycle()
+
+                    // Try the fast path first, every time. Falling back only when there is no Wi-Fi
+                    // address means the common case is the good one without the user choosing.
+                    LaunchedEffect(current) { vm.startWifiShare() }
+
+                    val url = wifiUrl
+                    if (url != null) {
+                        WifiSendPane(
+                            url = url,
+                            name = current.name,
+                            totalBytes = current.bytes.size,
+                            sentBytes = wifiSent,
+                            done = wifiDone,
+                        )
+                    } else {
+                        QrSenderScreen(payload = current.bytes, name = current.name, kind = current.kind)
+                    }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = vm::clearOutgoing, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { vm.stopWifiShare(); vm.clearOutgoing() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text("Send something else")
                     }
                 } else {
@@ -178,6 +219,114 @@ private fun SegmentRow(options: List<String>, selectedIndex: Int, onSelect: (Int
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                 )
             }
+        }
+    }
+}
+
+/**
+ * The Wi-Fi send view: ONE small static QR carrying just a URL.
+ *
+ * A URL is ~50 bytes, so the code is sparse and a phone reads it almost instantly from across a
+ * room — nothing to hold still, no stream to keep in frame. Everything after that scan happens over
+ * the network, which is why this path is hundreds of times faster than sending the file optically.
+ */
+@Composable
+private fun WifiSendPane(
+    url: String,
+    name: String,
+    totalBytes: Int,
+    sentBytes: Long,
+    done: Boolean,
+) {
+    val bitmap = remember(url) { QrCodec.encodeToBitmap(url.toByteArray(Charsets.ISO_8859_1), 720) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Fast transfer over Wi-Fi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "$name · ${formatSize(totalBytes)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.75f)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            bitmap?.let {
+                androidx.compose.foundation.Image(
+                    bitmap = it.asImageBitmap(),
+                    contentDescription = "Transfer code",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        when {
+            done -> Text(
+                "Sent ✔",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            sentBytes > 0 -> {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { if (totalBytes > 0) sentBytes.toFloat() / totalBytes else 0f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${formatSize(sentBytes.toInt())} of ${formatSize(totalBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            else -> Text(
+                "Scan this once with the other phone — then you can put both phones down. " +
+                    "Both devices must be on the same Wi-Fi.",
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Shown while the file streams over Wi-Fi — the camera is already done at this point. */
+@Composable
+private fun WifiReceivePane(progress: Pair<Long, Long>?) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Downloading over Wi-Fi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "You can put both phones down now.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
+        val (read, total) = progress ?: (0L to 0L)
+        if (total > 0) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { read.toFloat() / total },
+                modifier = Modifier.fillMaxWidth(0.8f),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "${formatSize(read.toInt())} of ${formatSize(total.toInt())}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth(0.8f))
         }
     }
 }

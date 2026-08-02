@@ -59,6 +59,87 @@ class QrTransferViewModel @Inject constructor(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
+    /**
+     * The Wi-Fi fast path. When both devices are on one network the QR carries only a URL and the
+     * bytes go over Wi-Fi at 5–30 MB/s, versus roughly 0.15 MB/s for streaming the file optically —
+     * and the camera's job ends the moment it reads one small static code, so nothing has to be held
+     * still. QR streaming stays as the fallback for when there is no shared network.
+     */
+    private val _wifiUrl = MutableStateFlow<String?>(null)
+    val wifiUrl: StateFlow<String?> = _wifiUrl.asStateFlow()
+
+    private val _wifiSentBytes = MutableStateFlow(0L)
+    val wifiSentBytes: StateFlow<Long> = _wifiSentBytes.asStateFlow()
+
+    private val _wifiDone = MutableStateFlow(false)
+    val wifiDone: StateFlow<Boolean> = _wifiDone.asStateFlow()
+
+    private var server: WifiTransferServer? = null
+    private var pollJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Serves [outgoing] over the local network and publishes the URL for the QR.
+     *
+     * Returns false when there is no usable Wi-Fi address, which is the caller's cue to fall back to
+     * optical streaming rather than leave the user staring at nothing.
+     */
+    fun startWifiShare(): Boolean {
+        val payload = _outgoing.value ?: return false
+        stopWifiShare()
+        val created = WifiTransferServer(payload.bytes, payload.name, payload.kind)
+        val url = created.start(context)
+        if (url == null) {
+            _message.value = "Not on Wi-Fi — falling back to the slower camera transfer."
+            return false
+        }
+        server = created
+        _wifiUrl.value = url
+        _wifiDone.value = false
+        _wifiSentBytes.value = 0L
+        pollJob = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(250)
+                val active = server ?: break
+                _wifiSentBytes.value = active.bytesSent
+                if (active.completed) {
+                    _wifiDone.value = true
+                    break
+                }
+            }
+        }
+        return true
+    }
+
+    fun stopWifiShare() {
+        pollJob?.cancel()
+        pollJob = null
+        runCatching { server?.close() }
+        server = null
+        _wifiUrl.value = null
+        _wifiSentBytes.value = 0L
+        _wifiDone.value = false
+    }
+
+    /** Scanned a transfer URL: pull the file over Wi-Fi instead of frame by frame. */
+    fun downloadOverWifi(url: String, onProgress: (Long, Long) -> Unit, onDone: () -> Unit) {
+        viewModelScope.launch {
+            when (val result = WifiTransferClient.download(url, onProgress)) {
+                is WifiDownload.Success -> {
+                    onReceived(result.name, result.kind, result.payload)
+                    onDone()
+                }
+                is WifiDownload.Failure -> {
+                    _message.value = result.reason
+                    onDone()
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        stopWifiShare()
+    }
+
     fun consumeMessage() {
         _message.value = null
     }
