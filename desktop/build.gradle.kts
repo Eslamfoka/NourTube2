@@ -43,9 +43,27 @@ val generateFlavor by tasks.registering {
     }
 }
 
+
+/**
+ * The QR-transfer fountain codec is compiled from the ANDROID module's source, not copied.
+ *
+ * Sender and receiver must derive byte-identical block subsets from a sequence number; if the two
+ * implementations drift by a single bit, transfers fail *silently* — the progress bar simply never
+ * finishes, with nothing to point at. A duplicated copy of this code would drift eventually. These
+ * three files are pure Kotlin with no Android imports (checked), so the desktop build can compile
+ * the very same source and the two halves cannot disagree by construction.
+ */
+val qrCodecSources by tasks.registering(Copy::class) {
+    from("../app/src/main/kotlin/com/nourtube/app/qrtransfer") {
+        include("FountainCode.kt", "FountainDecoder.kt", "FrameFormat.kt")
+    }
+    into(layout.buildDirectory.dir("generated/qrcodec/com/nourtube/app/qrtransfer"))
+}
+
 kotlin {
     jvmToolchain(17)
     sourceSets["main"].kotlin.srcDir(generateFlavor)
+    sourceSets["main"].kotlin.srcDir(qrCodecSources)
 }
 
 // Headless smoke test of the non-GUI code paths (network, download, bundled data). See SmokeTest.kt.
@@ -76,6 +94,8 @@ dependencies {
     implementation("uk.co.caprica:vlcj:4.8.3")
     // Embedded Chromium browser (JCEF wrapper) — downloads the CEF native bundle on first run.
     implementation("dev.datlag:kcef:2024.04.20.4")
+    // QR transfer: ZXing is pure Java, so the exact same encoder the phone uses runs here too.
+    implementation("com.google.zxing:core:3.5.3")
 }
 
 compose.desktop {

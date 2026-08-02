@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -48,6 +49,7 @@ private enum class Dest(val label: String, val icon: ImageVector) {
     Library("Library", Icons.Filled.VideoLibrary),
     Vpn("VPN", Icons.Filled.VpnKey),
     Browser("Browser", Icons.Filled.Public),
+    QrShare("QR Share", Icons.Filled.QrCode2),
     Settings("Settings", Icons.Filled.Settings),
 }
 
@@ -80,6 +82,8 @@ fun NourTubeApp(vlcAvailable: Boolean) {
                     Dest.Library -> LibraryScreen(state = state, onOpenLiveTv = { dest = Dest.LiveTv })
                     Dest.Vpn -> VpnScreen()
                     Dest.Browser -> BrowserScreen()
+                    // Screen-to-camera transfer: this PC sends, the phone's camera receives.
+                    Dest.QrShare -> QrTransferScreen()
                     Dest.Settings -> SettingsScreen(state = state, vlcAvailable = vlcAvailable)
                 }
             }
