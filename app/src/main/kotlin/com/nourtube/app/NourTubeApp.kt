@@ -148,6 +148,7 @@ private const val ROUTE_DOWNLOADS = "downloads"
 private const val ROUTE_WHATSAPP = "whatsapp"
 private const val ROUTE_DASHBOARD = "dashboard"
 private const val ROUTE_FEEDBACK = "feedback"
+private const val ROUTE_QR_TRANSFER = "qrTransfer"
 private const val ROUTE_DOWNLOAD_MANAGER = "downloadManager"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_PAYWALL = "paywall"
@@ -1068,7 +1069,12 @@ private fun NourTubeScaffold(
                 AppSettingsScreen(
                     onOpenDashboard = { navController.navigate(ROUTE_DASHBOARD) },
                     onReportProblem = { navController.navigate(ROUTE_FEEDBACK) },
+                    onOpenQrTransfer = { navController.navigate(ROUTE_QR_TRANSFER) },
                 )
+            }
+            composable(ROUTE_QR_TRANSFER) {
+                // Screen-to-camera transfer: one phone animates QR codes, the other reads them.
+                com.nourtube.app.qrtransfer.QrTransferScreen()
             }
             composable(ROUTE_FEEDBACK) {
                 // Both builds: users report a problem (text + optional screenshot) straight to the

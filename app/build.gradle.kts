@@ -15,8 +15,8 @@ android {
         targetSdk = 34
         // Bump on every build shared with others so the Round 9 remote-update gate can compare
         // "installed vs required" (RemoteUpdateGate / RemoteUpdateConfig.min_version_code).
-        versionCode = 60
-        versionName = "1.9.8"
+        versionCode = 61
+        versionName = "1.9.9"
     }
     buildFeatures { compose = true }
 
@@ -210,6 +210,15 @@ dependencies {
     // for test-only use before this main dependency existed).
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.common)
+
+    // QR transfer (screen -> camera file transfer). ZXing rather than ML Kit deliberately: ML Kit's
+    // barcode scanner needs Google Play Services in its usual form, and the owner's Huawei often
+    // has none. ZXing is pure Java, encodes and decodes, and adds no Google dependency.
+    implementation(libs.zxing.core)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

@@ -12,6 +12,12 @@
          RECORD_AUDIO gates the AudioRecord; on Android 14+ a foreground service that touches the
          audio-input path must also declare the microphone FGS type + permission. Audio is best-effort:
          if the permission isn't granted the recording silently falls back to video-only. -->
+    <!-- QR transfer: the camera IS the receiving side of a screen-to-camera file transfer.
+         Requested at runtime, only when the user opens the receive screen. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Declared not-required so the app still installs on a device without a camera; the receive
+         screen is the only thing that needs one and it asks at the point of use. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- B6: ics-openvpn's OpenVPNService runs as a foreground service; Android 14 needs a typed

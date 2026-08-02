@@ -22,6 +22,11 @@ okhttp = "4.12.0"
 coil = "3.0.4"
 kotlinxSerializationJson = "1.6.3"
 libvlc = "3.6.5"
+# QR transfer: ZXing encodes AND decodes in pure Java with no Play Services, which matters because
+# the owner tests on a Huawei where Google Play Services is often absent (ML Kit's barcode scanner
+# would have failed there). CameraX drives the preview + frame analysis.
+zxing = "3.5.3"
+camerax = "1.3.4"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -58,6 +63,11 @@ coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" 
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 libvlc-all = { module = "org.videolan.android:libvlc-all", version.ref = "libvlc" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

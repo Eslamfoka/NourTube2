@@ -46,7 +46,11 @@ import androidx.compose.material.icons.filled.ViewCarousel
  * Activity so `attachBaseContext` re-wraps the locale.
  */
 @Composable
-fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}, onReportProblem: () -> Unit = {}) {
+fun AppSettingsScreen(
+    onOpenDashboard: () -> Unit = {},
+    onReportProblem: () -> Unit = {},
+    onOpenQrTransfer: () -> Unit = {},
+) {
     val vm: AppSettingsViewModel = hiltViewModel()
     val theme by vm.store.themeMode.collectAsStateWithLifecycle()
     val language by vm.store.language.collectAsStateWithLifecycle()
@@ -76,6 +80,10 @@ fun AppSettingsScreen(onOpenDashboard: () -> Unit = {}, onReportProblem: () -> U
         // Both builds: a way for users to report an issue with a screenshot, straight to the owner.
         androidx.compose.material3.TextButton(onClick = onReportProblem) {
             Text("Report a problem")
+        }
+        // Screen-to-camera transfer: share subscriptions (or any file) with no internet at all.
+        androidx.compose.material3.TextButton(onClick = onOpenQrTransfer) {
+            Text("Share by QR (no internet)")
         }
         // Manual update check — for anyone who never got the automatic prompt.
         com.nourtube.app.update.CheckForUpdates { onClick ->
