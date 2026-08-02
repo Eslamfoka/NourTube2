@@ -73,14 +73,32 @@ class StartupMessageViewModelTest {
         Dispatchers.resetMain()
     }
 
+    /**
+     * The first non-null value, skipping the unresolved seed if this collector happens to see it.
+     *
+     * **Why not `assertEquals(null, awaitItem())` first.** `shouldOpenWebsite` is a [StateFlow], and
+     * a StateFlow gives a new subscriber only its CURRENT value — so whether the null seed is ever
+     * *emitted* depends on the collector winning a race against the DataStore read. Asserting on it
+     * made these two tests fail intermittently, on a different build variant each time
+     * (`testPersonalDebugUnitTest`, then shared, then `testPersonalReleaseUnitTest`), which reads as
+     * a mysterious flake rather than the timing assumption it actually is.
+     *
+     * The real product guarantee — "the launcher must not open on an unresolved value" — is that the
+     * flow *starts* null, which `stateIn(initialValue = null)` gives by construction. It does not
+     * need a race to prove it.
+     */
+    private suspend fun app.cash.turbine.ReceiveTurbine<Boolean?>.awaitResolved(): Boolean? {
+        var value = awaitItem()
+        while (value == null) value = awaitItem()
+        return value
+    }
+
     @Test
-    fun `shouldOpenWebsite resolves null then true, then false after markOpened under ONCE policy`() = runTest {
+    fun `shouldOpenWebsite resolves true, then false after markOpened under ONCE policy`() = runTest {
         val viewModel = newViewModel(StartupMessagePolicy.ONCE)
 
         viewModel.shouldOpenWebsite.test {
-            // null seed first (unresolved -- the launcher must not open on this), then the real value.
-            assertEquals(null, awaitItem())
-            assertEquals(true, awaitItem())
+            assertEquals(true, awaitResolved())
 
             viewModel.markOpened()
 
@@ -93,8 +111,7 @@ class StartupMessageViewModelTest {
         val viewModel = newViewModel(StartupMessagePolicy.ALWAYS)
 
         viewModel.shouldOpenWebsite.test {
-            assertEquals(null, awaitItem())
-            assertEquals(true, awaitItem())
+            assertEquals(true, awaitResolved())
 
             // markOpened is a no-op under ALWAYS: it never persists, so nothing changes.
             viewModel.markOpened()
