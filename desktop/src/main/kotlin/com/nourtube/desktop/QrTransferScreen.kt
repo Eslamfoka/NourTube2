@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,11 +71,20 @@ import kotlin.random.Random
 fun QrTransferScreen() {
     var payload by remember { mutableStateOf<ByteArray?>(null) }
     var payloadName by remember { mutableStateOf("") }
+    var pickedFile by remember { mutableStateOf<java.io.File?>(null) }
+    var wifiUrl by remember { mutableStateOf<String?>(null) }
+    var wifiServer by remember { mutableStateOf<DesktopWifiServer?>(null) }
+    var wifiSent by remember { mutableStateOf(0L) }
+    var wifiDone by remember { mutableStateOf(false) }
     // 100ms, matched to how long a phone actually takes to decode one frame -- see the phone's
     // SendSpeed doc. Faster just shows codes nobody reads.
     var frameMs by remember { mutableStateOf(100L) }
     var error by remember { mutableStateOf<String?>(null) }
     var receiving by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { runCatching { wifiServer?.close() } }
+    }
 
     if (receiving) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -92,8 +102,9 @@ fun QrTransferScreen() {
             SideSwitch(receiving = false) { receiving = it }
             Spacer(Modifier.height(12.dp))
             Text(
-                "Send a file to your phone with no network at all: this screen animates QR codes, " +
-                    "the phone's camera reads them. Open NourTube on the phone → Settings → " +
+                "Send a file to your phone. On the same Wi-Fi it's one quick scan and then megabytes " +
+                    "per second over the network. With no Wi-Fi it falls back to animated QR codes, " +
+                    "which work anywhere but are slow. Open NourTube on the phone → Settings → " +
                     "Share by QR → Receive, and point it here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -103,40 +114,61 @@ fun QrTransferScreen() {
                 onClick = {
                     val picked = pickFile()
                     if (picked == null) return@Button
-                    val bytes = runCatching { picked.readBytes() }.getOrNull()
-                    if (bytes == null || bytes.isEmpty()) {
-                        error = "Couldn't read that file."
+                    error = null
+                    payloadName = picked.name
+                    pickedFile = picked
+                    // Wi-Fi first: hundreds of times faster and the phone only scans once. The
+                    // optical path is the fallback for when there is no usable LAN address.
+                    val server = DesktopWifiServer(picked)
+                    val url = server.start()
+                    if (url != null) {
+                        wifiServer = server
+                        wifiUrl = url
+                        wifiDone = false
+                        wifiSent = 0L
+                        payload = null
                     } else {
-                        error = null
-                        payloadName = picked.name
-                        payload = bytes
+                        // Only the optical path needs the whole file in memory (random access per
+                        // frame); the Wi-Fi path streams it from disk.
+                        val bytes = runCatching { picked.readBytes() }.getOrNull()
+                        if (bytes == null || bytes.isEmpty()) error = "Couldn't read that file."
+                        else payload = bytes
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Choose a file to send") }
 
-            if (payload != null) {
+            if (payload != null || wifiUrl != null) {
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = { payload = null }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Send something else")
-                }
+                OutlinedButton(
+                    onClick = {
+                        runCatching { wifiServer?.close() }
+                        wifiServer = null
+                        wifiUrl = null
+                        payload = null
+                        pickedFile = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Send something else") }
             }
 
-            Spacer(Modifier.height(16.dp))
-            Text("Speed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SpeedChip("Steady", 80L, frameMs) { frameMs = it }
-                SpeedChip("Normal", 40L, frameMs) { frameMs = it }
-                SpeedChip("Fast", 25L, frameMs) { frameMs = it }
+            if (wifiUrl == null) {
+                Spacer(Modifier.height(16.dp))
+                Text("Speed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SpeedChip("Steady", 130L, frameMs) { frameMs = it }
+                    SpeedChip("Normal", 100L, frameMs) { frameMs = it }
+                    SpeedChip("Fast", 70L, frameMs) { frameMs = it }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "If the phone's progress stalls, drop to Steady — a camera that can't keep up reads " +
+                        "fewer frames, not more.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "If the phone's progress stalls, drop to Steady — a camera that can't keep up reads " +
-                    "fewer frames, not more.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             error?.let {
                 Spacer(Modifier.height(12.dp))
@@ -145,9 +177,14 @@ fun QrTransferScreen() {
 
             Spacer(Modifier.height(16.dp))
             Text(
-                "Roughly tens of KB per second, so a small file is seconds and a big one is many " +
-                    "minutes. PC → phone is the strong direction: a big steady monitor is exactly " +
-                    "what a phone camera wants. Receiving here works but depends on your webcam.",
+                if (wifiUrl != null) {
+                    "Over Wi-Fi the file goes straight across the network, so size barely matters and " +
+                        "neither device has to stay still. The link works once, for this one file."
+                } else {
+                    "No Wi-Fi address was found, so this is the camera transfer: roughly tens of KB " +
+                        "per second, and both screens must stay pointed at each other the whole time. " +
+                        "Put the PC and the phone on the same network for the fast path."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -156,8 +193,26 @@ fun QrTransferScreen() {
         Spacer(Modifier.width(24.dp))
 
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            val url = wifiUrl
             val current = payload
-            if (current == null) {
+            if (url != null) {
+                // Poll the server so the PC shows real progress while the phone pulls the file.
+                LaunchedEffect(url) {
+                    while (true) {
+                        delay(250)
+                        val active = wifiServer ?: break
+                        wifiSent = active.bytesSent
+                        if (active.completed) { wifiDone = true; break }
+                    }
+                }
+                WifiSendPane(
+                    url = url,
+                    name = payloadName,
+                    totalBytes = pickedFile?.length() ?: 0L,
+                    sentBytes = wifiSent,
+                    done = wifiDone,
+                )
+            } else if (current == null) {
                 Text(
                     "Choose a file to start sending.",
                     style = MaterialTheme.typography.bodyLarge,
@@ -309,6 +364,70 @@ private fun SideSwitch(receiving: Boolean, onChange: (Boolean) -> Unit) {
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/**
+ * The Wi-Fi send view: ONE small static QR carrying just a URL.
+ *
+ * ~50 bytes, so the code is sparse and a phone reads it instantly from across the room. Everything
+ * after that scan runs over the network, which is why this path is hundreds of times faster than
+ * streaming the file optically — and why nothing has to be held still.
+ */
+@Composable
+private fun WifiSendPane(
+    url: String,
+    name: String,
+    totalBytes: Long,
+    sentBytes: Long,
+    done: Boolean,
+) {
+    val image = remember(url) { encodeQr(url.toByteArray(Charsets.ISO_8859_1), 720) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Fast transfer over Wi-Fi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "$name · ${formatBytes(totalBytes.toInt())}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.7f)
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            image?.let { Image(bitmap = it, contentDescription = "Transfer code", modifier = Modifier.fillMaxSize()) }
+        }
+        Spacer(Modifier.height(12.dp))
+        when {
+            done -> Text(
+                "Sent ✔",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            sentBytes > 0 -> {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { if (totalBytes > 0) sentBytes.toFloat() / totalBytes else 0f },
+                    modifier = Modifier.fillMaxWidth(0.7f),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${formatBytes(sentBytes.toInt())} of ${formatBytes(totalBytes.toInt())}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            else -> Text(
+                "Scan this once on the phone, then put it down. Both devices must be on the same Wi-Fi.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

@@ -55,7 +55,9 @@ val generateFlavor by tasks.registering {
  */
 val qrCodecSources by tasks.registering(Copy::class) {
     from("../app/src/main/kotlin/com/nourtube/app/qrtransfer") {
-        include("FountainCode.kt", "FountainDecoder.kt", "FrameFormat.kt")
+        // WifiTransferClient rides along: it is pure java.net + coroutines, and the URL guard it
+        // carries is a security boundary that must behave identically on both platforms.
+        include("FountainCode.kt", "FountainDecoder.kt", "FrameFormat.kt", "WifiTransferClient.kt")
     }
     into(layout.buildDirectory.dir("generated/qrcodec/com/nourtube/app/qrtransfer"))
 }
@@ -73,6 +75,13 @@ tasks.register<JavaExec>("runSmokeTest") {
     classpath = sourceSets["main"].runtimeClasspath
     // Force the shared flavor's bundled account for the login test.
     systemProperty("nourtube.flavor", "shared")
+}
+
+// Headless end-to-end test of the Wi-Fi fast path: real server, real client, real socket.
+tasks.register<JavaExec>("runWifiTest") {
+    group = "verification"
+    mainClass.set("com.nourtube.desktop.WifiTransferTestKt")
+    classpath = sourceSets["main"].runtimeClasspath
 }
 
 // Headless test of the real VPN connect flow (needs NOURTUBE_OPENVPN pointing at openvpn.exe).

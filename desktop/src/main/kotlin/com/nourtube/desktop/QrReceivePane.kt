@@ -39,6 +39,7 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.nourtube.app.qrtransfer.FountainDecoder
 import com.nourtube.app.qrtransfer.FrameFormat
+import com.nourtube.app.qrtransfer.WifiTransferClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -101,8 +102,29 @@ fun QrReceivePane() {
             }
             preview = image.toComposeImageBitmap()
 
-            val frame = withContext(Dispatchers.Default) { decodeQr(image) }
-                ?.let { FrameFormat.decode(it) }
+            val raw = withContext(Dispatchers.Default) { decodeQr(image) }
+
+            // A transfer URL means the phone is offering the fast Wi-Fi path: one scan and the
+            // camera is done. Checked before trying to parse a data frame -- different shapes, and
+            // this is the one worth having.
+            val scanned = raw?.let { String(it, Charsets.ISO_8859_1).trim() }
+            if (scanned != null && WifiTransferClient.isTransferUrl(scanned)) {
+                status = "Downloading over Wi-Fi…"
+                runCatching { cam.close() }
+                when (val result = WifiTransferClient.download(scanned) { read, t ->
+                    recovered = read.toInt(); total = t.toInt()
+                    progress = if (t > 0) read.toFloat() / t else 0f
+                }) {
+                    is com.nourtube.app.qrtransfer.WifiDownload.Success -> {
+                        savedTo = withContext(Dispatchers.IO) { saveToDownloads(result.name, result.payload) }
+                        status = "Received ${result.name}"
+                    }
+                    is com.nourtube.app.qrtransfer.WifiDownload.Failure -> status = result.reason
+                }
+                return@LaunchedEffect
+            }
+
+            val frame = raw?.let { FrameFormat.decode(it) }
             if (frame != null) {
                 val current = decoder
                 val active = if (current == null || current.header.sessionId != frame.header.sessionId) {
