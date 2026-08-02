@@ -4,8 +4,8 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.9.9 (versionCode 61), 2026-08-02** — personal only (new features); shared held at
-57. Desktop ported at 1.9.5._
+_Last updated: **v1.10.0 (versionCode 63), 2026-08-02** — personal only (new features); shared held
+at 57. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
 > **personal** build first. When you ship: build BOTH APKs and bump `versionCode`, but only bump
@@ -15,14 +15,38 @@ _Last updated: **v1.9.9 (versionCode 61), 2026-08-02** — personal only (new fe
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — v1.9.9, personal only
+> ## ⏯️ RESUME HERE — v1.10.0, personal only
 >
-> Current: **v1.9.9 (versionCode 61)**, `update.json` = 61, **`update-shared.json` held at 57**. New
+> Current: **v1.10.0 (versionCode 63)**, `update.json` = 63, **`update-shared.json` held at 57**. New
 > features, so the test-first rule applies — the owner reconfirmed it mid-round ("any new feature add
 > first in personal virsion if good publish to shared").
 >
 > **Two features are awaiting the owner's verdict and nothing else is in flight:** football (live
-> scores + schedule, v1.9.6–1.9.8) and QR transfer (v1.9.9). Neither is device-tested.
+> scores + schedule, v1.9.6–1.9.8) and QR transfer (v1.9.9–1.10.0). Football is **blocked on the
+> owner getting an API key** — recommend the FREE api-sports.io key before paying TheSportsDB.
+>
+> ### ⚡ v1.10.0 — the Wi-Fi fast path (this is now the main transfer route)
+>
+> The owner tested the optical transfer on two phones and reported the two things that were always
+> going to be true of it: **"1 mb took more than 1 mins"** and **"i need to stay hold camera if phine
+> get away stop sending"**. They asked for 100 MB/s. **That is not physically reachable optically** —
+> a phone camera decodes on the order of 10 frames a second and a dense QR holds ~1 KB, so the ceiling
+> is tens of KB/s no matter how the codec is tuned. Both complaints have one honest fix, and it is not
+> a faster codec: **use the QR purely as a handshake and move the bytes over the LAN.**
+>
+> Sender starts a local HTTP server bound to an ephemeral port and shows **one small static QR holding
+> just a URL** (~50 bytes, so it is sparse and reads instantly from across the room). The receiver
+> recognises a transfer URL, stops the camera, and downloads. **One scan, then both devices are free**
+> — which is exactly what the owner asked for — at real network speed.
+>
+> - **Security boundary:** `WifiTransferClient.isTransferUrl` — plain-HTTP `http://<ipv4>:<port>/<32
+>   hex>` and nothing else. Without it, a scanned QR could point the app at any URL. One file, one
+>   128-bit token, **one download**, then the socket closes. Anyone on the LAN can reach the port;
+>   only someone who saw the screen knows the token. CR/LF are stripped from the filename header
+>   (response splitting).
+> - **Falls back automatically** to the animated optical codec when there is no usable LAN address,
+>   so the no-network promise still holds.
+> - The old path is still there and still correct; it is now the fallback, not the headline.
 >
 > ### 📡 v1.9.9 — QR transfer (screen → camera, no network)
 >
@@ -50,11 +74,28 @@ _Last updated: **v1.9.9 (versionCode 61), 2026-08-02** — personal only (new fe
 > rather than letting someone start a transfer they'd abandon. **Unmeasured on real hardware** — the
 > first honest throughput number will come from the owner's phones.
 >
-> **Desktop has it too, as a SENDER only** (`desktop/.../QrTransferScreen.kt`, "QR Share" tab) — the
-> owner wanted to test PC ↔ phone. PC sends, phone receives, one direction on purpose: a big bright
-> still display is exactly what a phone camera wants, whereas a laptop webcam (720p, fixed-focus,
-> noisy) is precisely the condition dense QR decoding fails under, and a receive mode that mostly
-> disappoints is worse than none.
+> **Desktop has it too, now in BOTH directions** (`desktop/.../QrTransferScreen.kt` +
+> `QrReceivePane.kt`, "QR Share" tab) — the owner wanted to test PC ↔ phone. It originally shipped as
+> a sender only, because optically PC→phone is the strong pairing (a big bright still display is what
+> a phone camera wants) while a 720p fixed-focus laptop webcam is precisely the condition dense QR
+> decoding fails under. **The Wi-Fi path removes that asymmetry**: the phone shows a sparse ~50-byte
+> URL code, which even a cheap webcam reads, and the bytes then move over the network. So receiving on
+> the PC went from "mostly disappoints" to the fast direction.
+>
+> - `desktop/.../DesktopWifiServer.kt` — the PC's server half. Deliberately NOT shared with Android:
+>   the phone reads its address through ConnectivityManager. **Streams from disk** rather than loading
+>   the file (the phone loads into memory only because the optical path needs random access per
+>   frame), so the PC can send something far larger than its heap. **Prefers physical Wi-Fi/Ethernet
+>   interfaces** — VirtualBox/WSL/VPN adapters also answer `isSiteLocalAddress`, and a URL on one of
+>   those is unreachable from the phone and would fail with nothing to point at.
+> - `WifiTransferClient` rides the shared-source Copy task, so the URL guard above **cannot differ
+>   between the two platforms**.
+> - **`./gradlew.bat runWifiTest`** (in `desktop/`) — headless end-to-end over a real socket: payload
+>   byte-identical, wrong token refused, link is one-shot. Sockets can't be unit-tested from the
+>   Android side and this half carries the security boundary. All 9 pass.
+> - Rebuild the app image with **`./gradlew.bat createDistributable`** in `desktop/` (~7 min). Output:
+>   `desktop/build/compose/binaries/main/app/NourTube Personal/`. **Close the running app first** —
+>   jpackage cannot overwrite a locked .exe and the failure message does not say so.
 >
 > **The desktop compiles the ANDROID module's codec source** via a `qrCodecSources` Copy task in
 > `desktop/build.gradle.kts` — NOT a copy of the files. If the two implementations ever drifted, the
