@@ -50,6 +50,18 @@ _Last updated: **v1.9.9 (versionCode 61), 2026-08-02** — personal only (new fe
 > rather than letting someone start a transfer they'd abandon. **Unmeasured on real hardware** — the
 > first honest throughput number will come from the owner's phones.
 >
+> **Desktop has it too, as a SENDER only** (`desktop/.../QrTransferScreen.kt`, "QR Share" tab) — the
+> owner wanted to test PC ↔ phone. PC sends, phone receives, one direction on purpose: a big bright
+> still display is exactly what a phone camera wants, whereas a laptop webcam (720p, fixed-focus,
+> noisy) is precisely the condition dense QR decoding fails under, and a receive mode that mostly
+> disappoints is worse than none.
+>
+> **The desktop compiles the ANDROID module's codec source** via a `qrCodecSources` Copy task in
+> `desktop/build.gradle.kts` — NOT a copy of the files. If the two implementations ever drifted, the
+> failure would be silent (the phone's progress bar simply never finishing). Sharing the source makes
+> that impossible by construction. The three files are pure Kotlin with no Android imports; **keep
+> them that way**, or the desktop build breaks.
+>
 > ### 🩹 v1.9.8 — the Nour TV tabs were never clickable
 >
 > The owner reported "i cant shift between live tv and live event". `NourTvTabChip` declared an
