@@ -29,14 +29,22 @@ object FrameFormat {
     private const val MAGIC_1 = 'Q'.code.toByte()
 
     /**
-     * QR capacity, in bytes, for the byte-mode versions we use at error-correction level L.
+     * Payload bytes per frame.
      *
-     * Kept modest on purpose. A denser QR holds more per frame but needs a sharper camera image;
-     * past roughly this size the decode failure rate climbs faster than the extra payload wins back,
-     * which shows up as a progress bar that crawls. The reference implementation reports the same
-     * shape of trade-off.
+     * **Lowered from 700 after the first real test read almost nothing.** Frame size decides QR
+     * density, and density decides whether a camera can read it at all:
+     *
+     * | block | frame ≈ | QR version | modules across |
+     * |---|---|---|---|
+     * | 700 | 740 B | ~20 | **97** |
+     * | 250 | 290 B | ~12 | **65** |
+     *
+     * A 97-module code needs roughly 1.5× the pixels-per-module of a 65-module one to decode, and
+     * a phone held at arm's length simply doesn't have them. Fewer bytes per frame but a frame that
+     * actually *decodes* is far more throughput than a dense frame that doesn't — a read that fails
+     * carries zero bytes, not fewer.
      */
-    const val DEFAULT_BLOCK_SIZE = 700
+    const val DEFAULT_BLOCK_SIZE = 250
 
     fun encode(header: FrameHeader, payload: ByteArray): ByteArray {
         val nameBytes = header.name.toByteArray(Charsets.UTF_8)

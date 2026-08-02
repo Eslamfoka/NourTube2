@@ -47,13 +47,21 @@ import kotlin.random.Random
  * is the bottleneck. Showing frames faster than a phone camera can expose and decode them just
  * means more frames missed, not more throughput. Slower is offered for older cameras.
  */
-private const val DEFAULT_FRAME_MS = 40L
+private const val DEFAULT_FRAME_MS = 100L
 
-/** Frame rate choices, worded as what they do rather than as numbers. */
+/**
+ * Frame rate choices.
+ *
+ * **Raised from 40ms after the first real test.** The ceiling is not the display, it is how long the
+ * receiver takes to decode one frame: ZXing on a 1280×720 luminance plane is on the order of 50–100
+ * ms, so a sender running faster than that is just showing codes nobody reads. Worse, a camera
+ * exposing across a screen refresh catches a half-drawn code, which decodes as nothing at all.
+ * Slower genuinely transfers more.
+ */
 enum class SendSpeed(val label: String, val frameMs: Long) {
-    Steady("Steady — best for older cameras", 80L),
+    Steady("Steady — most reliable", 160L),
     Normal("Normal", DEFAULT_FRAME_MS),
-    Fast("Fast — needs a propped phone", 25L),
+    Fast("Fast — only if it's keeping up", 60L),
 }
 
 /**

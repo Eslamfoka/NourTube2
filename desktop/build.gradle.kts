@@ -96,6 +96,9 @@ dependencies {
     implementation("dev.datlag:kcef:2024.04.20.4")
     // QR transfer: ZXing is pure Java, so the exact same encoder the phone uses runs here too.
     implementation("com.google.zxing:core:3.5.3")
+    // Webcam capture for RECEIVING on the PC. Pure Java with bundled native drivers, no OpenCV --
+    // JavaCV would have added ~100MB to a distributable that is already large.
+    implementation("com.github.sarxos:webcam-capture:0.3.12")
 }
 
 compose.desktop {

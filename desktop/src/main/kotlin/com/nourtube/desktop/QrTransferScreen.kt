@@ -70,13 +70,27 @@ import kotlin.random.Random
 fun QrTransferScreen() {
     var payload by remember { mutableStateOf<ByteArray?>(null) }
     var payloadName by remember { mutableStateOf("") }
-    var frameMs by remember { mutableStateOf(40L) }
+    // 100ms, matched to how long a phone actually takes to decode one frame -- see the phone's
+    // SendSpeed doc. Faster just shows codes nobody reads.
+    var frameMs by remember { mutableStateOf(100L) }
     var error by remember { mutableStateOf<String?>(null) }
+    var receiving by remember { mutableStateOf(false) }
+
+    if (receiving) {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            SideSwitch(receiving = true) { receiving = it }
+            Spacer(Modifier.height(12.dp))
+            QrReceivePane()
+        }
+        return
+    }
 
     Row(Modifier.fillMaxSize().padding(16.dp)) {
         Column(Modifier.width(320.dp).fillMaxHeight()) {
             Text("Share by QR", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
+            SideSwitch(receiving = false) { receiving = it }
+            Spacer(Modifier.height(12.dp))
             Text(
                 "Send a file to your phone with no network at all: this screen animates QR codes, " +
                     "the phone's camera reads them. Open NourTube on the phone → Settings → " +
@@ -131,9 +145,9 @@ fun QrTransferScreen() {
 
             Spacer(Modifier.height(16.dp))
             Text(
-                "Roughly tens of KB per second, so a small file is seconds and a video is many " +
-                    "minutes. Receiving on this PC isn't offered: laptop webcams are too soft to " +
-                    "read a phone screen reliably, and a mode that mostly fails is worse than none.",
+                "Roughly tens of KB per second, so a small file is seconds and a big one is many " +
+                    "minutes. PC → phone is the strong direction: a big steady monitor is exactly " +
+                    "what a phone camera wants. Receiving here works but depends on your webcam.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -270,4 +284,31 @@ private fun formatBytes(bytes: Int): String = when {
     bytes >= 1_048_576 -> "%.1f MB".format(bytes / 1_048_576.0)
     bytes >= 1024 -> "%.0f KB".format(bytes / 1024.0)
     else -> "$bytes B"
+}
+
+/** Send / Receive switch. Receiving needs a webcam; sending needs nothing but this screen. */
+@Composable
+private fun SideSwitch(receiving: Boolean, onChange: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(false to "Send", true to "Receive").forEach { (value, label) ->
+            val active = value == receiving
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (active) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    )
+                    .clickable { onChange(value) }
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (active) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }

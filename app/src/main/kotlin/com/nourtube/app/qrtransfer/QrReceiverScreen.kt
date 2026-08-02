@@ -2,12 +2,15 @@ package com.nourtube.app.qrtransfer
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
@@ -47,7 +50,22 @@ import java.util.concurrent.Executors
 sealed interface ReceiveState {
     data object NeedsPermission : ReceiveState
     data object Searching : ReceiveState
-    data class Receiving(val name: String, val progress: Float, val totalBytes: Int) : ReceiveState
+    /**
+     * [recovered]/[total] blocks and [framesRead] are shown, not just a percentage.
+     *
+     * On a large file one recovered block is a fraction of a percent, so a bar that reads "0%" is
+     * indistinguishable from a camera that is decoding nothing at all — which is exactly how the
+     * first real test looked. The block and frame counters make "working slowly" visibly different
+     * from "not working".
+     */
+    data class Receiving(
+        val name: String,
+        val progress: Float,
+        val totalBytes: Int,
+        val recovered: Int,
+        val total: Int,
+        val framesRead: Int,
+    ) : ReceiveState
     data class Done(val name: String, val kind: PayloadKind, val payload: ByteArray) : ReceiveState
 }
 
@@ -125,6 +143,21 @@ fun QrReceiverScreen(
                             // Only the newest frame matters: the sender is already showing a
                             // different code, so queueing frames just decodes stale ones late.
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            // THE fix for "it reads nothing". ImageAnalysis defaults to 640x480 —
+                            // the PREVIEW is full resolution, which is why the picture looks sharp
+                            // while decoding fails. A ~65-module QR filling half of a 640x480 frame
+                            // is about 3 pixels per module, well under what ZXing can resolve. At
+                            // 1280x720 it is double that and decodes reliably.
+                            .setResolutionSelector(
+                                ResolutionSelector.Builder()
+                                    .setResolutionStrategy(
+                                        ResolutionStrategy(
+                                            Size(1280, 720),
+                                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                        ),
+                                    )
+                                    .build(),
+                            )
                             .build()
                             .apply {
                                 setAnalyzer(analysisExecutor) { image ->
@@ -154,10 +187,20 @@ fun QrReceiverScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "${(current.progress * 100).toInt()}% of ${formatSize(current.totalBytes)}",
+                    "${current.recovered} / ${current.total} blocks · ${current.framesRead} frames read · " +
+                        formatSize(current.totalBytes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (current.framesRead < 3) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Barely reading the screen — move closer until the code fills most of the " +
+                            "preview, and set the sender to Steady.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
             is ReceiveState.Done -> {
                 Text("Received ${current.name}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -227,6 +270,9 @@ private fun handleFrame(
                 name = decoder.header.name,
                 progress = decoder.progress(),
                 totalBytes = decoder.header.totalBytes,
+                recovered = decoder.recoveredCount,
+                total = decoder.header.blockCount,
+                framesRead = decoder.acceptedFrames,
             ),
         )
     } finally {
