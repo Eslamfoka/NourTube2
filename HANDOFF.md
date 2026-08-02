@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.9.8 (versionCode 60), 2026-08-01** — personal only (new feature); shared held at
+_Last updated: **v1.9.9 (versionCode 61), 2026-08-02** — personal only (new features); shared held at
 57. Desktop ported at 1.9.5._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
@@ -15,11 +15,40 @@ _Last updated: **v1.9.8 (versionCode 60), 2026-08-01** — personal only (new fe
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — v1.9.8 football (live scores + schedule), personal only
+> ## ⏯️ RESUME HERE — v1.9.9, personal only
 >
-> Current: **v1.9.8 (versionCode 60)**, `update.json` = 60, **`update-shared.json` held at 57**. New
-> feature, so the test-first rule applies — the owner reconfirmed it mid-round ("any new feature add
+> Current: **v1.9.9 (versionCode 61)**, `update.json` = 61, **`update-shared.json` held at 57**. New
+> features, so the test-first rule applies — the owner reconfirmed it mid-round ("any new feature add
 > first in personal virsion if good publish to shared").
+>
+> **Two features are awaiting the owner's verdict and nothing else is in flight:** football (live
+> scores + schedule, v1.9.6–1.9.8) and QR transfer (v1.9.9). Neither is device-tested.
+>
+> ### 📡 v1.9.9 — QR transfer (screen → camera, no network)
+>
+> The owner asked whether `decimen-optical-transfer` (MIT) could be added. It can, and this is an
+> independent Kotlin implementation of the idea rather than a bundling of that project's code.
+> **Settings ▸ "Share by QR (no internet)"**, with two modes the owner asked for: *My setup* and
+> *Any file*.
+>
+> `app/.../qrtransfer/`: `FountainCode` + `FountainDecoder` (Luby transform; 17 tests simulating 75%
+> frame loss, shuffling and duplicates), `FrameFormat` (self-describing 20-byte header),
+> `QrCodec` (ZXing), `QrSenderScreen`, `QrReceiverScreen` (CameraX), `QrTransferViewModel`.
+>
+> **Decisions worth not re-litigating:**
+> - **ZXing, not ML Kit.** ML Kit's barcode scanner needs Play Services in its usual form and the
+>   owner's Huawei often has none — the obvious choice would have worked everywhere except the one
+>   phone that matters.
+> - **~25 fps, not 60.** The receiver's camera is the bottleneck; faster just means more misses.
+> - **Lowest QR error correction.** The fountain layer replaces a lost frame far more cheaply than
+>   spending ~25% of every frame on redundancy.
+> - **Every frame repeats the header**, so a receiver can join mid-stream — a one-off header frame
+>   would make the stream undecodable to anyone who missed it.
+>
+> **Expect tens of KB/s, not the reference's 190.** That is a browser at 60fps; this renders bitmaps
+> on Android. Setup sharing (a few KB) is a second or two; a video is many minutes. The UI says so
+> rather than letting someone start a transfer they'd abandon. **Unmeasured on real hardware** — the
+> first honest throughput number will come from the owner's phones.
 >
 > ### 🩹 v1.9.8 — the Nour TV tabs were never clickable
 >
