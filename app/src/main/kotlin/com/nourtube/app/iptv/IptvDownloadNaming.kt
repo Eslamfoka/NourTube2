@@ -7,20 +7,24 @@ private val INVALID_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|\\r\\n\\t]")
 private const val MAX_SANITIZED_TITLE_LENGTH = 200
 
 /**
- * Builds the display filename for a downloaded IPTV movie/episode. The output is a `.ts` file
- * because [IptvDownloadWorker] concatenates raw MPEG-TS segments byte-for-byte (see
- * [HlsPlaylist]'s KDoc) rather than remuxing into an `.mp4` container -- `.ts` is the honest
- * extension for what's actually on disk, and VLC/most modern players open it directly.
+ * Builds the display filename for a downloaded IPTV movie/episode.
+ *
+ * [extension] must match what is actually written, because the phone's own video player picks its
+ * demuxer from the extension as much as from the MIME type. Downloads now default to `mp4`:
+ * [IptvDownloadWorker] concatenates MPEG-TS segments and then remuxes them into a real MP4
+ * container, and only falls back to `ts` (the honest name for raw concatenated segments) when that
+ * remux can't run. The direct-file path passes `mp4` too — it always copied MP4 bytes, but used to
+ * label them `.ts`, which left the stock player guessing.
  *
  * Extracted as a pure function -- mirrors the established `downloadFileName`/`screenRecordingFileName`
  * pattern elsewhere in this codebase -- so sanitization stays unit-testable without touching
  * MediaStore.
  */
-fun iptvDownloadFileName(title: String, timestampMillis: Long): String {
+fun iptvDownloadFileName(title: String, timestampMillis: Long, extension: String = "mp4"): String {
     val safeTitle = title
         .trim()
         .replace(INVALID_FILENAME_CHARS, "_")
         .ifBlank { "NourTube Download" }
         .take(MAX_SANITIZED_TITLE_LENGTH)
-    return "${safeTitle}_$timestampMillis.ts"
+    return "${safeTitle}_$timestampMillis.$extension"
 }

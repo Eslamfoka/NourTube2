@@ -74,6 +74,15 @@ class QrTransferViewModel @Inject constructor(
     private val _wifiDone = MutableStateFlow(false)
     val wifiDone: StateFlow<Boolean> = _wifiDone.asStateFlow()
 
+    /**
+     * How many people have taken the file so far.
+     *
+     * The code stays live for everyone who scans it, so "done" is not an end state here — this is
+     * the number that actually tells the sender whether it is working and when everyone has it.
+     */
+    private val _wifiDownloads = MutableStateFlow(0)
+    val wifiDownloads: StateFlow<Int> = _wifiDownloads.asStateFlow()
+
     private var server: WifiTransferServer? = null
     private var pollJob: kotlinx.coroutines.Job? = null
 
@@ -96,15 +105,16 @@ class QrTransferViewModel @Inject constructor(
         _wifiUrl.value = url
         _wifiDone.value = false
         _wifiSentBytes.value = 0L
+        _wifiDownloads.value = 0
+        // Polls for as long as the code is on screen rather than stopping at the first completed
+        // download -- with several recipients, the first one finishing is not the end of anything.
         pollJob = viewModelScope.launch {
             while (true) {
                 kotlinx.coroutines.delay(250)
                 val active = server ?: break
                 _wifiSentBytes.value = active.bytesSent
-                if (active.completed) {
-                    _wifiDone.value = true
-                    break
-                }
+                _wifiDownloads.value = active.downloadCount
+                _wifiDone.value = active.completed
             }
         }
         return true
@@ -118,6 +128,7 @@ class QrTransferViewModel @Inject constructor(
         _wifiUrl.value = null
         _wifiSentBytes.value = 0L
         _wifiDone.value = false
+        _wifiDownloads.value = 0
     }
 
     /** Scanned a transfer URL: pull the file over Wi-Fi instead of frame by frame. */

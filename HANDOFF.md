@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.10.0 (versionCode 63), 2026-08-02** — personal only (new features); shared held
+_Last updated: **v1.10.1 (versionCode 64), 2026-08-05** — personal only (new features); shared held
 at 57. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
@@ -15,9 +15,60 @@ at 57. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — v1.10.0, personal only
+> ## ⏯️ RESUME HERE — v1.10.1, personal only
 >
-> Current: **v1.10.0 (versionCode 63)**, `update.json` = 63, **`update-shared.json` held at 57**. New
+> ### 🎬 v1.10.1 — downloads are now real MP4 files (the "very slow" bug)
+>
+> The owner: *"when i try to download movies or series and try to play it in my phone player the
+> downloaded video is very slow"*. **Note the qualifier — the phone's OWN player.** Inside NourTube
+> the same file was fine, which is what pins the diagnosis.
+>
+> IPTV VOD is HLS, so `IptvDownloadWorker` built a movie by concatenating MPEG-TS segments and saved
+> the result as `.ts`. That is a genuinely playable file and ExoPlayer reads it perfectly — which is
+> why this survived so long. But **MPEG-TS carries no index**: no moov atom, no sample table, no seek
+> points. Any player that wants a duration or a seek target has to walk the byte stream. On a 1–2 GB
+> movie the stock player therefore opens slowly, stalls on every seek, and often shows no duration.
+>
+> Fix: segments now land in a temp file, and `player/.../VideoRemuxer.kt` (Media3 `Transformer`)
+> repackages them into MP4 before the MediaStore insert.
+>
+> - **The picture is never re-encoded.** `setTransmuxVideo(true)` makes copying a requirement, not a
+>   preference — so there is no path where a 2-hour film quietly starts an hour-long transcode that
+>   the owner would experience as a frozen download. Same bytes, same quality, ~1–2 min for a movie.
+> - **Two passes.** Full transmux first; if that fails, video-transmux with the audio re-encoded.
+>   MP4's muxer takes AAC but not the AC-3/MP3 soundtracks much IPTV carries, and rejecting an
+>   otherwise perfect movie over its audio track would have made the fix miss real content.
+> - **Never loses a download.** No space, unsupported codec, both passes fail → the `.ts` is saved
+>   exactly as before. A repackaging step must not cost the owner a download that succeeded.
+> - Progress bar: fetching owns 0–90%, the remux owns 90–100%.
+> - Also fixed alongside: the direct-file (browser) path wrote MP4 bytes under a `.ts` name, and the
+>   copy buffer was 8 KB → 256 KB (every chunk crosses a ContentProvider pipe, so a 1.5 GB movie was
+>   ~200,000 round trips).
+> - **Not yet device-tested.** Whether the owner's provider's streams transmux cleanly is the one
+>   thing only their phone can answer; if a title still lands as `.ts`, that is the fallback working,
+>   not a crash.
+>
+> ### 📲 v1.10.1 — the fixed install QR
+>
+> Owner: *"i need one fixed qr any one can scan to download it"*. **Settings ▸ Share NourTube
+> (install QR)** (`app/.../qrtransfer/InstallQrScreen.kt`) — unrelated to the transfer feature in the
+> same package: this one is a poster, meant to be screenshotted, forwarded and printed.
+>
+> - Encodes `releases/latest/download/NourTubeV1-Shared-arm64-v8a.apk`. **GitHub resolves `latest` per
+>   request, so a code printed today still works after v2.0** — that is the "fixed" the owner asked
+>   for. A versioned URL would have produced a code that silently rots.
+> - Offers the **Shared** APK even from the personal build: shared is the hand-out build, is
+>   pre-configured, and has its own `applicationId`, so it can't overwrite the owner's install.
+> - Error correction **Q**, not the transfer path's L — there is no next frame to rescue a bad read
+>   when someone photographs it off a wall.
+> - **The transfer code is now multi-recipient too**, since "any one can scan" could equally have
+>   meant that: the Wi-Fi server serves everyone who scans, on a thread each, until the sender leaves
+>   the screen (was: closed after the first download). Shows "Sent to N people". Same on desktop; the
+>   `runWifiTest` one-shot assertion became a two-recipient one.
+>
+> ---
+>
+> Current: **v1.10.1 (versionCode 64)**, `update.json` = 64, **`update-shared.json` held at 57**. New
 > features, so the test-first rule applies — the owner reconfirmed it mid-round ("any new feature add
 > first in personal virsion if good publish to shared").
 >

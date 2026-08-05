@@ -10,4 +10,9 @@
     <cache-path
         name="whatsapp_share"
         path="whatsapp-share/" />
+    <!-- "Share NourTube": the install QR is rendered to a PNG here so it can be sent on WhatsApp
+         or saved, rather than only existing on screen. -->
+    <cache-path
+        name="install_qr"
+        path="install-qr/" />
 </paths>

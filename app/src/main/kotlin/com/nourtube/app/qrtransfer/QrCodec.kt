@@ -61,6 +61,38 @@ object QrCodec {
     }.getOrNull()
 
     /**
+     * Renders [text] (a URL) as a QR bitmap [size] px square, for a code that gets **kept** —
+     * screenshotted, sent on WhatsApp, printed, photographed off someone else's screen.
+     *
+     * Deliberately the opposite trade-off from [encodeToBitmap]. There, error correction is the
+     * lowest possible because a missed frame costs nothing — another one arrives 100ms later. Here
+     * there is no next frame: one code, read once, by an unknown camera, possibly from a photo of a
+     * photo. **Level Q (~25% recoverable)** buys that robustness, and the payload is a short URL, so
+     * the capacity it costs is capacity this code was never going to use. The wider margin is the
+     * quiet zone the spec requires for scanners that aren't looking for a code in a known place.
+     */
+    fun encodeTextToBitmap(text: String, size: Int): Bitmap? = runCatching {
+        val hints = mapOf(
+            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.Q,
+            EncodeHintType.CHARACTER_SET to Charsets.UTF_8.name(),
+            EncodeHintType.MARGIN to 2,
+        )
+        val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
+        val width = matrix.width
+        val height = matrix.height
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) {
+            val row = y * width
+            for (x in 0 until width) {
+                pixels[row + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
+            }
+        }
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, width, 0, 0, width, height)
+        }
+    }.getOrNull()
+
+    /**
      * Decodes one camera frame's luminance plane, returning the raw bytes or null.
      *
      * Takes the Y plane directly from CameraX's YUV_420_888 output — no bitmap conversion, no

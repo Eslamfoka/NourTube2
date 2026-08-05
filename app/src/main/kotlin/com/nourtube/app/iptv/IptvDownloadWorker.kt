@@ -4,15 +4,19 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import android.provider.MediaStore
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.nourtube.app.player.VideoRemuxer
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.net.HttpURLConnection
@@ -30,7 +34,7 @@ internal const val KEY_IPTV_RANGE_END_MS = "iptvRangeEndMs"
 internal const val KEY_IPTV_DIRECT_FILE = "iptvDirectFile"
 
 /**
- * Downloads a movie/series-episode from its HLS stream and saves it as one playable `.ts` file into
+ * Downloads a movie/series-episode from its HLS stream and saves it as a **playable `.mp4`** into
  * the shared Movies/NourTubeDownloads directory via `MediaStore` (scoped storage, no
  * `WRITE_EXTERNAL_STORAGE` needed -- same policy [com.nourtube.app.feature.downloads.DownloadWorker]
  * follows).
@@ -41,13 +45,23 @@ internal const val KEY_IPTV_DIRECT_FILE = "iptvDirectFile"
  * following redirects itself (rather than `instanceFollowRedirects`) so the *final* URL is known --
  * relative segment/variant URIs must resolve against wherever the playlist actually lives, not the
  * original request URL; (2) if that's an HLS *master* playlist, resolves and fetches the first
- * variant *media* playlist; (3) downloads every segment in order, writing each directly into the
- * output stream -- no remuxing needed, no need to buffer the whole file in memory.
+ * variant *media* playlist; (3) downloads every segment in order into one `.ts` file.
+ *
+ * ### Why there is then a second stage
+ *
+ * That concatenated `.ts` plays fine in NourTube, so this looked finished for a long time. It is
+ * not: **MPEG-TS carries no index**, so the phone's own video player has to scan the whole file to
+ * find the duration or a seek point. On a movie-sized download that means it opens slowly, seeks
+ * worse, and often shows no duration -- which is precisely what the owner hit. So the segments are
+ * now written to a temporary file and [VideoRemuxer] repackages them into MP4, copying the encoded
+ * samples untouched (no quality loss, no transcode). **If anything about that fails the `.ts` is
+ * saved as before** -- a download that succeeded must never be lost to a repackaging step.
  */
 @HiltWorker
 class IptvDownloadWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
+    private val remuxer: VideoRemuxer,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -77,48 +91,100 @@ class IptvDownloadWorker @AssistedInject constructor(
         }
         if (segments.isEmpty()) return Result.failure()
 
-        val resolver = applicationContext.contentResolver
-        val contentValues = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, iptvDownloadFileName(title, System.currentTimeMillis()))
-            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/$DOWNLOADS_SUBDIRECTORY")
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp2t")
-            put(MediaStore.Video.Media.IS_PENDING, 1)
-        }
-        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues) ?: return Result.failure()
-
-        val output = resolver.openOutputStream(uri) ?: run {
-            resolver.delete(uri, null, null)
-            return Result.failure()
-        }
+        val workDir = temporaryDirectory()
+        val temporaryTs = File(workDir, "nourtube_dl_${System.currentTimeMillis()}.ts")
 
         return try {
-            output.use { out ->
-                for ((index, segmentUrl) in segments.withIndex()) {
-                    if (isStopped) throw IOException("download cancelled")
-                    downloadSegmentTo(segmentUrl, out)
-                    setProgress(
-                        workDataOf(KEY_IPTV_COMPLETED_SEGMENTS to index + 1, KEY_IPTV_TOTAL_SEGMENTS to segments.size),
-                    )
+            withContext(Dispatchers.IO) {
+                BufferedOutputStream(temporaryTs.outputStream(), BUFFER_SIZE_BYTES).use { out ->
+                    for ((index, segmentUrl) in segments.withIndex()) {
+                        if (isStopped) throw IOException("download cancelled")
+                        downloadSegmentTo(segmentUrl, out)
+                        reportProgress(downloadPercent(index + 1, segments.size))
+                    }
                 }
             }
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-            Result.success()
+            if (temporaryTs.length() == 0L) throw IOException("empty download")
+            publish(temporaryTs, title)
         } catch (e: IOException) {
-            // A too-short/incomplete .ts file from a failed mid-download isn't worth keeping.
-            resolver.delete(uri, null, null)
+            // A too-short/incomplete file from a failed mid-download isn't worth keeping.
             if (isStopped) Result.failure() else Result.retry()
+        } finally {
+            temporaryTs.delete()
         }
+    }
+
+    /**
+     * Repackages [downloaded] into MP4 and inserts the result into MediaStore, falling back to
+     * publishing the raw `.ts` when the remux can't run or doesn't succeed.
+     *
+     * The free-space check is not paranoia: remuxing needs room for a second copy of a file that
+     * can be a couple of gigabytes, and discovering that halfway through would waste the minutes
+     * already spent and leave nothing behind. Better to skip the improvement and keep the download.
+     */
+    private suspend fun publish(downloaded: File, title: String): Result {
+        val remuxed = File(downloaded.parentFile, downloaded.nameWithoutExtension + ".mp4")
+        val haveRoom = usableSpaceFor(downloaded) > downloaded.length() * REMUX_HEADROOM
+        val converted = haveRoom && runCatching {
+            remuxer.remuxToMp4(downloaded, remuxed) { percent -> reportProgress(remuxPercent(percent)) }
+        }.getOrDefault(false)
+
+        return try {
+            val source = if (converted) remuxed else downloaded
+            val extension = if (converted) "mp4" else "ts"
+            val mimeType = if (converted) "video/mp4" else "video/mp2t"
+            if (saveToMediaStore(source, title, extension, mimeType)) Result.success() else Result.retry()
+        } finally {
+            remuxed.delete()
+        }
+    }
+
+    /** Copies [source] into a new Movies/NourTubeDownloads entry; true on success. */
+    private suspend fun saveToMediaStore(
+        source: File,
+        title: String,
+        extension: String,
+        mimeType: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val resolver = applicationContext.contentResolver
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, iptvDownloadFileName(title, System.currentTimeMillis(), extension))
+            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/$DOWNLOADS_SUBDIRECTORY")
+            put(MediaStore.Video.Media.MIME_TYPE, mimeType)
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues)
+            ?: return@withContext false
+        runCatching {
+            val output = resolver.openOutputStream(uri) ?: error("no output stream for $uri")
+            BufferedOutputStream(output, BUFFER_SIZE_BYTES).use { out ->
+                source.inputStream().use { input -> input.copyTo(out, BUFFER_SIZE_BYTES) }
+            }
+        }.fold(
+            onSuccess = {
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                true
+            },
+            onFailure = {
+                resolver.delete(uri, null, null)
+                false
+            },
+        )
     }
 
     /**
      * Downloads a plain direct video file (Round 9 browser download): streams [url]'s bytes into an
      * .mp4 MediaStore entry in Movies/NourTubeDownloads, following redirects. Progress is
      * byte-based (indeterminate if the server sends no Content-Length).
+     *
+     * No remux stage: these bytes are already a real container from a web page's `<video>`, so
+     * there is nothing to repackage. They are written straight through rather than via a temporary
+     * file, which keeps the peak disk cost of this path at one copy.
      */
     private suspend fun downloadDirectFile(url: String, title: String): Result = withContext(Dispatchers.IO) {
         val resolver = applicationContext.contentResolver
         val contentValues = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, iptvDownloadFileName(title, System.currentTimeMillis()))
+            put(MediaStore.Video.Media.DISPLAY_NAME, iptvDownloadFileName(title, System.currentTimeMillis(), "mp4"))
             put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/$DOWNLOADS_SUBDIRECTORY")
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
             put(MediaStore.Video.Media.IS_PENDING, 1)
@@ -145,7 +211,7 @@ class IptvDownloadWorker @AssistedInject constructor(
                 resolver.delete(uri, null, null)
                 return@withContext Result.failure()
             }
-            out.use { output ->
+            BufferedOutputStream(out, BUFFER_SIZE_BYTES).use { output ->
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(BUFFER_SIZE_BYTES)
                     var readTotal = 0L
@@ -155,14 +221,7 @@ class IptvDownloadWorker @AssistedInject constructor(
                         if (read < 0) break
                         output.write(buffer, 0, read)
                         readTotal += read
-                        if (total > 0) {
-                            setProgress(
-                                workDataOf(
-                                    KEY_IPTV_COMPLETED_SEGMENTS to (readTotal * 100 / total).toInt(),
-                                    KEY_IPTV_TOTAL_SEGMENTS to 100,
-                                ),
-                            )
-                        }
+                        if (total > 0) reportProgress((readTotal * 100 / total).toInt())
                     }
                 }
             }
@@ -234,12 +293,51 @@ class IptvDownloadWorker @AssistedInject constructor(
         throw IOException("too many redirects fetching playlist")
     }
 
+    /**
+     * Where the half-finished download lives. External app storage is preferred over
+     * [Context.getCacheDir] because internal storage is the small partition on most phones and
+     * these files are movie-sized; both are app-scoped, so neither needs a permission and neither
+     * is visible to the user.
+     */
+    private fun temporaryDirectory(): File =
+        (applicationContext.externalCacheDir ?: applicationContext.cacheDir).also { it.mkdirs() }
+
+    private fun usableSpaceFor(file: File): Long =
+        runCatching { StatFs(file.parentFile?.absolutePath ?: file.absolutePath).availableBytes }.getOrDefault(0L)
+
+    private suspend fun reportProgress(percent: Int) {
+        setProgress(
+            workDataOf(
+                KEY_IPTV_COMPLETED_SEGMENTS to percent.coerceIn(0, 100),
+                KEY_IPTV_TOTAL_SEGMENTS to 100,
+            ),
+        )
+    }
+
     private data class FetchedPlaylist(val url: String, val body: String)
 
     private companion object {
         const val SEGMENT_TIMEOUT_MILLIS = 20_000
-        const val BUFFER_SIZE_BYTES = 8 * 1024
+
+        /**
+         * 8 KB was the old value and it made the copy syscall-bound: every chunk crosses a
+         * ContentProvider pipe, so a 1.5 GB movie meant ~200,000 round trips. 256 KB is the same
+         * loop with two orders of magnitude fewer crossings.
+         */
+        const val BUFFER_SIZE_BYTES = 256 * 1024
         const val MAX_REDIRECTS = 5
         const val DOWNLOADS_SUBDIRECTORY = "NourTubeDownloads"
+
+        /** Remuxing writes a second copy; 2.2x leaves the filesystem a little room to breathe. */
+        const val REMUX_HEADROOM = 2.2
+
+        /** Fetching segments is the long part, so it owns most of the bar; the remux gets the tail. */
+        const val DOWNLOAD_PERCENT_SPAN = 90
+
+        fun downloadPercent(completed: Int, total: Int): Int =
+            if (total <= 0) 0 else completed * DOWNLOAD_PERCENT_SPAN / total
+
+        fun remuxPercent(percent: Int): Int =
+            DOWNLOAD_PERCENT_SPAN + percent.coerceIn(0, 100) * (100 - DOWNLOAD_PERCENT_SPAN) / 100
     }
 }

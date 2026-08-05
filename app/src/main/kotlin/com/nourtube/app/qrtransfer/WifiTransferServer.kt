@@ -26,11 +26,16 @@ import kotlin.random.Random
  * The user-visible win is as much about attention as speed: they scan once and put the phone down,
  * instead of holding two devices still for the whole transfer.
  *
- * **Scope, deliberately narrow.** One file, one token, one successful download, then the socket
- * closes. The URL is unguessable ([token] is 128 bits of randomness) and dies after use, so an open
- * port on a home network is exposed for seconds and serves exactly one thing to whoever holds the
- * secret. It speaks the minimum HTTP needed for a client to GET a file and nothing else — no
- * directory listing, no path traversal, no second route to reach.
+ * **Scope, deliberately narrow.** One file, one token, and nothing else reachable: no directory
+ * listing, no path traversal, no second route. The URL is unguessable ([token] is 128 bits of
+ * randomness), so an open port on a home network serves exactly one thing to whoever holds the
+ * secret.
+ *
+ * **It serves that file to as many people as ask for it**, until the sender closes the screen —
+ * the owner wanted one code a whole room can scan rather than a code that dies on first use. The
+ * lifetime is therefore something they can see and control (the code is on screen, or it is not)
+ * instead of an invisible one-shot rule, and each recipient gets their own thread so a second
+ * person scanning does not wait behind the first.
  */
 class WifiTransferServer(
     private val payload: ByteArray,
@@ -44,14 +49,22 @@ class WifiTransferServer(
 
     private var serverSocket: ServerSocket? = null
 
-    /** Bytes handed to a client so far — drives the sender's progress display. */
+    /**
+     * Bytes handed to the most recent client — drives the sender's progress display.
+     *
+     * With several recipients at once this tracks whichever transfer wrote last rather than trying
+     * to average them: the number people actually watch for is [downloadCount], and a progress bar
+     * that blends two unrelated transfers would be worse than one that follows a real one.
+     */
     private val sent = AtomicLong(0)
 
-    /** True once a client has taken the whole file; the sender uses it to say "done". */
-    @Volatile
-    var completed: Boolean = false
-        private set
+    /** How many clients have taken the whole file. */
+    private val downloads = java.util.concurrent.atomic.AtomicInteger(0)
 
+    /** True once at least one client has taken the whole file; the sender uses it to say "done". */
+    val completed: Boolean get() = downloads.get() > 0
+
+    val downloadCount: Int get() = downloads.get()
     val bytesSent: Long get() = sent.get()
     val totalBytes: Int get() = payload.size
 
@@ -72,12 +85,11 @@ class WifiTransferServer(
     private fun acceptLoop(socket: ServerSocket) {
         while (!socket.isClosed) {
             val client = runCatching { socket.accept() }.getOrNull() ?: return
-            // One connection at a time is enough: there is exactly one file and one recipient.
-            runCatching { serve(client) }
-            runCatching { client.close() }
-            if (completed) {
-                runCatching { socket.close() }
-                return
+            // Each recipient on its own thread: a movie takes a while to send, and the second
+            // person to scan should not be stuck waiting for the first one's download to finish.
+            thread(isDaemon = true, name = "nourtube-wifi-serve") {
+                runCatching { serve(client) }
+                runCatching { client.close() }
             }
         }
     }
@@ -125,7 +137,7 @@ class WifiTransferServer(
             sent.set(offset.toLong())
         }
         output.flush()
-        completed = true
+        downloads.incrementAndGet()
     }
 
     private fun writeStatus(output: OutputStream, status: String) {

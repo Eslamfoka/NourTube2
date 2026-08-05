@@ -50,6 +50,7 @@ fun AppSettingsScreen(
     onOpenDashboard: () -> Unit = {},
     onReportProblem: () -> Unit = {},
     onOpenQrTransfer: () -> Unit = {},
+    onOpenInstallQr: () -> Unit = {},
 ) {
     val vm: AppSettingsViewModel = hiltViewModel()
     val theme by vm.store.themeMode.collectAsStateWithLifecycle()
@@ -84,6 +85,10 @@ fun AppSettingsScreen(
         // Screen-to-camera transfer: share subscriptions (or any file) with no internet at all.
         androidx.compose.material3.TextButton(onClick = onOpenQrTransfer) {
             Text("Share by QR (no internet)")
+        }
+        // The permanent install code: one fixed QR anyone can scan to get the app.
+        androidx.compose.material3.TextButton(onClick = onOpenInstallQr) {
+            Text("Share NourTube (install QR)")
         }
         // Manual update check — for anyone who never got the automatic prompt.
         com.nourtube.app.update.CheckForUpdates { onClick ->

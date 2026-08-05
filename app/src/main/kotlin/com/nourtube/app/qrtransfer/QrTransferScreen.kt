@@ -110,6 +110,7 @@ fun QrTransferScreen(
                     val wifiUrl by vm.wifiUrl.collectAsStateWithLifecycle()
                     val wifiSent by vm.wifiSentBytes.collectAsStateWithLifecycle()
                     val wifiDone by vm.wifiDone.collectAsStateWithLifecycle()
+                    val wifiDownloads by vm.wifiDownloads.collectAsStateWithLifecycle()
 
                     // Try the fast path first, every time. Falling back only when there is no Wi-Fi
                     // address means the common case is the good one without the user choosing.
@@ -123,6 +124,7 @@ fun QrTransferScreen(
                             totalBytes = current.bytes.size,
                             sentBytes = wifiSent,
                             done = wifiDone,
+                            downloads = wifiDownloads,
                         )
                     } else {
                         QrSenderScreen(payload = current.bytes, name = current.name, kind = current.kind)
@@ -237,6 +239,7 @@ private fun WifiSendPane(
     totalBytes: Int,
     sentBytes: Long,
     done: Boolean,
+    downloads: Int,
 ) {
     val bitmap = remember(url) { QrCodec.encodeToBitmap(url.toByteArray(Charsets.ISO_8859_1), 720) }
     Column(
@@ -269,11 +272,22 @@ private fun WifiSendPane(
         }
         Spacer(Modifier.height(12.dp))
         when {
-            done -> Text(
-                "Sent ✔",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            // The code stays live, so this reports how many people have it rather than announcing
+            // an end -- someone else can still walk up and scan.
+            done -> {
+                Text(
+                    if (downloads <= 1) "Sent ✔" else "Sent to $downloads people ✔",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "The code still works — anyone else can scan it too. Leave this screen to stop.",
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             sentBytes > 0 -> {
                 androidx.compose.material3.LinearProgressIndicator(
                     progress = { if (totalBytes > 0) sentBytes.toFloat() / totalBytes else 0f },
@@ -288,7 +302,7 @@ private fun WifiSendPane(
             }
             else -> Text(
                 "Scan this once with the other phone — then you can put both phones down. " +
-                    "Both devices must be on the same Wi-Fi.",
+                    "Anyone on the same Wi-Fi can scan it, so several people can take it at once.",
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

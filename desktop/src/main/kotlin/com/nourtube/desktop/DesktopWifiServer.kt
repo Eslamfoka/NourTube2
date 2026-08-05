@@ -23,6 +23,10 @@ import kotlin.random.Random
  * **Streams from disk rather than loading the file.** The phone reads its payload into memory
  * because the optical path needs random access to every block; over HTTP the bytes go out
  * sequentially, so a PC can send a multi-gigabyte file without holding it in the heap.
+ *
+ * **Serves everyone who scans**, until [close] -- the owner wanted one code a room can share rather
+ * than one that dies on first use. Each client gets its own thread, so a second person does not
+ * queue behind a movie-sized download already in flight.
  */
 class DesktopWifiServer(
     private val file: File,
@@ -35,11 +39,12 @@ class DesktopWifiServer(
 
     private var serverSocket: ServerSocket? = null
     private val sent = AtomicLong(0)
+    private val downloads = java.util.concurrent.atomic.AtomicInteger(0)
 
-    @Volatile
-    var completed: Boolean = false
-        private set
+    /** True once at least one client has taken the whole file. */
+    val completed: Boolean get() = downloads.get() > 0
 
+    val downloadCount: Int get() = downloads.get()
     val bytesSent: Long get() = sent.get()
     val totalBytes: Long get() = file.length()
 
@@ -51,11 +56,9 @@ class DesktopWifiServer(
         thread(isDaemon = true, name = "nourtube-wifi-send") {
             while (!socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: return@thread
-                runCatching { serve(client) }
-                runCatching { client.close() }
-                if (completed) {
-                    runCatching { socket.close() }
-                    return@thread
+                thread(isDaemon = true, name = "nourtube-wifi-serve") {
+                    runCatching { serve(client) }
+                    runCatching { client.close() }
                 }
             }
         }
@@ -91,7 +94,7 @@ class DesktopWifiServer(
             }
         }
         output.flush()
-        completed = true
+        downloads.incrementAndGet()
     }
 
     private fun writeStatus(output: OutputStream, status: String) {

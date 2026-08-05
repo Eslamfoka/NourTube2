@@ -69,13 +69,22 @@ fun main() = runBlocking {
     check("server reports completion", server.completed)
     check("bytesSent equals the file size", server.bytesSent == bytes.size.toLong(), "${server.bytesSent}")
 
-    // One file, one download: after the transfer the socket is closed, so a replay finds nothing.
+    // The code is meant to be scannable by a whole room, so a second recipient must succeed --
+    // and must get the same bytes, not a truncated stream from a half-reset server.
+    when (val second = WifiTransferClient.download(url) { _, _ -> }) {
+        is WifiDownload.Success ->
+            check("a second recipient gets the same file", second.payload.contentEquals(bytes))
+        is WifiDownload.Failure -> check("a second recipient gets the same file", false, second.reason)
+    }
+    check("both downloads are counted", server.downloadCount == 2, "${server.downloadCount}")
+
+    // Closing is the sender's explicit stop, and it must actually stop.
+    server.close()
     when (WifiTransferClient.download(url) { _, _ -> }) {
-        is WifiDownload.Success -> check("link is one-shot", false, "served a second time")
-        is WifiDownload.Failure -> check("link is one-shot", true)
+        is WifiDownload.Success -> check("close() ends the share", false, "still serving")
+        is WifiDownload.Failure -> check("close() ends the share", true)
     }
 
-    server.close()
     println(if (failures == 0) "ALL PASS" else "$failures FAILED")
     if (failures != 0) exitProcess(1)
 }
