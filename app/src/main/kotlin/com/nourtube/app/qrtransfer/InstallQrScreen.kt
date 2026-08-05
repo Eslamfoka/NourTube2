@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -42,38 +43,29 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * The **permanent** install code: one QR anyone can scan to get NourTube.
+ * The **permanent** install codes: scan one, the app downloads.
  *
  * Distinct from everything else in this package, which is about moving a file between two devices
- * that are both present. This code is a fixed poster: screenshot it, send it on WhatsApp, print it
- * and stick it on the fridge. Whoever scans it lands on the current APK.
+ * that are both present. These are fixed posters: screenshot them, send them on WhatsApp, print
+ * them and stick them on a wall. Whoever scans one lands on the current APK.
  *
- * **Why the URL never has to change.** It points at GitHub's `releases/latest/download/<asset>`,
+ * **Both hand-out editions are shown, in every build**, because the person holding the phone is the
+ * one who knows which the recipient needs: *NourTube* for someone who should use the owner's TV
+ * line, *NourTube Plus* for someone with their own subscription. Neither is ever the `personal`
+ * build — that one is the owner's own install and the only build that can read the usage dashboard.
+ *
+ * **Why the codes never have to change.** They point at GitHub's `releases/latest/download/<asset>`,
  * which resolves at request time to whatever the newest release holds. Publishing v2.0 next year
- * does not invalidate a code printed today — which is the whole property the owner asked for
- * ("one fixed qr any one can scan to download it"). Encoding a versioned URL would have produced a
- * code that silently rots.
+ * does not invalidate a code printed today. A versioned URL would have produced a code that
+ * silently rots in everyone's photo gallery with no signal that it had.
  *
- * **It never offers the personal build.** That one is the owner's own install. There are two
- * hand-out builds and they suit different people, so the owner's copy shows a chooser for both:
- * *NourTube* (Shared — signs into the owner's TV line by itself) and *NourTube Plus* (bring your
- * own IPTV subscription). A hand-out build shows only its own code, since its user is passing on
- * the thing they were given. Each carries its own `applicationId`, so none of them overwrite each
- * other.
+ * **Scanning downloads the file directly** — no landing page to get lost on. That URL answers with
+ * `Content-Disposition: attachment` and the APK MIME type, so a phone's browser starts the download
+ * and goes no further (verified against the live release). The URL itself is deliberately not
+ * printed on screen: the owner has no use for it and it made the page read like a developer tool.
  */
 @Composable
 fun InstallQrScreen() {
-    val context = LocalContext.current
-    val editions = remember { editionsFor(com.nourtube.app.BuildAudience.ID) }
-    var selected by remember { mutableStateOf(editions.first()) }
-    var code by remember { mutableStateOf<Bitmap?>(null) }
-    var shareError by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(selected) {
-        code = null
-        code = withContext(Dispatchers.Default) { QrCodec.encodeTextToBitmap(selected.url, QR_SIZE_PX) }
-    }
-
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -81,42 +73,53 @@ fun InstallQrScreen() {
         Text("Share NourTube", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Anyone can scan this with their phone camera to install NourTube. The same code keeps " +
-                "working forever — it always points at the newest version, so you never need a new one.",
+            "Point any phone's camera at one of these and it downloads the app straight away. " +
+                "The codes keep working forever — they always give the newest version, so you never " +
+                "need a new one.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (editions.size > 1) {
-            Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                editions.forEach { edition ->
-                    val active = edition == selected
-                    if (active) {
-                        Button(onClick = {}, modifier = Modifier.weight(1f)) { Text(edition.label) }
-                    } else {
-                        OutlinedButton(
-                            onClick = { selected = edition },
-                            modifier = Modifier.weight(1f),
-                        ) { Text(edition.label) }
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                selected.blurb,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        EDITIONS.forEach { edition ->
+            Spacer(Modifier.height(24.dp))
+            EditionCard(edition)
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "The phone will ask permission to install from this source — that's normal for an app " +
+                "that isn't on Play Store, and only has to be allowed once.",
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** One edition's code, with the two ways of passing it on. */
+@Composable
+private fun EditionCard(edition: Edition) {
+    val context = LocalContext.current
+    var code by remember(edition) { mutableStateOf<Bitmap?>(null) }
+    var shareError by remember(edition) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(edition) {
+        code = withContext(Dispatchers.Default) { QrCodec.encodeTextToBitmap(edition.url, QR_SIZE_PX) }
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(edition.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            edition.blurb,
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
         Box(
             modifier = Modifier
-                .widthIn(max = 340.dp)
+                .widthIn(max = 300.dp)
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(16.dp))
@@ -127,21 +130,20 @@ fun InstallQrScreen() {
             code?.let {
                 Image(
                     bitmap = it.asImageBitmap(),
-                    contentDescription = "QR code to install NourTube",
+                    contentDescription = "QR code to install ${edition.label}",
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
         Row(
-            modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(
                 onClick = {
                     val bitmap = code ?: return@Button
-                    val uri = saveQrForSharing(context, bitmap)
+                    val uri = saveQrForSharing(context, bitmap, edition)
                     if (uri == null) {
                         shareError = "Couldn't prepare the image."
                         return@Button
@@ -149,10 +151,10 @@ fun InstallQrScreen() {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "image/png"
                         putExtra(Intent.EXTRA_STREAM, uri)
-                        putExtra(Intent.EXTRA_TEXT, "Install ${selected.label}: ${selected.url}")
+                        putExtra(Intent.EXTRA_TEXT, "Scan this to install ${edition.label}")
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    runCatching { context.startActivity(Intent.createChooser(send, "Share NourTube")) }
+                    runCatching { context.startActivity(Intent.createChooser(send, "Share ${edition.label}")) }
                         .onFailure { shareError = "No app to share with." }
                 },
                 modifier = Modifier.weight(1f),
@@ -162,7 +164,7 @@ fun InstallQrScreen() {
                 onClick = {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, selected.url)
+                        putExtra(Intent.EXTRA_TEXT, edition.url)
                     }
                     runCatching { context.startActivity(Intent.createChooser(send, "Send link")) }
                         .onFailure { shareError = "No app to share with." }
@@ -170,26 +172,10 @@ fun InstallQrScreen() {
                 modifier = Modifier.weight(1f),
             ) { Text("Send link") }
         }
-
         shareError?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(6.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-
-        Spacer(Modifier.height(20.dp))
-        Text(
-            selected.url,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "After scanning, the phone downloads the file and asks permission to install from this " +
-                "source — that's normal for an app that isn't on Play Store, and only has to be " +
-                "allowed once.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -198,34 +184,27 @@ fun InstallQrScreen() {
  *
  * A `file://` URI would throw `FileUriExposedException` on Android 7+, and the receiving app can't
  * read our private storage directly — so this goes through the same FileProvider hop the WhatsApp
- * saver already uses. One fixed filename, overwritten each time, so repeated shares don't
- * accumulate.
+ * saver already uses. One fixed filename per edition, overwritten each time, so repeated shares
+ * don't accumulate and the two editions can't overwrite each other mid-share.
  */
-private fun saveQrForSharing(context: android.content.Context, bitmap: Bitmap): android.net.Uri? = runCatching {
+private fun saveQrForSharing(
+    context: android.content.Context,
+    bitmap: Bitmap,
+    edition: Edition,
+): android.net.Uri? = runCatching {
     val dir = File(context.cacheDir, "install-qr").apply { mkdirs() }
-    val file = File(dir, "nourtube-install.png")
+    val file = File(dir, "${edition.fileSlug}.png")
     file.outputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 }.getOrNull()
 
-/** One installable edition of the app: what to call it, what it is, and where its APK lives. */
-private data class Edition(val label: String, val blurb: String, val url: String)
-
-/**
- * Which editions this build offers.
- *
- * The owner's build offers both hand-out editions, because they suit different people and the owner
- * is the one deciding which to send. A hand-out build offers only itself: its user is passing on the
- * thing they were given, and has no way to support someone else's choice.
- *
- * Neither ever offers `personal` — that is the owner's own install, and the only build that can
- * read the usage dashboard.
- */
-private fun editionsFor(audience: String): List<Edition> = when (audience) {
-    "plus" -> listOf(PLUS_EDITION)
-    "shared" -> listOf(SHARED_EDITION)
-    else -> listOf(SHARED_EDITION, PLUS_EDITION)
-}
+/** One installable edition: what to call it, what it is, and where its APK lives. */
+private data class Edition(
+    val label: String,
+    val blurb: String,
+    val url: String,
+    val fileSlug: String,
+)
 
 /**
  * `releases/latest/download/` is the part that matters: GitHub resolves it per request, so these
@@ -233,17 +212,20 @@ private fun editionsFor(audience: String): List<Edition> = when (audience) {
  * config installs, so a phone that arrives through one of these codes then stays current
  * automatically.
  */
-private val SHARED_EDITION = Edition(
-    label = "NourTube",
-    blurb = "Live TV is already signed in — nothing to set up.",
-    url = "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-Shared-arm64-v8a.apk",
+private val EDITIONS = listOf(
+    Edition(
+        label = "NourTube",
+        blurb = "Live TV is already signed in — nothing to set up.",
+        url = "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-Shared-arm64-v8a.apk",
+        fileSlug = "nourtube-install",
+    ),
+    Edition(
+        label = "NourTube Plus",
+        blurb = "Same app, but you sign in with your own TV subscription.",
+        url = "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-Plus-arm64-v8a.apk",
+        fileSlug = "nourtube-plus-install",
+    ),
 )
 
-private val PLUS_EDITION = Edition(
-    label = "NourTube Plus",
-    blurb = "Same app, but you sign in with your own TV subscription.",
-    url = "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-Plus-arm64-v8a.apk",
-)
-
-/** Generous, because this code gets screenshotted and re-photographed rather than scanned live. */
+/** Generous, because these codes get screenshotted and re-photographed rather than scanned live. */
 private const val QR_SIZE_PX = 1080

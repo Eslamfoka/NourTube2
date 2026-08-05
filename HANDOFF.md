@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.11.0 (versionCode 65), 2026-08-05** — **personal, shared AND plus all at 65**;
+_Last updated: **v1.11.1 (versionCode 66), 2026-08-05** — **personal, shared AND plus all at 66**;
 the shared hold is over. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
@@ -48,8 +48,24 @@ the shared hold is over. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebu
 > Anything owner-only added later must check the first. "Has no bundled account" is no longer a
 > valid test for "is the owner's build".
 >
-> Settings ▸ Share NourTube now offers a chooser in the owner's build (NourTube / NourTube Plus);
-> hand-out builds show only their own code.
+> ### 📲 v1.11.1 — the install screen, as the owner actually wanted it
+>
+> Owner: *"can you create qr in my personal to download shared and plus virsion and also in shared
+> virsion include shird and plus virsion and i need it direct download when you scan the qr and i
+> not need gethib url link not appear"*.
+>
+> - **Both codes, shown together, in every build** — no chooser and no per-flavour filtering. The
+>   person holding the phone knows which the recipient needs; a hand-out build's user can now pass
+>   the app on too, which they could not before.
+> - **The URL is no longer printed on screen.**
+> - **"Direct download" was already true and is now verified rather than assumed:** the
+>   `releases/latest/download/` URL answers 302 → 302 → 200 with
+>   `Content-Disposition: attachment` and `application/vnd.android.package-archive`, so a scan starts
+>   the download with no landing page. Checked against the live release for all three assets.
+> - **What could not be done:** the QR must contain *a* URL, and that URL is where the file lives, so
+>   a scanner that previews the target will still show a github.com address. Hiding that needs a
+>   redirector on a domain the owner controls — and pointing the "never changes" code at a
+>   third-party shortener would trade the one property that makes it permanent.
 >
 > ---
 >
