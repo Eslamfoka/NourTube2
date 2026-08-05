@@ -1,7 +1,7 @@
 package com.nourtube.app.dashboard
 
+import com.nourtube.app.BuildAudience
 import android.content.Context
-import com.nourtube.app.iptv.BundledIptvAccount
 import com.nourtube.app.iptv.IptvProfileNameStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -18,9 +18,11 @@ import javax.inject.Singleton
  * Shared build.**
  *
  * The owner's own (`personal`) build only *reads* the dashboard; it must never file itself as one of
- * the users being counted. The gate is [BundledIptvAccount.isPreconfigured], which is true in
- * exactly one flavour — the pre-configured, given-away Shared build — so it's the honest signal for
- * "this is a copy the owner handed out". In the personal build every method here is a no-op.
+ * the users being counted. The gate is [BuildAudience.isOwnerBuild], so every build the owner hands
+ * out reports — Shared and Plus alike. (It used to key off `BundledIptvAccount.isPreconfigured`,
+ * which was the same thing back when only Shared was given away; Plus is handed out *without* a
+ * bundled account, and under the old test would have silently stopped reporting.) In the personal
+ * build every method here is a no-op.
  *
  * Everything it writes is anonymous by construction: the install doc carries a chosen display name
  * and timestamps but nothing about what's watched; channel popularity is written to shared counter
@@ -36,8 +38,8 @@ class DashboardReporter @Inject constructor(
     // App-lifetime; every report is fire-and-forget so it never delays what the user is doing.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** True only in the Shared build; the whole reporter is inert otherwise. */
-    val reportsUsage: Boolean = BundledIptvAccount.isPreconfigured
+    /** True in every build the owner hands out; the whole reporter is inert in their own copy. */
+    val reportsUsage: Boolean = !BuildAudience.isOwnerBuild
 
     /** Fire-and-forget presence report, for `Application.onCreate`. */
     fun onLaunch() {

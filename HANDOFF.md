@@ -4,8 +4,8 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.10.1 (versionCode 64), 2026-08-05** — personal only (new features); shared held
-at 57. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
+_Last updated: **v1.11.0 (versionCode 65), 2026-08-05** — **personal, shared AND plus all at 65**;
+the shared hold is over. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
 > **personal** build first. When you ship: build BOTH APKs and bump `versionCode`, but only bump
@@ -15,7 +15,45 @@ at 57. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — v1.10.1, personal only
+> ## ⏯️ RESUME HERE — v1.11.0: shared promoted, NourTube Plus added
+>
+> **The long-running shared hold is OVER.** The owner said *"can update the shared virsion with all
+> update we add to personal virsion"* — so `update-shared.json` went from 57 straight to **65**,
+> carrying everything from v1.9.6 onward (football, QR transfer, Wi-Fi transfer, unified player,
+> MP4 downloads, install QR) in one force-update. The test-first rule itself still stands for the
+> *next* feature: build it in personal, hold shared until the owner approves again.
+>
+> ### 🆕 NourTube Plus — a THIRD flavour
+>
+> Owner: *"creat new virsion from shared its called nourtube plus with the same all features in
+> shares virsion but without logined live tv account need to login in not auto login ... dont add
+> some personal virsional virsion like admondashboard"*.
+>
+> `plus` = everything `shared` has, minus the bundled IPTV line. Its users sign in with their own
+> subscription, so the login / sign-out / switch-account controls stay live. Own `applicationId`
+> (`.plus`), own `update-plus.json`, own APK asset `NourTubeV1-Plus-arm64-v8a.apk`, app label
+> "NourTube Plus". Installs alongside the other two.
+>
+> **The trap this introduced, and the fix — do not undo this.** `BundledIptvAccount.isPreconfigured`
+> used to answer two questions at once, because with two flavours the answers coincided: the build
+> with a bundled line was also the build the owner gave away. Plus is a hand-out build *without* one.
+> Under the old test it would have **shown its users the owner's admin dashboard** and **stopped
+> reporting anonymous usage**. So there is now `app/src/<flavour>/.../BuildAudience.kt`:
+>
+> - **`BuildAudience.isOwnerBuild`** — owner-only gates (dashboard button, `applyDashboardSchedule`,
+>   staying out of the usage counts). True in `personal` only.
+> - **`BundledIptvAccount.isPreconfigured`** — auto-login and hidden login controls. True in
+>   `shared` only.
+>
+> Anything owner-only added later must check the first. "Has no bundled account" is no longer a
+> valid test for "is the owner's build".
+>
+> Settings ▸ Share NourTube now offers a chooser in the owner's build (NourTube / NourTube Plus);
+> hand-out builds show only their own code.
+>
+> ---
+>
+> ## v1.10.1 — downloads and the install QR
 >
 > ### 🎬 v1.10.1 — downloads are now real MP4 files (the "very slow" bug)
 >
@@ -68,7 +106,8 @@ at 57. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 >
 > ---
 >
-> Current: **v1.10.1 (versionCode 64)**, `update.json` = 64, **`update-shared.json` held at 57**. New
+> Current: **v1.11.0 (versionCode 65)** — `update.json`, `update-shared.json` and `update-plus.json`
+> are ALL at 65. New
 > features, so the test-first rule applies — the owner reconfirmed it mid-round ("any new feature add
 > first in personal virsion if good publish to shared").
 >

@@ -1,5 +1,6 @@
 package com.nourtube.app.dashboard
 
+import com.nourtube.app.BuildAudience
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -13,7 +14,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.nourtube.app.R
-import com.nourtube.app.iptv.BundledIptvAccount
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
@@ -27,8 +27,8 @@ private const val POLL_INTERVAL_HOURS = 2L
  * would want to know happens: a new person opened the Shared app, or a channel became popular enough
  * to consider bundling.
  *
- * Runs only in the personal build ([BundledIptvAccount.isPreconfigured] is false there); the
- * schedule isn't even applied in the Shared build. Each poll compares against what was already
+ * Runs only in the personal build ([BuildAudience.isOwnerBuild]); the schedule isn't even applied
+ * in the builds the owner hands out. Each poll compares against what was already
  * announced ([DashboardSeenState]) so the same install or trend is never notified twice. Best-effort
  * — a failed fetch just waits for the next poll.
  */
@@ -136,7 +136,7 @@ fun createDashboardChannel(context: Context) {
  * not poll a dashboard about themselves.
  */
 fun applyDashboardSchedule(context: Context) {
-    if (BundledIptvAccount.isPreconfigured) return
+    if (!BuildAudience.isOwnerBuild) return
     createDashboardChannel(context)
     val request = PeriodicWorkRequestBuilder<DashboardWorker>(POLL_INTERVAL_HOURS, TimeUnit.HOURS).build()
     WorkManager.getInstance(context).enqueueUniquePeriodicWork(

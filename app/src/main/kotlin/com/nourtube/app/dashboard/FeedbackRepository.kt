@@ -1,11 +1,11 @@
 package com.nourtube.app.dashboard
 
+import com.nourtube.app.BuildAudience
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
-import com.nourtube.app.iptv.BundledIptvAccount
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,7 +54,7 @@ class FeedbackRepository @Inject constructor(
             put("text", text.trim().take(4000))
             put("device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
             put("android", android.os.Build.VERSION.RELEASE.orEmpty())
-            put("build", if (BundledIptvAccount.isPreconfigured) "shared" else "personal")
+            put("build", BuildAudience.ID)
             put("createdAtMs", System.currentTimeMillis())
             put("hasImage", imageBase64 != null)
             if (imageBase64 != null) put("imageBase64", imageBase64)

@@ -15,19 +15,28 @@ android {
         targetSdk = 34
         // Bump on every build shared with others so the Round 9 remote-update gate can compare
         // "installed vs required" (RemoteUpdateGate / RemoteUpdateConfig.min_version_code).
-        versionCode = 64
-        versionName = "1.10.1"
+        versionCode = 65
+        versionName = "1.11.0"
     }
     buildFeatures { compose = true }
 
     /**
-     * Two audiences, one codebase (R27).
+     * Three audiences, one codebase (R27; `plus` added v1.11.0).
      *
      * - **personal** — the owner's own build. Ships no `default_subscriptions.json`, so the seeder
-     *   finds no asset and does nothing.
-     * - **shared** — the build handed to someone else. Bundles the owner's exported subscription
+     *   finds no asset and does nothing. The only build that can read the usage dashboard.
+     * - **shared** — the build handed to family. Bundles the owner's exported subscription
      *   list (`app/src/shared/assets/default_subscriptions.json`), which a brand-new install
-     *   subscribes on first launch so Home and Subscriptions have content immediately.
+     *   subscribes on first launch so Home and Subscriptions have content immediately, **and** the
+     *   owner's IPTV line, so those users never see a sign-in screen.
+     * - **plus** ("NourTube Plus") — everything `shared` has **except** the bundled IPTV line: its
+     *   users sign in with their own subscription, so the normal login / sign-out / switch-account
+     *   controls stay live. For handing the app to people who already pay for their own service
+     *   without also handing them the owner's account.
+     *
+     *   Note the trap this flavour introduced: "has no bundled IPTV account" used to be a reliable
+     *   test for "this is the owner's build", and `plus` breaks it. Anything owner-only must check
+     *   `BuildAudience.isOwnerBuild` instead — see that class.
      *
      * Same applicationId, so either can upgrade over the other and the forced-update gate keeps
      * working unchanged. The seeder's own guards mean this split is belt-and-braces rather than
@@ -47,6 +56,21 @@ android {
             resValue("bool", "auto_update_enabled", "true")
             resValue("string", "update_config_url",
                 "https://raw.githubusercontent.com/Eslamfoka/nourtubeapk/main/update.json")
+        }
+        /**
+         * NourTube Plus. Same hand-out shape as `shared` (own applicationId, own update config,
+         * bundled subscription seed) minus the IPTV line — see this block's KDoc above.
+         */
+        create("plus") {
+            dimension = "audience"
+            versionNameSuffix = "-plus"
+            applicationIdSuffix = ".plus"
+            resValue("string", "app_name", "NourTube Plus")
+            resValue("bool", "auto_update_enabled", "true")
+            // Its own config for the same reason `shared` needs one: update.json points at the
+            // personal APK, a different package this build must never install over itself.
+            resValue("string", "update_config_url",
+                "https://raw.githubusercontent.com/Eslamfoka/nourtubeapk/main/update-plus.json")
         }
         create("shared") {
             dimension = "audience"

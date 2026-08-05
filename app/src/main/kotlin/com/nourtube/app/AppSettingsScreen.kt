@@ -71,9 +71,9 @@ fun AppSettingsScreen(
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
-        // Shown only in the owner's build (the Shared build is pre-configured). Opens the dashboard
-        // of anonymous usage that the Shared installs report.
-        if (!com.nourtube.app.iptv.BundledIptvAccount.isPreconfigured) {
+        // Owner's build only. Checks BuildAudience, NOT "has no bundled IPTV account" -- NourTube
+        // Plus has no bundled account either, and must never see the owner's dashboard.
+        if (com.nourtube.app.BuildAudience.isOwnerBuild) {
             androidx.compose.material3.TextButton(onClick = onOpenDashboard) {
                 Text("Open shared-app dashboard")
             }
