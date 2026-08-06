@@ -15,8 +15,15 @@ android {
         targetSdk = 34
         // Bump on every build shared with others so the Round 9 remote-update gate can compare
         // "installed vs required" (RemoteUpdateGate / RemoteUpdateConfig.min_version_code).
-        versionCode = 66
-        versionName = "1.11.1"
+        /**
+         * The app's Settings offer System / English / Arabic and nothing else, but AndroidX and
+         * Compose ship translations for around eighty locales that all land in resources.arsc. This
+         * keeps the two that can actually be selected.
+         */
+        resourceConfigurations += listOf("en", "ar")
+
+        versionCode = 67
+        versionName = "1.11.2"
     }
     buildFeatures { compose = true }
 

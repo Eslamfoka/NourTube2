@@ -129,6 +129,11 @@ class IptvDownloadWorker @AssistedInject constructor(
             remuxer.remuxToMp4(downloaded, remuxed) { percent -> reportProgress(remuxPercent(percent)) }
         }.getOrDefault(false)
 
+        // Free the .ts as soon as the mp4 exists. Otherwise a movie briefly needs THREE copies of
+        // itself on disk -- the segments, the remux, and the MediaStore write -- and running out on
+        // that last step would throw away a download that had already fully succeeded.
+        if (converted) downloaded.delete()
+
         return try {
             val source = if (converted) remuxed else downloaded
             val extension = if (converted) "mp4" else "ts"

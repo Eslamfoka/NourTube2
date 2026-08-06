@@ -84,6 +84,9 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
         val notificationsEnabled = appSettingsStore.newVideoNotifications.value
         val iptvAlertsEnabled = appSettingsStore.iptvAlerts.value
         Thread {
+            // Background priority: none of this is urgent, and at default priority it competes with
+            // the UI thread for CPU during the one moment the user is watching a blank screen.
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             com.nourtube.app.notify.createNewVideosNotificationChannel(this)
             com.nourtube.app.notify.applyNewVideosSchedule(this, notificationsEnabled)
             // R27 Live TV alerts — same off-thread treatment and for the same reason: applying a

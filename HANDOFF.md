@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.11.1 (versionCode 66), 2026-08-05** — **personal, shared AND plus all at 66**;
+_Last updated: **v1.11.2 (versionCode 67), 2026-08-06** — **personal, shared AND plus all at 67**;
 the shared hold is over. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
@@ -15,7 +15,55 @@ the shared hold is over. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebu
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — v1.11.0: shared promoted, NourTube Plus added
+> ## ⏯️ RESUME HERE — v1.11.2: size + speed pass
+>
+> ### 📏 Where the 38 MB actually goes — measure before optimising
+>
+> The owner thought the new features had bloated the app. **They had not:** v1.10.0 was 38,776,233
+> bytes and v1.11.1 was 38,776,673 — a 440-byte difference across football, QR transfer, Wi-Fi
+> transfer, the remux and the install QR. Measured breakdown of the compressed APK:
+>
+> | | |
+> |---|---|
+> | **`libvlc.so`** | **19.3 MB — 52%** |
+> | dex | 4.4 MB |
+> | Tesseract OCR (native + `tessdata`) | 5.4 MB |
+> | OpenVPN natives | 3.5 MB |
+> | everything else | ~4 MB |
+>
+> **Levers already spent:** `isMinifyEnabled` and `isShrinkResources` are both on, and native libs
+> are already DEFLATED in the APK (so `useLegacyPackaging` is not an available win — checked).
+>
+> **The only large lever left is libVLC, and it is not takeable**: `libvlc-all` is the only artifact
+> VideoLAN publishes, a slimmer one means building VLC from source, and dropping it loses the live
+> channels ExoPlayer cannot play. Second-largest is OCR at 5.4 MB for one WhatsApp sub-feature —
+> **offered to the owner as a trade, not taken unilaterally.**
+>
+> Taken this round (~0.7 MB, 38,776,673 → 38,055,469; `resources.arsc` 1.22 → 0.53 MB):
+> `resourceConfigurations += listOf("en", "ar")`. AndroidX/Compose ship ~80 locales; the app offers
+> two.
+>
+> ### 🐛 Fixed in the same pass
+>
+> - **A memory regression from v1.11.1**: putting both install codes on one screen meant two 1080px
+>   ARGB_8888 bitmaps live at once, ~9 MB. QR output is pure black and white, so `QrCodec` now uses
+>   **RGB_565** and the install screen 720px — ~2 MB. The same change matters more on the optical
+>   transfer, which re-rendered a ~2 MB bitmap ~10×/second while the camera needed the CPU.
+> - **Download peak disk was 3× the movie** (segments + remux + MediaStore copy). The `.ts` is now
+>   dropped the moment the MP4 exists → 2×. Running out on that last step would have discarded a
+>   download that had already fully succeeded.
+> - **The startup thread ran at default priority**, competing with the UI during cold start. Now
+>   `THREAD_PRIORITY_BACKGROUND`.
+>
+> ### ⚠️ Two build-infra notes
+>
+> - **`lintPersonalRelease` does not finish** on this project — killed after 40+ minutes with no
+>   report. `gradlew test` is the real gate; don't block a round on lint.
+> - **Killing a Gradle run leaves an orphaned daemon holding the lock**, and the next build then sits
+>   at zero executed tasks forever rather than failing. `Stop-Process -Name java -Force`, then
+>   rebuild. Bump `versionCode` BEFORE building, or the APKs need a full repackage afterwards.
+>
+> ## v1.11.0: shared promoted, NourTube Plus added
 >
 > **The long-running shared hold is OVER.** The owner said *"can update the shared virsion with all
 > update we add to personal virsion"* — so `update-shared.json` went from 57 straight to **65**,

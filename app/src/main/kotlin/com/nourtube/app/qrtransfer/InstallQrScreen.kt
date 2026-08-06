@@ -227,5 +227,14 @@ private val EDITIONS = listOf(
     ),
 )
 
-/** Generous, because these codes get screenshotted and re-photographed rather than scanned live. */
-private const val QR_SIZE_PX = 1080
+/**
+ * Big enough to survive being screenshotted and re-photographed, small enough that **two** of these
+ * can be on screen together.
+ *
+ * These codes hold a ~100-character URL, so the matrix is around 37 modules square; 720px gives
+ * roughly 19 pixels per module, which is far past what any camera needs and prints cleanly. The
+ * earlier 1080 was chosen when the screen showed one code at a time — with both editions listed it
+ * meant ~9 MB of live bitmap, which is a lot to ask of a budget phone for a screen that just shows
+ * two squares.
+ */
+private const val QR_SIZE_PX = 720

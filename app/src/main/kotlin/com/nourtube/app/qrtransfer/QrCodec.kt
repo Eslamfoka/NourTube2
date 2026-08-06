@@ -29,6 +29,18 @@ object QrCodec {
     private val BYTE_CHARSET = Charsets.ISO_8859_1
 
     /**
+     * **RGB_565, not ARGB_8888** — half the memory for output that is pure black and white.
+     *
+     * A QR code has two colours and no transparency, so the extra byte per pixel of ARGB_8888 buys
+     * nothing here. It costs, though, in the two places this is used: the sender re-renders a frame
+     * roughly ten times a second during an optical transfer (ARGB_8888 at 720px is ~2 MB allocated
+     * and thrown away per frame, which is real GC pressure at exactly the moment the camera needs
+     * the CPU), and the install screen holds two full-size codes on screen at once. PNG compression
+     * of the shared image is unaffected.
+     */
+    private val QR_BITMAP_CONFIG = Bitmap.Config.RGB_565
+
+    /**
      * Renders [frame] as a QR bitmap [size] px square.
      *
      * **Error correction is deliberately the LOWEST (L).** Higher levels spend modules on redundancy
@@ -55,7 +67,7 @@ object QrCodec {
                 pixels[row + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
             }
         }
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+        Bitmap.createBitmap(width, height, QR_BITMAP_CONFIG).apply {
             setPixels(pixels, 0, width, 0, 0, width, height)
         }
     }.getOrNull()
@@ -87,7 +99,7 @@ object QrCodec {
                 pixels[row + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
             }
         }
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+        Bitmap.createBitmap(width, height, QR_BITMAP_CONFIG).apply {
             setPixels(pixels, 0, width, 0, 0, width, height)
         }
     }.getOrNull()
