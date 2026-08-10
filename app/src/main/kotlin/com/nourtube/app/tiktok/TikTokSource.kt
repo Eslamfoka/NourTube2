@@ -76,12 +76,66 @@ class TikTokSource @Inject constructor() {
      */
     private suspend fun runLookup(lookup: TikTokLookup, term: String): TikTokListResult {
         var lastFailure: String? = null
+
+        // The hashtag feed goes FIRST for keyword and hashtag lookups, because it is the only one of
+        // the two that is not Cloudflare-walled. It takes two calls (name -> id -> posts), which is
+        // why it can't live in the flat path plan. v1.11.6 tried to express it as one call with a
+        // `challenge_name` parameter that does not exist, so it always failed and always fell
+        // through to the walled endpoint — the "TikTok keyword search is blocked" the owner saw.
+        val hashtagTerm = tikwmHashtagTerm(lookup, term)
+        // For keyword and hashtag the tag feed goes FIRST — it is the only non-walled route. For
+        // @user and trending the dedicated endpoint is the better answer, so the tag feed is the
+        // backstop and is tried after the plan below.
+        val hashtagFirst = lookup == TikTokLookup.KEYWORD || lookup == TikTokLookup.HASHTAG
+
+        if (hashtagFirst && hashtagTerm != null) {
+            val result = challengePosts(hashtagTerm)
+            if (result.videos.isNotEmpty()) return result
+            lastFailure = result.failure ?: lastFailure
+        }
+
         for (path in tikwmLookupPaths(lookup, term)) {
             val result = tikwmList(path)
             if (result.videos.isNotEmpty()) return result
             lastFailure = result.failure ?: lastFailure
         }
+
+        if (!hashtagFirst && hashtagTerm != null) {
+            val result = challengePosts(hashtagTerm)
+            if (result.videos.isNotEmpty()) return result
+            lastFailure = result.failure ?: lastFailure
+        }
+
         return TikTokListResult(emptyList(), lastFailure)
+    }
+
+    /**
+     * The two-call hashtag feed: resolve the tag name to its numeric id, then fetch that id's posts.
+     *
+     * Both calls go through the same paced/mirrored transport as everything else, so the pair still
+     * respects tikwm's ~1 request/second free tier.
+     */
+    private suspend fun challengePosts(term: String): TikTokListResult {
+        val clean = tikwmCleanTerm(term)
+        if (clean.isBlank()) return TikTokListResult(emptyList())
+        val info = tikwmRaw(tikwmChallengeInfoPath(clean))
+        val challengeId = info.body?.let { parseChallengeId(it) }
+            ?: return TikTokListResult(
+                emptyList(),
+                info.body?.let { parseResolverFailureMessage(it) } ?: info.error ?: "no such hashtag",
+            )
+        return tikwmList(tikwmChallengePostsPath(challengeId))
+    }
+
+    /** A paced GET against each mirror in turn, returning the first body that arrives. */
+    private suspend fun tikwmRaw(path: String): HttpResult = withContext(Dispatchers.IO) {
+        var last = HttpResult(null, "network error")
+        for (host in TIKWM_HOSTS) {
+            val response = pacedGet(host + path)
+            if (response.body != null) return@withContext response
+            last = response
+        }
+        last
     }
 
     /**

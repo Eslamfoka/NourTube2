@@ -585,7 +585,39 @@ B7's codec/audio path and the on-device feel of A1/A6/B4/B5 is still pending (no
   PROCESS RULE ADDED: never edit source while ship4.sh is in flight. It runs `git add -A`, so a
   mid-pipeline edit lands in that commit, or worse in some APKs and not others. Investigate
   read-only until it publishes.
-- 2026-08-11 — v1.11.7 (NOT BUILT) is the speed round; see scratchpad/PERF_PLAN_v1117.md. Owner: "i
+- 2026-08-11 — v1.11.7 (versionCode 71). Owner tested v1.11.6: "facebook i tested and working but
+  tiktok as u see in photo try to slove it but dont damage face", with a screenshot of the "TikTok
+  keyword search is blocked right now" card. So the cobalt fix worked and the TikTok one did not.
+  ROOT CAUSE: v1.11.6's hashtag fallback NEVER WORKED, for any query, in any release. It was built
+  as /api/challenge/posts?challenge_name=<term>, but that endpoint takes challenge_id. Every hashtag
+  and keyword lookup answered {"code":-1,"msg":"'challenge_id' is required."}, fell through to the
+  Cloudflare-walled search endpoint, and displayed the 403 message — with a working route one
+  parameter away.
+  THE TRAP THAT HID IT: tikwm answers a malformed request with HTTP 200 and code:-1, so nothing
+  looked like an error at the transport layer. Three defects, all found by probing the live API
+  rather than reading more code: (1) challenge/posts needs challenge_id, obtained from a separate
+  /api/challenge/info?challenge_name= call, making a hashtag lookup inherently two requests — which
+  is why it could not be expressed in the flat path list and now lives in TikTokSource, ordered via
+  tikwmHashtagTerm() so the routing rule keeps exactly one definition; (2) /api/feed/list requires a
+  region parameter ("region empty" without it), which is why trending was also dead; (3)
+  parseResolverSearchResponse only accepted {"data":{"videos":[...]}} while /api/feed/list returns
+  {"data":[...]}, so even a corrected trending request parsed to an empty list. Both shapes are now
+  handled in the parser rather than at call sites.
+  WHY 11 TESTS PASSED THROUGH ALL OF IT: they asserted which endpoints a lookup chose, never that a
+  request was well-formed. A pure path builder cannot check an API contract. Tests now assert the
+  parameter names themselves (one forbids challenge_name in any generated path), and the
+  walled-endpoint invariant is restated over every route including the two-call hashtag one, since
+  checking only the flat plan would now pass a lookup whose sole flat path is the 403 endpoint.
+  A FOURTH BUG caught while writing those tests: tikwmCleanTerm stripped the leading # BEFORE
+  trimming, so " #cat" — ordinary phone-keyboard input — searched for the literal tag "#cat".
+  VERIFIED END TO END against the live service, which is the check the previous round lacked:
+  cat -> challenge_id 7551 -> code:0, 17 videos; اغاني -> 690903 -> code:0, 20 videos; trending
+  (region=us) -> code:0, 16 videos.
+  Facebook deliberately untouched per the owner's constraint: resolveGenericUrl,
+  parseFacebookVideoUrl and parseOgVideo unmodified, the parser change purely additive, their 23
+  tests still green.
+- 2026-08-11 — THE SPEED ROUND IS STILL NOT BUILT; see scratchpad/PERF_PLAN_v1117.md (the filename
+  says 1117 but it is now whatever ships next). Owner: "i
   feel the app very heavy whan i click on vido take many sec to open and if video finish and the
   queue next take also time". RULED OUT by reading the code, do not re-investigate: duplicate
   extraction per open (StreamInfoCache already de-duplicates via inFlight + getOrPut), no caching

@@ -4,9 +4,65 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-11**. **LIVE: v1.11.6 (versionCode 70) is SHIPPED and FORCED on PERSONAL.
-Shared and plus stay at v1.11.4 (69)** — promote with `scratchpad/promote_shared_plus.py` when the
-owner approves. v1.11.6 carries the IPTV early-"finished" fix AND the v1.11.5 TikTok/cobalt fixes._
+_Last updated: **2026-08-11**. **LIVE: v1.11.7 (versionCode 71) forced on PERSONAL. Shared and plus
+stay at v1.11.4 (69)** — promote with `scratchpad/promote_shared_plus.py` when the owner approves.
+v1.11.7 = the real TikTok search fix; v1.11.6 = the IPTV early-"finished" fix + the v1.11.5
+TikTok/cobalt fixes._
+
+> ## 🔎 v1.11.7 — the TikTok fallback that never once worked, in any release
+>
+> The owner: *"facebook i tested and working but tiktok as u see in photo try to slove it but dont
+> damage face"*, with a screenshot of the "TikTok keyword search is blocked right now" card.
+> **Facebook is CONFIRMED fixed by v1.11.6.** TikTok was not.
+>
+> v1.11.6 claimed that when tikwm's keyword search hits its 403 wall, the lookup falls back to the
+> hashtag feed. **It never did — not for any query, in any release.** The fallback was built as
+> `/api/challenge/posts?challenge_name=<term>`, and that endpoint takes **`challenge_id`**. Every
+> hashtag and keyword lookup therefore answered `{"code":-1,"msg":"'challenge_id' is required."}`,
+> fell through to the walled search endpoint, and showed the 403 card — with a working route one
+> parameter away.
+>
+> ### ⚠️ The trap that hid all of it: HTTP 200 is not success
+>
+> **tikwm answers a malformed request with HTTP 200 and `{"code":-1,...}`.** Nothing looked like an
+> error at the transport layer, which is why this survived a release. Three defects, all found by
+> **probing the live API**, not by reading more code:
+>
+> | # | Defect |
+> |---|---|
+> | 1 | `/api/challenge/posts` needs `challenge_id`; getting one is a separate `/api/challenge/info?challenge_name=…` call, so a hashtag lookup is **inherently two requests** |
+> | 2 | `/api/feed/list` requires **`region`** (`"region empty"` without it) — this is why **trending was also dead** |
+> | 3 | `parseResolverSearchResponse` only accepted `{"data":{"videos":[…]}}`, but `/api/feed/list` returns `{"data":[…]}` — so even a corrected trending request parsed to an empty list |
+>
+> ### 🧪 Why 11 tests passed through every bit of it
+>
+> They asserted **which endpoints a lookup chose**, never that a request was **well-formed**. A pure
+> path builder cannot check an API contract. The tests now assert the parameter names — one
+> explicitly forbids `challenge_name` in any generated path — and the "never rely only on a walled
+> endpoint" invariant is restated over *every* route including the two-call hashtag one, because
+> checking only the flat plan would now pass a lookup whose sole flat path is the 403 endpoint.
+> `tikwmHashtagTerm()` exists so that routing rule has **one** definition the source and the tests
+> both read.
+>
+> A **fourth** bug surfaced while writing them: `tikwmCleanTerm` stripped the leading `#` *before*
+> trimming, so `" #cat"` — ordinary phone-keyboard input — searched for the literal tag `"#cat"`.
+>
+> ### ✅ Verified end to end against the live service
+>
+> This is the check the previous round lacked, and no amount of further reasoning substitutes for it:
+>
+> | query | challenge_id | result |
+> |---|---|---|
+> | `cat` | 7551 | `code:0`, **17 videos** |
+> | `اغاني` | 690903 | `code:0`, **20 videos** |
+> | trending (`region=us`) | — | `code:0`, **16 videos** |
+>
+> **Facebook deliberately untouched** (the owner's explicit constraint): `resolveGenericUrl`,
+> `parseFacebookVideoUrl` and `parseOgVideo` are unmodified, the parser change is purely additive,
+> and their 23 tests still pass.
+>
+> **A keyword search returns the matching hashtag's videos — a deliberate degradation**, not TikTok's
+> own relevance ranking. Say so if the owner asks why results differ from the TikTok app.
 
 _**Two versionCodes never existed in the wild: 68** (v1.11.3, shipped inside 69) **and a standalone
 v1.11.5** (its content shipped inside 70). Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt
@@ -14,10 +70,11 @@ v1.11.5** (its content shipped inside 70). Desktop ported at 1.9.5, plus the Wi-
 
 > ## 👉 START HERE — two things are waiting on the owner
 >
-> 1. **The v1.11.6 device test.** They installed it and said *"i well check and tell u later"*. **Ask
->    for the result.** Play an IPTV movie that used to cut out: playing through, or a
->    "Connection lost at mm:ss · your place is saved" card, are BOTH the fix working. A
->    `Finished playing` over a running film means it missed — get `adb logcat -s NourTubeIptv`.
+> 1. **The v1.11.6 IPTV device test, still unanswered.** Play an IPTV movie that used to cut out:
+>    playing through, or a "Connection lost at mm:ss · your place is saved" card, are BOTH the fix
+>    working. A `Finished playing` over a running film means it missed — get
+>    `adb logcat -s NourTubeIptv`. **Also ask whether v1.11.7 fixed TikTok search** (it is verified
+>    against the live API but not on their phone).
 > 2. **v1.11.7 is the speed round, and it is diagnosed but NOT built.** Owner: *"i feel the app very
 >    heavy whan i click on vido take many sec to open and if video finish and the queue next take also
 >    time"*. The plan is written up in **`scratchpad/PERF_PLAN_v1117.md`** — read it before touching

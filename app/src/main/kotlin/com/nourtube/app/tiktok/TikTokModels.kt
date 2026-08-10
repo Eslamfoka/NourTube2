@@ -160,15 +160,24 @@ private fun String.absoluteTikwmUrlOrNull(): String? = when {
 }
 
 /**
- * Parses tikwm's LIST responses (Round 13 — real keyword search/user/hashtag/trending):
- * /api/feed/search, /api/user/posts, /api/challenge/posts and /api/feed/list all share the shape
- * `{"code":0,"data":{"videos":[...]}}`, each item mirroring the single-video resolver fields.
+ * Parses tikwm's LIST responses (keyword search / user / hashtag / trending).
+ *
+ * **The two shapes are NOT the same, and assuming they were is what made trending return nothing.**
+ * `/api/user/posts`, `/api/challenge/posts` and `/api/feed/search` wrap their items:
+ * `{"code":0,"data":{"videos":[...]}}` — but `/api/feed/list` puts the array straight on `data`:
+ * `{"code":0,"data":[...]}`. This function's KDoc used to claim all four shared the wrapped shape.
+ * They don't, so a successful trending response parsed to an empty list and looked like "no results".
+ * Both are accepted here rather than at the call sites, so a future endpoint can't reintroduce the
+ * bug by picking the wrong one.
  */
 fun parseResolverSearchResponse(json: String): List<TikTokVideo> {
     val root = runCatching { lenientJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return emptyList()
     if ((root["code"] as? JsonPrimitive)?.contentOrNull != "0") return emptyList()
-    val data = root["data"] as? JsonObject ?: return emptyList()
-    val videos = data["videos"] as? JsonArray ?: return emptyList()
+    val videos = when (val data = root["data"]) {
+        is JsonArray -> data                                    // /api/feed/list
+        is JsonObject -> data["videos"] as? JsonArray ?: return emptyList()
+        else -> return emptyList()
+    }
     return videos.mapNotNull { element ->
         val obj = element as? JsonObject ?: return@mapNotNull null
         val playUrl = listOf("hdplay", "play", "wmplay")
@@ -202,6 +211,24 @@ fun parseResolverFailureMessage(json: String): String? {
     val code = (root["code"] as? JsonPrimitive)?.contentOrNull ?: return "unexpected response (no code)"
     if (code == "0") return null
     return root["msg"].str().ifBlank { "resolver error (code $code)" }
+}
+
+/**
+ * The numeric challenge id out of `/api/challenge/info?challenge_name=…`, or null.
+ *
+ * `/api/challenge/posts` takes **`challenge_id`, not `challenge_name`** — passing the name answers
+ * `{"code":-1,"msg":"'challenge_id' is required."}`. That is exactly what shipped in v1.11.6: the
+ * hashtag fallback was wired with the name, so every hashtag and keyword search failed and fell
+ * through to the Cloudflare-walled search endpoint, and the user saw "keyword search is blocked".
+ * So a hashtag lookup is inherently two calls: name -> id here, then id -> posts.
+ */
+fun parseChallengeId(json: String): String? {
+    val root = runCatching { lenientJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
+    if ((root["code"] as? JsonPrimitive)?.contentOrNull != "0") return null
+    val id = (root["data"] as? JsonObject)?.get("id").str()
+    // Must be digits: the posts endpoint rejects anything else, and a blank or malformed id would
+    // otherwise be interpolated into a URL that fails for a reason nobody could read.
+    return id.takeIf { it.isNotBlank() && it.all(Char::isDigit) }
 }
 
 /** True when a resolver failure message is the rate-limit kind — worth an automatic paced retry. */
