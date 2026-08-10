@@ -4,11 +4,85 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-10**. **LIVE for users is v1.11.4 (versionCode 69) on ALL THREE tracks.
-v1.11.6 / 70 is code-complete but NOT SHIPPED — it carries the IPTV early-"finished" fix AND the
-v1.11.5 TikTok/cobalt fixes, which never shipped separately.** **v1.11.3 (68) was never built or released** — its fixes shipped inside 69, so versionCode 68
-will never exist in the wild. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt
+_Last updated: **2026-08-11**. **LIVE: v1.11.6 (versionCode 70) is SHIPPED and FORCED on PERSONAL.
+Shared and plus stay at v1.11.4 (69)** — promote with `scratchpad/promote_shared_plus.py` when the
+owner approves. v1.11.6 carries the IPTV early-"finished" fix AND the v1.11.5 TikTok/cobalt fixes._
+
+_**Two versionCodes never existed in the wild: 68** (v1.11.3, shipped inside 69) **and a standalone
+v1.11.5** (its content shipped inside 70). Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt
 2026-08-02)._
+
+> ## 👉 START HERE — two things are waiting on the owner
+>
+> 1. **The v1.11.6 device test.** They installed it and said *"i well check and tell u later"*. **Ask
+>    for the result.** Play an IPTV movie that used to cut out: playing through, or a
+>    "Connection lost at mm:ss · your place is saved" card, are BOTH the fix working. A
+>    `Finished playing` over a running film means it missed — get `adb logcat -s NourTubeIptv`.
+> 2. **v1.11.7 is the speed round, and it is diagnosed but NOT built.** Owner: *"i feel the app very
+>    heavy whan i click on vido take many sec to open and if video finish and the queue next take also
+>    time"*. The plan is written up in **`scratchpad/PERF_PLAN_v1117.md`** — read it before touching
+>    anything, it records four suspects already RULED OUT by reading the code so they are not
+>    re-investigated.
+>
+> **The confirmed cause of the slow queue advance:** `QueueAutoAdvancer.tryPlay`
+> (`app/.../QueueAutoAdvancer.kt:159`) calls `streamResolver.resolveStream()` **at the instant the
+> previous video ends** — a full YouTube extraction, whose dominant cost is running YouTube's
+> obfuscated `nsig` JS through Rhino in *interpreted* mode (forced on Android, no bytecode gen on
+> dex). The user waits through all of it staring at a finished video. Fix: warm `StreamInfoCache`
+> ~45s BEFORE the end, from `QueueAdvanceTrigger` (already `@Singleton`, app-scoped, already holds
+> `playerConnection`, which already exposes `currentPositionMs()`/`durationMs()`). Cache TTL is 120s,
+> so the lead fits. Must fire at most once per video id — repeated fetches are the exact burst
+> pattern that got the device IP throttled in v1.11.3.
+>
+> **For "tapping a video is slow", MEASURE FIRST.** Most of that is YouTube's extraction cost and can
+> only be moved earlier, not removed. v1.11.2 is the precedent: the owner believed the app had
+> bloated, measurement showed 440 bytes of growth across five features, and the real cost was
+> somewhere nobody had looked.
+>
+> **Still open from v1.11.4, never confirmed across three sessions now:** queue advancing with the
+> screen off, and the notification ▶ after a video ends. **Ask.**
+
+> ## ✅ SHIPPED 2026-08-11 — v1.11.6 (70), personal only
+>
+> Commit `cef1672d39`, pushed to `Eslamfoka/nourtube`. Release `v1.11.6` on `Eslamfoka/nourtubeapk`
+> carries all three arm64 APKs. `update.json` → **70**; `update-shared.json` / `update-plus.json`
+> deliberately left at **69**.
+>
+> | Gate | Result |
+> |---|---|
+> | 1 — `BUILD SUCCESSFUL` (16m 34s) | ✅ |
+> | 2 — test XMLs | ✅ **4,444 tests / 500 classes / 0 failures / 0 errors** |
+> | 3 — all three APKs from this build | ✅ |
+> | 4 — `aapt2` reads `versionCode=70` in each APK | ✅ |
+>
+> **The pipeline is `scratchpad/ship4.sh` + `publish_v1116.py` + `commit_v1116.txt`; copy and bump
+> for the next round.** `wait_then_ship.sh` is the chaining wrapper — it waits for an in-flight
+> Gradle run to release the lock rather than killing it, because a killed run leaves an orphaned
+> daemon and the next build then sits at zero executed tasks forever.
+>
+> ### 🕐 Two liveness lessons from this round, both already cost time before
+>
+> - **A frozen log is not a dead build.** The suite printed nothing for ~15 minutes and looked hung.
+>   The decisive check is **CPU, not log growth**: sampling `Get-Process java` twice 20s apart showed
+>   `+20.1s CPU over 20s wall` — one core pinned, genuinely compiling. Use that before concluding
+>   anything is stuck. (The Kotlin daemon kept failing to start and fell back to slow in-process
+>   compilation, which is why the full suite took **25 minutes**.)
+> - **`raw.githubusercontent` caches ~5 min and IS the URL the app reads.** Immediately after the
+>   write, raw still served `69` while the contents API already showed `70`. Verify via the API, then
+>   re-check raw before telling the owner it is live. This confused the owner directly this round:
+>   they opened the app, saw "you are on the last update", and reasonably concluded something was
+>   wrong.
+>
+> ### ⚠️ Two traps this round that will recur
+>
+> - **Never edit source while `ship4.sh` is in flight** — it runs `git add -A`, so a mid-pipeline edit
+>   lands in that commit, or worse in some APKs and not others. Investigate read-only until it
+>   publishes.
+> - **Local APK timestamps are NOT publish state.** The owner saw Plus written at 00:16 while
+>   Personal/Shared still read yesterday's 04:43 and concluded *"last update send to plus not
+>   personal"*. It was one build assembling three flavours, plus simply first. The answer is to query
+>   the live configs (all three read 69 at that moment) rather than argue from file dates — and gate 3
+>   exists precisely to reject stale APKs.
 
 > ## 🎬 v1.11.6 — "your video finished" over a film that hadn't
 >
@@ -60,58 +134,29 @@ will never exist in the wild. Desktop ported at 1.9.5, plus the Wi-Fi fast path 
 > only their phone can answer; if a title still cuts out, the card and the saved position are the
 > fallback working as designed, not a failure.
 
-> ## 🚧 v1.11.5's TikTok/cobalt fixes ride inside v1.11.6 — there is no separate 1.11.5 release
+> ## 📦 There is no separate v1.11.5 release — its content shipped inside v1.11.6
 >
-> The owner asked to fix IPTV first and hold v1.11.5. Those fixes are **uncommitted in the same
-> working tree**, so any APK built now contains them — holding them back would mean deleting working
-> code. So v1.11.5 never ships as its own release and its content goes out inside **v1.11.6
-> (versionCode 70)**, exactly as v1.11.3 shipped inside v1.11.4. `versionName` is 1.11.6; the
-> versionCode stays 70 because 70 was never published.
+> The owner asked to fix IPTV first and hold v1.11.5. But those fixes were **uncommitted in the same
+> working tree**, so any APK built afterwards contained them regardless — holding them back would have
+> meant deleting working code. So v1.11.5 never shipped on its own and its content went out inside
+> **v1.11.6 (versionCode 70)**, exactly as v1.11.3 shipped inside v1.11.4. The versionCode stayed 70
+> because 70 had never been published.
 >
-> **Everything in the v1.11.5 section below still applies** — it describes what is in this build.
+> **Everything in the v1.11.5 section below still applies** — it describes what is in the live build.
 >
-> The owner restarted the PC mid-build. **Nothing is broken for users: they are on 69 and the app
-> works.** No commit, no push, no release, no config change happened — `git log` ends at the
-> v1.11.4 promotion (`927e98df84`), and `update.json` is still `69`.
->
-> | Step | State |
-> |---|---|
-> | TikTok + cobalt fixes (5 files) | ✅ done, **uncommitted** in the working tree |
-> | `versionCode` 70 / `versionName` 1.11.5 | ✅ set in `app/build.gradle.kts` |
-> | New tests | ✅ **11 pass** (`TikTokLookupPlanTest`), 38 existing tiktok/resolver tests still green |
-> | Full `gradlew test` | ❌ never completed — the build was killed at ~938 tasks |
-> | Three release APKs | ❌ not built |
-> | Commit / push / publish | ❌ none of it |
->
-> ### To finish, in order
->
-> 1. `Stop-Process -Name java -Force` if a stale Gradle daemon survived (a killed run leaves one, and
->    the next build then sits at zero executed tasks forever rather than failing). A full PC restart
->    already clears this.
-> 2. **`bash scratchpad/ship3.sh > scratchpad/ship3.out 2>&1`** in the BACKGROUND. It does everything
->    left: build → four gates → commit → push → publish. Self-checking; refuses to publish what it
->    cannot verify.
-> 3. Watch `scratchpad/pipeline.heartbeat`, **not** the log — a log that stops growing is
->    indistinguishable from a slow build. Stale by >5 minutes means dead, not slow.
->
-> Everything needed is in **`scratchpad/`, inside the repo** so a restart cannot clean it away:
-> `ship3.sh`, `publish_v1115.py`, `commit_v1115.txt`.
->
-> ### Publishing scope: PERSONAL ONLY
->
-> The owner asked for *"the force update in personal virsion"*. `publish_v1115.py` bumps
-> **`update.json` → 70** and leaves `update-shared.json` / `update-plus.json` at **69**. All three
-> APKs still ride the release, so promoting later is `scratchpad/promote_shared_plus.py` with
-> **nothing to rebuild** (update its `TAG`/`VERSION_CODE` to v1.11.5/70 first).
->
-> ### What the owner must test once it lands
+> ### What the owner should test in this area (all now LIVE on personal, none confirmed)
 >
 > - **TikTok search in Arabic** — expect *hashtag* results, not an error. Different from TikTok's own
 >   ranking; that is the documented trade, not a bug.
 > - **Paste a Facebook / Instagram link** — this is what the new cobalt instance fixes.
 > - **TikTok trending / For you.**
-> - **Still open from v1.11.4, never confirmed:** queue advancing with the screen off, and the
->   notification ▶ after a video ends. **Ask for these.**
+>
+> ### Promoting this to shared + plus, when the owner approves
+>
+> `scratchpad/promote_shared_plus.py` with `TAG`/`VERSION_CODE` set to **v1.11.6 / 70**. **Nothing is
+> rebuilt** — both hand-out APKs already ride the v1.11.6 release. It reads the notes back off the
+> live `update.json` so the Arabic can't drift between flavours, and refuses to write if
+> `releases/latest` isn't the expected tag or either APK is missing.
 
 > ## 🔌 v1.11.5 — TikTok and pasted links: two dead external services, not a regression
 >

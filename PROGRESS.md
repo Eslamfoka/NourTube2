@@ -557,3 +557,50 @@ B7's codec/audio path and the on-device feel of A1/A6/B4/B5 is still pending (no
   NOT DEVICE-TESTED: whether the owner's portal honours ranged requests on VOD is only answerable on
   their phone. If a title still cuts out, the card plus the preserved position is the fallback
   working as designed.
+- 2026-08-11 — v1.11.6 (70) SHIPPED to PERSONAL. Commit cef1672d39 pushed to Eslamfoka/nourtube;
+  release v1.11.6 on Eslamfoka/nourtubeapk carries all three arm64 APKs; update.json -> 70, while
+  update-shared.json and update-plus.json stay at 69 per the test-first rule. All four gates passed:
+  BUILD SUCCESSFUL (16m 34s), **4,444 tests across 500 classes with 0 failures and 0 errors**, all
+  three APKs newer than the pipeline's start stamp, and aapt2 reading versionCode=70 from each.
+  Pipeline: scratchpad/ship4.sh + publish_v1116.py + commit_v1116.txt, plus wait_then_ship.sh, a
+  wrapper that WAITS for an in-flight Gradle run to release the lock instead of killing it (a killed
+  run leaves an orphaned daemon and the next build then sits at zero executed tasks forever).
+  The owner confirmed they received the update and will test later.
+  LIVENESS LESSON, sharper than the previous round's: the full suite printed nothing for ~15 minutes
+  and looked hung. Log growth could not distinguish "slow" from "dead", but CPU could — sampling
+  Get-Process java twice 20 seconds apart showed +20.1s CPU over 20s wall, i.e. one core pinned and
+  genuinely compiling. Use CPU delta, not log growth, to decide whether to kill a build. (The Kotlin
+  compile daemon kept failing to start and fell back to in-process compilation, which is why the
+  suite took 25 minutes rather than the usual ~14.)
+  TWO OWNER-FACING CONFUSIONS WORTH PREVENTING NEXT TIME, both reasonable misreadings of real data:
+  (1) They opened the app right after the publish and were told they were on the latest version.
+  That is raw.githubusercontent's ~5 minute cache, and raw IS the URL the app reads — the contents
+  API already showed 70 while raw still served 69. Verify via the API, then re-check raw, and tell
+  the owner to wait 5 minutes BEFORE they go looking.
+  (2) They saw local APK timestamps (Plus written 00:16 today, Personal/Shared still 04:43
+  yesterday) and concluded "last update send to plus not personal". Those are build artifacts on the
+  PC, not publish state: one build assembles three flavours and Gradle simply reached Plus first.
+  The answer is to query the live configs — all three read 69 at that moment, so personal had missed
+  nothing — rather than argue from file dates.
+  PROCESS RULE ADDED: never edit source while ship4.sh is in flight. It runs `git add -A`, so a
+  mid-pipeline edit lands in that commit, or worse in some APKs and not others. Investigate
+  read-only until it publishes.
+- 2026-08-11 — v1.11.7 (NOT BUILT) is the speed round; see scratchpad/PERF_PLAN_v1117.md. Owner: "i
+  feel the app very heavy whan i click on vido take many sec to open and if video finish and the
+  queue next take also time". RULED OUT by reading the code, do not re-investigate: duplicate
+  extraction per open (StreamInfoCache already de-duplicates via inFlight + getOrPut), no caching
+  (120s TTL, LRU of 12), extraction on the main thread (both resolve paths are withContext(IO)), and
+  mini-player reload (PlayerViewModel.init already checks reattach before resolveOptions).
+  CONFIRMED CAUSE of the slow queue advance: QueueAutoAdvancer.tryPlay (QueueAutoAdvancer.kt:159)
+  calls streamResolver.resolveStream() at the instant the previous video ends — a full YouTube
+  extraction whose dominant cost is running YouTube's obfuscated nsig JS through Rhino in interpreted
+  mode, which Android forces (no bytecode generation on dex). Fix: warm StreamInfoCache ~45s BEFORE
+  the end from QueueAdvanceTrigger, which is already @Singleton, app-scoped and already holds
+  playerConnection; PlayerConnection already exposes currentPositionMs()/durationMs(); the cache TTL
+  is 120s so the lead fits. Must fire at most once per video id — repeated fetches are exactly the
+  burst pattern that got the device IP throttled in v1.11.3. Extract the decision as a pure
+  shouldPrefetchNext(...) and unit-test it, same pattern as foregroundStartOutcome and
+  iptvEndOfStreamOutcome, since a MediaController cannot be stood up in a unit test.
+  For "tapping a video is slow": most of it is YouTube's extraction cost and can only be moved
+  earlier, not removed. MEASURE before building anything — v1.11.2 is the precedent, where the owner
+  believed the app had bloated and measurement showed 440 bytes of growth across five features.
