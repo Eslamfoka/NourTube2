@@ -15,6 +15,19 @@ import java.io.IOException
 import javax.inject.Inject
 
 /**
+ * Shown when YouTube serves this video only as separate video-and-audio (DASH) tracks.
+ *
+ * Not a rare edge case: a 25-video census across the owner's real content mix (Arabic news, Al Ahly
+ * matches, Quran, music) hit it twice, and both were live broadcasts. The old text was
+ * `No usable progressive (muxed) video stream for videoId=abc123` — an internal term and an id,
+ * which told the owner nothing and, worse, looked identical to a genuine breakage. Combining those
+ * tracks is the DASH merging feature that is deliberately out of scope (see the class docs).
+ */
+private const val NO_MUXED_STREAM_MESSAGE =
+    "YouTube is only offering this one as separate video and audio, which this player can't " +
+        "combine yet. Live broadcasts are usually like this."
+
+/**
  * Real [StreamResolver] backed by NewPipeExtractor. Replaces `FakeStreamResolver`.
  *
  * Full-video resolution deliberately uses [StreamInfo.getVideoStreams] (progressive/muxed
@@ -81,7 +94,7 @@ class NewPipeStreamResolver @Inject constructor(
         }
         return withContext(Dispatchers.IO) {
             fetchStreamInfo(videoId).fold(
-                onSuccess = { streamInfo -> optionsFromInfo(videoId, streamInfo) },
+                onSuccess = { streamInfo -> optionsFromInfo(streamInfo) },
                 onFailure = { AppResult.Failure(AppError(videoDetailsErrorMessage(it), it as? Exception)) },
             )
         }
@@ -91,7 +104,7 @@ class NewPipeStreamResolver @Inject constructor(
         if (audioOnly) {
             val audioStream = bestAudioStream(streamInfo.audioStreams)
             if (audioStream == null) {
-                AppResult.Failure(AppError("No usable audio-only stream for videoId=$videoId"))
+                AppResult.Failure(AppError("This one has no audio-only version to play or download."))
             } else {
                 AppResult.Success(
                     Stream(
@@ -105,9 +118,7 @@ class NewPipeStreamResolver @Inject constructor(
         } else {
             val videoStream = bestVideoStream(streamInfo.videoStreams)
             if (videoStream == null) {
-                AppResult.Failure(
-                    AppError("No usable progressive (muxed) video stream for videoId=$videoId"),
-                )
+                AppResult.Failure(AppError(NO_MUXED_STREAM_MESSAGE))
             } else {
                 AppResult.Success(
                     Stream(
@@ -120,10 +131,13 @@ class NewPipeStreamResolver @Inject constructor(
             }
         }
 
-    private fun optionsFromInfo(videoId: String, streamInfo: StreamInfo): AppResult<StreamOptions> {
+    // No longer takes the videoId: the only thing it was used for was interpolating into the
+    // "No usable progressive (muxed) video stream for videoId=…" failure text, which is now the
+    // person-readable NO_MUXED_STREAM_MESSAGE.
+    private fun optionsFromInfo(streamInfo: StreamInfo): AppResult<StreamOptions> {
         val variants = toStreamVariants(streamInfo.videoStreams ?: emptyList())
         return if (variants.isEmpty()) {
-            AppResult.Failure(AppError("No usable progressive (muxed) video stream for videoId=$videoId"))
+            AppResult.Failure(AppError(NO_MUXED_STREAM_MESSAGE))
         } else {
             val subtitles = toSubtitleTracks(streamInfo.subtitles ?: emptyList())
             AppResult.Success(

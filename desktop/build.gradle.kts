@@ -77,6 +77,13 @@ tasks.register<JavaExec>("runSmokeTest") {
     systemProperty("nourtube.flavor", "shared")
 }
 
+// Diagnostic: real YouTube extraction, full exception chain. See ExtractDiagTest.kt.
+tasks.register<JavaExec>("runExtractDiag") {
+    group = "verification"
+    mainClass.set("com.nourtube.desktop.ExtractDiagTestKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
 // Headless end-to-end test of the Wi-Fi fast path: real server, real client, real socket.
 tasks.register<JavaExec>("runWifiTest") {
     group = "verification"

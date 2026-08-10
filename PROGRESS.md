@@ -393,3 +393,87 @@ B7's codec/audio path and the on-device feel of A1/A6/B4/B5 is still pending (no
   re-confirmed it's a scaffold with NO real servers — selecting a country can't route traffic without
   provisioning per-country VPN/proxy endpoints (impossible here). Left honest ("scaffold — no live
   server"); real routing needs the documented endpoint plug-in points filled, or a user-supplied proxy.
+- 2026-08-07 — v1.11.3 (versionCode 68). Owner reported EVERY video failing with "This video can't be
+  played" (search/browse fine, VPN off); hours later it recovered on its own with nothing shipped.
+  Root cause: almost certainly YouTube throttling the device's IP — the behaviour StreamInfoCache's
+  own KDoc already documents. NOT the v1.11.2 release. Proven, so don't redo it: 23/23 stream URLs
+  returned HTTP 206 from the desktop harness; NewPipe v0.26.3 in both app and desktop; repo untouched
+  by Manus (HEAD == origin); published APK byte-exact; and the shipped dex holds 509 NewPipe + 764
+  Rhino strings UN-RENAMED, so R8 stripped nothing (the ~8 KB classes2.dex is just desugar spillover,
+  and no j$/time is correct at minSdk 26). The real defect was that diagnosing this took two sessions,
+  because the app discarded its own answer: PlayerScreen rendered a hardcoded "It may be unavailable,
+  private, or restricted in your region." for every failure alike while videoDetailsErrorMessage() had
+  already distinguished four causes, and :extractor-impl logged nothing at all. Fixed: PlayerScreen now
+  shows state.message; StreamInfoCache.logExtractionFailure() logs the full cause chain under tag
+  NourTubeExtract (adb logcat -s NourTubeExtract); and the reachable internal strings became
+  person-readable (NO_MUXED_STREAM_MESSAGE — a 25-video census hit that case twice, both live
+  broadcasts). Also extended desktop's runExtractDiag to do a 1-byte ranged GET per stream URL:
+  counting videoStreams is not proof of playability, since a broken nsig cipher still returns populated
+  stream objects and only the GET reveals the 403.
+- 2026-08-09 — v1.11.4 (versionCode 69). Two owner reports in one message, two unrelated structural
+  bugs. NOTE: v1.11.3 (68) was never built or released — its fixes ship inside 69, so users went
+  67 -> 69 and 68 does not exist in the wild.
+  (1) CRASH, ForegroundServiceDidNotStartInTimeException on Android 12 / HONOR VNE-N41, from the
+  app's own CrashReporter. Nothing in NourTube starts PlaybackService as a foreground service —
+  Media3 does, in two places it doesn't guarantee to follow up on (verified by decompiling
+  media3-session:1.4.1, not inferred): DefaultActionFactory.createMediaActionPendingIntent builds
+  the notification's PLAY button with PendingIntent.getForegroundService on API 26+, and a
+  START_STICKY restart re-delivers a null intent. Media3 only calls startForeground() when
+  shouldRunInForeground() — playWhenReady && (READY || BUFFERING) — so any start that doesn't end in
+  playback actually running leaves the promise unkept and Android kills the process. Realistic route:
+  the notification outlives a finished/paused video, its googlevideo URL has expired, the user taps
+  play, prepare() fails to STATE_IDLE. The app is MORE exposed than usual here because it holds
+  SYSTEM_ALERT_WINDOW (popup player), which exempts it from Android 12's background-FGS restriction —
+  so the start is granted rather than refused, and then has to be kept. Fix: every onStartCommand
+  arms a 4.5s deadline; if Media3 hasn't gone foreground, PlaybackService posts a placeholder itself
+  and either stands down or holds for a slow stream. Rule extracted as the pure
+  foregroundStartOutcome() (ForegroundStartGuard.kt, 6 tests), same pattern as PlaybackEndedGuard.
+  Audited the other three FGS: ScreenRecordService and PopupPlayerService already start foreground
+  first and unconditionally; IptvPlaybackService must build its session before its MediaStyle
+  notification, so those two calls are now wrapped.
+  (2) QUEUE, "the next one not work". playbackEndedSignal() and PlaybackCommands.skipNext are
+  MutableSharedFlow(replay = 0) emitted with tryEmit, which DISCARDS the value when nobody is
+  collecting — the buffer is for slow existing subscribers, not future ones. PlaybackCommands' KDoc
+  claimed the opposite and :app was built on that claim, collecting both from LaunchedEffects inside
+  NourTubeApp's Compose scaffold. So the queue advanced only while a composition existed, while this
+  app plays in the background by design and EMUI destroys MainActivity eagerly. (Round 20 had already
+  moved this trigger once, player composable -> scaffold; the scaffold was still the wrong lifetime.)
+  Fix: QueueAdvanceTrigger, a @Singleton started from NourTubeApplication.onCreate, owns both
+  subscriptions for the process lifetime; starting the next video and navigating to it are now
+  separate, with QueueAutoAdvancer.pendingNavigation published for the shell to act on if a UI exists
+  (ignored past 60s). The advancer sits behind a Provider so cold start builds none of its graph.
+  Also: connect() now runs before playStream on every advance (playStream is a silent no-op on a
+  disconnected MediaController — a second, independent way for the next video to not play), and an
+  advancing guard stops a video ending plus a skip-next tap from eating two queue entries.
+  Checked and NOT changed: desktop has neither bug (no Android services, no play queue), and the
+  IPTV queue advances from IptvPlayerScreen's Finished handler, which is correct there because IPTV
+  playback IS the screen (libVLC surface) — the advance and the playback share a lifetime already.
+- 2026-08-10 — v1.11.4 (versionCode 69) is CODE-COMPLETE BUT NOT SHIPPED. The owner stopped the PC
+  mid-build (it had gone very slow) to restart and resume. Users remain on 67; nothing was committed,
+  pushed or published, and git log still ends at v1.11.2. To resume: run `scratchpad/ship2.sh` in the
+  background — it does build -> 4 gates -> commit -> push -> publish, and refuses to publish anything
+  it cannot verify. All release files were moved OUT of the temp scratchpad into the repo's
+  scratchpad/ so a restart cannot clean them away.
+  TEST STATUS at the stop: the two new test classes pass (QueueAdvanceTriggerTest 5, plus 7
+  QueueAutoAdvancerTest and 6 ForegroundStartGuardTest), :player is fully green (136 tests), and the
+  previously flaky StartupMessageViewModelTest passed 3/3 after the fixture fix. The FULL `gradlew
+  test` has never completed — do not claim it green.
+  THE FLAKY TEST, root-caused and fixed properly rather than retried: it failed one release variant
+  with AccessDeniedException on DataStore's atomicMove and blocked the release. It was reported
+  against "markOpened under ALWAYS", which CANNOT have caused it — under ALWAYS markOpened returns
+  before touching the store, so that test never writes. The write belonged to the PREVIOUS test, still
+  in flight: storeScope.cancel() does not await, TemporaryFolder then deleted the directory, and the
+  orphaned write blew up against a missing file, failing whichever test was running by then. That is
+  why it appeared on a different build variant each session and read as randomness. Fix: the DataStore
+  directory is a plain temp dir that is never deleted during the run (a leaked write now lands
+  harmlessly), and DataStore creates its own file instead of being handed a pre-made one — on Windows,
+  replacing a file another handle holds open is AccessDenied where POSIX simply succeeds, so the
+  fixture could fail for reasons the app never can.
+  PROCESS LESSON worth keeping: a background pipeline was killed at 00:31 and the 30-minute status
+  reports kept saying "still building" for 3.5 hours, because they read log files that had merely
+  stopped growing. A frozen log is indistinguishable from a slow build. The restarted pipeline now
+  stamps scratchpad/pipeline.heartbeat every 30s and the watcher declares it DEAD past ~5 minutes of
+  staleness. Never infer liveness from log content alone.
+  PUBLISH SCOPE: personal only (owner: "i need new update first in my personal virsion"). update.json
+  -> 69; update-shared.json and update-plus.json stay at 67. All three APKs still ride the release, so
+  promoting shared/plus later is a config bump with nothing to rebuild.

@@ -54,6 +54,8 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
 
     @Inject lateinit var dashboardReporter: com.nourtube.app.dashboard.DashboardReporter
 
+    @Inject lateinit var queueAdvanceTrigger: QueueAdvanceTrigger
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -74,6 +76,10 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
         dashboardReporter.onLaunch()
         // Round 15: bring back the play queue saved by the previous run, then keep mirroring it.
         playQueuePersistence.start()
+        // v1.11.4: listen for "video finished" / notification-⏭ here rather than from the Compose
+        // shell, so the queue keeps advancing after Android has destroyed the Activity out from
+        // under still-running background playback. Two coroutine subscriptions; builds nothing.
+        queueAdvanceTrigger.start()
         // Round 25: register the new-videos notification channel and (re)apply the periodic check
         // from the persisted toggle. PERF (0.19.2): done OFF the main thread — applyNewVideosSchedule
         // calls WorkManager.getInstance(), which eagerly initializes WorkManager (opens its Room DB

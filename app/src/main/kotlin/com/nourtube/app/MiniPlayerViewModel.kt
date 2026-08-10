@@ -7,7 +7,6 @@ import com.nourtube.app.core.model.Video
 import com.nourtube.app.player.PlayerConnection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -107,16 +106,17 @@ class MiniPlayerViewModel @Inject constructor(
     }
 
     /**
-     * Round 20: the app-scoped "video finished" signal. The scaffold collects this and calls
-     * [advanceQueue], so queue auto-advance works even when the user has left the player screen
-     * (this ViewModel lives for the whole shell, unlike the player composable's old listener).
+     * The video an auto-advance has just started, for the shell to open the player screen on.
+     *
+     * v1.11.4: the advance itself no longer runs from the shell — [QueueAdvanceTrigger] drives it
+     * for the whole process, because a video finishing while the Activity is destroyed must still
+     * play the next one. All that is left here is the part that genuinely needs a UI. See
+     * [QueueAutoAdvancer.pendingNavigation].
      */
-    val playbackEnded: Flow<Unit> = playerConnection.playbackEndedSignal()
+    val pendingNavigation: StateFlow<QueueNavigationRequest?> = autoAdvancer.pendingNavigation
 
-    /** Advances to the next queued/auto-queued video, invoking [navigate] with its id if there is one. */
-    fun advanceQueue(navigate: (String) -> Unit) {
-        autoAdvancer.onPlaybackEnded { navigate(it.id) }
-    }
+    /** Clears [request] once the shell has navigated to it. */
+    fun consumeNavigation(request: QueueNavigationRequest) = autoAdvancer.consumeNavigation(request)
 
     // A 1s ticker so the mini-player's progress line advances (position isn't a flow on the session).
     private val progressTicker = kotlinx.coroutines.flow.flow {

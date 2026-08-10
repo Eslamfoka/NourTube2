@@ -121,6 +121,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
 
+/**
+ * How stale a [QueueNavigationRequest] may be and still open the player screen.
+ *
+ * An advance now completes with no UI at all (v1.11.4), so this request can be sitting there from
+ * any point in a long background-listening session. Acting on a fresh one is the auto-advance the
+ * user is watching happen; acting on an hour-old one would just hijack wherever they reopened the
+ * app to. A minute covers "the app was backgrounded/rotated across the advance" and nothing more.
+ */
+private const val QUEUE_NAVIGATION_MAX_AGE_MS = 60_000L
+
 private const val ROUTE_HOME = "home"
 // Round 10: the Music tab was replaced by a TikTok section (the route key is kept as "music" only
 // where TAB_ROUTES back-stack identity matters — the destination + nav item are now TikTok).
@@ -355,31 +365,23 @@ private fun NourTubeScaffold(
         if (shouldAsk) pendingOpenVideoId = videoId else goToPlayer(videoId)
     }
 
-    // Round 20: queue auto-advance driven at the SCAFFOLD level (app-scoped) so it fires whether or
-    // not the player screen is currently showing — the fix for "sometimes the next queued video
-    // plays, sometimes not" (the old trigger lived in the player composable + a player-scoped
-    // coroutine). The player route feeds QueueAutoAdvancer the current/related/auto-queue context.
-    LaunchedEffect(Unit) {
-        miniPlayerViewModel.playbackEnded.collect {
-            miniPlayerViewModel.advanceQueue { videoId ->
-                navController.navigate(playerRoute(videoId)) {
-                    popUpTo(ROUTE_PLAYER) { inclusive = true }
-                    launchSingleTop = true
-                }
-            }
-        }
-    }
-    // v1.9.2: the media notification's ⏭ runs the SAME advance as a video finishing. The service
-    // can't reach the play queue itself (it lives here, and :player can't depend on :app), so it
-    // signals through PlaybackCommands — see that object's doc.
-    LaunchedEffect(Unit) {
-        com.nourtube.app.player.PlaybackCommands.skipNext.collect {
-            miniPlayerViewModel.advanceQueue { videoId ->
-                navController.navigate(playerRoute(videoId)) {
-                    popUpTo(ROUTE_PLAYER) { inclusive = true }
-                    launchSingleTop = true
-                }
-            }
+    // Queue auto-advance. Round 20 moved the trigger out of the player composable to here; v1.11.4
+    // moved it out of Compose entirely (QueueAdvanceTrigger, started from NourTubeApplication),
+    // because a video finishing while the Activity is destroyed must still play the next one — a
+    // collector living in this composition could only ever advance the queue while the app was on
+    // screen. What is left here is the only part that needs a UI: opening the player on whatever
+    // the advance started. Both a finished video and the notification's ⏭ arrive this way.
+    //
+    // Requests older than QUEUE_NAVIGATION_MAX_AGE_MS are ignored: reopening the app long after an
+    // advance should leave the user where they were, not yank them onto a player screen.
+    val pendingQueueNavigation by miniPlayerViewModel.pendingNavigation.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingQueueNavigation) {
+        val request = pendingQueueNavigation ?: return@LaunchedEffect
+        miniPlayerViewModel.consumeNavigation(request)
+        if (System.currentTimeMillis() - request.requestedAtMs > QUEUE_NAVIGATION_MAX_AGE_MS) return@LaunchedEffect
+        navController.navigate(playerRoute(request.video.id)) {
+            popUpTo(ROUTE_PLAYER) { inclusive = true }
+            launchSingleTop = true
         }
     }
     val scaffoldContext = LocalContext.current

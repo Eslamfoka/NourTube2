@@ -15,8 +15,17 @@ import kotlinx.coroutines.flow.asSharedFlow
  *
  * A process singleton (like `:app`'s `QueuePlaybackController`) rather than an injected type: both
  * ends live in the same process, and the service is created by the system, not by whoever wants to
- * listen. `extraBufferCapacity = 1` with `tryEmit` means a tap is never dropped for want of a
- * collector being ready, and never blocks the service.
+ * listen. `extraBufferCapacity = 1` with `tryEmit` keeps [requestSkipNext] from ever blocking the
+ * service on a slow collector.
+ *
+ * **It does NOT hold a tap for a collector that isn't there yet.** With `replay = 0`, an emission
+ * with no active subscriber is discarded — the buffer is there for slow subscribers, not future
+ * ones. This KDoc claimed otherwise until v1.11.4, and `:app` acted on that claim by collecting
+ * only from inside its Compose scaffold, so ⏭ (and the matching "video ended" signal on
+ * [PlayerConnection.playbackEndedSignal]) did nothing whenever the Activity had been destroyed
+ * under still-running background playback. The subscriber is now started from
+ * `NourTubeApplication.onCreate` and lives as long as the process; anything else that listens here
+ * must have at least that lifetime.
  */
 object PlaybackCommands {
 

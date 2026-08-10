@@ -26,6 +26,11 @@ dependencies {
     implementation(project(":vip-api"))
     implementation(project(":vip-ui"))
 
+    // ServiceCompat/NotificationCompat, for PlaybackService's foreground-start guarantee. Media3
+    // pulls androidx.core in transitively, but only at runtime scope, so it needs declaring to be
+    // on this module's compile classpath.
+    implementation(libs.androidx.core.ktx)
+
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.session)

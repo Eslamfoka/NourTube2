@@ -141,8 +141,17 @@ class IptvPlaybackService : Service() {
         currentTitle = title
         currentReopenRoute = reopenRoute
         isPaused = false
-        ensureSession()
-        updateMetadata()
+        // This service is only ever started with ContextCompat.startForegroundService, so Android
+        // will kill the whole app if startForeground doesn't follow within a few seconds -- the
+        // ForegroundServiceDidNotStartInTimeException fixed in :player's PlaybackService in v1.11.4.
+        // buildNotification needs the session's token for its MediaStyle, so these two genuinely
+        // have to run first; guarding them means a failure in either can't take the notification
+        // down with it. (ScreenRecordService and PopupPlayerService already call startForeground
+        // first and unconditionally for the same reason.)
+        runCatching {
+            ensureSession()
+            updateMetadata()
+        }
         startForegroundNotification(title, reopenRoute)
         if (url.isNullOrBlank()) {
             teardown()

@@ -1,14 +1,21 @@
 package com.nourtube.app.player
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Bundle
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -19,6 +26,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -72,6 +80,24 @@ private const val POSITION_SAVE_INTERVAL_MS = 5_000L
 private const val FINAL_SAVE_TIMEOUT_MS = 700L
 
 /**
+ * How long after a start command this service will wait for Media3 to take it into the foreground
+ * before satisfying the foreground-service contract itself (see [onStartCommand]).
+ *
+ * Android gives an app that called `startForegroundService()` a hard window — 5s in the foreground
+ * case, 10s in others — to answer with `startForeground()`, and kills the process if it doesn't.
+ * 4.5s sits under the tightest of those with room for a slow device to schedule the timer.
+ */
+private const val FOREGROUND_DEADLINE_MS = 4_500L
+
+/**
+ * Notification id for the placeholder posted when a start is about to strand (see [onStartCommand]).
+ *
+ * Deliberately NOT [DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID]: removing this one
+ * again must never cancel a real media notification Media3 has posted under its own id.
+ */
+private const val STRANDED_START_NOTIFICATION_ID = 4502
+
+/**
  * Owns the actual [ExoPlayer] instance and [MediaSession] so playback survives navigating away
  * from the player screen and can continue while the app is backgrounded.
  *
@@ -87,6 +113,9 @@ private const val FINAL_SAVE_TIMEOUT_MS = 700L
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+
+    /** The pending [FOREGROUND_DEADLINE_MS] check armed by the most recent [onStartCommand]. */
+    private var foregroundWatchdog: Job? = null
 
     /**
      * Where playback positions are persisted, so a part-watched video resumes instead of restarting.
@@ -254,6 +283,115 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     /**
+     * v1.11.4 — the fix for `ForegroundServiceDidNotStartInTimeException`, which was killing the
+     * whole app (reported on Android 12 / HONOR VNE-N41, v1.11.2).
+     *
+     * **Why it happened.** Media3 starts this service as a *foreground* service in two places it
+     * does not then guarantee to follow up on:
+     *
+     * - `DefaultActionFactory.createMediaActionPendingIntent` builds the media notification's **play**
+     *   button with `PendingIntent.getForegroundService` on API 26+. Tapping it is a
+     *   `Context.startForegroundService()` on this service.
+     * - a `START_STICKY` restart, after the system killed the process while a start was outstanding,
+     *   re-delivers a null intent and still expects `startForeground()`.
+     *
+     * But the only place Media3 calls `startForeground()` is `MediaNotificationManager`, and only
+     * when `shouldRunInForeground()` is true — which reads `playWhenReady && (state == READY ||
+     * state == BUFFERING)`. So **any start that doesn't end in playback actually running leaves the
+     * promise unkept**, and Android throws `ForegroundServiceDidNotStartInTimeException` into the
+     * main thread a few seconds later. The realistic route to that on a phone: the session still
+     * shows its notification after a video finished or was left paused, the YouTube stream URL it
+     * holds has since expired (they are short-lived), the user taps ▶, `prepare()` fails straight to
+     * `STATE_IDLE` — and the app dies with a stack trace containing none of its own frames, which is
+     * why this looked like a random crash.
+     *
+     * NourTube is *more* exposed than most media apps here, not less: it holds `SYSTEM_ALERT_WINDOW`
+     * for the popup player, which exempts it from Android 12's background-FGS-start restriction. An
+     * app without that exemption gets the start refused outright; this one gets it granted, and then
+     * has to keep it.
+     *
+     * **The fix** is to make the promise unbreakable rather than to guess at every route to it: every
+     * start arms a deadline, and if Media3 hasn't gone foreground by then, this posts a placeholder
+     * notification itself. See [resolveStrandedForegroundStart].
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        foregroundWatchdog?.cancel()
+        foregroundWatchdog = mainScope.launch {
+            delay(FOREGROUND_DEADLINE_MS)
+            resolveStrandedForegroundStart()
+        }
+        return result
+    }
+
+    /**
+     * Runs [FOREGROUND_DEADLINE_MS] after a start command and keeps the foreground promise if Media3
+     * hasn't. A no-op in the overwhelmingly common case — a start that leads to playback has Media3
+     * in the foreground within milliseconds, and [isPlaybackOngoing] reports exactly that (it returns
+     * `MediaNotificationManager.isStartedInForeground()`).
+     *
+     * Three outcomes when it *is* stranded:
+     *
+     * - the player is still genuinely trying to play (a slow stream that hasn't reached BUFFERING):
+     *   post the placeholder and leave the service up. Media3's own `startForeground` replaces it the
+     *   moment playback lands.
+     * - the user simply paused inside the deadline: post the placeholder, come back out of the
+     *   foreground, and leave the session alone.
+     * - nothing is loaded to play: post the placeholder, take it straight back down, and drop the
+     *   started state. This is the crash path, and it now ends as a notification that flickers for a
+     *   few milliseconds instead of as a dead app.
+     *
+     * Every system call here is wrapped: this code exists to prevent a crash, so it must not be able
+     * to cause one. `startForeground` can still legitimately refuse (a revoked exemption, an OEM
+     * policy) and there is nothing further to do about that from in here.
+     */
+    private fun resolveStrandedForegroundStart() {
+        val player = mediaSession?.player
+        val outcome = foregroundStartOutcome(
+            isPlaybackOngoing = isPlaybackOngoing(),
+            playWhenReady = player?.playWhenReady == true,
+            playbackState = player?.playbackState ?: Player.STATE_IDLE,
+        )
+        if (outcome == ForegroundStartOutcome.ALREADY_FOREGROUND) return
+        val posted = runCatching {
+            ServiceCompat.startForeground(
+                this,
+                STRANDED_START_NOTIFICATION_ID,
+                buildStrandedStartNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+            )
+        }.isSuccess
+        if (outcome == ForegroundStartOutcome.HOLD_UNTIL_PLAYBACK_LANDS) return
+        if (posted) {
+            runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+        }
+        if (outcome == ForegroundStartOutcome.RELEASE_AND_STOP) stopSelf()
+    }
+
+    /**
+     * The placeholder shown for the few milliseconds [resolveStrandedForegroundStart] needs it.
+     *
+     * Posted on Media3's own channel ([DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID]) so this
+     * never adds a second entry to the app's notification settings, and the channel is created here
+     * rather than assumed: the stranding cases include ones where Media3 has not yet built a single
+     * notification, and posting to a channel that doesn't exist would throw.
+     */
+    private fun buildStrandedStartNotification(): Notification {
+        NotificationManagerCompat.from(this).createNotificationChannel(
+            NotificationChannelCompat.Builder(
+                DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID,
+                NotificationManagerCompat.IMPORTANCE_LOW,
+            ).setName(getString(androidx.media3.session.R.string.default_notification_channel_name)).build(),
+        )
+        return NotificationCompat.Builder(this, DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID)
+            .setSmallIcon(androidx.media3.session.R.drawable.media3_notification_small_icon)
+            .setContentIntent(buildSessionActivityPendingIntent(mediaSession?.player?.currentMediaItem?.mediaId))
+            .setSilent(true)
+            .setOngoing(false)
+            .build()
+    }
+
+    /**
      * Round 25 (owner request): when NourTube is swiped away / cleared from the Android
      * recent-apps/overview screen, fully stop playback and tear the service down so the media
      * notification is removed and no audio keeps running in the background. This deliberately
@@ -278,6 +416,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         saveBlocking()
+        foregroundWatchdog?.cancel()
         serviceScope.cancel()
         mainScope.cancel()
         mediaSession?.run {

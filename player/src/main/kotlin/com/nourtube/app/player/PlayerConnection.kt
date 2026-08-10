@@ -256,11 +256,17 @@ interface PlayerConnection {
 
     /**
      * Emits once each time playback runs to its natural end ([Player.STATE_ENDED]). Round 20: drives
-     * queue auto-advance from an APP-scoped collector (the scaffold's mini-player) that outlives the
-     * player screen — the old trigger lived inside the player composable + a player-back-stack-scoped
-     * coroutine, so a video ending while the user had browsed away (mini-player) never advanced, and
-     * an advance racing the screen being torn down could be cancelled. This signal fixes that
-     * "sometimes the next video plays, sometimes not" intermittency. Default empty for test fakes.
+     * queue auto-advance from an APP-scoped collector that outlives the player screen — the old
+     * trigger lived inside the player composable + a player-back-stack-scoped coroutine, so a video
+     * ending while the user had browsed away (mini-player) never advanced, and an advance racing the
+     * screen being torn down could be cancelled. This signal fixes that "sometimes the next video
+     * plays, sometimes not" intermittency. Default empty for test fakes.
+     *
+     * **The collector must outlive the UI.** This is a `replay = 0` hot flow: an end that happens
+     * with nobody subscribed is gone, not queued. Round 20's collector lived in the Compose scaffold,
+     * which is not long enough — playback here routinely continues after Android has destroyed the
+     * Activity. Since v1.11.4 the subscriber is `:app`'s `QueueAdvanceTrigger`, started from
+     * `Application.onCreate`.
      */
     fun playbackEndedSignal(): Flow<Unit> = emptyFlow()
 

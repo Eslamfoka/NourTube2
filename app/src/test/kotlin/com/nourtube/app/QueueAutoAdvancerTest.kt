@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -56,11 +57,10 @@ class QueueAutoAdvancerTest {
         val history = FakeHistory()
         val conn = FakeConn()
         val advancer = QueueAutoAdvancer(queue, history, FakeStreamResolver(), conn, NoOpResumePositionSource)
-        val navigated = mutableListOf<String>()
 
-        advancer.onPlaybackEnded { navigated += it.id }
+        advancer.onPlaybackEnded()
 
-        assertEquals(listOf("a"), navigated)
+        assertEquals("a", advancer.pendingNavigation.value?.video?.id)
         assertEquals(listOf("a"), history.recorded)
         assertEquals(listOf("b"), queue.items.value.map { it.id })
         // Round 24: playback also starts directly on the session (so it works backgrounded).
@@ -71,11 +71,10 @@ class QueueAutoAdvancerTest {
     fun `is a no-op when the queue is empty and auto-queue is off`() {
         val advancer = QueueAutoAdvancer(PlayQueue(), FakeHistory(), FakeStreamResolver(), FakeConn(), NoOpResumePositionSource)
         advancer.updateContext(currentVideoId = "x", relatedVideos = listOf(video("r")), autoQueueEnabled = false)
-        var navigated = false
 
-        advancer.onPlaybackEnded { navigated = true }
+        advancer.onPlaybackEnded()
 
-        assertTrue(!navigated)
+        assertEquals(null, advancer.pendingNavigation.value)
     }
 
     @Test
@@ -86,11 +85,10 @@ class QueueAutoAdvancerTest {
             relatedVideos = listOf(video("cur"), video("next")),
             autoQueueEnabled = true,
         )
-        val navigated = mutableListOf<String>()
 
-        advancer.onPlaybackEnded { navigated += it.id }
+        advancer.onPlaybackEnded()
 
-        assertEquals(listOf("next"), navigated)
+        assertEquals("next", advancer.pendingNavigation.value?.video?.id)
     }
 
     @Test
@@ -101,11 +99,10 @@ class QueueAutoAdvancerTest {
         val history = FakeHistory()
         val conn = FakeConn()
         val advancer = QueueAutoAdvancer(queue, history, FakeStreamResolver(failIds = setOf("bad")), conn, NoOpResumePositionSource)
-        val navigated = mutableListOf<String>()
 
-        advancer.onPlaybackEnded { navigated += it.id }
+        advancer.onPlaybackEnded()
 
-        assertEquals(listOf("good"), navigated)
+        assertEquals("good", advancer.pendingNavigation.value?.video?.id)
         assertEquals("good", conn.lastPlayedVideoId)
         // Only the one that actually played is recorded to history; the skipped bad one is not.
         assertEquals(listOf("good"), history.recorded)
@@ -118,11 +115,10 @@ class QueueAutoAdvancerTest {
         val queue = PlayQueue().apply { add(video("bad1")); add(video("bad2")) }
         val conn = FakeConn()
         val advancer = QueueAutoAdvancer(queue, FakeHistory(), FakeStreamResolver(failIds = setOf("bad1", "bad2")), conn, NoOpResumePositionSource)
-        val navigated = mutableListOf<String>()
 
-        advancer.onPlaybackEnded { navigated += it.id }
+        advancer.onPlaybackEnded()
 
-        assertTrue(navigated.isEmpty())
+        assertEquals(null, advancer.pendingNavigation.value)
         assertEquals(null, conn.lastPlayedVideoId)
         // Every unresolvable item is skipped out of the queue rather than left to jam it.
         assertTrue(queue.items.value.isEmpty())
@@ -136,11 +132,40 @@ class QueueAutoAdvancerTest {
             relatedVideos = listOf(video("cur"), video("badrel"), video("goodrel")),
             autoQueueEnabled = true,
         )
-        val navigated = mutableListOf<String>()
 
-        advancer.onPlaybackEnded { navigated += it.id }
+        advancer.onPlaybackEnded()
 
-        assertEquals(listOf("goodrel"), navigated)
+        assertEquals("goodrel", advancer.pendingNavigation.value?.video?.id)
+    }
+
+    @Test
+    fun `a second end while an advance is in flight does not consume two queue items`() = kotlinx.coroutines.test.runTest {
+        // v1.11.4: a video running out and the notification's skip-next now arrive at the same
+        // method from an app-scoped collector, and resolving a stream is a network call -- so a skip
+        // tapped just as the video ended could start two videos and eat two queue entries for one
+        // skip. The gate here holds the first advance open exactly the way a real resolve does.
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val queue = PlayQueue().apply { add(video("a")); add(video("b")) }
+        val conn = FakeConn()
+        val advancer = QueueAutoAdvancer(queue, FakeHistory(), GatedStreamResolver(gate), conn, NoOpResumePositionSource)
+
+        advancer.onPlaybackEnded()
+        advancer.onPlaybackEnded()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("a", conn.lastPlayedVideoId)
+        assertEquals(listOf("b"), queue.items.value.map { it.id })
+    }
+
+    /** Resolves only once [gate] completes, standing in for the real resolver's network call. */
+    private class GatedStreamResolver(private val gate: kotlinx.coroutines.CompletableDeferred<Unit>) : StreamResolver {
+        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
+            gate.await()
+            return AppResult.Success(Stream(videoId, "https://stream/$videoId.mp4", "video/mp4", audioOnly))
+        }
+        override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> =
+            AppResult.Failure(AppError("not needed in tests"))
     }
 
     private class FakeStreamResolver(private val failIds: Set<String> = emptySet()) : StreamResolver {

@@ -11,10 +11,21 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * A video the advancer has started playing and would like the shell to open the player screen for.
+ *
+ * Carries [requestedAtMs] (wall clock) because the advance now happens whether or not any UI exists
+ * to act on it — see [QueueAutoAdvancer.pendingNavigation].
+ */
+data class QueueNavigationRequest(val video: Video, val requestedAtMs: Long)
 
 /**
  * Round 20: drives queue auto-advance from an APP-scoped component instead of the player composable.
@@ -27,9 +38,18 @@ import javax.inject.Singleton
  * not" the owner reported.
  *
  * This @Singleton lives for the whole process. The player screen feeds it the current video's id +
- * related videos + auto-queue flag; the scaffold's mini-player collects
- * [com.nourtube.app.player.PlayerConnection.playbackEndedSignal] and calls [onPlaybackEnded], which
- * runs in [scope] (never cancelled by leaving the player) so the advance always completes.
+ * related videos + auto-queue flag; [QueueAdvanceTrigger] (started from `NourTubeApplication`, not
+ * from any screen) calls [onPlaybackEnded] when a video finishes.
+ *
+ * **v1.11.4 — why starting playback and navigating to it are now separate.** Until this version the
+ * advance took a `navigate` lambda and was driven by a collector inside `NourTubeApp`'s Compose
+ * scaffold, which made playing the next video conditional on a composition being alive. It is not:
+ * this app plays in the background by design (mini-player, screen-off audio, the popup player, the
+ * media notification), and when Android destroys `MainActivity` while `PlaybackService` keeps
+ * playing, that collector dies with it. Advancing is now unconditional and finishes on this
+ * @Singleton's own scope; opening the player screen is a *request* published on [pendingNavigation]
+ * that the shell picks up if and when it exists. The owner's report — "I put a video in the queue
+ * list but after the running video finishes the next one doesn't work" — is that gap.
  */
 @Singleton
 class QueueAutoAdvancer @Inject constructor(
@@ -50,6 +70,31 @@ class QueueAutoAdvancer @Inject constructor(
     @Volatile
     var relatedVideos: List<Video> = emptyList()
 
+    /**
+     * True while an advance is resolving/starting. A video finishing and the notification's ⏭ both
+     * land here, and resolving a stream is a network call, so without this a ⏭ tapped just as the
+     * video ran out would start two videos and consume two queue entries for one skip.
+     */
+    @Volatile
+    private var advancing = false
+
+    private val _pendingNavigation = MutableStateFlow<QueueNavigationRequest?>(null)
+
+    /**
+     * The video most recently started by an advance, for the shell to open the player screen on.
+     *
+     * Deliberately state rather than an event: an advance can complete with no UI in existence at
+     * all, and this is the one part of it that genuinely needs a UI. The shell drops requests older
+     * than a minute (see `NourTubeApp`) so reopening the app long afterwards doesn't yank the user
+     * onto a player screen they didn't ask for.
+     */
+    val pendingNavigation: StateFlow<QueueNavigationRequest?> = _pendingNavigation.asStateFlow()
+
+    /** Clears [request] if it's still the pending one — called by the shell once it has navigated. */
+    fun consumeNavigation(request: QueueNavigationRequest) {
+        _pendingNavigation.compareAndSet(request, null)
+    }
+
     /** Updated from the player screen so an off-screen advance still knows the auto-queue context. */
     fun updateContext(currentVideoId: String?, relatedVideos: List<Video>, autoQueueEnabled: Boolean) {
         this.currentVideoId = currentVideoId
@@ -62,7 +107,7 @@ class QueueAutoAdvancer @Inject constructor(
      * [PlayerLibraryBridge.advanceToNext]'s precedence: queued items first (in order), then — only
      * when auto-queue is on — related videos (excluding the one that just finished). The first
      * candidate whose stream resolves is recorded into watch history, removed from the queue if it
-     * came from there, started directly on the session, and navigated to.
+     * came from there, started directly on the session, and published on [pendingNavigation].
      *
      * Round 25: a candidate that fails to resolve (deleted / private / age- or region-restricted —
      * e.g. YouTube's "unavailable" videos) is SKIPPED rather than navigated to. The old path always
@@ -73,22 +118,33 @@ class QueueAutoAdvancer @Inject constructor(
      * simply don't navigate (no dead-end). Runs in an app-scoped coroutine with a [NonCancellable]
      * history write so the advance can't be torn apart by the player screen going away.
      */
-    fun onPlaybackEnded(navigate: (Video) -> Unit) {
+    fun onPlaybackEnded() {
         // Snapshots taken up front; iterating these immutable lists stays safe while we mutate the
         // underlying queue via playQueue.remove(...) inside the loop.
         val queued = playQueue.items.value
         val related = if (autoQueueEnabled) relatedVideos.filter { it.id != currentVideoId } else emptyList()
         if (queued.isEmpty() && related.isEmpty()) return
+        if (advancing) return
+        advancing = true
         scope.launch {
-            for (candidate in queued) {
-                if (tryPlay(candidate, fromQueue = true, navigate)) return@launch
-                // Resolve failed: drop the bad item so the queue doesn't stick on it, then keep going.
-                playQueue.remove(candidate.id)
+            try {
+                // v1.11.4: the session may have disconnected since the last command (the service was
+                // stopped, or the process was trimmed and the controller torn down). playStream is a
+                // silent no-op without a live controller, so the advance would "succeed" while
+                // nothing played. connect() early-returns when already connected.
+                runCatching { playerConnection.connect() }
+                for (candidate in queued) {
+                    if (tryPlay(candidate, fromQueue = true)) return@launch
+                    // Resolve failed: drop the bad item so the queue doesn't stick on it, then keep going.
+                    playQueue.remove(candidate.id)
+                }
+                for (candidate in related) {
+                    if (tryPlay(candidate, fromQueue = false)) return@launch
+                }
+                // Nothing playable — leave the session stopped instead of opening a dead-end Error screen.
+            } finally {
+                advancing = false
             }
-            for (candidate in related) {
-                if (tryPlay(candidate, fromQueue = false, navigate)) return@launch
-            }
-            // Nothing playable — leave the session stopped instead of opening a dead-end Error screen.
         }
     }
 
@@ -96,9 +152,10 @@ class QueueAutoAdvancer @Inject constructor(
      * Resolves [candidate]'s stream and, on success, records it, removes it from the queue (when
      * [fromQueue]), starts it directly on the session (so it plays even backgrounded — Compose pauses
      * recomposition in the background, so a navigation-driven playStream wouldn't fire until reopen),
-     * and navigates. Returns whether it started playing; `false` means the caller should skip it.
+     * and asks the shell to open it. Returns whether it started playing; `false` means the caller
+     * should skip it.
      */
-    private suspend fun tryPlay(candidate: Video, fromQueue: Boolean, navigate: (Video) -> Unit): Boolean {
+    private suspend fun tryPlay(candidate: Video, fromQueue: Boolean): Boolean {
         val resolved = runCatching { streamResolver.resolveStream(candidate.id) }.getOrNull()
         if (resolved !is AppResult.Success) return false
         withContext(NonCancellable) {
@@ -116,7 +173,7 @@ class QueueAutoAdvancer @Inject constructor(
             candidate.channelName,
             startPositionMs = resumePositions.positionFor(candidate.id),
         )
-        navigate(candidate)
+        _pendingNavigation.value = QueueNavigationRequest(candidate, System.currentTimeMillis())
         return true
     }
 }

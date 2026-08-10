@@ -1,5 +1,6 @@
 package com.nourtube.app.extractor.impl
 
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +121,11 @@ class StreamInfoCache @Inject constructor() {
             lastError = error
             // Anything that isn't a transient network/extraction hiccup won't get better by asking
             // again, and anything we can't classify is rethrown rather than swallowed.
-            if (isPermanent(error) || !isRetryable(error)) return Result.failure(error)
+            if (isPermanent(error) || !isRetryable(error)) {
+                logExtractionFailure(videoId, attempt, error, giveUp = true)
+                return Result.failure(error)
+            }
+            logExtractionFailure(videoId, attempt, error, giveUp = false)
             if (attempt < RETRY_DELAYS_MS.size) delay(RETRY_DELAYS_MS[attempt])
         }
         return Result.failure(lastError ?: IllegalStateException("No attempts were made for $videoId"))
@@ -140,6 +145,28 @@ class StreamInfoCache @Inject constructor() {
      * covers them and the user gets the real answer immediately instead of after two pointless waits.
      */
     private fun isPermanent(error: Throwable): Boolean = error is ContentNotAvailableException
+}
+
+/**
+ * The one place an extraction failure becomes visible.
+ *
+ * Before this existed, `extractor-impl` logged nothing at all and `PlayerScreen` replaced the
+ * computed reason with a fixed "This video can't be played". A whole debugging session went into
+ * unzipping the shipped APK and grepping `classes.dex` for NewPipe and Rhino classes — work that a
+ * single logged exception class would have made unnecessary. The full cause chain is printed
+ * because the interesting part is usually the *bottom* of it: an `IOException` wrapping a
+ * `SocketTimeoutException` is a network stall, but one wrapping a 429 is YouTube throttling the
+ * device's IP, and those want opposite responses from the user.
+ */
+private fun logExtractionFailure(videoId: String, attempt: Int, error: Throwable, giveUp: Boolean) {
+    // take(6) is a guard, not a style choice: a self-referencing cause is handled by the !== check,
+    // but a two-throwable cycle (a.cause == b, b.cause == a) would otherwise spin forever, and this
+    // runs on a user's device inside a failure path.
+    val chain = generateSequence(error) { it.cause.takeIf { cause -> cause !== it } }
+        .take(6)
+        .joinToString(" <- ") { "${it::class.java.simpleName}: ${it.message.orEmpty().take(160)}" }
+    val verdict = if (giveUp) "giving up" else "will retry"
+    Log.w("NourTubeExtract", "getInfo($videoId) attempt ${attempt + 1}/$MAX_ATTEMPTS failed, $verdict — $chain")
 }
 
 /**

@@ -370,11 +370,13 @@ fun PlayerScreen(
             when (val state = uiState) {
                 is PlayerUiState.Loading -> CircularProgressIndicator()
 
-                // Round 25: a resolve failure is no longer a raw dead-end (it used to render just
-                // Text(state.message) -- the "Failed to resolve stream options for videoId=…" screen
-                // the owner hit when the queue advanced to an unavailable video). Show a friendly
-                // reason plus a way forward: Retry (re-runs resolution -- transient blips recover) and
-                // Go back (onBackground pops the player without stopping any other playback).
+                // Round 25 replaced a raw Text(state.message) -- the "Failed to resolve stream options
+                // for videoId=…" screen -- with a friendly heading, Retry (transient blips recover) and
+                // Go back (onBackground pops the player without stopping other playback). It also
+                // dropped the message entirely, which cost more than it saved: every failure then read
+                // the same, so a YouTube outage, a dead connection and a DASH-only live stream were
+                // indistinguishable on screen and absent from the log. The messages themselves are
+                // written for a person now, so the right fix is to show them, not to hide them.
                 is PlayerUiState.Error -> Column(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -392,8 +394,13 @@ fun PlayerScreen(
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(4.dp))
+                    // The specific reason, not a fixed guess. This line used to read "It may be
+                    // unavailable, private, or restricted in your region." for every failure alike,
+                    // which threw away the one thing the app had already worked out: videoDetailsErrorMessage()
+                    // distinguishes a blocked video from a dropped connection from a YouTube refusal,
+                    // and each wants a different response from the person reading it.
                     Text(
-                        "It may be unavailable, private, or restricted in your region.",
+                        state.message,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

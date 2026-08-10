@@ -4,8 +4,69 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **v1.11.2 (versionCode 67), 2026-08-06** — **personal, shared AND plus all at 67**;
-the shared hold is over. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
+_Last updated: **2026-08-10**. **LIVE for users is still v1.11.2 (versionCode 67) on all three
+tracks — v1.11.4 is written and NOT shipped.** See the resume block immediately below; it is the
+first thing to do. **v1.11.3 (68) was never built or released either** — its fixes are folded into
+69, so versionCode 68 will never exist in the wild. Desktop ported at 1.9.5, plus the Wi-Fi fast
+path (rebuilt 2026-08-02)._
+
+> ## 🚧 RESUME HERE — v1.11.4 is code-complete, built nothing, shipped nothing
+>
+> The owner stopped the machine mid-build (it had become very slow) intending to restart and resume.
+> **Nothing is broken for users: they are on 67 and the app works.** No commit, no push, no release,
+> no config change has happened — `git log` still ends at v1.11.2.
+>
+> | Step | State |
+> |---|---|
+> | Both bug fixes + tests (9 files) | ✅ done, **uncommitted** in the working tree |
+> | `versionCode` 69 / `versionName` 1.11.4 | ✅ set in `app/build.gradle.kts` |
+> | `HANDOFF.md` + `PROGRESS.md` | ✅ done, uncommitted |
+> | Targeted tests (queue, FGS guard, flaky-test fix) | ✅ green — see below |
+> | Full `gradlew test` | ❌ **never completed** — killed twice by the machine |
+> | Three release APKs | ❌ **not built** — the APKs on disk are v1.11.2 from 2026-08-06 |
+> | Commit / push / publish | ❌ none of it |
+>
+> ### To finish, in order
+>
+> 1. `Stop-Process -Name java -Force` if a stale Gradle daemon is holding the lock (a killed run
+>    always leaves one, and the next build then sits at zero executed tasks forever rather than
+>    failing).
+> 2. **`bash scratchpad/ship2.sh > scratchpad/ship2.out 2>&1`** — run it in the BACKGROUND. It does
+>    everything that is left: full build → four gates → commit → push → publish. It is self-checking
+>    and refuses to publish anything it cannot verify; see the gates below.
+> 3. Watch `scratchpad/ship2.out`. **A log that stops growing is NOT progress** — the script stamps
+>    `scratchpad/pipeline.heartbeat` every 30s, so if that file's timestamp goes stale by more than
+>    ~5 minutes the pipeline is dead and needs restarting. (Not checking this is exactly how a killed
+>    run was mistaken for a slow one for 3.5 hours.)
+>
+> Everything needed lives in **`scratchpad/`, in the repo** (moved out of the temp folder before the
+> restart so it cannot be cleaned away): `ship2.sh`, `publish_v1114.py`, `commit_v1114.txt`.
+>
+> ### The four gates (do not weaken these)
+>
+> 1. `BUILD SUCCESSFUL` — the command includes `test`, so this also means the suite passed.
+> 2. Every test-result XML shows 0 failures / 0 errors.
+> 3. All three arm64 APKs are newer than epoch `1786000000` — i.e. from this build, not the
+>    2026-08-06 v1.11.2 leftovers still sitting in `app/build/outputs`.
+> 4. **`aapt2` reads `versionCode=69` out of each built APK.** This is the one that matters most:
+>    publishing an APK whose versionCode is *below* `min_version_code` makes every install download
+>    and reinstall it on every launch, forever, with no way to fix it from the phone. The gate
+>    refuses to publish if `aapt2` is merely *missing*, rather than skipping the check.
+>
+> ### Publishing: PERSONAL ONLY this round
+>
+> The owner asked for all three at first, then for their own build first (*"i need new update first
+> in my personal virsion"*) — the standing test-first rule. `publish_v1114.py` therefore bumps
+> **`update.json` → 69** and deliberately leaves `update-shared.json` and `update-plus.json` at
+> **67**. All three APKs still ride the release, so promoting the other two later is a one-line
+> config bump with **nothing to rebuild**.
+>
+> ### What the owner must test on the phone (neither is provable from a build)
+>
+> - Queue a video, let the current one finish **with the screen off or while in another app** — it
+>   must advance. This is the reported bug.
+> - Leave the media notification up a while after a video ends, then tap ▶ — the path that used to
+>   kill the app.
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
 > **personal** build first. When you ship: build BOTH APKs and bump `versionCode`, but only bump
@@ -15,7 +76,153 @@ the shared hold is over. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebu
 > `update-shared.json` to force the shared build. (Both flavours share one `versionCode`; the force is
 > controlled purely by each config's `min_version_code`.)
 >
-> ## ⏯️ RESUME HERE — v1.11.2: size + speed pass
+> ## 💀 v1.11.4: the app was killing itself, and the queue only worked on screen
+>
+> Two reports in one message: a crash log (`ForegroundServiceDidNotStartInTimeException`, Android 12
+> / HONOR VNE-N41, from the app's own `CrashReporter`) and *"I put a video in the queue list but
+> after the running video finishes the next one doesn't work."* They are separate bugs; both were
+> real; both were **structural, not incidental**, which is why neither showed up in any test.
+>
+> ### 🔪 The crash: Media3 makes a promise this app couldn't always keep
+>
+> Nothing in NourTube calls `startForegroundService()` on `PlaybackService` — **Media3 does**, in two
+> places it doesn't guarantee to follow up on. Verified by decompiling `media3-session:1.4.1`, not
+> inferred:
+>
+> - `DefaultActionFactory.createMediaActionPendingIntent` builds the media notification's **▶
+>   button** with `PendingIntent.getForegroundService` on API 26+ (`SDK_INT >= 26 && command ==
+>   COMMAND_PLAY_PAUSE && !playWhenReady`). Tapping ▶ *is* a `startForegroundService()`.
+> - a `START_STICKY` restart after the process was killed re-delivers a **null intent** and the
+>   system still expects `startForeground()`.
+>
+> But the only place Media3 calls `startForeground()` is `MediaNotificationManager`, gated on
+> `shouldRunInForeground()` = `playWhenReady && (state == READY || state == BUFFERING)`. **So any
+> start that doesn't end in playback actually running leaves the promise unkept, and Android kills
+> the process.** The realistic route on a phone: the notification outlives a finished or paused
+> video, the googlevideo URL it holds has since expired, the user taps ▶, `prepare()` fails straight
+> to `STATE_IDLE` — dead app, with a stack trace containing **none of the app's own frames**.
+>
+> **NourTube is more exposed than a typical media app, not less.** It holds `SYSTEM_ALERT_WINDOW`
+> for the popup player, which exempts it from Android 12's background-FGS-start restriction. An app
+> without that exemption gets the start *refused* (`ForegroundServiceStartNotAllowedException`);
+> this one gets it *granted* — and then has to keep it.
+>
+> Fixed by making the promise unbreakable rather than by enumerating routes to it: every
+> `onStartCommand` arms a 4.5s deadline, and if Media3 hasn't gone foreground by then,
+> `PlaybackService` posts a placeholder itself and either stands down (`stopSelf`) or holds while a
+> slow stream lands. The rule is a pure function, `foregroundStartOutcome()` in
+> `ForegroundStartGuard.kt`, tested six ways — same pattern as `PlaybackEndedGuard`, and for the
+> same reason: a `Service` + `ActivityManager` is not something a unit test can stand up.
+>
+> **Audited the other three foreground services while in here.** `ScreenRecordService` and
+> `PopupPlayerService` already call `startForeground` first and unconditionally (the former's KDoc
+> even says why). `IptvPlaybackService` genuinely has to build its session before its MediaStyle
+> notification, so those two calls are now wrapped — a throw in either can no longer take the
+> notification down with it.
+>
+> ### 📋 The queue: a `replay = 0` flow with a Compose-scoped collector
+>
+> `playbackEndedSignal()` and `PlaybackCommands.skipNext` are `MutableSharedFlow(replay = 0)`
+> emitted with `tryEmit`. **That discards the value when nobody is collecting** — the buffer is for
+> slow *existing* subscribers, not future ones. `PlaybackCommands`' own KDoc claimed the opposite
+> ("never dropped for want of a collector being ready"); it was wrong, and `:app` had been built on
+> that claim, collecting both signals from two `LaunchedEffect`s **inside `NourTubeApp`'s Compose
+> scaffold**.
+>
+> So the queue advanced only while a composition existed. This app plays in the background *by
+> design* — background audio, mini-player, popup player, notification transport — and EMUI destroys
+> `MainActivity` eagerly while `PlaybackService` keeps going. Every video that finished after that
+> emitted into nothing. Round 20 had already moved this trigger once (player composable → scaffold)
+> for the same class of reason; the scaffold was still the wrong lifetime.
+>
+> Now: **`QueueAdvanceTrigger`**, a `@Singleton` started from `NourTubeApplication.onCreate`, owns
+> both subscriptions for the life of the process. Starting the next video and *navigating* to it are
+> now separate concerns — the advance always completes, and `QueueAutoAdvancer.pendingNavigation`
+> publishes a request the shell opens the player on **if a UI exists**, ignoring anything older than
+> 60s so reopening the app hours later doesn't yank the user onto a player screen.
+>
+> - The advancer is behind a `Provider` so cold start doesn't construct the stream resolver / watch
+>   history / resume-position half of the graph. Two coroutine subscriptions, nothing built.
+> - `connect()` now runs before `playStream` on every advance: `playStream` is a **silent no-op** on
+>   a disconnected `MediaController`, which was a second, independent way for the next video to "not
+>   work" after a process trim.
+> - An `advancing` guard: a video ending and a ⏭ tap now reach the same method from the same
+>   collector, and resolving a stream is a network call, so without it one skip could eat two queue
+>   entries.
+>
+> `QueueAdvanceTriggerTest` constructs **no ViewModel and no composition** — before this round there
+> was nothing to construct that would have advanced the queue at all, which is the whole point.
+>
+> ### 🖥️ Desktop and IPTV: checked, nothing to port (don't redo this)
+>
+> - **Desktop** has neither bug. No Android services at all, and no play queue — `PlayerControlBar`
+>   dims shuffle for exactly that reason (still a real gap, still not this round's job).
+> - **The IPTV queue is a different architecture and is fine.** Its advance lives in
+>   `IptvPlayerScreen`'s `Finished` handler, but IPTV playback *is* the screen (the libVLC surface is
+>   hosted there), so the advance and the playback share a lifetime by construction. It also never
+>   touches `:player`'s `PlaybackService`.
+>
+> ## ⏯️ v1.11.3 (never released on its own — shipped inside 69): the app stops hiding why playback failed
+>
+> ### 🔴 The incident, and what it actually was
+>
+> The owner reported that **every** video failed with "This video can't be played" — search and
+> browse still worked, VPN off. Hours later, with nothing shipped, **everything worked again**.
+>
+> It was almost certainly **YouTube throttling the device's IP** — the exact behaviour
+> `StreamInfoCache`'s own KDoc already describes. It was **not** the v1.11.2 release. Everything below
+> was proven, not assumed, so **do not re-run this forensics**:
+>
+> | Suspect | Verdict |
+> |---|---|
+> | YouTube blocking / cipher broken | Ruled out — **23/23 stream URLs returned HTTP 206** |
+> | Extractor outdated | Ruled out — NewPipe **v0.26.3** in both app and desktop |
+> | Manus edited the source | Ruled out — repo untouched, HEAD matches origin |
+> | Wrong APK published | Ruled out — byte-exact match for v1.11.2 |
+> | R8 stripped NewPipe/Rhino | Ruled out — 509 NewPipe + 764 Rhino strings, **un-renamed** |
+>
+> Notes for anyone re-checking the APK: `classes2.dex` being ~8 KB is **normal** (desugar-runtime
+> spillover, `j$/util`/`j$/io`), and no `j$/time` is **correct** — `minSdk = 26` has `java.time`
+> natively. Rhino's interpreted-mode methods (`setInterpretedMode`/`isInterpretedMode`) are present.
+>
+> ### 🔇 The real defect: the app was silent by design
+>
+> Diagnosing the above took **two sessions** — one of which hung for 28 minutes — for one reason: the
+> app knew the answer and threw it away.
+>
+> - `PlayerScreen` rendered a **hardcoded** "It may be unavailable, private, or restricted in your
+>   region." for *every* failure, discarding the `state.message` it was handed.
+> - `videoDetailsErrorMessage()` had already worked out which of four causes it was.
+> - `:extractor-impl` had **zero logging** — nothing in logcat either.
+>
+> So an outage, a dead connection and a DASH-only live stream all looked identical on screen and left
+> no trace. Fixed in this round:
+>
+> - **`PlayerScreen` now shows `state.message`** — the specific reason, not a fixed guess.
+> - **`StreamInfoCache.logExtractionFailure()`** logs the full cause chain under tag
+>   **`NourTubeExtract`** on every attempt. `adb logcat -s NourTubeExtract` is now the first move.
+> - The two internal strings a user could actually reach are now written for a person.
+>   `No usable progressive (muxed) video stream for videoId=abc123` → **`NO_MUXED_STREAM_MESSAGE`**.
+>   This is not rare: a 25-video census hit it **twice**, both live broadcasts.
+>
+> ### 🧪 `runExtractDiag` — use this before touching anything
+>
+> `desktop` has a diagnostic harness: **`.\desktop\gradlew.bat -p desktop runExtractDiag`** (separate
+> Gradle build — **not** a root subproject, so `:desktop:runExtractDiag` fails). It searches real
+> queries, extracts 25 videos, and **now does a 1-byte ranged GET on every stream URL**.
+>
+> Counting `videoStreams` is **not** proof of playability — a broken nsig cipher still returns fully
+> populated stream objects, and only the GET reveals the 403. That gap is exactly what made the first
+> census misleading. A clean run reads `23 OK 206` + `2 NO MUXED`.
+>
+> ### ⛔ Two traps that cost real time
+>
+> - **Never `grep -r` or `find` from the repo root.** `desktop/dist/` plus a 43 MB `libvlc.so` make it
+>   stall for many minutes — this is what froze the previous session for 28 minutes. Use ripgrep, or
+>   scope the path.
+> - **`gradlew test` exceeds 10 minutes from cold.** Run it in the background, not foreground.
+>
+> ## v1.11.2: size + speed pass
 >
 > ### 📏 Where the 38 MB actually goes — measure before optimising
 >
@@ -533,9 +740,13 @@ built-in **forced auto-update**.
   { "min_version_code": 23, "kill": false, "message": "<bilingual AR+EN what's-new>",
     "download_url": "https://github.com/Eslamfoka/nourtubeapk/releases/latest/download/NourTubeV1-arm64-v8a.apk" }
   ```
-- **Current state:** versionCode **51** / versionName **1.8**; `update.json` (personal) at
-  `min_version_code = 51`. **`update-shared.json` may lag** per the new workflow rule at the top — check
-  it before assuming shared is on the same version. Release `v1.8` on nourtubeapk holds both APKs. Bump
+- **Current state:** `app/build.gradle.kts` says versionCode **69** / versionName **1.11.4**, but
+  **nothing is published**: all three live configs are still at `min_version_code = 67` and the
+  newest release on nourtubeapk is v1.11.2. See the resume block at the top of this file. When
+  v1.11.4 does ship it is **personal-only** (`update.json` → 69; shared and plus stay at 67). (The "current state" line below this one used to
+  sit at 51/v1.8 long after that stopped being true — the block at the TOP of this file is the one
+  that gets updated every round, so trust that first.) **`update-shared.json` may lag** per the
+  workflow rule at the top — check it before assuming shared is on the same version. Bump
   `versionCode` (and `versionName`) in `app/build.gradle.kts` on every release.
   **Gotchas:** (0) **upload BOTH APKs to every release, even when only personal is being forced.**
   Both configs' `download_url`s use `releases/latest/download/...`, so cutting a release that holds
