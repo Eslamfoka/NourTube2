@@ -4,69 +4,52 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-10**. **LIVE for users is still v1.11.2 (versionCode 67) on all three
-tracks — v1.11.4 is written and NOT shipped.** See the resume block immediately below; it is the
-first thing to do. **v1.11.3 (68) was never built or released either** — its fixes are folded into
-69, so versionCode 68 will never exist in the wild. Desktop ported at 1.9.5, plus the Wi-Fi fast
-path (rebuilt 2026-08-02)._
+_Last updated: **2026-08-10**. **LIVE: v1.11.4 (versionCode 69) forced on PERSONAL; shared and plus
+are held at 67 awaiting the owner's verdict.** **v1.11.3 (68) was never built or released** — its
+fixes shipped inside 69, so versionCode 68 will never exist in the wild. Desktop ported at 1.9.5,
+plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 
-> ## 🚧 RESUME HERE — v1.11.4 is code-complete, built nothing, shipped nothing
+> ## ✅ SHIPPED 2026-08-10 — v1.11.4 (69) is published; next move is the owner's phone
 >
-> The owner stopped the machine mid-build (it had become very slow) intending to restart and resume.
-> **Nothing is broken for users: they are on 67 and the app works.** No commit, no push, no release,
-> no config change has happened — `git log` still ends at v1.11.2.
+> Commit `829bc75174`, pushed to `Eslamfoka/nourtube`. Release `v1.11.4` on `Eslamfoka/nourtubeapk`
+> carries all three arm64 APKs; **`update.json` → 69** (verified live), `update-shared.json` and
+> `update-plus.json` **deliberately left at 67**.
 >
-> | Step | State |
+> | Gate | Result |
 > |---|---|
-> | Both bug fixes + tests (9 files) | ✅ done, **uncommitted** in the working tree |
-> | `versionCode` 69 / `versionName` 1.11.4 | ✅ set in `app/build.gradle.kts` |
-> | `HANDOFF.md` + `PROGRESS.md` | ✅ done, uncommitted |
-> | Targeted tests (queue, FGS guard, flaky-test fix) | ✅ green — see below |
-> | Full `gradlew test` | ❌ **never completed** — killed twice by the machine |
-> | Three release APKs | ❌ **not built** — the APKs on disk are v1.11.2 from 2026-08-06 |
-> | Commit / push / publish | ❌ none of it |
+> | 1 — `BUILD SUCCESSFUL` (13m 42s) | ✅ |
+> | 2 — test XMLs | ✅ **4,318 tests / 488 classes / 0 failures / 0 errors** |
+> | 3 — all three APKs from this build | ✅ |
+> | 4 — `aapt2` reads `versionCode=69` in each APK | ✅ |
 >
-> ### To finish, in order
->
-> 1. `Stop-Process -Name java -Force` if a stale Gradle daemon is holding the lock (a killed run
->    always leaves one, and the next build then sits at zero executed tasks forever rather than
->    failing).
-> 2. **`bash scratchpad/ship2.sh > scratchpad/ship2.out 2>&1`** — run it in the BACKGROUND. It does
->    everything that is left: full build → four gates → commit → push → publish. It is self-checking
->    and refuses to publish anything it cannot verify; see the gates below.
-> 3. Watch `scratchpad/ship2.out`. **A log that stops growing is NOT progress** — the script stamps
->    `scratchpad/pipeline.heartbeat` every 30s, so if that file's timestamp goes stale by more than
->    ~5 minutes the pipeline is dead and needs restarting. (Not checking this is exactly how a killed
->    run was mistaken for a slow one for 3.5 hours.)
->
-> Everything needed lives in **`scratchpad/`, in the repo** (moved out of the temp folder before the
-> restart so it cannot be cleaned away): `ship2.sh`, `publish_v1114.py`, `commit_v1114.txt`.
->
-> ### The four gates (do not weaken these)
->
-> 1. `BUILD SUCCESSFUL` — the command includes `test`, so this also means the suite passed.
-> 2. Every test-result XML shows 0 failures / 0 errors.
-> 3. All three arm64 APKs are newer than epoch `1786000000` — i.e. from this build, not the
->    2026-08-06 v1.11.2 leftovers still sitting in `app/build/outputs`.
-> 4. **`aapt2` reads `versionCode=69` out of each built APK.** This is the one that matters most:
->    publishing an APK whose versionCode is *below* `min_version_code` makes every install download
->    and reinstall it on every launch, forever, with no way to fix it from the phone. The gate
->    refuses to publish if `aapt2` is merely *missing*, rather than skipping the check.
->
-> ### Publishing: PERSONAL ONLY this round
->
-> The owner asked for all three at first, then for their own build first (*"i need new update first
-> in my personal virsion"*) — the standing test-first rule. `publish_v1114.py` therefore bumps
-> **`update.json` → 69** and deliberately leaves `update-shared.json` and `update-plus.json` at
-> **67**. All three APKs still ride the release, so promoting the other two later is a one-line
-> config bump with **nothing to rebuild**.
->
-> ### What the owner must test on the phone (neither is provable from a build)
+> ### 👉 The only thing outstanding: two device checks nothing here can prove
 >
 > - Queue a video, let the current one finish **with the screen off or while in another app** — it
->   must advance. This is the reported bug.
+>   must advance. **This is the bug the owner reported.**
 > - Leave the media notification up a while after a video ends, then tap ▶ — the path that used to
 >   kill the app.
+>
+> **When the owner approves, promoting shared + plus is a config bump with NOTHING to rebuild**:
+> both flavours' APKs are already attached to the live release, so it is `min_version_code` → 69 in
+> `update-shared.json` and `update-plus.json`. If they report either bug still present, that is new
+> work, not a re-ship.
+>
+> ### The release pipeline, for the next round (it worked; reuse it)
+>
+> `scratchpad/ship2.sh` does build → four gates → commit → push → publish, and **refuses to publish
+> anything it cannot verify**. `publish_v1114.py` is the per-release half — copy it and change `TAG`,
+> `VERSION_CODE` and `MESSAGE`. Keep all four gates; gate 4 is the load-bearing one, because
+> publishing an APK whose versionCode is *below* `min_version_code` makes every install download and
+> reinstall it on every launch, forever, with no way to fix it from the phone. It refuses to publish
+> when `aapt2` is merely *missing* rather than skipping the check.
+>
+> **Liveness, not log-watching.** The script stamps `scratchpad/pipeline.heartbeat` every 30s; a
+> stamp older than ~5 minutes means the pipeline is dead. **A log that stops growing is NOT
+> progress** — that ambiguity once read as "still building" for 3.5 hours. Two more traps seen this
+> round: `Stop-Process -Name java -Force` first if a killed run left a daemon holding the lock (the
+> next build then sits at zero executed tasks forever rather than failing), and **Python buffers its
+> stdout into a file**, so during the upload phase `ship2.out` looks frozen while the release is
+> filling up — check the GitHub API, not the log.
 
 > **NEW WORKFLOW RULE (owner, Aug 2026) — READ BEFORE RELEASING.** The owner tests new features in the
 > **personal** build first. When you ship: build BOTH APKs and bump `versionCode`, but only bump

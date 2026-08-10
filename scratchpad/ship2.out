@@ -1,5 +1,0 @@
-PHASE=build start 2026-08-10 04:34:25
-PHASE=build done exit=0 2026-08-10 04:48:07
-gate 1 OK: BUILD SUCCESSFUL (full test suite included)
-gate 2 OK: 4318 tests across 488 classes, 0 failures, 0 errors
-gate 3 OK: all three APKs are from this build

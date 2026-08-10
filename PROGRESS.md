@@ -448,16 +448,19 @@ B7's codec/audio path and the on-device feel of A1/A6/B4/B5 is still pending (no
   Checked and NOT changed: desktop has neither bug (no Android services, no play queue), and the
   IPTV queue advances from IptvPlayerScreen's Finished handler, which is correct there because IPTV
   playback IS the screen (libVLC surface) — the advance and the playback share a lifetime already.
-- 2026-08-10 — v1.11.4 (versionCode 69) is CODE-COMPLETE BUT NOT SHIPPED. The owner stopped the PC
-  mid-build (it had gone very slow) to restart and resume. Users remain on 67; nothing was committed,
-  pushed or published, and git log still ends at v1.11.2. To resume: run `scratchpad/ship2.sh` in the
-  background — it does build -> 4 gates -> commit -> push -> publish, and refuses to publish anything
-  it cannot verify. All release files were moved OUT of the temp scratchpad into the repo's
-  scratchpad/ so a restart cannot clean them away.
-  TEST STATUS at the stop: the two new test classes pass (QueueAdvanceTriggerTest 5, plus 7
-  QueueAutoAdvancerTest and 6 ForegroundStartGuardTest), :player is fully green (136 tests), and the
-  previously flaky StartupMessageViewModelTest passed 3/3 after the fixture fix. The FULL `gradlew
-  test` has never completed — do not claim it green.
+- 2026-08-10 — v1.11.4 (versionCode 69) SHIPPED. An earlier attempt had been stopped mid-build (the
+  PC had gone very slow) with nothing committed; the restarted run completed end to end. Commit
+  `829bc75174` pushed to Eslamfoka/nourtube; release v1.11.4 on Eslamfoka/nourtubeapk carries all
+  three arm64 APKs; update.json -> 69 (verified live against raw.githubusercontent), while
+  update-shared.json and update-plus.json stay at 67 per the test-first rule. Build 13m 42s, publish
+  6m 52s. All four gates passed: BUILD SUCCESSFUL, **4,318 tests across 488 classes with 0 failures
+  and 0 errors**, all three APKs newer than the 2026-08-06 v1.11.2 leftovers, and aapt2 reading
+  versionCode=69 out of each APK. The full `gradlew test` — which had never once completed across
+  the two previous sessions — is therefore now genuinely green, including the previously flaky
+  StartupMessageViewModelTest on every variant.
+  OUTSTANDING: the two device checks (queue advancing with the screen off; the notification ▶ after
+  a video ends). Promoting shared + plus is a config bump with nothing to rebuild, since both APKs
+  already ride the live release.
   THE FLAKY TEST, root-caused and fixed properly rather than retried: it failed one release variant
   with AccessDeniedException on DataStore's atomicMove and blocked the release. It was reported
   against "markOpened under ALWAYS", which CANNOT have caused it — under ALWAYS markOpened returns
