@@ -469,6 +469,38 @@ B7's codec/audio path and the on-device feel of A1/A6/B4/B5 is still pending (no
   immediately after a config write the raw file still serves the old min_version_code while the API
   already shows the new one. That is the CDN, not a failed write — verify via the contents API, then
   re-check raw before calling it live.
+- 2026-08-10 — v1.11.5 (versionCode 70) is CODE-COMPLETE BUT NOT SHIPPED. The owner restarted the PC
+  mid-build. Users remain on 69; nothing was committed, pushed or published, and git log ends at
+  927e98df84. To resume: run `scratchpad/ship3.sh` in the background (build -> 4 gates -> commit ->
+  push -> publish; personal only, shared/plus stay at 69). TEST STATUS at the stop: the 11 new
+  TikTokLookupPlanTest cases pass and the 38 existing tiktok/resolver tests still pass; the FULL
+  `gradlew test` never completed — do not claim it green. What the round contains:
+  Owner: "tiktok or face and instegram videos not working for
+  search or past link or any think", with screenshots showing HTTP 403. It arrived minutes after 69
+  went out and looked like a regression; it was not — 69 touched only NewPipeStreamResolver. Two
+  third-party services had died in the same window.
+  (1) tikwm Cloudflare-walled its DISCOVERY endpoints, selectively. Measured: /api/?url= 200,
+  /api/feed/list 200, /api/challenge/posts 200, /api/feed/search 403, /api/user/posts 403. The 403
+  body is a Cloudflare "Just a moment..." challenge — bot protection, the OPPOSITE of a blocked
+  network (a real block gives UnknownHostException, never an HTTP status). One dead endpoint broke
+  four features because every fallback converged on it: Round 21 had already routed @user to keyword
+  search when user/posts started 403ing, #hashtag fell back the same way, and trending fell back to
+  search("fyp"). Fix: tikwmLookupPaths() (TikTokLookupPlan.kt, pure, 11 tests) with one invariant —
+  every lookup must include at least one endpoint that is NOT walled, and walled endpoints are kept
+  LAST rather than deleted so the app self-heals if tikwm reopens. One test asserts that invariant
+  across all four lookups; with it, Round 21's change could not have shipped. Keyword search now
+  leads with the hashtag feed: a deliberate degradation (a tag match is not TikTok's ranking) chosen
+  over an error screen.
+  (2) All three default cobalt instances were dead — the entire Facebook/Instagram/X failure:
+  kwiatekmiki refused the connection, canine.tools returned 400 error.api.auth.jwt.missing,
+  eepy.today 502. The auth errors are the pattern: cobalt v10 made auth mandatory, so most public
+  instances now refuse anonymous third-party apps. Defaults now lead with co.otomir23.me (verified
+  200, v11.7.1, no key, supports all the named sites). This list WILL rot again; the check is a POST
+  of {"url":"..."} looking for "status":"tunnel".
+  (3) The failure message blamed the user's network for every failure including the 403, which is
+  what sent the owner to check their phone while the server was answering fine. tikTokFailureMessage()
+  now separates a refusal from an unreachable host and names what still works — same defect class as
+  v1.11.3's player screen.
   THE FLAKY TEST, root-caused and fixed properly rather than retried: it failed one release variant
   with AccessDeniedException on DataStore's atomicMove and blocked the release. It was reported
   against "markOpened under ALWAYS", which CANNOT have caused it — under ALWAYS markOpened returns
@@ -488,3 +520,40 @@ B7's codec/audio path and the on-device feel of A1/A6/B4/B5 is still pending (no
   PUBLISH SCOPE: personal only (owner: "i need new update first in my personal virsion"). update.json
   -> 69; update-shared.json and update-plus.json stay at 67. All three APKs still ride the release, so
   promoting shared/plus later is a config bump with nothing to rebuild.
+- 2026-08-10 — v1.11.6 (versionCode 70, versionName 1.11.6). NOTE: v1.11.5 never shipped as its own
+  release. Its TikTok/cobalt fixes were uncommitted in the same working tree, so they ride inside
+  this build — the same arrangement as v1.11.3 shipping inside v1.11.4. versionCode stays 70 because
+  70 was never published.
+  Owner: "when i watch video specially in iptv like movie or series it close and till me your video
+  finish but isnot finish", with a screenshot of `Finished playing "التحويلة".` over a still-playing
+  film. They confirmed the cut-off lands at a DIFFERENT point on each replay, which rules out a
+  truncated file on the provider's server and pins it to the connection dropping.
+  ROOT CAUSE: libVLC raises EndReached on ANY input EOF, and Xtream VOD is progressive HTTP, so a
+  dropped transfer (portal idle-timeout, Wi-Fi/mobile handover, connection cap) is indistinguishable
+  from the closing credits at that level. IptvPlayerScreen treated every non-live EndReached as
+  completion, and the media carried :network-caching + a UA but NO :http-reconnect, so libVLC never
+  attempted to resume the transfer with a ranged request. The app already had the evidence to tell
+  the two apart and threw it away: the screen polls time/length into its own state every 500ms, and
+  at 40 minutes into a 2-hour film those numbers are unambiguous. That is the THIRD round running of
+  this defect class, after v1.11.3's player screen and v1.11.5's tikwm message.
+  WHAT MADE IT DESTRUCTIVE: onPlaybackEnded() removes the Continue Watching entry AND latches
+  playbackEnded = true, which also disables the dispose-time onStopped save — so every false ending
+  erased the viewer's position and reopening started from zero. The fix therefore guards the
+  deletion, not just the wording.
+  FIX: iptvEndOfStreamOutcome() (IptvEndOfStreamGuard.kt, pure, 10 tests) returns Completed /
+  Interrupted / LiveDropped from isLive + isSeekable + position + duration, with a 30s tolerance
+  because containers report a length a few seconds off the last decodable frame. Only Completed may
+  clear the saved position, asserted directly across every enum value rather than left implicit in
+  the caller. Unknown duration deliberately resolves to Interrupted: mislabelling a real ending costs
+  one tap on Back, mislabelling an interruption costs the viewer their place in a two-hour film.
+  Added :http-reconnect + :http-continuous to the media so the common transient drop never reaches
+  the UI, in IptvPlaybackService too (the background-audio path had the identical defect and no
+  overlay to explain itself — a backgrounded movie simply went quiet). Two silent reconnects reuse
+  the existing background-handoff re-play path (pendingResumeSeekMs + playToken++) to seek back to
+  the drop rather than restart; the budget resets after 60s of clean playback so unrelated drops an
+  hour apart don't exhaust it. Past that, a "Connection lost at 42:15 — your place is saved" card
+  with Resume, the timestamp being proof the position survived. New logcat tag NourTubeIptv prints
+  outcome/position/duration/reconnect-count on every EndReached.
+  NOT DEVICE-TESTED: whether the owner's portal honours ranged requests on VOD is only answerable on
+  their phone. If a title still cuts out, the card plus the preserved position is the fallback
+  working as designed.

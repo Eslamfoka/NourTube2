@@ -41,11 +41,29 @@ class ResolverSettingsStore @Inject constructor(
         /**
          * Best-effort community cobalt instances tried in order. Editable in Settings; self-host for
          * reliability. Kept short so a resolve doesn't hang across a long dead list.
+         *
+         * **Round 23: all three previous defaults were dead** — which is why pasting a Facebook,
+         * Instagram or X link stopped working entirely. Probed 2026-08-10:
+         *
+         * | instance | result |
+         * |---|---|
+         * | `cobalt-api.kwiatekmiki.com` | connection refused |
+         * | `cobalt-backend.canine.tools` | 400 `error.api.auth.jwt.missing` |
+         * | `co.eepy.today` | 502 |
+         *
+         * The auth errors are the pattern to recognise: **cobalt v10 made authentication mandatory**,
+         * so most public instances now refuse anonymous third-party apps outright. When this list
+         * rots again — it will — the check is a POST of `{"url":"..."}` and a look for
+         * `"status":"tunnel"`; anything answering `auth.key.missing` or `auth.jwt.missing` needs a
+         * key this app deliberately does not ship, so it does not belong here.
+         *
+         * `co.otomir23.me` was verified answering 200 on cobalt v11.7.1 with no key, and reports
+         * tiktok/facebook/instagram/twitter/youtube among its services.
          */
         val DEFAULT_INSTANCES = listOf(
+            "https://co.otomir23.me",
             "https://cobalt-api.kwiatekmiki.com",
             "https://cobalt-backend.canine.tools",
-            "https://co.eepy.today",
         )
 
         /** Splits raw user input into clean base URLs (trailing slash stripped). Pure — unit-tested. */

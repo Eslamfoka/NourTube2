@@ -134,12 +134,9 @@ class TikTokViewModel @Inject constructor(
                 result.videos.isNotEmpty() -> TikTokUiState.Content(result.videos)
                 // Round 14: a failure now says WHY (rate limit / blocked network / resolver error)
                 // instead of a silent empty feed — that silence was the "search not working" report.
-                result.failure != null -> TikTokUiState.Error(
-                    "The TikTok resolver couldn't answer.\n\nReason: ${result.failure}\n\n" +
-                        "Try again in a few seconds — the free resolver allows 1 request per " +
-                        "second. If it keeps failing, your network may block www.tikwm.com; " +
-                        "pasting a video link can still work via each site's own page.",
-                )
+                // Round 23: the reason is now translated into something actionable rather than one
+                // fixed sentence that blamed the user's network for the resolver's bot protection.
+                result.failure != null -> TikTokUiState.Error(tikTokFailureMessage(result.failure))
                 else -> TikTokUiState.Empty(
                     "No results found — try different words, a @user, a #hashtag, or paste a " +
                         "video link to play + download it without a watermark.",

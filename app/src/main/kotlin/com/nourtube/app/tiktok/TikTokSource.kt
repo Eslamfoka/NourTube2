@@ -46,44 +46,43 @@ class TikTokSource @Inject constructor() {
      * only thing that actually worked on-device — TikTok's own pages are WAF-walled), with the old
      * page scrape kept as a last-ditch fallback.
      */
-    suspend fun userVideos(handle: String): TikTokListResult {
-        val clean = handle.removePrefix("@").trim()
-        // Round 21: tikwm's user/posts is Cloudflare-challenged now (HTTP 403 "Just a moment"), so
-        // fall back to keyword search on the handle — the one tikwm endpoint that still answers.
-        return tikwmList("/api/user/posts?unique_id=$clean&count=30").orKeywordSearch(clean)
-    }
+    suspend fun userVideos(handle: String): TikTokListResult =
+        runLookup(TikTokLookup.USER, handle)
 
-    /** Videos under a hashtag. Round 21: challenge/posts needs a challenge_id now, so fall back to search. */
-    suspend fun hashtagVideos(tag: String): TikTokListResult {
-        val clean = tag.removePrefix("#").trim()
-        return tikwmList("/api/challenge/posts?challenge_name=${URLEncoder.encode(clean, "UTF-8")}&count=30")
-            .orKeywordSearch(clean)
-    }
+    /** Videos under a hashtag. */
+    suspend fun hashtagVideos(tag: String): TikTokListResult =
+        runLookup(TikTokLookup.HASHTAG, tag)
 
     /**
-     * Keyword search, via tikwm's search API — the one discovery endpoint that still answers
-     * reliably (user/posts is Cloudflare-challenged, challenge/posts changed, feed/list region-gated),
-     * so every other lookup falls back here.
+     * Keyword search. Round 23: tikwm's `/api/feed/search` is Cloudflare-walled (HTTP 403), so this
+     * now leads with the hashtag feed and keeps the search endpoint as a last resort — see
+     * [tikwmLookupPaths] for the measurements and why the dead endpoint is kept rather than deleted.
      */
     suspend fun search(query: String): TikTokListResult =
-        tikwmList("/api/feed/search?keywords=${URLEncoder.encode(query.trim(), "UTF-8")}&count=30")
+        runLookup(TikTokLookup.KEYWORD, query)
 
     /**
-     * Trending. tikwm's feed/list is region-gated ("region empty") from many networks, so fall back
-     * to a generic keyword search so "For you" shows something rather than an empty wall. Still NOT a
-     * personalized For-You feed — that needs a logged-in account.
+     * Trending. Not a personalized For-You feed — that needs a logged-in account.
      */
-    suspend fun trending(): TikTokListResult {
-        val feed = tikwmList("/api/feed/list?count=30")
-        return if (feed.videos.isNotEmpty()) feed else search("fyp")
+    suspend fun trending(): TikTokListResult =
+        runLookup(TikTokLookup.TRENDING, "")
+
+    /**
+     * Walks the lookup's endpoints in order, returning the first that yields videos. Round 23: the
+     * ordering itself lives in the pure [tikwmLookupPaths] so it can be tested without a network.
+     *
+     * A failure reason from an earlier endpoint is carried forward, so when everything fails the UI
+     * still shows why rather than an empty wall — but a later endpoint succeeding wins outright.
+     */
+    private suspend fun runLookup(lookup: TikTokLookup, term: String): TikTokListResult {
+        var lastFailure: String? = null
+        for (path in tikwmLookupPaths(lookup, term)) {
+            val result = tikwmList(path)
+            if (result.videos.isNotEmpty()) return result
+            lastFailure = result.failure ?: lastFailure
+        }
+        return TikTokListResult(emptyList(), lastFailure)
     }
-
-    /**
-     * Round 21: the shared fallback to keyword [search] for the @user/#hashtag endpoints that tikwm
-     * no longer serves. Keeps the original result if it already has videos (or [term] is blank).
-     */
-    private suspend fun TikTokListResult.orKeywordSearch(term: String): TikTokListResult =
-        if (videos.isNotEmpty() || term.isBlank()) this else search(term)
 
     /**
      * Runs a tikwm list [path] (e.g. "/api/feed/search?...") against each mirror host in turn

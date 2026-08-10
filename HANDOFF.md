@@ -4,9 +4,173 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-10**. **LIVE: v1.11.4 (versionCode 69) forced on ALL THREE tracks.**
-**v1.11.3 (68) was never built or released** — its fixes shipped inside 69, so versionCode 68 will
-never exist in the wild. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
+_Last updated: **2026-08-10**. **LIVE for users is v1.11.4 (versionCode 69) on ALL THREE tracks.
+v1.11.6 / 70 is code-complete but NOT SHIPPED — it carries the IPTV early-"finished" fix AND the
+v1.11.5 TikTok/cobalt fixes, which never shipped separately.** **v1.11.3 (68) was never built or released** — its fixes shipped inside 69, so versionCode 68
+will never exist in the wild. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt
+2026-08-02)._
+
+> ## 🎬 v1.11.6 — "your video finished" over a film that hadn't
+>
+> The owner, with a screenshot of `Finished playing "التحويلة".` sitting over a still-running movie:
+> *"when i watch video specially in iptv like movie or series it close and till me your video finish
+> but isnot finish"*. **They confirmed it stops at a DIFFERENT point on each replay**, which rules
+> out a truncated file on the provider's server and pins it to the connection dropping.
+>
+> ### The cause: libVLC cannot tell a dropped transfer from an ending
+>
+> `EndReached` fires whenever libVLC's demuxer hits EOF on its input, and Xtream VOD is **progressive
+> HTTP** — so a portal idle-timeout, a Wi-Fi/mobile handover or a connection cap all arrive as the
+> exact same event as the closing credits. `IptvPlayerScreen` treated every non-live `EndReached` as
+> completion. The media was built with `:network-caching` and a UA and **no `:http-reconnect`**, so
+> libVLC never even tried to resume the transfer with a ranged request.
+>
+> **The app already had the evidence and discarded it.** The screen polls `time` and `length` into
+> its own state every 500ms; at 40 minutes into a 2-hour film those two numbers say "interrupted"
+> beyond doubt, and the handler never looked at them. **Third round in a row of this same defect
+> class** — v1.11.3's player screen and v1.11.5's tikwm message were both "the app knew more than it
+> said".
+>
+> ### What made it destructive rather than merely wrong
+>
+> `onPlaybackEnded()` **deletes the Continue Watching entry** and latches `playbackEnded = true`,
+> which also disables the dispose-time `onStopped` save. So every false ending **erased where the
+> viewer was** — reopening the film started from zero. That is why the fix is a guard around the
+> deletion and not just a reworded string.
+>
+> - **`iptvEndOfStreamOutcome()`** (`IptvEndOfStreamGuard.kt`, pure, **10 tests**) → `Completed` /
+>   `Interrupted` / `LiveDropped`, with a 30s tolerance because containers report a length a few
+>   seconds off the last decodable frame. **Only `Completed` may clear the saved position**, asserted
+>   directly over every enum value so a later branch can't quietly opt in.
+> - **Unknown duration resolves to `Interrupted`, deliberately.** Calling a real ending "interrupted"
+>   costs one tap on Back; calling an interruption "finished" costs the viewer their place in a
+>   two-hour film. Only one of those is recoverable by the person holding the phone.
+> - **`:http-reconnect` + `:http-continuous`** on the media, so the common transient drop never
+>   reaches the UI at all. **Also added to `IptvPlaybackService`** — the background-audio path had the
+>   identical defect and no overlay to explain itself, so a backgrounded movie just went quiet.
+> - **Two silent reconnects**, reusing the existing background-handoff re-play path
+>   (`pendingResumeSeekMs` + `playToken++`) to seek back to the drop instead of restarting. The budget
+>   resets after 60s of clean playback, so drops an hour apart don't exhaust it. Past that the viewer
+>   gets **"Connection lost at 42:15 · your place is saved"** with a Resume button — the timestamp is
+>   there as proof the position survived.
+> - `adb logcat -s **NourTubeIptv**` now prints the outcome, position, duration and reconnect count
+>   on every `EndReached`, the same move as v1.11.3's `NourTubeExtract`.
+>
+> **Not device-tested.** Whether the owner's portal honours ranged requests on VOD is the one thing
+> only their phone can answer; if a title still cuts out, the card and the saved position are the
+> fallback working as designed, not a failure.
+
+> ## 🚧 v1.11.5's TikTok/cobalt fixes ride inside v1.11.6 — there is no separate 1.11.5 release
+>
+> The owner asked to fix IPTV first and hold v1.11.5. Those fixes are **uncommitted in the same
+> working tree**, so any APK built now contains them — holding them back would mean deleting working
+> code. So v1.11.5 never ships as its own release and its content goes out inside **v1.11.6
+> (versionCode 70)**, exactly as v1.11.3 shipped inside v1.11.4. `versionName` is 1.11.6; the
+> versionCode stays 70 because 70 was never published.
+>
+> **Everything in the v1.11.5 section below still applies** — it describes what is in this build.
+>
+> The owner restarted the PC mid-build. **Nothing is broken for users: they are on 69 and the app
+> works.** No commit, no push, no release, no config change happened — `git log` ends at the
+> v1.11.4 promotion (`927e98df84`), and `update.json` is still `69`.
+>
+> | Step | State |
+> |---|---|
+> | TikTok + cobalt fixes (5 files) | ✅ done, **uncommitted** in the working tree |
+> | `versionCode` 70 / `versionName` 1.11.5 | ✅ set in `app/build.gradle.kts` |
+> | New tests | ✅ **11 pass** (`TikTokLookupPlanTest`), 38 existing tiktok/resolver tests still green |
+> | Full `gradlew test` | ❌ never completed — the build was killed at ~938 tasks |
+> | Three release APKs | ❌ not built |
+> | Commit / push / publish | ❌ none of it |
+>
+> ### To finish, in order
+>
+> 1. `Stop-Process -Name java -Force` if a stale Gradle daemon survived (a killed run leaves one, and
+>    the next build then sits at zero executed tasks forever rather than failing). A full PC restart
+>    already clears this.
+> 2. **`bash scratchpad/ship3.sh > scratchpad/ship3.out 2>&1`** in the BACKGROUND. It does everything
+>    left: build → four gates → commit → push → publish. Self-checking; refuses to publish what it
+>    cannot verify.
+> 3. Watch `scratchpad/pipeline.heartbeat`, **not** the log — a log that stops growing is
+>    indistinguishable from a slow build. Stale by >5 minutes means dead, not slow.
+>
+> Everything needed is in **`scratchpad/`, inside the repo** so a restart cannot clean it away:
+> `ship3.sh`, `publish_v1115.py`, `commit_v1115.txt`.
+>
+> ### Publishing scope: PERSONAL ONLY
+>
+> The owner asked for *"the force update in personal virsion"*. `publish_v1115.py` bumps
+> **`update.json` → 70** and leaves `update-shared.json` / `update-plus.json` at **69**. All three
+> APKs still ride the release, so promoting later is `scratchpad/promote_shared_plus.py` with
+> **nothing to rebuild** (update its `TAG`/`VERSION_CODE` to v1.11.5/70 first).
+>
+> ### What the owner must test once it lands
+>
+> - **TikTok search in Arabic** — expect *hashtag* results, not an error. Different from TikTok's own
+>   ranking; that is the documented trade, not a bug.
+> - **Paste a Facebook / Instagram link** — this is what the new cobalt instance fixes.
+> - **TikTok trending / For you.**
+> - **Still open from v1.11.4, never confirmed:** queue advancing with the screen off, and the
+>   notification ▶ after a video ends. **Ask for these.**
+
+> ## 🔌 v1.11.5 — TikTok and pasted links: two dead external services, not a regression
+>
+> The owner reported TikTok, Facebook and Instagram all failing at once — search, pasted links,
+> *"any think"*. It landed right after v1.11.4 shipped and looked exactly like a regression.
+> **It was not**: v1.11.4 touched only the YouTube extractor. Two independent third-party services
+> had broken within the same window.
+>
+> ### 🧱 tikwm walls its DISCOVERY endpoints — but not all of them
+>
+> Probed from the owner's own network, 2026-08-10. The 403 bodies are Cloudflare `"Just a
+> moment..."` challenge pages — **bot protection answering a plain HTTP client, which is the
+> opposite of a blocked network** (a real block gives `UnknownHostException`, never an HTTP status):
+>
+> | endpoint | result | used by |
+> |---|---|---|
+> | `/api/?url=` | **200** | pasted TikTok link |
+> | `/api/feed/list` | **200** | trending |
+> | `/api/challenge/posts` | **200** | #hashtag |
+> | `/api/feed/search` | **403** | keyword search |
+> | `/api/user/posts` | **403** | @user |
+>
+> **Why one dead endpoint took down four features.** Round 21 had already moved `@user` onto keyword
+> search when `user/posts` began 403ing, and `#hashtag` fell back the same way; `trending` fell back
+> to `search("fyp")`. So every fallback pointed at the single endpoint that then died. A fallback
+> chain that converges on one point of failure isn't a fallback chain.
+>
+> Fixed by making that structural rather than incidental: **`tikwmLookupPaths()`**
+> (`TikTokLookupPlan.kt`, pure, 11 tests) holds one invariant — **every lookup must include at least
+> one endpoint that is not walled, and walled endpoints are kept LAST rather than deleted**, so the
+> app self-heals the day tikwm lifts the challenge with no release needed. One test asserts that
+> invariant across all four lookups; had it existed, Round 21's change could not have shipped.
+>
+> **Keyword search now leads with the hashtag feed. That is a deliberate degradation** — a tag match
+> is not TikTok's relevance ranking — taken because it returns real videos for the user's words
+> where the alternative is an error screen. Say so if the owner asks why results differ.
+>
+> ### 💀 All three cobalt instances were dead — the whole FB/IG/X failure
+>
+> | instance | result |
+> |---|---|
+> | `cobalt-api.kwiatekmiki.com` | connection refused |
+> | `cobalt-backend.canine.tools` | 400 `error.api.auth.jwt.missing` |
+> | `co.eepy.today` | 502 |
+>
+> **The auth errors are the pattern to recognise: cobalt v10 made authentication mandatory**, so most
+> public instances now refuse anonymous third-party apps outright. Default list now leads with
+> `co.otomir23.me` (verified 200, v11.7.1, no key, lists tiktok/facebook/instagram/twitter/youtube).
+> **This list will rot again.** The check: POST `{"url":"…"}` and look for `"status":"tunnel"`;
+> anything answering `auth.key.missing`/`auth.jwt.missing` needs a key this app deliberately does not
+> ship, so it does not belong in the defaults. Self-hosting stays the only durable answer.
+>
+> ### 🗣️ The message blamed the user's network for a server's refusal
+>
+> The error read *"your network may block www.tikwm.com"* for **every** failure including the 403 —
+> which is what sent the owner to check their phone and their connection while the server was
+> answering fine. `tikTokFailureMessage()` now separates a refusal from a genuinely unreachable host
+> and names what still works. **Same defect class as v1.11.3's player screen: the app knew more than
+> it said.**
 
 > ## ✅ SHIPPED 2026-08-10 — v1.11.4 (69) on personal, shared AND plus
 >

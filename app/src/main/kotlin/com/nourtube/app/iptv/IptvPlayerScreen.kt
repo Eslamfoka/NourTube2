@@ -2,6 +2,7 @@ package com.nourtube.app.iptv
 
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -74,11 +75,45 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 
-/** UI-side playback status for the overlays (buffering spinner / error + retry / finished). */
-private enum class VlcStatus { Buffering, Playing, Error, Finished }
+/**
+ * UI-side playback status for the overlays (buffering spinner / error + retry / finished /
+ * interrupted).
+ *
+ * [Interrupted] is deliberately distinct from both [Finished] and [Error]: the stream ended before
+ * the content did, which is neither a completed film nor an unplayable one — the video is fine and
+ * the viewer's place in it is known, so the overlay offers to carry on from there.
+ */
+private enum class VlcStatus { Buffering, Playing, Error, Finished, Interrupted }
+
+/**
+ * logcat tag for IPTV playback lifecycle decisions: `adb logcat -s NourTubeIptv`.
+ *
+ * Same reasoning as v1.11.3's `NourTubeExtract` tag — when a stream ends early the app is the only
+ * thing that knows where it stopped and how long the content was, and a report of "it said finished
+ * but it wasn't" is otherwise undiagnosable after the fact.
+ */
+private const val IPTV_PLAYBACK_LOG_TAG = "NourTubeIptv"
 
 /** How long to wait for a channel to start before showing the error/retry overlay (stall watchdog). */
 private const val STALL_TIMEOUT_MS = 15_000L
+
+/**
+ * How many times a mid-content stream drop is reconnected silently before the viewer is shown the
+ * "connection lost" card.
+ *
+ * Two, because the common case the owner hit is a single transient drop (a portal idle-timeout or a
+ * Wi-Fi/mobile handover) that reconnects instantly and is best not mentioned at all — while a
+ * provider that has genuinely stopped serving the file would otherwise reconnect in a loop forever,
+ * which looks like a frozen player rather than a problem the viewer can act on.
+ */
+private const val MAX_AUTO_RECONNECTS = 2
+
+/**
+ * How much uninterrupted progress after a reconnect counts as "the connection recovered", resetting
+ * the attempt budget. Without this, a long film with three unrelated drops an hour apart would
+ * exhaust its two attempts on the first two and show a card for the third.
+ */
+private const val RECONNECT_RESET_PROGRESS_MS = 60_000L
 
 /** How long the controls overlay stays up after the last tap/interaction. 10s (owner, v1.9.4). */
 private const val CONTROLS_AUTO_HIDE_MS = 10_000L
@@ -201,6 +236,10 @@ fun IptvPlayerScreen(
     var playToken by remember { mutableStateOf(0) }
     // Continue Watching: the saved position is applied exactly once, on the first Playing event.
     var resumeApplied by remember { mutableStateOf(false) }
+    // Mid-content stream drops (see IptvEndOfStreamGuard): where playback was cut off, and how many
+    // silent reconnects have been spent since the connection last proved itself.
+    var interruptedAtMs by remember { mutableStateOf(0L) }
+    var reconnectAttempts by remember { mutableStateOf(0) }
 
     // --- Controls overlay state ---
     var isPlaying by remember { mutableStateOf(false) }
@@ -269,13 +308,47 @@ fun IptvPlayerScreen(
                     if (!hasStarted && event.buffering < 100f) status = VlcStatus.Buffering
                 MediaPlayer.Event.EncounteredError -> status = VlcStatus.Error
                 MediaPlayer.Event.EndReached -> {
-                    // A LIVE channel ending unexpectedly is a failure; a movie/episode/catch-up
-                    // window finishing is normal completion (see IptvPlayerViewModel.isLiveChannel).
-                    if (vm.isLiveChannel) {
-                        status = VlcStatus.Error
-                    } else {
-                        status = VlcStatus.Finished
-                        vm.onPlaybackEnded()
+                    // libVLC raises EndReached on ANY input EOF, and a dropped HTTP transfer is
+                    // indistinguishable from a real ending at that level — so this asks the guard
+                    // what actually happened instead of assuming completion (the owner's report: a
+                    // two-hour film announcing "Finished playing" mid-scene, and losing its saved
+                    // position on the way out). positionMs/durationMs come from the 500ms poll, NOT
+                    // from the player: libVLC is already tearing the media down here and reports 0.
+                    val outcome = iptvEndOfStreamOutcome(
+                        isLiveChannel = vm.isLiveChannel,
+                        isSeekable = vm.isSeekable,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                    )
+                    Log.i(
+                        IPTV_PLAYBACK_LOG_TAG,
+                        "EndReached kind=${vm.kind} outcome=$outcome position=${positionMs}ms " +
+                            "duration=${durationMs}ms reconnects=$reconnectAttempts",
+                    )
+                    when (outcome) {
+                        IptvEndOfStream.LiveDropped -> status = VlcStatus.Error
+                        IptvEndOfStream.Completed -> {
+                            status = VlcStatus.Finished
+                            vm.onPlaybackEnded()
+                        }
+                        IptvEndOfStream.Interrupted -> {
+                            // Persist where it stopped BEFORE anything else: this is the value the
+                            // old code destroyed. onStopped bypasses the 10s throttle, and the
+                            // playbackEnded latch is still unset precisely because this was not an
+                            // ending, so the save goes through.
+                            interruptedAtMs = positionMs
+                            vm.onStopped(positionMs, durationMs)
+                            if (reconnectAttempts < MAX_AUTO_RECONNECTS) {
+                                reconnectAttempts++
+                                // Reuse the background-handoff re-play path: seek the fresh playback
+                                // back to where the drop happened rather than restarting the film.
+                                pendingResumeSeekMs = positionMs
+                                resumeApplied = true // don't let Continue-Watching fight this seek
+                                playToken++ // re-runs the play LaunchedEffect
+                            } else {
+                                status = VlcStatus.Interrupted
+                            }
+                        }
                     }
                 }
             }
@@ -342,6 +415,14 @@ fun IptvPlayerScreen(
                     positionMs = mediaPlayer.time
                     durationMs = mediaPlayer.length
                     vm.onProgress(positionMs, durationMs)
+                    // A stretch of uninterrupted playback means the connection recovered, so give
+                    // the reconnect budget back: a two-hour film with unrelated drops an hour apart
+                    // must not exhaust its attempts on the first two and give up on the third.
+                    if (reconnectAttempts > 0 &&
+                        positionMs - interruptedAtMs >= RECONNECT_RESET_PROGRESS_MS
+                    ) {
+                        reconnectAttempts = 0
+                    }
                 }
                 delay(500)
             }
@@ -505,6 +586,14 @@ fun IptvPlayerScreen(
             addOption(":network-caching=1500")
             // Some portals gate playback on a media-player UA, mirroring XtreamApi's API header.
             addOption(":http-user-agent=IPTVSmartersPro")
+            // THE cause of the owner's "video finished but it isn't finished" report. Xtream VOD is
+            // progressive HTTP, and libVLC's http access module treats a dropped transfer as a
+            // clean EOF -- ending the movie mid-scene. http-reconnect makes it re-issue a ranged
+            // request and carry on instead, so the common transient drop never reaches the UI at
+            // all; http-continuous keeps that behaviour across the whole file rather than a single
+            // retry. The guard above is what catches the drops these two can't paper over.
+            addOption(":http-reconnect")
+            addOption(":http-continuous")
         }
         mediaPlayer.media = media
         media.release()
@@ -619,6 +708,31 @@ fun IptvPlayerScreen(
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 TextButton(onClick = { playToken++ }) { Text("Retry", color = IptvPalette.AccentRed) }
+            }
+            // The stream dropped mid-content and the silent reconnects were used up. This is NOT
+            // "finished" and NOT "can't be played": the film is fine, and the exact spot it stopped
+            // at is known and already saved — so the card names the real cause, shows the timestamp
+            // as proof it wasn't lost, and offers to carry on from there.
+            VlcStatus.Interrupted -> Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "Connection lost at ${formatMs(interruptedAtMs)}.\n" +
+                        "The video didn't finish — your place is saved.",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                TextButton(onClick = {
+                    // Resume from the drop, with a fresh budget: the viewer asked for this one, so
+                    // it isn't spent against the automatic-retry allowance.
+                    reconnectAttempts = 0
+                    pendingResumeSeekMs = interruptedAtMs
+                    resumeApplied = true
+                    playToken++
+                }) { Text("Resume", color = IptvPalette.AccentRed) }
+                TextButton(onClick = onBack) { Text("Back", color = Color.White) }
             }
             VlcStatus.Finished -> Column(
                 modifier = Modifier.align(Alignment.Center),

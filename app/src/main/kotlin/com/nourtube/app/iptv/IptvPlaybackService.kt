@@ -176,6 +176,12 @@ class IptvPlaybackService : Service() {
             setHWDecoderEnabled(true, false)
             addOption(":network-caching=1500")
             addOption(":http-user-agent=IPTVSmartersPro")
+            // Same drop-is-not-an-ending problem the in-app player has (see IptvEndOfStreamGuard):
+            // Xtream VOD is progressive HTTP and libVLC reads a dropped transfer as a clean EOF, so
+            // without this a movie handed off to background audio just goes quiet mid-film. There is
+            // no overlay out here to explain that, which makes reconnecting matter more, not less.
+            addOption(":http-reconnect")
+            addOption(":http-continuous")
             // Audio-only: skipping video decoding entirely is a fraction of the battery/CPU.
             addOption(":no-video")
         }
