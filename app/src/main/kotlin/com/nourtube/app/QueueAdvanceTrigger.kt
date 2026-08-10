@@ -5,6 +5,8 @@ import com.nourtube.app.player.PlayerConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Provider
@@ -44,6 +46,9 @@ class QueueAdvanceTrigger @Inject constructor(
 
     private var started = false
 
+    /** The id the prefetch has already fired for, so it happens once per video. */
+    private var lastPrefetchedForId: String? = null
+
     /** Idempotent: `Application.onCreate` is the only caller, but a second call must not double-subscribe. */
     fun start() {
         if (started) return
@@ -54,5 +59,56 @@ class QueueAdvanceTrigger @Inject constructor(
         scope.launch {
             PlaybackCommands.skipNext.collect { autoAdvancer.get().onPlaybackEnded() }
         }
+        scope.launch { watchForPrefetch() }
+    }
+
+    /**
+     * Resolves the next queued video slightly BEFORE the current one ends, so the advance itself is
+     * a cache hit rather than a fresh YouTube extraction.
+     *
+     * The owner's report was *"if video finish and the queue next take also time"*: the extraction —
+     * dominated by running YouTube's obfuscated `nsig` script through Rhino, which Android forces
+     * into interpreted mode — was happening with the user already looking at a finished video. The
+     * work is unavoidable; doing it while they are still watching is not.
+     *
+     * Polling rather than reacting to a position callback because [PlayerConnection] exposes
+     * position as a plain getter, not a flow. It is cheap: two calls on an already-connected
+     * `MediaController`, only while something is actually playing — `collectLatest` cancels the
+     * inner loop the moment playback stops, so a paused or idle app polls nothing at all.
+     *
+     * Lives here, at process scope, for the reason v1.11.4 established: this app plays in the
+     * background by design, and anything scoped to a composition stops existing exactly when it is
+     * needed most.
+     */
+    private suspend fun watchForPrefetch() {
+        playerConnection.isPlaying.collectLatest { playing ->
+            if (!playing) return@collectLatest
+            while (true) {
+                val mediaId = playerConnection.currentMediaId()
+                val shouldPrefetch = shouldPrefetchNext(
+                    isPlaying = true,
+                    positionMs = playerConnection.currentPositionMs(),
+                    durationMs = playerConnection.durationMs(),
+                    currentMediaId = mediaId,
+                    lastPrefetchedForId = lastPrefetchedForId,
+                )
+                if (shouldPrefetch) {
+                    // Marked BEFORE the call, not after: resolving is a network round trip, and the
+                    // next poll would otherwise fire again while the first is still in flight.
+                    lastPrefetchedForId = mediaId
+                    autoAdvancer.get().prefetchNext()
+                }
+                delay(PREFETCH_POLL_INTERVAL_MS)
+            }
+        }
     }
 }
+
+/**
+ * How often to check whether the current video is near its end.
+ *
+ * Five seconds is far finer than the 45s lead window it is looking for, so the prefetch lands with
+ * plenty of margin, while being coarse enough that the cost is irrelevant — two getter calls on a
+ * `MediaController` the app already holds.
+ */
+private const val PREFETCH_POLL_INTERVAL_MS = 5_000L

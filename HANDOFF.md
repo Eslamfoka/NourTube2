@@ -4,7 +4,8 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-11**. **LIVE: v1.11.7 (versionCode 71) forced on PERSONAL. Shared and plus
+_Last updated: **2026-08-11**. **LIVE: v1.11.7 (versionCode 71) forced on PERSONAL — published and
+verified (all three APKs uploaded, `update.json` = 71, shared/plus = 69).**  **LIVE: v1.11.7 forced on PERSONAL. Shared and plus
 stay at v1.11.4 (69)** — promote with `scratchpad/promote_shared_plus.py` when the owner approves.
 v1.11.7 = the real TikTok search fix; v1.11.6 = the IPTV early-"finished" fix + the v1.11.5
 TikTok/cobalt fixes._
@@ -67,6 +68,59 @@ TikTok/cobalt fixes._
 _**Two versionCodes never existed in the wild: 68** (v1.11.3, shipped inside 69) **and a standalone
 v1.11.5** (its content shipped inside 70). Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt
 2026-08-02)._
+
+> ## 🚧 RESUME HERE — the speed fix is WRITTEN and its tests PASS, but it is NOT SHIPPED
+>
+> The owner shut the PC down mid-round. **Nothing is broken for users: they are on v1.11.7 (71) and
+> it is live and verified.** The work below is committed and pushed, so nothing is lost.
+>
+> | Step | State |
+> |---|---|
+> | Queue prefetch (3 files) | ✅ written, **committed** |
+> | `QueuePrefetchRuleTest` | ✅ **11 pass**, plus the 12 existing queue tests still green |
+> | Full `gradlew test` | ❌ **never run — do NOT claim it green** |
+> | `versionCode` bump | ❌ still **71**; must go to **72 / v1.11.8** before building |
+> | Build / commit / push / publish | ❌ none of it |
+>
+> ### To finish, in order
+>
+> 1. Bump `app/build.gradle.kts` to `versionCode = 72`, `versionName = "1.11.8"`. **Bump BEFORE
+>    building**, or the APKs need a full repackage afterwards.
+> 2. Copy `scratchpad/ship5.sh` → `ship6.sh` (`s/v1117/v1118/`, `EXPECT_VC=72`), and
+>    `publish_v1117.py` → `publish_v1118.py` (`TAG`, `VERSION_CODE`, new `MESSAGE`), and write
+>    `commit_v1118.txt`. Then run it in the BACKGROUND.
+> 3. Watch `scratchpad/pipeline.heartbeat`, and if the log goes quiet check **CPU delta** rather than
+>    log growth — see the liveness note below.
+>
+> ### What was built (and why it is shaped this way)
+>
+> **`shouldPrefetchNext()`** (`QueuePrefetchRule.kt`, pure, 11 tests) + `QueueAutoAdvancer
+> .prefetchNext()` + a poll in `QueueAdvanceTrigger.watchForPrefetch()`. The next queued video's
+> stream is resolved **45s before the current one ends**, so the advance becomes a
+> `StreamInfoCache` hit instead of a fresh extraction.
+>
+> - **45s is bounded above by the cache's 120s TTL** — prefetch earlier and the entry expires before
+>   it can be used, spending a request and changing nothing.
+> - **Fires at most once per video**, via `lastPrefetchedForId`, marked *before* the call rather than
+>   after. A 5s poll across a 45s window would otherwise fire nine times, and nine identical
+>   extractions inside a minute is exactly the burst that got the device IP throttled in v1.11.3.
+> - **`prefetchNext()` deliberately does nothing but warm the cache** — no history write, no queue
+>   mutation, no session command, no navigation. It runs while the user is still watching something
+>   else, so any visible effect would be a bug, not a speed-up. Failures are swallowed; an
+>   unresolvable candidate is `onPlaybackEnded`'s problem to skip, and it already does.
+> - **Polls rather than reacting** because `PlayerConnection` exposes position as a getter, not a
+>   flow. `collectLatest` on `isPlaying` cancels the loop the moment playback stops, so a paused or
+>   idle app polls nothing.
+> - Lives at **process scope** for the v1.11.4 reason: this app plays in the background by design,
+>   and anything composition-scoped stops existing exactly when it is needed.
+>
+> **The other half of the owner's complaint — "when i click on vido take many sec to open" — is NOT
+> addressed and should not be guessed at.** Most of it is YouTube's own extraction cost, which can be
+> moved earlier but not removed. `scratchpad/PERF_PLAN_v1117.md` records the four suspects already
+> RULED OUT by reading the code (duplicate extraction, missing cache, main-thread work, mini-player
+> reload) so nobody re-investigates them. **Measure before building anything there** — v1.11.2 is the
+> precedent, where the owner believed the app had bloated and measurement showed 440 bytes of growth
+> across five features.
 
 > ## 👉 START HERE — two things are waiting on the owner
 >

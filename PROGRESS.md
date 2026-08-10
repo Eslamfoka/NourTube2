@@ -616,8 +616,40 @@ B7's codec/audio path and the on-device feel of A1/A6/B4/B5 is still pending (no
   Facebook deliberately untouched per the owner's constraint: resolveGenericUrl,
   parseFacebookVideoUrl and parseOgVideo unmodified, the parser change purely additive, their 23
   tests still green.
-- 2026-08-11 — THE SPEED ROUND IS STILL NOT BUILT; see scratchpad/PERF_PLAN_v1117.md (the filename
-  says 1117 but it is now whatever ships next). Owner: "i
+- 2026-08-11 — v1.11.7 (71) SHIPPED and VERIFIED LIVE. Commit 9875a71781; release v1.11.7 carries
+  all three arm64 APKs (all "uploaded"); update.json -> 71 confirmed via the contents API;
+  update-shared.json and update-plus.json confirmed still 69. Four gates: BUILD SUCCESSFUL (30m 37s
+  — the Kotlin daemon fell back to in-process compilation again), 4,462 tests across 500 classes
+  with 0 failures and 0 errors, all three APKs from this build, aapt2 reading versionCode=71 in each.
+- 2026-08-11 — THE QUEUE PREFETCH IS WRITTEN AND COMMITTED BUT NOT SHIPPED. The owner shut the PC
+  down mid-round; users remain on 71 and nothing is broken. versionCode is still 71 and must be
+  bumped to 72 / v1.11.8 BEFORE the next build. The full `gradlew test` was NEVER RUN this round —
+  do not claim it green. What passes: the 11 new QueuePrefetchRuleTest cases, plus the 12 existing
+  QueueAdvanceTrigger/QueueAutoAdvancer tests.
+  Owner: "i feel the app very heavy whan i click on vido take many sec to open and if video finish
+  and the queue next take also time". Only the SECOND half is addressed.
+  CAUSE (confirmed by reading, then fixed): QueueAutoAdvancer.tryPlay resolved the next video's
+  stream at the instant the previous one ended — a full YouTube extraction, dominated by running
+  YouTube's obfuscated nsig script through Rhino in interpreted mode (Android forces it; no bytecode
+  generation on dex) — so the user waited through all of it looking at a finished video.
+  FIX: shouldPrefetchNext() (QueuePrefetchRule.kt, pure, 11 tests) + QueueAutoAdvancer.prefetchNext()
+  + QueueAdvanceTrigger.watchForPrefetch(). The next queued video is resolved 45s before the current
+  one ends, so the advance becomes a StreamInfoCache hit. 45s is bounded above by the cache's 120s
+  TTL — prefetching earlier would let the entry expire before use, spending a request for nothing.
+  It fires at most once per video via lastPrefetchedForId, which is marked BEFORE the call rather
+  than after, because a 5s poll across a 45s window would otherwise fire nine times and nine
+  identical extractions in a minute is the burst pattern that got the device IP throttled in
+  v1.11.3. prefetchNext() deliberately does nothing but warm the cache — no history write, no queue
+  mutation, no session command, no navigation — because it runs while the user is still watching
+  something else, so any visible effect would be a bug rather than a speed-up; failures are
+  swallowed since an unresolvable candidate is onPlaybackEnded's problem to skip and it already
+  does. It polls rather than reacting because PlayerConnection exposes position as a getter, not a
+  flow; collectLatest on isPlaying cancels the loop the moment playback stops, so a paused or idle
+  app polls nothing. It lives at process scope for the v1.11.4 reason: this app plays in the
+  background by design, and anything composition-scoped stops existing exactly when it is needed.
+  STILL NOT ADDRESSED, and not to be guessed at: "when i click on vido take many sec to open". Most
+  of that is YouTube's own extraction cost, which can be moved earlier but not removed. See
+  scratchpad/PERF_PLAN_v1117.md. Owner: "i
   feel the app very heavy whan i click on vido take many sec to open and if video finish and the
   queue next take also time". RULED OUT by reading the code, do not re-investigate: duplicate
   extraction per open (StreamInfoCache already de-duplicates via inFlight + getOrPut), no caching

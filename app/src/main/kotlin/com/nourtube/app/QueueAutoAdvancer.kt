@@ -118,6 +118,36 @@ class QueueAutoAdvancer @Inject constructor(
      * simply don't navigate (no dead-end). Runs in an app-scoped coroutine with a [NonCancellable]
      * history write so the advance can't be torn apart by the player screen going away.
      */
+    /**
+     * Resolves the video the next advance would pick, purely to warm
+     * [com.nourtube.app.extractor.impl.StreamInfoCache], so that when the current video actually
+     * ends the advance is a cache hit instead of a fresh YouTube extraction.
+     *
+     * **Deliberately does nothing else.** No history write, no queue mutation, no session command,
+     * no [pendingNavigation] — this runs while the user is still watching something else, and any
+     * visible effect here would be a bug rather than a speed-up. The result is discarded; the only
+     * thing kept is the cache entry it leaves behind.
+     *
+     * Failures are swallowed on purpose: an unresolvable candidate is [onPlaybackEnded]'s problem to
+     * skip when the time comes, and it already does that. Nothing about a prefetch should be able to
+     * surface an error to someone who never asked for one.
+     *
+     * Called at most once per video — see [shouldPrefetchNext], which owns that guarantee.
+     */
+    fun prefetchNext() {
+        if (advancing) return // an advance is already resolving this exact candidate
+        val candidate = nextCandidate() ?: return
+        scope.launch { runCatching { streamResolver.resolveStream(candidate.id) } }
+    }
+
+    /**
+     * The video [onPlaybackEnded] would try first — queued items before related ones, mirroring its
+     * precedence exactly so the prefetch warms the entry that will actually be used.
+     */
+    private fun nextCandidate(): Video? =
+        playQueue.items.value.firstOrNull()
+            ?: if (autoQueueEnabled) relatedVideos.firstOrNull { it.id != currentVideoId } else null
+
     fun onPlaybackEnded() {
         // Snapshots taken up front; iterating these immutable lists stays safe while we mutate the
         // underlying queue via playQueue.remove(...) inside the loop.
