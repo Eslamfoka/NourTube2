@@ -458,9 +458,17 @@ B7's codec/audio path and the on-device feel of A1/A6/B4/B5 is still pending (no
   versionCode=69 out of each APK. The full `gradlew test` — which had never once completed across
   the two previous sessions — is therefore now genuinely green, including the previously flaky
   StartupMessageViewModelTest on every variant.
-  OUTSTANDING: the two device checks (queue advancing with the screen off; the notification ▶ after
-  a video ends). Promoting shared + plus is a config bump with nothing to rebuild, since both APKs
-  already ride the live release.
+  PROMOTED the same night: the owner went to sleep without testing and said to send it anyway ("i
+  well test later becouse i go sleep but send the update for shared and plus"), after being told the
+  risk. update-shared.json and update-plus.json -> 69 via scratchpad/promote_shared_plus.py, so all
+  three tracks are now forced. Nothing was rebuilt — both hand-out APKs already rode the release.
+  OUTSTANDING, now on every user's phone rather than just the owner's: the two device checks (queue
+  advancing with the screen off; the notification ▶ after a video ends). Ask for these results next
+  session.
+  GOTCHA worth keeping: raw.githubusercontent caches ~5 minutes and IS the URL the app reads, so
+  immediately after a config write the raw file still serves the old min_version_code while the API
+  already shows the new one. That is the CDN, not a failed write — verify via the contents API, then
+  re-check raw before calling it live.
   THE FLAKY TEST, root-caused and fixed properly rather than retried: it failed one release variant
   with AccessDeniedException on DataStore's atomicMove and blocked the release. It was reported
   against "markOpened under ALWAYS", which CANNOT have caused it — under ALWAYS markOpened returns

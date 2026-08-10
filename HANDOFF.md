@@ -4,16 +4,22 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-10**. **LIVE: v1.11.4 (versionCode 69) forced on PERSONAL; shared and plus
-are held at 67 awaiting the owner's verdict.** **v1.11.3 (68) was never built or released** — its
-fixes shipped inside 69, so versionCode 68 will never exist in the wild. Desktop ported at 1.9.5,
-plus the Wi-Fi fast path (rebuilt 2026-08-02)._
+_Last updated: **2026-08-10**. **LIVE: v1.11.4 (versionCode 69) forced on ALL THREE tracks.**
+**v1.11.3 (68) was never built or released** — its fixes shipped inside 69, so versionCode 68 will
+never exist in the wild. Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 
-> ## ✅ SHIPPED 2026-08-10 — v1.11.4 (69) is published; next move is the owner's phone
+> ## ✅ SHIPPED 2026-08-10 — v1.11.4 (69) on personal, shared AND plus
 >
 > Commit `829bc75174`, pushed to `Eslamfoka/nourtube`. Release `v1.11.4` on `Eslamfoka/nourtubeapk`
-> carries all three arm64 APKs; **`update.json` → 69** (verified live), `update-shared.json` and
-> `update-plus.json` **deliberately left at 67**.
+> carries all three arm64 APKs; **all three configs are at 69**, verified on the raw URLs the app
+> actually reads.
+>
+> **⚠️ Shipped to everyone WITHOUT a device test — deliberately, by the owner.** They were told the
+> risk (a surviving bug reaches shared/plus users, and there is no rollback, only a fix shipped
+> forward) and said to send it anyway: *"i well test later becouse i go sleep but send the update for
+> shared and plus"*. Personal went out first and was promoted ~40 minutes later. **The two device
+> checks below are therefore still OPEN on every track — if the owner reports either bug still
+> present, that is new work on a live release, not a re-ship.**
 >
 > | Gate | Result |
 > |---|---|
@@ -22,17 +28,29 @@ plus the Wi-Fi fast path (rebuilt 2026-08-02)._
 > | 3 — all three APKs from this build | ✅ |
 > | 4 — `aapt2` reads `versionCode=69` in each APK | ✅ |
 >
-> ### 👉 The only thing outstanding: two device checks nothing here can prove
+> ### 👉 Still outstanding: two device checks nothing here can prove
 >
 > - Queue a video, let the current one finish **with the screen off or while in another app** — it
 >   must advance. **This is the bug the owner reported.**
 > - Leave the media notification up a while after a video ends, then tap ▶ — the path that used to
 >   kill the app.
 >
-> **When the owner approves, promoting shared + plus is a config bump with NOTHING to rebuild**:
-> both flavours' APKs are already attached to the live release, so it is `min_version_code` → 69 in
-> `update-shared.json` and `update-plus.json`. If they report either bug still present, that is new
-> work, not a re-ship.
+> **Ask the owner for these results at the start of the next session.** They went to sleep before
+> testing, and the fixes are now on every user's phone.
+>
+> ### 🔁 Promoting a flavour later: `scratchpad/promote_shared_plus.py`
+>
+> Nothing is rebuilt — both hand-out APKs already ride the release, so promotion is only a
+> `min_version_code` bump. The script reads the release notes **back off the live `update.json`**
+> rather than re-typing them, so the Arabic cannot drift between flavours, and it refuses to write if
+> `releases/latest` is not the expected tag or either APK is missing (every `download_url` says
+> `releases/latest/download/…`, so forcing users onto a config whose URL 404s would leave them unable
+> to update from the phone at all).
+>
+> **`raw.githubusercontent` caches for ~5 minutes, and that is the URL the app reads.** Straight
+> after a write the raw file still serves the OLD number while the API already shows the new one —
+> that is the cache, not a failed write. Verify via the API first, then re-check raw before telling
+> the owner it is live.
 >
 > ### The release pipeline, for the next round (it worked; reuse it)
 >
