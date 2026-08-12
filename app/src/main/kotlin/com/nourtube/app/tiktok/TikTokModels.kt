@@ -20,8 +20,19 @@ data class TikTokVideo(
     val coverUrl: String?,
     /** The original page URL for non-TikTok videos (Round 13 universal resolver); null = TikTok. */
     val sourceUrl: String? = null,
+    /**
+     * v1.11.8, all three defaulted so previously persisted entries still decode: the resolver often
+     * reports a duration, the Links & Shared list shows it, and the import time orders that list.
+     */
+    val durationSeconds: Int? = null,
+    val importedAtMillis: Long = 0L,
 ) {
-    /** The canonical web URL for this video (for share + re-open). */
+    /**
+     * The canonical web URL for this video (for share + re-open), and -- since v1.11.8 -- the
+     * **stable identity** the whole external-media pipeline is keyed on. Unlike [playUrl], which is
+     * a signed CDN URL that expires within hours, this does not change, so an id derived from it
+     * still points at the right video next week.
+     */
     val webUrl: String get() = sourceUrl ?: "https://www.tiktok.com/@$author/video/$id"
 }
 

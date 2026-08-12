@@ -40,6 +40,8 @@ fun encodeTikTokVideos(videos: List<TikTokVideo>): String = buildJsonArray {
                 put("playUrl", v.playUrl)
                 v.coverUrl?.let { put("cover", it) }
                 v.sourceUrl?.let { put("srcUrl", it) }
+                v.durationSeconds?.let { put("durSec", it) }
+                if (v.importedAtMillis > 0L) put("importedAt", v.importedAtMillis)
             },
         )
     }
@@ -57,6 +59,10 @@ fun parseTikTokVideos(raw: String): List<TikTokVideo> {
             playUrl = obj["playUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             coverUrl = obj["cover"]?.jsonPrimitive?.contentOrNull,
             sourceUrl = obj["srcUrl"]?.jsonPrimitive?.contentOrNull,
+            // v1.11.8 additions. Absent in anything written by an older build, which is exactly why
+            // both are optional -- an existing user's saved list must keep decoding.
+            durationSeconds = obj["durSec"]?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+            importedAtMillis = obj["importedAt"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
         )
     }
 }
