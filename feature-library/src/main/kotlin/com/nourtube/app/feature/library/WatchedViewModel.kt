@@ -3,6 +3,7 @@ package com.nourtube.app.feature.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.library.api.WatchedMaintenanceNotice
 import com.nourtube.app.library.api.WatchedVideosRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,10 +26,16 @@ import javax.inject.Inject
 @HiltViewModel
 class WatchedViewModel @Inject constructor(
     private val watchedVideosRepository: WatchedVideosRepository,
+    private val maintenanceNotice: WatchedMaintenanceNotice,
 ) : ViewModel() {
 
     private val _videos = MutableStateFlow<List<Video>>(emptyList())
     val videos: StateFlow<List<Video>> = _videos.asStateFlow()
+
+    private val _notice = MutableStateFlow<String?>(null)
+
+    /** The weekly cycle's trimming report, or null when it removed nothing. */
+    val notice: StateFlow<String?> = _notice.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -36,6 +43,14 @@ class WatchedViewModel @Inject constructor(
                 _videos.value = entries.map { it.video }
             }
         }
+        viewModelScope.launch {
+            maintenanceNotice.notice.collect { _notice.value = it }
+        }
+    }
+
+    /** Clears the trimming report once the user has read it. */
+    fun dismissNotice() {
+        viewModelScope.launch { maintenanceNotice.dismiss() }
     }
 
     /** Returns [videoId] to the unwatched subscriptions feed. */

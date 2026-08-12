@@ -102,6 +102,10 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
             // Owner's build only (no-op in Shared): poll the shared-app dashboard for new users /
             // trending channels and notify.
             com.nourtube.app.dashboard.applyDashboardSchedule(this)
+            // v1.11.8: the weekly maintenance cycle -- trims the 48h feed cache, warms the feed,
+            // and compacts the watched list (reporting anything it removed). Off-thread with the
+            // rest for the same WorkManager-initialisation reason.
+            com.nourtube.app.maintenance.applyFeedMaintenanceSchedule(this)
             // v1.9.5 (owner request): tell the user a new version is out the same way a new video
             // is announced, instead of only finding out on next launch via RemoteUpdateGate.
             com.nourtube.app.update.createUpdatesNotificationChannel(this)

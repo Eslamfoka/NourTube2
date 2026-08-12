@@ -39,3 +39,20 @@ interface WatchedVideosRepository {
      */
     suspend fun prune(limit: Int): Int
 }
+
+/**
+ * The weekly maintenance cycle's trimming report (v1.11.8), surfaced on Library ▸ Watched.
+ *
+ * Defined here rather than in `:app` so `:feature-library`'s `WatchedViewModel` can read it --
+ * `:app` owns the DataStore and implements this, the same split [WatchProgressStore] uses.
+ *
+ * Exists because the owner was promised watched videos are never silently deleted. Trimming a list
+ * past its cap is fine; doing it invisibly is not.
+ */
+interface WatchedMaintenanceNotice {
+    /** Human-readable notice, or `null` when nothing has been removed (the normal case). */
+    val notice: Flow<String?>
+
+    /** Called once the user has seen it. */
+    suspend fun dismiss()
+}
