@@ -25,6 +25,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +71,7 @@ fun SubscriptionsScreen(
     onChannelClick: (String) -> Unit,
     onVideoClick: (String) -> Unit,
     onVideoOptions: (Video) -> Unit,
+    onReorderChannels: () -> Unit = {},
 ) {
     val channels by viewModel.channels.collectAsStateWithLifecycle()
     val feedVideos by viewModel.feedVideos.collectAsStateWithLifecycle()
@@ -80,6 +82,12 @@ fun SubscriptionsScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+
+    // v1.11.8: opening the page renders the cached feed instantly and re-fetches behind it only
+    // when stale. LaunchedEffect(Unit) rather than on every recomposition -- the refresher itself
+    // then decides whether any network happens at all.
+    LaunchedEffect(Unit) { viewModel.onOpened() }
+    val nowMillis = remember { System.currentTimeMillis() }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -152,13 +160,29 @@ fun SubscriptionsScreen(
                     onExportClick = { exportLauncher.launch(viewModel.exportFileName()) },
                 )
                 SubscribedChannelRow(channels = channels, onChannelClick = onChannelClick)
+                if (channels.size > 1) {
+                    TextButton(onClick = onReorderChannels, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text("Reorder channels")
+                    }
+                }
+                Text(
+                    text = if (feedVideos.isEmpty()) {
+                        "Nothing unwatched from the last 48 hours. Watched videos are in Library ▸ Watched."
+                    } else {
+                        "${feedVideos.size} unwatched from the last 48 hours"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
             }
-            items(feedVideos) { video ->
+            items(feedVideos, key = { it.id }) { video ->
                 VideoCard(
                     video = video,
                     onClick = { onVideoClick(video.id) },
                     onLongPress = { onVideoOptions(video) },
                     onOptionsClick = { onVideoOptions(video) },
+                    badge = feedBadgeFor(video.uploadedAtMillis, nowMillis),
                 )
             }
         }

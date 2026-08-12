@@ -3,6 +3,7 @@ package com.nourtube.app.feature.browse
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.ChannelContent
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.ui.components.FeedBadge
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.SubscribedChannel
 import kotlinx.coroutines.async
@@ -107,4 +108,19 @@ suspend fun fetchSubscriptionsFeedWindow(
         .flatMap { success -> withinFeedWindow(success.value.videos, nowMillis) }
 
     orderFeed(fetched, subscriptions.map { it.channelId })
+}
+
+/**
+ * Which badge a feed card shows (v1.11.8).
+ *
+ * Every video reaching the feed is unwatched -- watched ones leave it for Library ▸ Watched -- so
+ * the badge distinguishes *how new* rather than whether it has been seen: NEW inside
+ * [FEED_NEW_BADGE_HOURS], UNWATCHED for the rest of the window. An unknown upload time cannot be
+ * placed on that scale, so it gets no badge rather than a guessed one (it also never reaches the
+ * feed, since [withinFeedWindow] excludes it -- this is defence for other callers).
+ */
+fun feedBadgeFor(uploadedAtMillis: Long?, nowMillis: Long): FeedBadge {
+    val uploaded = uploadedAtMillis ?: return FeedBadge.None
+    if (uploaded < nowMillis - FEED_WINDOW_MS) return FeedBadge.None
+    return if (uploaded >= nowMillis - FEED_NEW_BADGE_MS) FeedBadge.New else FeedBadge.Unwatched
 }

@@ -38,6 +38,7 @@ class PlayerViewModel @Inject constructor(
     val playerConnection: PlayerConnection,
     featureGate: FeatureGate,
     private val resumePositions: ResumePositionSource = NoOpResumePositionSource,
+    private val watchedMarker: WatchedMarker = NoOpWatchedMarker,
 ) : ViewModel() {
 
     private val videoId: String = checkNotNull(savedStateHandle[NAV_ARG_VIDEO_ID]) {
@@ -259,6 +260,10 @@ class PlayerViewModel @Inject constructor(
                     val options = result.value
                     val defaultVariant = options.variants[options.defaultVariantIndex]
                     currentStreamUrl = defaultVariant.url
+                    // Kept so saveProgress can mark this watched with a renderable record rather
+                    // than an id-only stub (v1.11.8).
+                    currentTitle = options.title.ifBlank { videoId }
+                    currentChannelName = options.channelName
                     _controlsUiState.value = PlayerControlsUiState(
                         variants = options.variants,
                         selectedVariantIndex = options.defaultVariantIndex,
@@ -474,13 +479,47 @@ class PlayerViewModel @Inject constructor(
         val positionMs = playerConnection.currentPositionMs()
         val durationMs = playerConnection.durationMs()
         if (durationMs <= 0 || positionMs <= 0) return
+
+        // v1.11.8: the same tick that saves a resume position also decides whether this counts as
+        // meaningfully watched. One call site covers YouTube, external links and local files,
+        // including background playback -- PlayerScreen already drives this periodically and once
+        // on dispose, so no new polling is introduced.
+        //
+        // The two are deliberately INDEPENDENT: marking watched never clears the resume position,
+        // so a film 60% through is both watched and still resumable. See WatchedRule's KDoc.
+        val markWatched = !hasMarkedWatched && isMeaningfullyWatched(positionMs, durationMs)
+        if (markWatched) hasMarkedWatched = true // set before the call, so a slow write can't double-fire
+
         // NonCancellable because the most important call is the one from PlayerScreen's onDispose,
         // which fires as this ViewModel is on its way out: a plain viewModelScope write can be
         // cancelled part-way and lose exactly the position the user just stopped at.
         viewModelScope.launch {
-            withContext(NonCancellable) { resumePositions.save(videoId, positionMs, durationMs) }
+            withContext(NonCancellable) {
+                resumePositions.save(videoId, positionMs, durationMs)
+                if (markWatched) {
+                    watchedMarker.markWatched(
+                        videoId = videoId,
+                        title = currentTitle,
+                        channelName = currentChannelName,
+                        thumbnailUrl = "",
+                        durationSeconds = (durationMs / 1000L).toInt(),
+                    )
+                }
+            }
         }
     }
+
+    /**
+     * Fires the watched mark at most once per playback run. [saveProgress] is called on a timer, so
+     * without this every tick past the threshold would re-write the entry -- harmless for
+     * correctness (the repository is idempotent by id) but a needless DataStore write every few
+     * seconds for the rest of a two-hour film.
+     */
+    private var hasMarkedWatched = false
+
+    /** Resolved metadata, kept so a watched entry renders as a real video rather than a bare id. */
+    private var currentTitle: String = videoId
+    private var currentChannelName: String = ""
 
     /** Guards against overlapping captures if the screenshot button is double-tapped. */
     private var isCapturingScreenshot = false

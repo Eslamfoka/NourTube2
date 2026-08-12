@@ -3,6 +3,9 @@ package com.nourtube.app.iptv
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.core.model.Video
+import com.nourtube.app.library.api.WatchedVideosRepository
+import com.nourtube.app.player.isMeaningfullyWatched
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,6 +42,7 @@ class IptvPlayerViewModel @Inject constructor(
     private val positionStore: IptvPositionStore = InMemoryIptvPositionStore(),
     private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
     private val catalogRepository: IptvCatalogRepository? = null,
+    private val watchedVideosRepository: WatchedVideosRepository? = null,
 ) : ViewModel() {
 
     /**
@@ -159,10 +163,47 @@ class IptvPlayerViewModel @Inject constructor(
      */
     fun onProgress(positionMs: Long, durationMs: Long) {
         if (!hasPosition || playbackEnded || durationMs <= 0 || positionMs < MIN_SAVE_POSITION_MS) return
+
+        // v1.11.8: the same poll that persists a resume position also decides whether this counts
+        // as meaningfully watched, using the SAME rule as the YouTube player. Checked before the
+        // 10s save throttle -- the throttle exists to spare DataStore repeated position writes, and
+        // this fires at most once per playback run anyway. Live channels never reach here
+        // (hasPosition is false) and have no duration to judge.
+        //
+        // Deliberately does NOT touch the saved position: watched and resumable are independent, so
+        // a film 60% through stays in Continue Watching. This is also why it is separate from the
+        // v1.11.6 EndReached handling, which is untouched.
+        markWatchedIfEarned(positionMs, durationMs)
+
         val now = nowProvider()
         if (now - lastSaveMs < SAVE_THROTTLE_MS) return
         lastSaveMs = now
         savePosition(positionMs, durationMs, now)
+    }
+
+    /** Fires at most once per playback run; set before the call so a slow write cannot double-fire. */
+    private var hasMarkedWatched = false
+
+    private fun markWatchedIfEarned(positionMs: Long, durationMs: Long) {
+        val repository = watchedVideosRepository ?: return
+        if (hasMarkedWatched || !isMeaningfullyWatched(positionMs, durationMs)) return
+        hasMarkedWatched = true
+        viewModelScope.launch {
+            runCatching {
+                repository.markWatched(
+                    // Namespaced so an IPTV movie id can never collide with a YouTube video id in
+                    // the shared Watched list.
+                    Video(
+                        id = "iptv:$positionKey",
+                        title = title.ifBlank { "IPTV $kind" },
+                        channelName = "IPTV",
+                        thumbnailUrl = "",
+                        durationSeconds = (durationMs / 1000L).toInt(),
+                    ),
+                    System.currentTimeMillis(),
+                )
+            }
+        }
     }
 
     /**

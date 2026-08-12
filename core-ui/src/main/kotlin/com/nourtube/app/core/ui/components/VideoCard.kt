@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +33,20 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nourtube.app.core.model.Video
 import java.util.Locale
+
+/**
+ * The badge shown on a subscriptions-feed card (v1.11.8).
+ *
+ * Every video in that feed is unwatched by construction -- watched ones leave it for Library
+ * Watched -- so the distinction the badge carries is recency, not watch state: [New] for the last
+ * 24 hours, [Unwatched] for the rest of the 48-hour window. [None] elsewhere in the app, where a
+ * badge would be noise.
+ */
+enum class FeedBadge(val label: String, val color: Color) {
+    None("", Color.Transparent),
+    New("NEW", Color(0xFFD32F2F)),
+    Unwatched("UNWATCHED", Color(0xFF1565C0)),
+}
 
 /**
  * Applies [VideoCard]'s tap (open video) and long-press (open options sheet) gestures.
@@ -60,6 +75,8 @@ fun VideoCard(
     onLongPress: () -> Unit,
     onOptionsClick: () -> Unit,
     modifier: Modifier = Modifier,
+    badge: FeedBadge = FeedBadge.None,
+    watchedFraction: Float = 0f,
 ) {
     Column(
         modifier = modifier
@@ -85,6 +102,30 @@ fun VideoCard(
                     .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
+            // v1.11.8: NEW / UNWATCHED badge, top-left so it never collides with the duration.
+            if (badge != FeedBadge.None) {
+                Text(
+                    text = badge.label,
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .background(badge.color, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            // Resume progress, reusing WatchProgressStore. Deliberately separate from the watched
+            // badge: a part-watched video can be both partly-progressed and still unwatched.
+            if (watchedFraction > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(watchedFraction.coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .background(Color(0xFFE53935)),
+                )
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),

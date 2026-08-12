@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.WatchLater
@@ -48,7 +49,7 @@ private val RECENT_VIDEO_CARD_WIDTH = 140.dp
  * Library tab: GreenTuber-style layout --
  * 1. "Recent Videos": a horizontal row of small cards from [LibraryViewModel.recentVideos]
  *    (shown only when history is non-empty).
- * 2. Fixed destination rows: History, Watch Later, Liked Videos (with a live "N Videos" count),
+ * 2. Fixed destination rows: History, Watched, Watch Later, Liked Videos (with a live "N Videos" count),
  *    Downloads (navigates to the existing Downloads screen via [onDownloadsClick]).
  * 3. "Playlists": a tappable section header (calls [onPlaylistsClick], for a dedicated full-list
  *    view) followed by every playlist inline and a "New playlist" row that opens a name dialog.
@@ -57,6 +58,7 @@ private val RECENT_VIDEO_CARD_WIDTH = 140.dp
 fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel(),
     onHistoryClick: () -> Unit,
+    onWatchedClick: () -> Unit,
     onWatchLaterClick: () -> Unit,
     onLikedClick: () -> Unit,
     onDownloadsClick: () -> Unit,
@@ -93,6 +95,16 @@ fun LibraryScreen(
                 headlineContent = { Text("History") },
                 leadingContent = { Icon(Icons.Filled.History, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onHistoryClick),
+            )
+        }
+        item {
+            // v1.11.8: where a video goes when it leaves the 48-hour subscriptions feed. Sits next
+            // to History deliberately -- History is "opened", this is "actually watched".
+            ListItem(
+                headlineContent = { Text("Watched") },
+                supportingContent = { Text("Videos you've actually watched") },
+                leadingContent = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
+                modifier = Modifier.clickable(onClick = onWatchedClick),
             )
         }
         item {

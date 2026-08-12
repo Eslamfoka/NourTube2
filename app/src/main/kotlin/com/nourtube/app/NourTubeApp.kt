@@ -73,6 +73,7 @@ import com.nourtube.app.feature.browse.BrowseScreen
 import com.nourtube.app.feature.browse.ChannelScreen
 import com.nourtube.app.feature.browse.NotificationsScreen
 import com.nourtube.app.feature.browse.SearchScreen
+import com.nourtube.app.feature.browse.ReorderChannelsScreen
 import com.nourtube.app.feature.browse.SubscriptionsScreen
 import com.nourtube.app.feature.downloads.DownloadManagerScreen
 import com.nourtube.app.feature.downloads.DownloadsScreen
@@ -82,6 +83,7 @@ import com.nourtube.app.feature.library.LikedScreen
 import com.nourtube.app.feature.library.PlaylistDetailScreen
 import com.nourtube.app.feature.library.PlaylistsScreen
 import com.nourtube.app.feature.library.WatchLaterScreen
+import com.nourtube.app.feature.library.WatchedScreen
 import com.nourtube.app.iptv.ACTION_IPTV_PLAYBACK_STOP
 import com.nourtube.app.iptv.ACTION_IPTV_PLAY_AUDIO
 import com.nourtube.app.iptv.EXTRA_IPTV_POSITION_MS
@@ -166,6 +168,12 @@ private const val ROUTE_PAYWALL = "paywall"
 private const val ROUTE_PLAYER = "player/{videoId}"
 private const val ROUTE_CHANNEL = "channel/{channelId}"
 private const val ROUTE_HISTORY = "history"
+
+/** v1.11.8: Library > Watched -- where a video lands when it leaves the 48-hour feed. */
+private const val ROUTE_WATCHED = "watched"
+
+/** v1.11.8: the drag-to-reorder screen for subscribed channels. */
+private const val ROUTE_REORDER_CHANNELS = "reorderChannels"
 private const val ROUTE_WATCH_LATER = "watchLater"
 private const val ROUTE_LIKED = "liked"
 private const val ROUTE_PLAYLISTS = "playlists"
@@ -583,6 +591,16 @@ private fun NourTubeScaffold(
                     onChannelClick = { channelId -> navController.navigate(channelRoute(channelId)) },
                     onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
+                    onReorderChannels = { navController.navigate(ROUTE_REORDER_CHANNELS) },
+                )
+            }
+            composable(ROUTE_REORDER_CHANNELS) { backStackEntry ->
+                // Shares the Subscriptions tab's ViewModel so a reorder is reflected the moment the
+                // user goes back, rather than after the next refresh.
+                val parentEntry = remember(backStackEntry) { navController.getBackStackEntry(ROUTE_SUBSCRIPTIONS) }
+                ReorderChannelsScreen(
+                    viewModel = androidx.hilt.navigation.compose.hiltViewModel(parentEntry),
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(
@@ -599,6 +617,7 @@ private fun NourTubeScaffold(
             composable(ROUTE_LIBRARY) {
                 LibraryScreen(
                     onHistoryClick = { navController.navigate(ROUTE_HISTORY) },
+                    onWatchedClick = { navController.navigate(ROUTE_WATCHED) },
                     onWatchLaterClick = { navController.navigate(ROUTE_WATCH_LATER) },
                     onLikedClick = { navController.navigate(ROUTE_LIKED) },
                     onDownloadsClick = { navController.navigate(ROUTE_DOWNLOADS) },
@@ -1003,6 +1022,13 @@ private fun NourTubeScaffold(
             }
             composable(ROUTE_HISTORY) {
                 HistoryScreen(
+                    onVideoClick = { videoId -> openVideo(videoId) },
+                    onVideoOptions = videoActionsViewModel::open,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(ROUTE_WATCHED) {
+                WatchedScreen(
                     onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
