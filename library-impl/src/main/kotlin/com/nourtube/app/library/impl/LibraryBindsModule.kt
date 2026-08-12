@@ -7,9 +7,11 @@ import com.nourtube.app.library.api.PlayerPrefsRepository
 import com.nourtube.app.library.api.PlaylistsRepository
 import com.nourtube.app.library.api.ProfileRepository
 import com.nourtube.app.library.api.SearchHistoryRepository
+import com.nourtube.app.library.api.SubscriptionsFeedStore
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.library.api.WatchLaterRepository
+import com.nourtube.app.library.api.WatchedVideosRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -59,4 +61,12 @@ abstract class LibraryBindsModule {
     @Binds
     @Singleton
     abstract fun bindSearchHistoryRepository(impl: SearchHistoryRepositoryImpl): SearchHistoryRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindWatchedVideosRepository(impl: WatchedVideosRepositoryImpl): WatchedVideosRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSubscriptionsFeedStore(impl: SubscriptionsFeedStoreImpl): SubscriptionsFeedStore
 }

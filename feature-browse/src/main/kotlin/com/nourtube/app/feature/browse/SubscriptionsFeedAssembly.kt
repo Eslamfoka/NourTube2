@@ -10,19 +10,17 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 /**
- * Max videos taken from a single subscribed channel's uploads when assembling a "combined latest
- * uploads across subscribed channels" feed -- shared by [BrowseViewModel]'s "From your
- * subscriptions" home-feed section and [fetchCombinedSubscriptionsFeed] (used by both
- * [SubscriptionsViewModel] and [NotificationsViewModel]).
+ * How far back the subscriptions feed reaches (v1.11.8). The owner asked for "everything my
+ * channels published in the last 48 hours" -- all of it, however many that is.
  */
-internal const val MAX_VIDEOS_PER_CHANNEL = 3
+const val FEED_WINDOW_HOURS = 48
 
-/**
- * Overall cap on [fetchCombinedSubscriptionsFeed]'s result -- per the Task 8 brief ("ALL
- * subscriptions, cap 50"), as opposed to [BrowseViewModel]'s Home-feed section, which only
- * considers the 5 most-recently-subscribed channels and caps at 15.
- */
-internal const val MAX_SUBSCRIPTIONS_FEED_VIDEOS = 50
+internal const val FEED_WINDOW_MS = FEED_WINDOW_HOURS * 60L * 60L * 1000L
+
+/** Uploads newer than this are badged NEW; the rest of the window is badged UNWATCHED. */
+const val FEED_NEW_BADGE_HOURS = 24
+
+internal const val FEED_NEW_BADGE_MS = FEED_NEW_BADGE_HOURS * 60L * 60L * 1000L
 
 /**
  * Sorts by [Video.uploadedAtMillis] descending, with `null` (unknown upload date) always last
@@ -34,27 +32,79 @@ internal fun List<Video>.sortedByUploadDateDescNullsLast(): List<Video> =
     sortedByDescending { it.uploadedAtMillis ?: Long.MIN_VALUE }
 
 /**
- * Builds the Subscriptions tab's / Notifications screen's combined "latest uploads across all
- * subscriptions" feed (they're documented as showing the exact same feed -- Notifications just
- * additionally annotates each entry against `lastOpenedMillis`): every one of [subscriptions]'
- * uploads is fetched concurrently via [ContentSource.fetchChannel] (async/[awaitAll], the same
- * per-channel-failure-tolerant shape as [BrowseViewModel]'s Home-feed assembly -- a channel that
- * fails to resolve is silently dropped rather than failing the whole feed), each contributing up
- * to its [MAX_VIDEOS_PER_CHANNEL] newest uploads; the combined result is then globally re-sorted
- * newest-first (nulls last) and capped at [MAX_SUBSCRIPTIONS_FEED_VIDEOS].
+ * Keeps only uploads inside the [FEED_WINDOW_HOURS] window ending at [nowMillis].
  *
- * Unlike [BrowseViewModel]'s Home-feed section, *every* subscription is fetched here, not just
- * the 5 most-recently-subscribed -- per the Task 8 brief.
+ * A video whose upload time is unknown (`uploadedAtMillis == null`) is **excluded**: we cannot
+ * confirm it is recent, and the whole point of this feed is "what went up in the last two days".
+ * That is the same call `recentUploadsWithin` already makes for upload notifications, kept
+ * deliberately consistent -- a video that does not merit a notification does not merit a NEW badge.
+ *
+ * Note there is no per-channel or overall cap here, unlike the pre-v1.11.8 assembly this replaces
+ * (which took 3 per channel and 50 overall). If three videos went up, three are shown; if a hundred
+ * did, a hundred are.
  */
-internal suspend fun fetchCombinedSubscriptionsFeed(
+fun withinFeedWindow(videos: List<Video>, nowMillis: Long): List<Video> {
+    val cutoff = nowMillis - FEED_WINDOW_MS
+    return videos.filter { (it.uploadedAtMillis ?: return@filter false) >= cutoff }
+}
+
+/**
+ * Orders the feed by the user's manual channel ordering first, then newest-upload-first within each
+ * channel.
+ *
+ * The owner picked this over a plain newest-first merge precisely so the drag order is visible: a
+ * merged feed sorted only by time would make reordering twenty channels change nothing anyone could
+ * see. [channelOrder] holds canonical channel URLs (matching [Video.channelId]); a video whose
+ * channel is not in [channelOrder] -- an unordered channel, or one whose id did not resolve -- sorts
+ * after every ordered one, still newest-first among its peers.
+ *
+ * Deduped by [Video.id]: two channels can legitimately surface the same video (a collaboration
+ * re-upload), and the same fetch can be folded in twice across a refresh.
+ */
+fun orderFeed(videos: List<Video>, channelOrder: List<String>): List<Video> {
+    val rankByChannel = channelOrder.withIndex().associate { (index, id) -> id to index }
+    val unordered = Int.MAX_VALUE
+    return videos
+        .distinctBy { it.id }
+        .sortedWith(
+            compareBy<Video> { rankByChannel[it.channelId] ?: unordered }
+                .thenByDescending { it.uploadedAtMillis ?: Long.MIN_VALUE },
+        )
+}
+
+/**
+ * True when [channelVideos] (one channel's fetched uploads, newest first) may have been truncated
+ * by the extractor's page size rather than by the window -- i.e. every video it returned is still
+ * inside the window, so there is no older video proving we reached the end.
+ *
+ * `ContentSource.fetchChannel` returns roughly one page (~30 uploads), which covers 48 hours for
+ * any ordinary channel. This is how the feed can say so honestly when it doesn't, instead of
+ * implying it showed everything.
+ */
+fun mayHaveMoreInWindow(channelVideos: List<Video>, nowMillis: Long): Boolean =
+    channelVideos.isNotEmpty() && withinFeedWindow(channelVideos, nowMillis).size == channelVideos.size
+
+/**
+ * Fetches every subscribed channel's uploads concurrently and assembles the [FEED_WINDOW_HOURS]
+ * feed: window-filtered, deduped, and ordered by [orderFeed].
+ *
+ * Keeps the per-channel-failure-tolerant `async`/[awaitAll] shape of the assembly it replaces -- a
+ * channel that fails to resolve is dropped rather than failing the whole feed, because one
+ * rate-limited channel should not blank out the other nineteen.
+ *
+ * [subscriptions] arrives already in the user's manual order (see `orderSubscriptions`), so the
+ * channel ranking is simply its index.
+ */
+suspend fun fetchSubscriptionsFeedWindow(
     contentSource: ContentSource,
     subscriptions: List<SubscribedChannel>,
+    nowMillis: Long,
 ): List<Video> = coroutineScope {
-    subscriptions.map { subscription ->
-        async { contentSource.fetchChannel(subscription.channelId) }
-    }.awaitAll()
+    val fetched = subscriptions
+        .map { subscription -> async { contentSource.fetchChannel(subscription.channelId) } }
+        .awaitAll()
         .filterIsInstance<AppResult.Success<ChannelContent>>()
-        .flatMap { success -> success.value.videos.sortedByUploadDateDescNullsLast().take(MAX_VIDEOS_PER_CHANNEL) }
-        .sortedByUploadDateDescNullsLast()
-        .take(MAX_SUBSCRIPTIONS_FEED_VIDEOS)
+        .flatMap { success -> withinFeedWindow(success.value.videos, nowMillis) }
+
+    orderFeed(fetched, subscriptions.map { it.channelId })
 }
