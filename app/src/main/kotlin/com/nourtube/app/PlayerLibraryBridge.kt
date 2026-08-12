@@ -278,6 +278,32 @@ class PlayerLibraryBridge @Inject constructor(
         playQueue.moveDown(videoId)
     }
 
+    /** Moves a queued video from [fromIndex] to [toIndex] -- backs drag-to-reorder in the queue panel. */
+    fun moveQueued(fromIndex: Int, toIndex: Int) {
+        playQueue.move(fromIndex, toIndex)
+    }
+
+    /** Randomises the pending queue (v1.11.8). Already-played history is left alone. */
+    fun shuffleQueue() {
+        playQueue.shuffle()
+    }
+
+    /** Whether an exhausted queue starts over instead of ending (v1.11.8). */
+    val repeatQueue: StateFlow<Boolean> = playQueue.repeatQueue
+
+    fun setRepeatQueue(enabled: Boolean) {
+        playQueue.setRepeatQueue(enabled)
+    }
+
+    /**
+     * Steps back to the video played before the current one (v1.11.8), returning its id for the
+     * caller to navigate to, or `null` when there is nothing before it.
+     *
+     * The current video is pushed back onto the queue by [PlayQueue.previous], so skipping forward
+     * afterwards returns to it rather than past it.
+     */
+    fun previousQueued(): String? = playQueue.previous()?.id
+
     /**
      * Advances to the next video once the current one finishes playing -- called from the player
      * route's `onPlaybackEnded` (itself driven by [com.nourtube.app.player.PlaybackEndedGuard]).
