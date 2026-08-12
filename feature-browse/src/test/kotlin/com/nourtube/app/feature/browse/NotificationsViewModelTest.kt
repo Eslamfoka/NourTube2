@@ -37,8 +37,12 @@ class NotificationsViewModelTest {
         override suspend fun fetchHome(): AppResult<List<Video>> = AppResult.Success(emptyList())
         override suspend fun fetchMusic(): AppResult<List<Video>> = AppResult.Success(emptyList())
         override suspend fun search(query: String): AppResult<List<Video>> = AppResult.Success(emptyList())
-        override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> =
-            channelResults[channelId] ?: AppResult.Failure(AppError("no fake result for $channelId"))
+        val fetchedChannelIds = mutableListOf<String>()
+
+        override suspend fun fetchChannel(channelId: String): AppResult<ChannelContent> {
+            fetchedChannelIds += channelId
+            return channelResults[channelId] ?: AppResult.Failure(AppError("no fake result for $channelId"))
+        }
         override suspend fun searchSuggestions(query: String): AppResult<List<String>> =
             AppResult.Success(emptyList())
         override suspend fun fetchVideoDetails(videoId: String): AppResult<VideoDetails> =
@@ -92,34 +96,49 @@ class NotificationsViewModelTest {
         val viewModel: NotificationsViewModel,
         val inboxStateRepository: FakeInboxStateRepository,
         val cache: SubscriptionsFeedCache,
+        val contentSource: FakeContentSource,
     )
 
+    /** Inside the real 48-hour window, since the refresher reads the wall clock. */
+    private val now = System.currentTimeMillis()
+    private val hourMs = 60L * 60L * 1000L
+
+    /**
+     * v1.11.8: the inbox no longer fans out across every subscribed channel itself -- it reads the
+     * shared cached feed. Tests therefore seed [FakeSubscriptionsFeedStore] and assert the
+     * annotation, with [channelResults] only mattering when the cache is deliberately left stale.
+     */
     private fun buildViewModel(
+        cachedFeed: List<Video> = emptyList(),
+        cacheRefreshedAt: Long = now,
         channelResults: Map<String, AppResult<ChannelContent>> = emptyMap(),
         subscriptions: List<SubscribedChannel> = emptyList(),
         lastOpenedMillis: Long = 0L,
         cache: SubscriptionsFeedCache = SubscriptionsFeedCache(),
     ): Harness {
         val inboxStateRepository = FakeInboxStateRepository(lastOpenedMillis)
-        val viewModel = NotificationsViewModel(
-            contentSource = FakeContentSource(channelResults),
+        val contentSource = FakeContentSource(channelResults)
+        val refresher = SubscriptionsFeedRefresher(
+            contentSource = contentSource,
             subscriptionsRepository = FakeSubscriptionsRepository(subscriptions),
-            inboxStateRepository = inboxStateRepository,
+            feedStore = FakeSubscriptionsFeedStore(cachedFeed, cacheRefreshedAt),
             subscriptionsFeedCache = cache,
         )
-        return Harness(viewModel, inboxStateRepository, cache)
+        val viewModel = NotificationsViewModel(
+            feedRefresher = refresher,
+            inboxStateRepository = inboxStateRepository,
+        )
+        return Harness(viewModel, inboxStateRepository, cache, contentSource)
     }
 
     @Test
     fun `entries uploaded after lastOpenedMillis are marked new, others are not`() = runTest {
-        val newVideo = video("new", channelId = "ch1", uploadedAtMillis = 500)
-        val oldVideo = video("old", channelId = "ch1", uploadedAtMillis = 100)
-        val noDateVideo = video("no-date", channelId = "ch1", uploadedAtMillis = null)
         val harness = buildViewModel(
-            channelResults = mapOf(
-                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(newVideo, oldVideo, noDateVideo))),
+            cachedFeed = listOf(
+                video("new", channelId = "ch1", uploadedAtMillis = 500),
+                video("old", channelId = "ch1", uploadedAtMillis = 100),
+                video("no-date", channelId = "ch1", uploadedAtMillis = null),
             ),
-            subscriptions = listOf(subscribedChannel("ch1")),
             lastOpenedMillis = 200L,
         )
 
@@ -133,12 +152,7 @@ class NotificationsViewModelTest {
     fun `markOpened is called exactly once, after items have been computed against the old lastOpenedMillis`() = runTest {
         val beforeMillis = System.currentTimeMillis()
         val harness = buildViewModel(
-            channelResults = mapOf(
-                "ch1" to AppResult.Success(
-                    ChannelContent(Channel("ch1", "Ch1", ""), listOf(video("v1", channelId = "ch1", uploadedAtMillis = 500))),
-                ),
-            ),
-            subscriptions = listOf(subscribedChannel("ch1")),
+            cachedFeed = listOf(video("v1", channelId = "ch1", uploadedAtMillis = 500)),
             lastOpenedMillis = 200L,
         )
         val afterMillis = System.currentTimeMillis()
@@ -152,30 +166,50 @@ class NotificationsViewModelTest {
     }
 
     @Test
-    fun `the feed's newest upload is recorded into the shared cache`() = runTest {
-        val cache = SubscriptionsFeedCache()
-        buildViewModel(
+    fun `a fresh cache means opening the inbox costs no channel fetches`() = runTest {
+        // The reason this screen was moved onto the shared feed: it used to fan out across every
+        // subscribed channel on every open, on top of Home and Subscriptions doing the same.
+        val harness = buildViewModel(
+            cachedFeed = listOf(video("v1", channelId = "ch1", uploadedAtMillis = now - hourMs)),
+            cacheRefreshedAt = now,
+            subscriptions = listOf(subscribedChannel("ch1")),
+        )
+
+        assertEquals(listOf("v1"), harness.viewModel.items.value.map { it.video.id })
+        assertTrue(harness.contentSource.fetchedChannelIds.isEmpty())
+    }
+
+    @Test
+    fun `a stale cache is refreshed before the inbox is annotated`() = runTest {
+        val harness = buildViewModel(
+            cachedFeed = emptyList(),
+            cacheRefreshedAt = now - 60 * 60 * 1000L,
             channelResults = mapOf(
                 "ch1" to AppResult.Success(
                     ChannelContent(
                         Channel("ch1", "Ch1", ""),
-                        listOf(video("older", channelId = "ch1", uploadedAtMillis = 100), video("newer", channelId = "ch1", uploadedAtMillis = 700)),
+                        listOf(video("fetched", channelId = "ch1", uploadedAtMillis = now - hourMs)),
                     ),
                 ),
             ),
             subscriptions = listOf(subscribedChannel("ch1")),
-            cache = cache,
         )
 
-        assertEquals(700L, cache.newestUploadMillis.value)
+        assertEquals(listOf("ch1"), harness.contentSource.fetchedChannelIds)
+        assertEquals(listOf("fetched"), harness.viewModel.items.value.map { it.video.id })
     }
 
     @Test
     fun `a per-channel fetch failure is tolerated -- other channels videos still show`() = runTest {
-        val okVideo = video("ok", channelId = "ch-ok", uploadedAtMillis = 100)
         val harness = buildViewModel(
+            cacheRefreshedAt = now - 60 * 60 * 1000L,
             channelResults = mapOf(
-                "ch-ok" to AppResult.Success(ChannelContent(Channel("ch-ok", "Ok", ""), listOf(okVideo))),
+                "ch-ok" to AppResult.Success(
+                    ChannelContent(
+                        Channel("ch-ok", "Ok", ""),
+                        listOf(video("ok", channelId = "ch-ok", uploadedAtMillis = now - hourMs)),
+                    ),
+                ),
                 "ch-fail" to AppResult.Failure(AppError("channel unavailable")),
             ),
             subscriptions = listOf(subscribedChannel("ch-fail"), subscribedChannel("ch-ok")),

@@ -91,6 +91,18 @@ class BrowseViewModelTest {
         }
         override fun isSubscribed(channelId: String): Flow<Boolean> =
             throw UnsupportedOperationException("not used by BrowseViewModel; kept unimplemented so an accidental future call fails loudly")
+
+        private val orderState = MutableStateFlow(emptyList<String>())
+        override val channelOrder: Flow<List<String>> = orderState.asStateFlow()
+
+        /** Mirrors the real repository: the emitted order follows the saved one, unordered last. */
+        override suspend fun setChannelOrder(channelIds: List<String>) {
+            orderState.value = channelIds
+            val byId = state.value.associateBy { it.channelId }
+            val ordered = channelIds.distinct().mapNotNull { byId[it] }
+            val orderedIds = ordered.map { it.channelId }.toSet()
+            state.value = ordered + state.value.filterNot { it.channelId in orderedIds }
+        }
     }
 
     private class FakeWatchHistoryRepository(initial: List<HistoryEntry> = emptyList()) : WatchHistoryRepository {
@@ -143,6 +155,17 @@ class BrowseViewModelTest {
         Dispatchers.resetMain()
     }
 
+    /**
+     * v1.11.8: the subscriptions feed only keeps the last 48 hours, so the small ordinal timestamps
+     * these tests use (100, 200, 900 ...) would all fall outside the window and be filtered out.
+     * [uploadedAtMillis] is therefore treated as an **offset from a point half a day ago** rather
+     * than an absolute epoch: relative ordering -- which is what every assertion here actually cares
+     * about -- is preserved exactly, and every video lands inside the window.
+     *
+     * `null` still means "upload time unknown" and is still excluded by the window filter.
+     */
+    private val windowBase = System.currentTimeMillis() - 12L * 60L * 60L * 1000L
+
     private fun video(
         id: String,
         channelId: String? = null,
@@ -156,7 +179,7 @@ class BrowseViewModelTest {
         thumbnailUrl = "",
         durationSeconds = 100,
         channelId = channelId,
-        uploadedAtMillis = uploadedAtMillis,
+        uploadedAtMillis = uploadedAtMillis?.let { windowBase + it },
     )
 
     private fun subscribedChannel(channelId: String, subscribedAtMillis: Long) =
@@ -171,13 +194,25 @@ class BrowseViewModelTest {
         subscriptionsFeedCache: SubscriptionsFeedCache = SubscriptionsFeedCache(),
         watchHistory: List<HistoryEntry> = emptyList(),
         searchHistory: List<String> = emptyList(),
+        watched: FakeWatchedVideosRepository = FakeWatchedVideosRepository(),
+        feedStore: FakeSubscriptionsFeedStore = FakeSubscriptionsFeedStore(),
     ): Pair<BrowseViewModel, FakeContentSource> {
         val contentSource = FakeContentSource(homeResult, channelResults)
+        val subscriptionsRepository = FakeSubscriptionsRepository(subscriptions)
+        // v1.11.8: Home reads the shared 48-hour feed instead of running its own channel fetch.
+        // The REAL refresher is wired over fake stores so the behaviour under test ships.
+        val refresher = SubscriptionsFeedRefresher(
+            contentSource = contentSource,
+            subscriptionsRepository = subscriptionsRepository,
+            feedStore = feedStore,
+            subscriptionsFeedCache = subscriptionsFeedCache,
+        )
         val viewModel = BrowseViewModel(
             contentSource = contentSource,
-            subscriptionsRepository = FakeSubscriptionsRepository(subscriptions),
+            subscriptionsRepository = subscriptionsRepository,
             hiddenContentRepository = FakeHiddenContentRepository(hiddenVideoIds, hiddenChannelIds),
-            subscriptionsFeedCache = subscriptionsFeedCache,
+            feedRefresher = refresher,
+            watchedVideosRepository = watched,
             watchHistoryRepository = FakeWatchHistoryRepository(watchHistory),
             searchHistoryRepository = FakeSearchHistoryRepository(searchHistory),
             watchProgressStore = FakeWatchProgressStore(),
@@ -306,98 +341,140 @@ class BrowseViewModelTest {
     }
 
     @Test
-    fun `subscriptions section takes only the 15 newest subscriptions`() = runTest {
-        // 16 subscribed channels, newest-subscribed first per the repository's documented ordering.
-        // Only the first 15 (by that ordering) should ever be fetched (Round 23 widened the cap
-        // from 8 to 15 so more subscribed channels surface on Home).
+    fun `every subscription now reaches Home, not just the 15 newest`() = runTest {
+        // v1.11.8 deleted MAX_SUBSCRIBED_CHANNELS. Home reads the shared 48-hour feed, which covers
+        // every subscribed channel -- the 16th channel used to be invisible on Home entirely.
         val subscriptions = (1..16).map { subscribedChannel("ch$it", subscribedAtMillis = (100 - it).toLong()) }
         val channelResults = subscriptions.associate { sub ->
             sub.channelId to AppResult.Success(
-                ChannelContent(Channel(sub.channelId, sub.name, ""), listOf(video("v-${sub.channelId}", channelId = sub.channelId, uploadedAtMillis = 1))),
+                ChannelContent(
+                    Channel(sub.channelId, sub.name, ""),
+                    listOf(video("v-" + sub.channelId, channelId = sub.channelId, uploadedAtMillis = 1)),
+                ),
             )
         }
         val (viewModel, contentSource) = buildViewModel(channelResults = channelResults, subscriptions = subscriptions)
 
-        assertEquals(15, contentSource.fetchedChannelIds.size)
-        assertTrue(contentSource.fetchedChannelIds.containsAll((1..15).map { "ch$it" }))
-        assertTrue("ch16" !in contentSource.fetchedChannelIds)
-        // 15 channels x 1 video each = 15 shown (Round 23 shows a random draw of up to 15).
+        assertEquals(16, contentSource.fetchedChannelIds.size)
+        assertTrue("ch16" in contentSource.fetchedChannelIds)
+        // The section still displays at most 15 at a time.
         assertEquals(15, viewModel.subscriptionsVideos.value.size)
     }
 
     @Test
-    fun `subscriptions section takes at most 3 newest videos per channel, sorted desc with nulls last, capped at 15 overall`() = runTest {
-        // A single subscribed channel with 5 uploads: 3 dated (out of order), 2 with a null
-        // upload date. Expect only the 3 newest-dated videos -- the null-dated ones are excluded by
-        // the per-channel cap. Round 23 shuffles the shown order, so assert membership, not order.
-        val newest = video("newest", channelId = "ch1", uploadedAtMillis = 300)
-        val middle = video("middle", channelId = "ch1", uploadedAtMillis = 200)
-        val oldest = video("oldest", channelId = "ch1", uploadedAtMillis = 100)
-        val noDateA = video("no-date-a", channelId = "ch1", uploadedAtMillis = null)
-        val noDateB = video("no-date-b", channelId = "ch1", uploadedAtMillis = null)
+    fun `there is no per-channel cap on Home either`() = runTest {
+        // The old contract took 3 per channel. One channel posting 5 times in two days now
+        // contributes all 5. Undated uploads are still excluded -- we cannot place them in the window.
+        val dated = (1..5).map { video("v$it", channelId = "ch1", uploadedAtMillis = it * 100L) }
+        val noDate = video("no-date", channelId = "ch1", uploadedAtMillis = null)
         val (viewModel, _) = buildViewModel(
             channelResults = mapOf(
-                "ch1" to AppResult.Success(
-                    ChannelContent(Channel("ch1", "Ch1", ""), listOf(middle, noDateA, newest, noDateB, oldest)),
-                ),
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), dated + noDate)),
             ),
             subscriptions = listOf(subscribedChannel("ch1", 1000)),
         )
 
-        assertEquals(setOf("newest", "middle", "oldest"), viewModel.subscriptionsVideos.value.map { it.id }.toSet())
+        assertEquals(
+            setOf("v1", "v2", "v3", "v4", "v5"),
+            viewModel.subscriptionsVideos.value.map { it.id }.toSet(),
+        )
     }
 
     @Test
-    fun `subscriptions section interleaves multiple channels newest-first and caps the overall total at 15`() = runTest {
-        // 5 channels x 4 videos each = 20 candidates; per-channel cap already limits each to its
-        // top 3 (15 total). Round 23 shows a random draw of up to 15 from that recent pool, so
-        // assert the membership + cap, not a fixed order.
+    fun `the Home section shows at most 15 of the ordered feed`() = runTest {
         val subscriptions = (1..5).map { subscribedChannel("ch$it", subscribedAtMillis = (100 - it).toLong()) }
         val channelResults = subscriptions.associate { sub ->
             val n = sub.channelId.removePrefix("ch").toInt()
-            val videos = (0..3).map { i -> video("v-$n-$i", channelId = sub.channelId, uploadedAtMillis = (n * 10 - i).toLong()) }
+            val videos = (0..3).map { i ->
+                video("v-$n-$i", channelId = sub.channelId, uploadedAtMillis = (n * 10 - i).toLong())
+            }
             sub.channelId to AppResult.Success(ChannelContent(Channel(sub.channelId, sub.name, ""), videos))
         }
         val (viewModel, _) = buildViewModel(channelResults = channelResults, subscriptions = subscriptions)
 
-        val result = viewModel.subscriptionsVideos.value
-        assertEquals(15, result.size)
-        // The 15 shown are each channel's top-3 (the null-tiebreak 4th of each is excluded).
-        val expected = (5 downTo 1).flatMap { n -> (0..2).map { i -> "v-$n-$i" } }.toSet()
-        assertEquals(expected, result.map { it.id }.toSet())
+        assertEquals(15, viewModel.subscriptionsVideos.value.size)
     }
 
     @Test
-    fun `the subscriptions feed is newest-first, so a just-posted video is always on top`() {
-        // 0.20.2: this used to assert the order *varied* between refreshes. The owner asked for the
-        // latest upload from their subscriptions to be the one they see, which a shuffle can't
-        // promise — so the contract is now strict recency.
-        val pool = (1..30).map { video("v$it", uploadedAtMillis = it * 1_000L) }
+    fun `Home honours the user's channel order, not just recency`() = runTest {
+        // The owner asked for their manual ordering to apply on Home as well as on Subscriptions.
+        val subscriptions = listOf(subscribedChannel("ch-first", 1000), subscribedChannel("ch-second", 2000))
+        val repository = FakeSubscriptionsRepository(subscriptions)
+        repository.setChannelOrder(listOf("ch-first", "ch-second"))
+        val contentSource = FakeContentSource(
+            homeResult = AppResult.Success(emptyList()),
+            channelResults = mapOf(
+                "ch-first" to AppResult.Success(
+                    ChannelContent(
+                        Channel("ch-first", "First", ""),
+                        listOf(video("older", channelId = "ch-first", uploadedAtMillis = 10)),
+                    ),
+                ),
+                "ch-second" to AppResult.Success(
+                    ChannelContent(
+                        Channel("ch-second", "Second", ""),
+                        listOf(video("newer", channelId = "ch-second", uploadedAtMillis = 900)),
+                    ),
+                ),
+            ),
+        )
+        val viewModel = BrowseViewModel(
+            contentSource = contentSource,
+            subscriptionsRepository = repository,
+            hiddenContentRepository = FakeHiddenContentRepository(),
+            feedRefresher = SubscriptionsFeedRefresher(
+                contentSource = contentSource,
+                subscriptionsRepository = repository,
+                feedStore = FakeSubscriptionsFeedStore(),
+                subscriptionsFeedCache = SubscriptionsFeedCache(),
+            ),
+            watchedVideosRepository = FakeWatchedVideosRepository(),
+            watchHistoryRepository = FakeWatchHistoryRepository(),
+            searchHistoryRepository = FakeSearchHistoryRepository(),
+            watchProgressStore = FakeWatchProgressStore(),
+        )
+
+        assertEquals(listOf("older", "newer"), viewModel.subscriptionsVideos.value.map { it.id })
+    }
+
+    @Test
+    fun `a watched video leaves the Home section`() = runTest {
+        val watched = FakeWatchedVideosRepository()
+        val seen = video("seen", channelId = "ch1", uploadedAtMillis = 200)
+        val unseen = video("unseen", channelId = "ch1", uploadedAtMillis = 100)
+        val (viewModel, _) = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(seen, unseen))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            watched = watched,
+        )
+        assertEquals(listOf("seen", "unseen"), viewModel.subscriptionsVideos.value.map { it.id })
+
+        watched.markWatched(seen, System.currentTimeMillis())
+
+        assertEquals(listOf("unseen"), viewModel.subscriptionsVideos.value.map { it.id })
+    }
+
+    @Test
+    fun `the Home section takes a prefix and no longer re-sorts by recency`() {
+        // v1.11.8: the pool arrives already ordered (channel order, then recency), so re-sorting
+        // here would throw the user's ordering away. Taking a prefix is the whole operation.
+        val pool = (1..30).map { video("v$it", uploadedAtMillis = (30 - it) * 1_000L) }
+
         val feed = recencyShuffledFeed(pool)
 
-        assertEquals("v30", feed.first().id)
-        assertEquals(feed.sortedByDescending { it.uploadedAtMillis }, feed)
-        assertTrue(feed.size <= pool.size)
+        assertEquals(pool.take(15), feed)
     }
 
     @Test
-    fun `the order does not change between refreshes`() {
+    fun `the Home section order does not change between refreshes`() {
         val pool = (1..30).map { video("v$it", uploadedAtMillis = it * 1_000L) }
+
         assertEquals(
             recencyShuffledFeed(pool, kotlin.random.Random(1)),
             recencyShuffledFeed(pool, kotlin.random.Random(2)),
         )
-    }
-
-    @Test
-    fun `a video with no upload date never displaces one that has a date`() {
-        val pool = listOf(
-            video("no-date", uploadedAtMillis = null),
-            video("older", uploadedAtMillis = 1_000L),
-            video("newest", uploadedAtMillis = 9_000L),
-        )
-        val feed = recencyShuffledFeed(pool)
-        assertEquals(listOf("newest", "older", "no-date"), feed.map { it.id })
     }
 
     @Test
@@ -431,7 +508,9 @@ class BrowseViewModelTest {
             subscriptionsFeedCache = cache,
         )
 
-        assertEquals(500L, cache.newestUploadMillis.value)
+        // Rebased by the video() helper onto the live 48-hour window -- assert the value it built,
+        // not the raw ordinal.
+        assertEquals(video("newer", uploadedAtMillis = 500).uploadedAtMillis, cache.newestUploadMillis.value)
     }
 
     @Test
@@ -469,11 +548,18 @@ class BrowseViewModelTest {
     fun `refresh picks up content that changed since the initial load`() = runTest {
         val cache = SubscriptionsFeedCache()
         val contentSource = FakeContentSource(homeResult = AppResult.Success(listOf(video("stale"))))
+        val subscriptionsRepository = FakeSubscriptionsRepository()
         val viewModel = BrowseViewModel(
             contentSource = contentSource,
-            subscriptionsRepository = FakeSubscriptionsRepository(),
+            subscriptionsRepository = subscriptionsRepository,
             hiddenContentRepository = FakeHiddenContentRepository(),
-            subscriptionsFeedCache = cache,
+            feedRefresher = SubscriptionsFeedRefresher(
+                contentSource = contentSource,
+                subscriptionsRepository = subscriptionsRepository,
+                feedStore = FakeSubscriptionsFeedStore(),
+                subscriptionsFeedCache = cache,
+            ),
+            watchedVideosRepository = FakeWatchedVideosRepository(),
             watchHistoryRepository = FakeWatchHistoryRepository(),
             searchHistoryRepository = FakeSearchHistoryRepository(),
             watchProgressStore = FakeWatchProgressStore(),

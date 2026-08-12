@@ -17,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -83,6 +84,25 @@ class SubscriptionsViewModelTest {
         }
         override fun isSubscribed(channelId: String): Flow<Boolean> =
             throw UnsupportedOperationException("not used by SubscriptionsViewModel")
+
+        private val orderState = MutableStateFlow(emptyList<String>())
+        override val channelOrder: Flow<List<String>> = orderState.asStateFlow()
+
+        /** Every order written, so a test can assert the whole list is persisted rather than a delta. */
+        val setChannelOrderCalls = mutableListOf<List<String>>()
+
+        override suspend fun setChannelOrder(channelIds: List<String>) {
+            setChannelOrderCalls += channelIds
+            orderState.value = channelIds
+            // Mirrors SubscriptionsRepositoryImpl: the emitted subscription order follows the saved
+            // order, with anything unordered after it. (The real reconciliation lives in
+            // :library-impl's orderSubscriptions, which this module cannot see -- it has its own
+            // seven-case test suite there.)
+            val byId = state.value.associateBy { it.channelId }
+            val ordered = channelIds.distinct().mapNotNull { byId[it] }
+            val orderedIds = ordered.map { it.channelId }.toSet()
+            state.value = ordered + state.value.filterNot { it.channelId in orderedIds }
+        }
     }
 
     /** Routes every [DispatcherProvider] dispatcher to a single test dispatcher, so `withContext(dispatcherProvider.io)` in [SubscriptionsViewModel.importFromTakeout] doesn't hop onto a real background thread during tests. */
@@ -120,24 +140,48 @@ class SubscriptionsViewModelTest {
         val contentSource: FakeContentSource,
         val repository: FakeSubscriptionsRepository,
         val cache: SubscriptionsFeedCache,
+        val feedStore: FakeSubscriptionsFeedStore,
+        val watched: FakeWatchedVideosRepository,
     )
 
+    /**
+     * Builds the view model over a REAL [SubscriptionsFeedRefresher] wired to fake stores, so the
+     * cache-first / refresh-when-stale behaviour under test is the shipping one rather than a stub.
+     */
     private fun buildViewModel(
         channelResults: Map<String, AppResult<ChannelContent>> = emptyMap(),
         subscriptions: List<SubscribedChannel> = emptyList(),
         cache: SubscriptionsFeedCache = SubscriptionsFeedCache(),
+        feedStore: FakeSubscriptionsFeedStore = FakeSubscriptionsFeedStore(),
+        watched: FakeWatchedVideosRepository = FakeWatchedVideosRepository(),
         dispatcherProvider: DispatcherProvider = FakeDispatcherProvider(dispatcher),
     ): Harness {
         val contentSource = FakeContentSource(channelResults)
         val repository = FakeSubscriptionsRepository(subscriptions)
-        val viewModel = SubscriptionsViewModel(
+        val refresher = SubscriptionsFeedRefresher(
             contentSource = contentSource,
             subscriptionsRepository = repository,
+            feedStore = feedStore,
             subscriptionsFeedCache = cache,
+        )
+        val viewModel = SubscriptionsViewModel(
+            subscriptionsRepository = repository,
+            feedRefresher = refresher,
+            watchedVideosRepository = watched,
             dispatcherProvider = dispatcherProvider,
         )
-        return Harness(viewModel, contentSource, repository, cache)
+        return Harness(viewModel, contentSource, repository, cache, feedStore, watched)
     }
+
+    // --- v1.11.8: the 48-hour feed, cache-first, unwatched only ---------------------------
+    //
+    // The old tests here asserted a 3-videos-per-channel cap and an overall cap of 50. Both were
+    // DELETED in v1.11.8 -- they were the reason the owner could not see everything their channels
+    // posted -- so the tests asserting them are replaced rather than adjusted.
+
+    /** Inside the real 48-hour window, since the view model reads the wall clock. */
+    private val now = System.currentTimeMillis()
+    private val hourMs = 60L * 60L * 1000L
 
     @Test
     fun `channels reflects the subscriptions repository's list`() = runTest {
@@ -150,6 +194,7 @@ class SubscriptionsViewModelTest {
     @Test
     fun `feed and channels are empty when there are no subscriptions`() = runTest {
         val harness = buildViewModel(subscriptions = emptyList())
+        harness.viewModel.onOpened()
 
         assertTrue(harness.viewModel.channels.value.isEmpty())
         assertTrue(harness.viewModel.feedVideos.value.isEmpty())
@@ -157,61 +202,201 @@ class SubscriptionsViewModelTest {
     }
 
     @Test
-    fun `every subscription is fetched, not just the 5 newest`() = runTest {
-        // 7 subscriptions -- distinct from BrowseViewModel's Home-feed section, which caps at the
-        // 5 most-recently-subscribed channels; the Subscriptions tab fetches ALL of them.
+    fun `every subscription is fetched, not just a few`() = runTest {
         val subscriptions = (1..7).map { subscribedChannel("ch$it", subscribedAtMillis = it.toLong()) }
         val channelResults = subscriptions.associate { sub ->
             sub.channelId to AppResult.Success(
-                ChannelContent(Channel(sub.channelId, sub.name, ""), listOf(video("v-${sub.channelId}", channelId = sub.channelId, uploadedAtMillis = 1))),
+                ChannelContent(
+                    Channel(sub.channelId, sub.name, ""),
+                    listOf(video("v-" + sub.channelId, channelId = sub.channelId, uploadedAtMillis = now - hourMs)),
+                ),
             )
         }
         val harness = buildViewModel(channelResults = channelResults, subscriptions = subscriptions)
+
+        harness.viewModel.onOpened()
 
         assertEquals(7, harness.contentSource.fetchedChannelIds.size)
         assertEquals(7, harness.viewModel.feedVideos.value.size)
     }
 
     @Test
-    fun `feed takes at most 3 newest videos per channel, sorted desc with nulls last`() = runTest {
-        val newest = video("newest", channelId = "ch1", uploadedAtMillis = 300)
-        val middle = video("middle", channelId = "ch1", uploadedAtMillis = 200)
-        val oldest = video("oldest", channelId = "ch1", uploadedAtMillis = 100)
-        val noDateA = video("no-date-a", channelId = "ch1", uploadedAtMillis = null)
-        val noDateB = video("no-date-b", channelId = "ch1", uploadedAtMillis = null)
+    fun `there is no per-channel cap -- all of a channel's recent uploads show`() = runTest {
+        // The old contract took 3. A channel that posts 10 times in two days now shows 10.
+        val uploads = (1..10).map { video("v$it", channelId = "ch1", uploadedAtMillis = now - it * hourMs) }
         val harness = buildViewModel(
             channelResults = mapOf(
-                "ch1" to AppResult.Success(
-                    ChannelContent(Channel("ch1", "Ch1", ""), listOf(middle, noDateA, newest, noDateB, oldest)),
-                ),
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), uploads)),
             ),
             subscriptions = listOf(subscribedChannel("ch1", 1000)),
         )
 
-        assertEquals(listOf(newest, middle, oldest), harness.viewModel.feedVideos.value)
+        harness.viewModel.onOpened()
+
+        assertEquals(10, harness.viewModel.feedVideos.value.size)
     }
 
     @Test
-    fun `feed interleaves multiple channels newest-first and caps the overall total at 50`() = runTest {
-        // 20 channels x 4 videos each; per-channel cap limits each to its top 3 (60 candidates),
-        // capped at 50 overall and globally re-sorted newest-first across channels.
-        val subscriptions = (1..20).map { subscribedChannel("ch$it", subscribedAtMillis = (100 - it).toLong()) }
+    fun `there is no overall cap -- a hundred recent uploads all show`() = runTest {
+        val subscriptions = (1..20).map { subscribedChannel("ch$it", subscribedAtMillis = it.toLong()) }
         val channelResults = subscriptions.associate { sub ->
-            val n = sub.channelId.removePrefix("ch").toInt()
-            val videos = (0..3).map { i -> video("v-$n-$i", channelId = sub.channelId, uploadedAtMillis = (n * 10 - i).toLong()) }
+            val videos = (1..5).map { i ->
+                video("v-" + sub.channelId + "-" + i, channelId = sub.channelId, uploadedAtMillis = now - i * hourMs)
+            }
             sub.channelId to AppResult.Success(ChannelContent(Channel(sub.channelId, sub.name, ""), videos))
         }
         val harness = buildViewModel(channelResults = channelResults, subscriptions = subscriptions)
 
-        val result = harness.viewModel.feedVideos.value
-        assertEquals(50, result.size)
-        val expectedOrder = (20 downTo 1).flatMap { n -> (0..2).map { i -> "v-$n-$i" } }.take(50)
-        assertEquals(expectedOrder, result.map { it.id })
+        harness.viewModel.onOpened()
+
+        assertEquals(100, harness.viewModel.feedVideos.value.size)
+    }
+
+    @Test
+    fun `uploads older than 48 hours are excluded`() = runTest {
+        val fresh = video("fresh", channelId = "ch1", uploadedAtMillis = now - hourMs)
+        val stale = video("stale", channelId = "ch1", uploadedAtMillis = now - 100 * hourMs)
+        val undated = video("undated", channelId = "ch1", uploadedAtMillis = null)
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(fresh, stale, undated))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+        )
+
+        harness.viewModel.onOpened()
+
+        assertEquals(listOf("fresh"), harness.viewModel.feedVideos.value.map { it.id })
+    }
+
+    @Test
+    fun `the user's channel order drives the feed, ahead of recency`() = runTest {
+        val subscriptions = listOf(subscribedChannel("ch-first", 1000), subscribedChannel("ch-second", 2000))
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch-first" to AppResult.Success(
+                    ChannelContent(
+                        Channel("ch-first", "First", ""),
+                        listOf(video("older", channelId = "ch-first", uploadedAtMillis = now - 10 * hourMs)),
+                    ),
+                ),
+                "ch-second" to AppResult.Success(
+                    ChannelContent(
+                        Channel("ch-second", "Second", ""),
+                        listOf(video("newer", channelId = "ch-second", uploadedAtMillis = now - hourMs)),
+                    ),
+                ),
+            ),
+            subscriptions = subscriptions,
+        )
+        harness.repository.setChannelOrder(listOf("ch-first", "ch-second"))
+
+        harness.viewModel.refresh()
+
+        // "newer" is more recent, but ch-first is ordered first -- which is the point of dragging.
+        assertEquals(listOf("older", "newer"), harness.viewModel.feedVideos.value.map { it.id })
+    }
+
+    @Test
+    fun `a watched video leaves the feed but is not deleted from the cache`() = runTest {
+        val watched = FakeWatchedVideosRepository()
+        val seen = video("seen", channelId = "ch1", uploadedAtMillis = now - hourMs)
+        val unseen = video("unseen", channelId = "ch1", uploadedAtMillis = now - 2 * hourMs)
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(seen, unseen))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            watched = watched,
+        )
+        harness.viewModel.onOpened()
+        assertEquals(listOf("seen", "unseen"), harness.viewModel.feedVideos.value.map { it.id })
+
+        watched.markWatched(seen, now)
+
+        assertEquals(listOf("unseen"), harness.viewModel.feedVideos.value.map { it.id })
+        // Still cached, so un-marking restores it and a refresh cannot resurface it as new.
+        assertEquals(listOf("seen", "unseen"), harness.feedStore.feed.first().map { it.id })
+    }
+
+    @Test
+    fun `un-marking a video returns it to the feed`() = runTest {
+        val watched = FakeWatchedVideosRepository()
+        val seen = video("seen", channelId = "ch1", uploadedAtMillis = now - hourMs)
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(seen))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            watched = watched,
+        )
+        harness.viewModel.onOpened()
+        watched.markWatched(seen, now)
+        assertTrue(harness.viewModel.feedVideos.value.isEmpty())
+
+        watched.unmarkWatched("seen")
+
+        assertEquals(listOf("seen"), harness.viewModel.feedVideos.value.map { it.id })
+    }
+
+    @Test
+    fun `opening the page renders the cache without fetching when it is fresh`() = runTest {
+        val cached = video("cached", channelId = "ch1", uploadedAtMillis = now - hourMs)
+        val harness = buildViewModel(
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            feedStore = FakeSubscriptionsFeedStore(initialFeed = listOf(cached), initialRefreshedAt = now),
+        )
+
+        harness.viewModel.onOpened()
+
+        assertEquals(listOf("cached"), harness.viewModel.feedVideos.value.map { it.id })
+        assertTrue("a fresh cache must not cost a network fetch", harness.contentSource.fetchedChannelIds.isEmpty())
+    }
+
+    @Test
+    fun `opening the page refreshes behind a stale cache`() = runTest {
+        val stale = video("stale-cached", channelId = "ch1", uploadedAtMillis = now - hourMs)
+        val fresh = video("fresh-fetched", channelId = "ch1", uploadedAtMillis = now - hourMs)
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(fresh))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            feedStore = FakeSubscriptionsFeedStore(
+                initialFeed = listOf(stale),
+                initialRefreshedAt = now - 60 * 60 * 1000L, // an hour old
+            ),
+        )
+
+        harness.viewModel.onOpened()
+
+        assertEquals(listOf("ch1"), harness.contentSource.fetchedChannelIds)
+        assertEquals(listOf("fresh-fetched"), harness.viewModel.feedVideos.value.map { it.id })
+    }
+
+    @Test
+    fun `pull-to-refresh always re-fetches, however fresh the cache`() = runTest {
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(
+                    ChannelContent(
+                        Channel("ch1", "Ch1", ""),
+                        listOf(video("v1", channelId = "ch1", uploadedAtMillis = now - hourMs)),
+                    ),
+                ),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            feedStore = FakeSubscriptionsFeedStore(initialRefreshedAt = now),
+        )
+
+        harness.viewModel.refresh()
+
+        assertEquals(listOf("ch1"), harness.contentSource.fetchedChannelIds)
     }
 
     @Test
     fun `a per-channel fetch failure is tolerated -- other channels videos still show`() = runTest {
-        val okVideo = video("ok", channelId = "ch-ok", uploadedAtMillis = 100)
+        val okVideo = video("ok", channelId = "ch-ok", uploadedAtMillis = now - hourMs)
         val harness = buildViewModel(
             channelResults = mapOf(
                 "ch-ok" to AppResult.Success(ChannelContent(Channel("ch-ok", "Ok", ""), listOf(okVideo))),
@@ -220,18 +405,24 @@ class SubscriptionsViewModelTest {
             subscriptions = listOf(subscribedChannel("ch-fail", 2000), subscribedChannel("ch-ok", 1000)),
         )
 
+        harness.viewModel.onOpened()
+
         assertEquals(listOf(okVideo), harness.viewModel.feedVideos.value)
     }
 
     @Test
     fun `the feed's newest upload is recorded into the shared cache`() = runTest {
         val cache = SubscriptionsFeedCache()
-        buildViewModel(
+        val newest = now - hourMs
+        val harness = buildViewModel(
             channelResults = mapOf(
                 "ch1" to AppResult.Success(
                     ChannelContent(
                         Channel("ch1", "Ch1", ""),
-                        listOf(video("older", channelId = "ch1", uploadedAtMillis = 100), video("newer", channelId = "ch1", uploadedAtMillis = 900)),
+                        listOf(
+                            video("older", channelId = "ch1", uploadedAtMillis = now - 5 * hourMs),
+                            video("newer", channelId = "ch1", uploadedAtMillis = newest),
+                        ),
                     ),
                 ),
             ),
@@ -239,16 +430,24 @@ class SubscriptionsViewModelTest {
             cache = cache,
         )
 
-        assertEquals(900L, cache.newestUploadMillis.value)
+        harness.viewModel.onOpened()
+
+        assertEquals(newest, cache.newestUploadMillis.value)
     }
 
     @Test
-    fun `re-fetches the feed when the subscription list changes`() = runTest {
+    fun `subscribing to a channel re-fetches without waiting for staleness`() = runTest {
         val harness = buildViewModel(
             channelResults = mapOf(
-                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(video("v1", channelId = "ch1", uploadedAtMillis = 1)))),
+                "ch1" to AppResult.Success(
+                    ChannelContent(
+                        Channel("ch1", "Ch1", ""),
+                        listOf(video("v1", channelId = "ch1", uploadedAtMillis = now - hourMs)),
+                    ),
+                ),
             ),
             subscriptions = emptyList(),
+            feedStore = FakeSubscriptionsFeedStore(initialRefreshedAt = now), // deliberately fresh
         )
         assertTrue(harness.viewModel.feedVideos.value.isEmpty())
 
@@ -256,6 +455,53 @@ class SubscriptionsViewModelTest {
 
         assertEquals(listOf("v1"), harness.viewModel.feedVideos.value.map { it.id })
         assertEquals(listOf("ch1"), harness.contentSource.fetchedChannelIds)
+    }
+
+    @Test
+    fun `a refresh that comes back empty does not blank an existing feed`() = runTest {
+        // Far more likely a network failure than two silent days across every channel.
+        val cached = video("cached", channelId = "ch1", uploadedAtMillis = now - hourMs)
+        val harness = buildViewModel(
+            channelResults = mapOf("ch1" to AppResult.Failure(AppError("offline"))),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            feedStore = FakeSubscriptionsFeedStore(
+                initialFeed = listOf(cached),
+                initialRefreshedAt = now - 60 * 60 * 1000L,
+            ),
+        )
+
+        harness.viewModel.onOpened()
+
+        assertEquals(listOf("cached"), harness.viewModel.feedVideos.value.map { it.id })
+    }
+
+    // --- reordering -------------------------------------------------------------------------
+
+    @Test
+    fun `moveChannel persists the whole resulting order`() = runTest {
+        val harness = buildViewModel(
+            subscriptions = listOf(
+                subscribedChannel("a", 3000),
+                subscribedChannel("b", 2000),
+                subscribedChannel("c", 1000),
+            ),
+        )
+
+        harness.viewModel.moveChannel(fromIndex = 2, toIndex = 0)
+
+        assertEquals(listOf("c", "a", "b"), harness.viewModel.channels.value.map { it.channelId })
+        assertEquals(listOf(listOf("c", "a", "b")), harness.repository.setChannelOrderCalls)
+    }
+
+    @Test
+    fun `moveChannel with an out-of-range index is a no-op`() = runTest {
+        val harness = buildViewModel(subscriptions = listOf(subscribedChannel("a", 1000)))
+
+        harness.viewModel.moveChannel(fromIndex = 0, toIndex = 5)
+        harness.viewModel.moveChannel(fromIndex = -1, toIndex = 0)
+        harness.viewModel.moveChannel(fromIndex = 0, toIndex = 0)
+
+        assertTrue(harness.repository.setChannelOrderCalls.isEmpty())
     }
 
     private fun takeoutCsv(vararg rows: Pair<String, String>): String {

@@ -3,21 +3,17 @@ package com.nourtube.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.AppResult
-import com.nourtube.app.core.model.ChannelContent
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.HiddenContentRepository
 import com.nourtube.app.library.api.SearchHistoryRepository
-import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.library.api.WatchProgressStore
+import com.nourtube.app.library.api.WatchedVideosRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,22 +23,13 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Max number of most-recently-subscribed channels whose uploads feed the "From your subscriptions"
- * section. Round 23: widened 8 -> 15 so newer uploads from more of the user's channels reach Home
- * (they were only appearing on the Subscriptions page before).
+ * How many videos the "From your subscriptions" section shows at once.
+ *
+ * v1.11.8 removed the two constants that used to sit here (`MAX_SUBSCRIBED_CHANNELS = 15` and
+ * `SUBSCRIPTIONS_RECENT_POOL = 45`). Home no longer runs its own channel fetch at all -- it takes a
+ * prefix of the shared 48-hour feed, which covers every subscribed channel rather than the 15
+ * most recently subscribed.
  */
-private const val MAX_SUBSCRIBED_CHANNELS = 15
-
-/**
- * Round 23: the recency-sorted POOL the shown feed is drawn from. Home displays a random
- * [MAX_SUBSCRIPTIONS_SECTION_VIDEOS] out of this freshest pool and reshuffles on every refresh — so
- * the feed visibly changes each pull (the owner's "fixed even on refresh" complaint) while staying
- * recent. The newest-upload timestamp for the bell-dot cache is taken from the full pool, not the
- * shuffled subset, so a new upload is never missed just because the shuffle didn't surface it.
- */
-private const val SUBSCRIPTIONS_RECENT_POOL = 45
-
-/** How many videos the "From your subscriptions" section shows at once (a random draw from the pool). */
 private const val MAX_SUBSCRIPTIONS_SECTION_VIDEOS = 15
 
 /** Cap on how many interest keywords drive the "For you" ranking (Round 6 Task 8) -- enough to cover a user's top topics without long-tail noise. */
@@ -67,14 +54,12 @@ internal fun homeFilterQuery(filter: HomeFilter): String = when (filter) {
 /**
  * Home tab's view model: a personalized, two-section feed.
  *
- * "From your subscriptions" is built from the [MAX_SUBSCRIBED_CHANNELS] most-recently-subscribed
- * channels ([SubscriptionsRepository.subscriptions] is already newest-subscribed first), whose
- * uploads are fetched concurrently via [ContentSource.fetchChannel] -- the same
- * async/[awaitAll] concurrent-fetch, per-item-failure-tolerant shape as
- * `NewPipeContentSource.fetchHome`'s kiosk fetch, just applied to channels instead of kiosks. A
- * channel that fails to resolve is silently dropped from the section rather than failing the
- * whole feed -- one dead/rate-limited channel shouldn't blank out every other subscription's
- * videos. "Trending" is the existing [ContentSource.fetchHome] feed, which *can* fail outright
+ * "From your subscriptions" is, since v1.11.8, a prefix of the shared 48-hour feed held by
+ * [SubscriptionsFeedRefresher] -- the same cached, channel-ordered, unwatched-only list the
+ * Subscriptions page shows. Home used to run its own fetch across the 15 most-recently-subscribed
+ * channels and draw from it at random; it now covers *every* subscribed channel, applies the user's
+ * manual channel ordering, and costs no network of its own when the shared cache is fresh.
+ * "Trending" is the existing [ContentSource.fetchHome] feed, which *can* fail outright
  * (all of its categories failing) -- that's still surfaced via [errorMessage], preserving this
  * screen's original loading/error convention (a plain nullable message, no dedicated loading
  * state -- see the original single-section version this replaces).
@@ -85,16 +70,16 @@ internal fun homeFilterQuery(filter: HomeFilter): String = when (filter) {
  * hidden video never "frees up a slot" for another one to replace it within, e.g., a channel's
  * per-channel cap.
  *
- * Every "From your subscriptions" fetch also records its newest upload timestamp into
- * [subscriptionsFeedCache] -- one of the three feed assemblies (alongside [SubscriptionsViewModel]
- * and [NotificationsViewModel]) that feed the app-level `InboxViewModel`'s bell-dot decision.
+ * The bell-dot's newest-upload timestamp is now recorded once by [SubscriptionsFeedRefresher] on
+ * behalf of all three subscription-backed screens, rather than by each of them separately.
  */
 @HiltViewModel
 class BrowseViewModel @Inject constructor(
     private val contentSource: ContentSource,
     private val subscriptionsRepository: SubscriptionsRepository,
     private val hiddenContentRepository: HiddenContentRepository,
-    private val subscriptionsFeedCache: SubscriptionsFeedCache,
+    private val feedRefresher: SubscriptionsFeedRefresher,
+    private val watchedVideosRepository: WatchedVideosRepository,
     private val watchHistoryRepository: WatchHistoryRepository,
     private val searchHistoryRepository: SearchHistoryRepository,
     private val watchProgressStore: WatchProgressStore,
@@ -158,16 +143,16 @@ class BrowseViewModel @Inject constructor(
 
     init {
         val homeResultFlow = refreshSignal.map { contentSource.fetchHome() }
-        // Re-fetched every time the subscription list changes (subscribe/unsubscribe) or
-        // [refresh] is called, not just once on init.
-        val subscriptionsFeedFlow = combine(subscriptionsRepository.subscriptions, refreshSignal) { subscriptions, _ -> subscriptions }
-            .map { subscriptions ->
-                // Fetch the recency-sorted pool, record its newest upload for the bell dot, then show
-                // a fresh random draw (Round 23) so Home varies on every refresh.
-                val pool = fetchSubscriptionsFeed(subscriptions)
-                subscriptionsFeedCache.recordFeed(pool)
-                recencyShuffledFeed(pool)
-            }
+        // v1.11.8: Home no longer runs its own 15-channel fetch. It reads the same cached, ordered,
+        // 48-hour feed the Subscriptions page shows, minus anything already watched -- one source of
+        // truth, one network cost shared between the two screens, and the user's channel ordering
+        // applied on Home too, as they asked.
+        val subscriptionsFeedFlow = combine(
+            feedRefresher.feed,
+            watchedVideosRepository.watchedIds,
+        ) { feed, watchedIds ->
+            recencyShuffledFeed(feed.filterNot { it.id in watchedIds })
+        }
 
         // The "For you" signals (interest keywords + subscribed-channel ids), recomputed whenever any
         // signal source changes (a new watch, a new search, a subscribe/unsubscribe). No network --
@@ -191,6 +176,11 @@ class BrowseViewModel @Inject constructor(
                 watchedVideoIds = watchHistory.map { it.video.id }.toSet(),
             )
         }
+
+        // First construction is also a Home open: warm the shared feed if it's stale. Separate from
+        // autoRefresh() so it does not also re-trigger the trending fetch, which the refreshSignal's
+        // initial value of 0 has already started.
+        viewModelScope.launch { feedRefresher.refreshIfStale() }
 
         viewModelScope.launch {
             combine(
@@ -283,47 +273,36 @@ class BrowseViewModel @Inject constructor(
      * returning from another tab, coming back to the app), so the feed (especially new subscribed-
      * channel uploads) is always fresh and re-ranked, never a stale cached list.
      */
+    /**
+     * Re-entering Home. Trending is re-fetched unconditionally (it has no cache); the subscriptions
+     * half is shared and cached, so it re-fetches only when actually stale -- see
+     * [SubscriptionsFeedRefresher] for why an unconditional fetch per screen entry is expensive.
+     */
     fun autoRefresh() {
         refreshSignal.value += 1
+        viewModelScope.launch { feedRefresher.refreshIfStale() }
     }
 
-    /**
-     * Builds the "From your subscriptions" section (before hidden-content filtering, applied by
-     * the caller): the [MAX_SUBSCRIBED_CHANNELS] newest [subscriptions] have their uploads fetched
-     * concurrently, each contributing up to its [MAX_VIDEOS_PER_CHANNEL] newest uploads (by
-     * [Video.uploadedAtMillis] descending, nulls last); the combined result is then globally
-     * re-sorted the same way (so the section reads as one interleaved-by-recency feed, not
-     * grouped channel-by-channel) and capped at [MAX_SUBSCRIPTIONS_SECTION_VIDEOS].
-     */
-    private suspend fun fetchSubscriptionsFeed(subscriptions: List<SubscribedChannel>): List<Video> = coroutineScope {
-        val channelResults = subscriptions.take(MAX_SUBSCRIBED_CHANNELS).map { subscription ->
-            async { contentSource.fetchChannel(subscription.channelId) }
-        }.awaitAll()
-
-        channelResults
-            .filterIsInstance<AppResult.Success<ChannelContent>>()
-            .flatMap { success -> success.value.videos.sortedByUploadDateDescNullsLast().take(MAX_VIDEOS_PER_CHANNEL) }
-            .sortedByUploadDateDescNullsLast()
-            .take(SUBSCRIPTIONS_RECENT_POOL)
-    }
 }
 
 /**
- * The shown "From your subscriptions" list: the [MAX_SUBSCRIPTIONS_SECTION_VIDEOS] **newest** videos
- * from [pool], newest first.
+ * The shown "From your subscriptions" list: the first [MAX_SUBSCRIPTIONS_SECTION_VIDEOS] of [pool],
+ * which arrives already ordered.
  *
- * **0.20.2 — this used to shuffle.** Round 23 randomised the order on every refresh so the section
- * would visibly change, drawing at random from a pool of recent uploads. The cost is that the newest
- * upload was rarely at the top and could be missing from the section entirely — the owner asked for
- * "the latest video posted from my subscribed channel" and reasonably expected it first. Recency is
- * the ordering people can reason about; a feed that reorders itself for novelty is one you can't
- * check for new uploads. Nulls (upload date unknown) sort last so a video with no date can't
- * displace a real one.
+ * **v1.11.8 — this no longer re-sorts.** [pool] is now the shared 48-hour feed, ordered by the
+ * user's own channel ordering and then by recency (see `orderFeed`). Re-sorting by recency here
+ * would throw that ordering away, and the owner asked for their channel order to apply on Home as
+ * well as on Subscriptions. Taking a prefix is therefore the whole operation.
  *
- * Pure, so the ordering is directly testable. The [random] parameter is retained only so existing
+ * **Round 23 history, kept so it isn't reintroduced:** this once shuffled, drawing at random from a
+ * recent pool so the section would visibly change on every refresh. The cost was that the newest
+ * upload was rarely at the top and could be missing entirely, which is not what someone checking
+ * for new uploads wants.
+ *
+ * Pure, so the selection is directly testable. The [random] parameter is retained only so existing
  * callers/tests compile; it is deliberately unused.
  */
 internal fun recencyShuffledFeed(
     pool: List<Video>,
     @Suppress("UNUSED_PARAMETER") random: kotlin.random.Random = kotlin.random.Random.Default,
-): List<Video> = pool.sortedByUploadDateDescNullsLast().take(MAX_SUBSCRIPTIONS_SECTION_VIDEOS)
+): List<Video> = pool.take(MAX_SUBSCRIPTIONS_SECTION_VIDEOS)

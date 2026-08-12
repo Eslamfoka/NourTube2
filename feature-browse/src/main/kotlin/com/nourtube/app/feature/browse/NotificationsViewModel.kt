@@ -3,9 +3,7 @@ package com.nourtube.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.model.Video
-import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.InboxStateRepository
-import com.nourtube.app.library.api.SubscriptionsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,10 +34,8 @@ data class NotificationItem(val video: Video, val isNew: Boolean)
  */
 @HiltViewModel
 class NotificationsViewModel @Inject constructor(
-    private val contentSource: ContentSource,
-    private val subscriptionsRepository: SubscriptionsRepository,
+    private val feedRefresher: SubscriptionsFeedRefresher,
     private val inboxStateRepository: InboxStateRepository,
-    private val subscriptionsFeedCache: SubscriptionsFeedCache,
 ) : ViewModel() {
 
     private val _items = MutableStateFlow<List<NotificationItem>>(emptyList())
@@ -48,10 +44,14 @@ class NotificationsViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val lastOpenedMillis = inboxStateRepository.lastOpenedMillis.first()
-            val subscriptions = subscriptionsRepository.subscriptions.first()
-            val feed = fetchCombinedSubscriptionsFeed(contentSource, subscriptions)
 
-            subscriptionsFeedCache.recordFeed(feed)
+            // v1.11.8: reads the shared cached feed rather than fanning out across every subscribed
+            // channel itself. The inbox is still a snapshot of what's new *this visit* -- the
+            // snapshot is just taken from the cache the other two screens already keep warm, so
+            // opening the bell no longer costs twenty extractions of its own.
+            feedRefresher.refreshIfStale()
+            val feed = feedRefresher.feed.first()
+
             _items.value = feed.map { video ->
                 NotificationItem(video = video, isNew = (video.uploadedAtMillis ?: Long.MIN_VALUE) > lastOpenedMillis)
             }

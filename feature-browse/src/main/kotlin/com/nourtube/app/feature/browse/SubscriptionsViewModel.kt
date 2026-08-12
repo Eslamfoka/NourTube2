@@ -4,15 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.DispatcherProvider
 import com.nourtube.app.core.model.Video
-import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
+import com.nourtube.app.library.api.WatchedVideosRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.InputStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -44,9 +47,9 @@ sealed class SubscriptionsImportResult {
  */
 @HiltViewModel
 class SubscriptionsViewModel @Inject constructor(
-    private val contentSource: ContentSource,
     private val subscriptionsRepository: SubscriptionsRepository,
-    private val subscriptionsFeedCache: SubscriptionsFeedCache,
+    private val feedRefresher: SubscriptionsFeedRefresher,
+    private val watchedVideosRepository: WatchedVideosRepository,
     private val dispatcherProvider: DispatcherProvider,
 ) : ViewModel() {
 
@@ -54,6 +57,14 @@ class SubscriptionsViewModel @Inject constructor(
     val channels: StateFlow<List<SubscribedChannel>> = _channels.asStateFlow()
 
     private val _feedVideos = MutableStateFlow<List<Video>>(emptyList())
+
+    /**
+     * The **unwatched** half of the cached 48-hour window, in the user's channel order.
+     *
+     * Watched videos are filtered out here rather than removed from the cache: a refresh then
+     * cannot resurrect one as new, and "Mark as unwatched" in Library ▸ Watched returns it to this
+     * list immediately. They remain reachable in Library ▸ Watched -- nothing is deleted.
+     */
     val feedVideos: StateFlow<List<Video>> = _feedVideos.asStateFlow()
 
     private val _importResult = MutableStateFlow<SubscriptionsImportResult?>(null)
@@ -74,33 +85,59 @@ class SubscriptionsViewModel @Inject constructor(
      */
     val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
 
-    private val _isRefreshing = MutableStateFlow(false)
-
-    /** True during a pull-to-refresh re-fetch (Round 9) -- drives [SubscriptionsScreen]'s spinner. */
-    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
-
-    /** Bumped by [refresh] to re-fetch the feed even when the subscription list itself hasn't changed. */
-    private val refreshSignal = MutableStateFlow(0)
+    /** True during a re-fetch -- drives [SubscriptionsScreen]'s spinner. Owned by the shared refresher. */
+    val isRefreshing: StateFlow<Boolean> = feedRefresher.isRefreshing
 
     init {
         viewModelScope.launch {
+            subscriptionsRepository.subscriptions.collect { _channels.value = it }
+        }
+        viewModelScope.launch {
             kotlinx.coroutines.flow.combine(
-                subscriptionsRepository.subscriptions,
-                refreshSignal,
-            ) { subscriptions, _ -> subscriptions }.collect { subscriptions ->
-                _channels.value = subscriptions
-                val feed = fetchCombinedSubscriptionsFeed(contentSource, subscriptions)
-                _feedVideos.value = feed
-                subscriptionsFeedCache.recordFeed(feed)
-                _isRefreshing.value = false
-            }
+                feedRefresher.feed,
+                watchedVideosRepository.watchedIds,
+            ) { feed, watchedIds -> feed.filterNot { it.id in watchedIds } }
+                .collect { _feedVideos.value = it }
+        }
+        // Subscribing to or unsubscribing from a channel changes what the feed should contain, so
+        // the cache is genuinely out of date -- unlike an ordinary re-open, this always re-fetches.
+        viewModelScope.launch {
+            subscriptionsRepository.subscriptions
+                .map { subscriptions -> subscriptions.map { it.channelId }.toSet() }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { feedRefresher.refreshNow() }
         }
     }
 
-    /** Pull-to-refresh: re-fetches the combined subscriptions feed. */
+    /**
+     * Called every time the Subscriptions page is opened. Renders from cache instantly (the feed
+     * flow above is already collecting it) and re-fetches behind it only when the cache is stale --
+     * see [SubscriptionsFeedRefresher], which explains why an unconditional fetch here is expensive.
+     */
+    fun onOpened() {
+        viewModelScope.launch { feedRefresher.refreshIfStale() }
+    }
+
+    /** Pull-to-refresh: always re-fetches, however fresh the cache is. */
     fun refresh() {
-        _isRefreshing.value = true
-        refreshSignal.value += 1
+        viewModelScope.launch { feedRefresher.refreshNow() }
+    }
+
+    /**
+     * Moves the channel at [fromIndex] to [toIndex] and persists the resulting order.
+     *
+     * Writes the whole resulting id list rather than a delta, so a repeated or interrupted write
+     * cannot leave a half-applied order. The list written is the *currently displayed* one, which
+     * already includes channels that had never been ordered -- so one drag also absorbs every
+     * channel subscribed since the last reorder.
+     */
+    fun moveChannel(fromIndex: Int, toIndex: Int) {
+        val current = _channels.value
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return
+        val reordered = current.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+        _channels.value = reordered // optimistic, so the drag lands without waiting on disk
+        viewModelScope.launch { subscriptionsRepository.setChannelOrder(reordered.map { it.channelId }) }
     }
 
     /**
