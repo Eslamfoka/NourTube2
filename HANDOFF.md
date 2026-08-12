@@ -4,11 +4,128 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-11**. **LIVE: v1.11.7 (versionCode 71) forced on PERSONAL — published and
-verified (all three APKs uploaded, `update.json` = 71, shared/plus = 69).**  **LIVE: v1.11.7 forced on PERSONAL. Shared and plus
-stay at v1.11.4 (69)** — promote with `scratchpad/promote_shared_plus.py` when the owner approves.
-v1.11.7 = the real TikTok search fix; v1.11.6 = the IPTV early-"finished" fix + the v1.11.5
-TikTok/cobalt fixes._
+_Last updated: **2026-08-12**. **LIVE: v1.11.8 (versionCode 72) forced on PERSONAL — published and
+verified end to end (all three APKs on the release, `update.json` = 72, shared/plus deliberately
+untouched at 69).** Promote shared/plus with `scratchpad/promote_shared_plus.py` when the owner
+approves. v1.11.8 = the subscriptions feed + Links & Shared; v1.11.7 = the real TikTok search fix;
+v1.11.6 = the IPTV early-"finished" fix._
+
+> ## ✅ SHIPPED 2026-08-12 — v1.11.8 (72), PERSONAL ONLY
+>
+> Commit `9f18c60ff7`, pushed to `Eslamfoka/nourtube`. Release `v1.11.8` on `Eslamfoka/nourtubeapk`
+> carries all three arm64 APKs. `update.json` → **72** (forced). `update-shared.json` /
+> `update-plus.json` **not touched, still 69** — verified after the write, not assumed.
+>
+> | Gate | Result |
+> |---|---|
+> | 1 — `BUILD SUCCESSFUL` (12m 41s) | ✅ |
+> | 2 — test XMLs | ✅ **4,910 tests / 532 classes / 0 failures / 0 errors** |
+> | 3 — all three APKs from this build | ✅ |
+> | 4 — `aapt2` reads `versionCode=72` in each APK | ✅ |
+>
+> **Verified live, not merely written:** API and raw both read 72/69/69; `releases/latest` resolves
+> to `v1.11.8`; the personal `download_url` answers 302 → 302 → **206** with
+> `Content-Disposition: attachment`, `application/vnd.android.package-archive`, first bytes `PK`;
+> and the published asset is **byte-identical in size (38,093,049) to the gated local APK**, whose
+> `aapt2 dump badging` reads `versionCode='72' versionName='1.11.8'`.
+>
+> The full suite went from **4,444 → 4,910 tests**. The pipeline is `scratchpad/ship6.sh` +
+> `publish_v1118.py` + `commit_v1118.txt`; copy and bump for the next round.
+>
+> ### 👉 ASK THE OWNER FIRST NEXT SESSION
+>
+> 1. **Did the forced update actually arrive?** They reported "no update showing" while the APKs
+>    were still uploading — which was correct behaviour (`update.json` is written only after all
+>    three uploads finish, and `raw.githubusercontent` then caches ~5 min). Confirm it landed.
+> 2. **The three device checks still open from earlier rounds**, none ever confirmed: queue
+>    advancing with the screen off; the notification ▶ after a video ends; and whether the v1.11.6
+>    IPTV reconnect fix holds on their portal.
+> 3. **v1.11.8's own checks:** drag-reorder the channels and confirm the order shows on Home too;
+>    confirm a video leaves the feed after real watching and appears in Library ▸ Watched; paste a
+>    TikTok/Facebook link into **Links & Shared** and confirm it opens in the normal player with
+>    background playback and PiP.
+>
+> ## 📺 What v1.11.8 actually changed
+>
+> ### Feature 1 — the subscriptions feed
+>
+> - **Manual channel order.** Stored as its own DataStore key (`subscription_order_json`), *not* a
+>   field on `SubscribedChannel` — so Takeout import/export, the seeder and the options-sheet
+>   subscribe all keep working untouched, and a reorder is one small write. `orderSubscriptions()`
+>   owns every reconciliation rule between the two independently-written keys, and one test pins the
+>   invariant that **every subscribed channel survives ordering** (a stale order must never hide a
+>   channel from the user's own feed).
+> - **48-hour window, no caps.** `MAX_VIDEOS_PER_CHANNEL = 3` and `MAX_SUBSCRIPTIONS_FEED_VIDEOS = 50`
+>   are **deleted**. Those caps are why the owner could not see everything their channels posted.
+> - **The user's channel order beats recency**, deliberately — a merged newest-first feed would make
+>   reordering twenty channels change nothing visible.
+> - **The feed shows UNWATCHED only.** A meaningfully watched video *leaves* it for Library ▸
+>   Watched. Filtering happens at the view layer, never by deleting from the cache, so a refresh
+>   cannot resurrect one as new and "mark as unwatched" restores it instantly.
+> - **Watched = 60%, or 2 minutes for videos ≤10 minutes.** The length gate is the owner's explicit
+>   correction: a two-hour film is watched at 1h12m, **never at two minutes**.
+> - **Watched and resumable are independent.** `WatchPositionStore` keeps its own 95% rule; marking
+>   watched never clears the position. A film 60% through is in Watched *and* in Continue Watching,
+>   and both are correct.
+> - **One shared feed for three screens.** `SubscriptionsFeedRefresher` (`@Singleton`, with a
+>   `Mutex`) replaced Home, Subscriptions and Notifications each fanning out across every subscribed
+>   channel on every open. Cache renders instantly; a fetch runs only when >10 min stale. The mutex
+>   matters: two screens opening back-to-back would otherwise both fan out — forty extractions for
+>   one user action, the exact burst that got the device IP throttled in v1.11.3.
+> - **An empty refresh never blanks a good cache** — far likelier a network failure than two silent
+>   days across every channel.
+> - **Weekly maintenance** trims the cache, warms the feed, and compacts the watched list to 2000,
+>   **reporting what it removed** on the Watched screen. Trimming is fine; doing it invisibly is not.
+>
+> ### Feature 2 — Links & Shared
+>
+> - **`ExternalVideoRegistry` ids are now `sha1(source page URL)`**, not a counter. The counter made
+>   the id an accident of registration order, so one link imported twice got two ids and downloaded
+>   twice, and a resume position saved against `ext_3` pointed at a different video after restart.
+>   Keying on the **page** URL (not the signed media URL, which expires in hours) is what makes a
+>   saved link still work next week; `update()` re-points an id after re-resolution without
+>   orphaning its watched state.
+> - **The TikTok feed's private libVLC player is gone.** Tapping a video opens the **shared**
+>   `PlayerScreen` via the `ext_` id, so reels get resume, notification, background, PiP, speed,
+>   subtitles, the queue and v1.11.3's real error messages — none of it reimplemented.
+> - **Documented limitation (do not "fix" this):** the inline feed preview is **session-less** on
+>   purpose. `PlaybackService` hosts exactly one `MediaSession` and a `VerticalPager` keeps ~3 pages
+>   composed; if each page owned the session, swiping would repeatedly hijack the media notification
+>   and stop whatever was actually playing.
+> - **libvlc.so STAYS** (19.3 MB, 52% of the APK) — IPTV live channels still need it. This migration
+>   removed a duplicate *engine*, not the binary. **There is no size win; do not claim one.**
+> - **The Round 26 drag-to-seek in the feed was removed** — it was exactly the second, ad-hoc player
+>   experience this round exists to eliminate. Pause moved to an explicit rail control.
+> - **Links & Shared is a list** (thumbnail, title, source chip, duration, NEW/UNWATCHED/WATCHED)
+>   built by *wiring what existed*: `ResolverEngine`, `TikTokImportedStore`, `IptvDownloadManager`,
+>   `PlayQueue`, `WatchedVideosRepository`. No new player, downloader, queue or history.
+> - **The share sheet now lands here**, not on the swipe feed — a shared link is something the user
+>   wants kept, and the feed showed it as a one-shot view the next search replaced.
+> - **Local WhatsApp Status** is listed from folders the user already granted. No private app data.
+> - **`PlayQueue` gained shuffle, queue-level repeat and previous.** A test caught a real bug in
+>   `previous()`: `popNext` records what it hands out, so the played list's head is the video
+>   playing *now* — returning it would have handed back what was already on screen.
+>
+> ### ⚠️ Known limitation carried forward: download pause/resume
+>
+> **Verified rather than assumed, and NOT implemented.** `IptvDownloadWorker` has **cancel**
+> (`isStopped` checked per segment) and **retry** (`Result.retry()`), but **no byte- or
+> segment-level resume**: the temp `.ts` is deleted in a `finally` on every path, so a retry
+> restarts from segment 0. Real resume means keeping the temp file across attempts under a
+> deterministic name and tracking segments written. That is a genuine change to a pipeline that
+> already burned two rounds (v1.10.1, v1.11.6), so it was left out rather than shipped untested on
+> the eve of a release. **This is the first thing to pick up if the owner asks for pause/resume.**
+>
+> ### Other UI polish deliberately left for next round
+>
+> The queue *panel* still uses its existing up/down arrows. `PlayerLibraryBridge` now exposes
+> `shuffleQueue()`, `repeatQueue`/`setRepeatQueue()`, `previousQueued()` and `moveQueued(from,to)`,
+> and `core-ui`'s `DragReorderList` is ready — the panel just needs the controls wired in.
+>
+> ### Design + plan documents for this round
+>
+> `docs/superpowers/specs/2026-08-12-subscriptions-feed-and-shared-links-design.md` and
+> `docs/superpowers/plans/2026-08-12-subscriptions-feed-and-shared-links.md`.
 
 > ## 🔎 v1.11.7 — the TikTok fallback that never once worked, in any release
 >
@@ -69,59 +186,13 @@ _**Two versionCodes never existed in the wild: 68** (v1.11.3, shipped inside 69)
 v1.11.5** (its content shipped inside 70). Desktop ported at 1.9.5, plus the Wi-Fi fast path (rebuilt
 2026-08-02)._
 
-> ## 🚧 RESUME HERE — the speed fix is WRITTEN and its tests PASS, but it is NOT SHIPPED
+> ## ✅ RESOLVED — the v1.11.7 queue-prefetch work SHIPPED inside v1.11.8 (72)
 >
-> The owner shut the PC down mid-round. **Nothing is broken for users: they are on v1.11.7 (71) and
-> it is live and verified.** The work below is committed and pushed, so nothing is lost.
+> `QueuePrefetchRule.kt` + `QueueAutoAdvancer.prefetchNext()` + `QueueAdvanceTrigger.watchForPrefetch()` were written and committed last round but never
+> built. They are in the 72 build. The next queued video's stream is resolved 45s before
+> the current one ends, so the advance becomes a `StreamInfoCache` hit. **Still unconfirmed
+> on the owner's phone** — ask whether queue advances feel faster.
 >
-> | Step | State |
-> |---|---|
-> | Queue prefetch (3 files) | ✅ written, **committed** |
-> | `QueuePrefetchRuleTest` | ✅ **11 pass**, plus the 12 existing queue tests still green |
-> | Full `gradlew test` | ❌ **never run — do NOT claim it green** |
-> | `versionCode` bump | ❌ still **71**; must go to **72 / v1.11.8** before building |
-> | Build / commit / push / publish | ❌ none of it |
->
-> ### To finish, in order
->
-> 1. Bump `app/build.gradle.kts` to `versionCode = 72`, `versionName = "1.11.8"`. **Bump BEFORE
->    building**, or the APKs need a full repackage afterwards.
-> 2. Copy `scratchpad/ship5.sh` → `ship6.sh` (`s/v1117/v1118/`, `EXPECT_VC=72`), and
->    `publish_v1117.py` → `publish_v1118.py` (`TAG`, `VERSION_CODE`, new `MESSAGE`), and write
->    `commit_v1118.txt`. Then run it in the BACKGROUND.
-> 3. Watch `scratchpad/pipeline.heartbeat`, and if the log goes quiet check **CPU delta** rather than
->    log growth — see the liveness note below.
->
-> ### What was built (and why it is shaped this way)
->
-> **`shouldPrefetchNext()`** (`QueuePrefetchRule.kt`, pure, 11 tests) + `QueueAutoAdvancer
-> .prefetchNext()` + a poll in `QueueAdvanceTrigger.watchForPrefetch()`. The next queued video's
-> stream is resolved **45s before the current one ends**, so the advance becomes a
-> `StreamInfoCache` hit instead of a fresh extraction.
->
-> - **45s is bounded above by the cache's 120s TTL** — prefetch earlier and the entry expires before
->   it can be used, spending a request and changing nothing.
-> - **Fires at most once per video**, via `lastPrefetchedForId`, marked *before* the call rather than
->   after. A 5s poll across a 45s window would otherwise fire nine times, and nine identical
->   extractions inside a minute is exactly the burst that got the device IP throttled in v1.11.3.
-> - **`prefetchNext()` deliberately does nothing but warm the cache** — no history write, no queue
->   mutation, no session command, no navigation. It runs while the user is still watching something
->   else, so any visible effect would be a bug, not a speed-up. Failures are swallowed; an
->   unresolvable candidate is `onPlaybackEnded`'s problem to skip, and it already does.
-> - **Polls rather than reacting** because `PlayerConnection` exposes position as a getter, not a
->   flow. `collectLatest` on `isPlaying` cancels the loop the moment playback stops, so a paused or
->   idle app polls nothing.
-> - Lives at **process scope** for the v1.11.4 reason: this app plays in the background by design,
->   and anything composition-scoped stops existing exactly when it is needed.
->
-> **The other half of the owner's complaint — "when i click on vido take many sec to open" — is NOT
-> addressed and should not be guessed at.** Most of it is YouTube's own extraction cost, which can be
-> moved earlier but not removed. `scratchpad/PERF_PLAN_v1117.md` records the four suspects already
-> RULED OUT by reading the code (duplicate extraction, missing cache, main-thread work, mini-player
-> reload) so nobody re-investigates them. **Measure before building anything there** — v1.11.2 is the
-> precedent, where the owner believed the app had bloated and measurement showed 440 bytes of growth
-> across five features.
-
 > ## 👉 START HERE — two things are waiting on the owner
 >
 > 1. **The v1.11.6 IPTV device test, still unanswered.** Play an IPTV movie that used to cut out:

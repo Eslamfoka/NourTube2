@@ -7,31 +7,46 @@
 
 ---
 
-## Current state (2026-08-01) — where a new-features conversation starts
+## Current state (2026-08-12) — where a new-features conversation starts
 
-**Shipped: v1.9.5 / versionCode 57, on BOTH tracks** (personal `update.json` and shared
-`update-shared.json`) — the first time shared has moved since v1.8/51. The desktop app carries the
-same player design. See HANDOFF.md's "⏯️ RESUME HERE" for the per-item detail of the v1.9.x round
-(unified control row, screen lock everywhere, resume fix, tap-to-hide controls, update notification,
-first-version welcome tour).
+**Shipped: v1.11.8 / versionCode 72, PERSONAL ONLY** (`update.json` = 72, forced).
+`update-shared.json` and `update-plus.json` are deliberately **untouched at 69** pending the owner's
+approval — promote with `scratchpad/promote_shared_plus.py`, which rebuilds nothing. Commit
+`9f18c60ff7`. Full suite: **4,910 tests / 532 classes / 0 failures**. See HANDOFF.md's
+"✅ SHIPPED 2026-08-12" block for the per-item detail and the verification evidence.
+
+**v1.11.8 delivered two features**, designed in
+`docs/superpowers/specs/2026-08-12-subscriptions-feed-and-shared-links-design.md`:
+
+1. **Advanced subscriptions feed** — manual channel order (drag or arrows, saved automatically, used
+   on Home *and* Subscriptions), the last 48 hours with **no per-channel or overall cap**, NEW /
+   UNWATCHED badges, watched videos moving to **Library ▸ Watched**, cache-first rendering with a
+   10-minute staleness rule shared across Home/Subscriptions/Notifications, and a weekly maintenance
+   cycle that reports anything it trims.
+2. **Links & Shared** — TikTok / Facebook / Instagram / X / any public link, plus the Android share
+   sheet and local WhatsApp Status, all playing through the **same NourTube player** as YouTube,
+   with one mixed play queue (now with shuffle, repeat and previous).
 
 **Open work, roughly by value — the menu for "what do we build next":**
 
-1. **Desktop has no play queue.** Its control row therefore has a permanently dimmed shuffle and a
-   prev/next that only means something on Live TV. The phone's `QueuePlaybackController` has no
-   desktop equivalent.
-2. **Dashboard read is still unauthenticated.** The analytics collections are readable by anyone
-   holding the app's public API key. The plan (Firebase Auth email/password baked into the personal
-   flavour only) is written up in HANDOFF §8a and not built. The owner also still has to publish
-   `docs/firestore.rules` or the dashboard stays dead.
-3. **Full-app review is still outstanding.** Only R26/R27's own changes and the v1.9.x round have
-   been reviewed. Suggested order by risk-per-line: `:player` → `:feature-downloads` (thin coverage,
-   writes to the gallery) → `:app` by package.
-4. **VPN tunnel has never been observed connecting** on the owner's device, and VPN Gate has no
-   Egyptian or Arab exit — an Egyptian IP needs a paid provider's `.ovpn` through the import path.
-5. **TikTok/Reels has no background audio** (screen-off stops it); it would need its own service.
-6. **Deferred by choice:** YouTube channel tabs (Videos/Playlists/Live/Shorts), an EPG daily grid,
-   per-tab counters (data often unavailable), smarter interest ranking (declined once as noisy).
+1. **Download pause/resume is NOT implemented** (verified, not assumed — see HANDOFF's "Known
+   limitation" block). Cancel and retry work; a retry restarts from segment 0 because the temp file
+   is deleted in a `finally`. First thing to pick up if the owner asks for it.
+2. **The queue panel UI** still uses up/down arrows. The plumbing for drag-reorder, shuffle, repeat
+   and previous is all in place (`PlayerLibraryBridge`, `core-ui/DragReorderList`); only the
+   controls need wiring.
+3. **Desktop has no play queue.** Its control row therefore has a permanently dimmed shuffle and a
+   prev/next that only means something on Live TV.
+4. **Dashboard read is still unauthenticated.** Plan written up in HANDOFF §8a, not built; the owner
+   also still has to publish `docs/firestore.rules` or the dashboard stays dead.
+5. **Full-app review is still outstanding.** Suggested order by risk-per-line: `:player` →
+   `:feature-downloads` → `:app` by package.
+6. **VPN tunnel has never been observed connecting** on the owner's device.
+7. **The TikTok swipe feed's inline preview has no background audio.** Note this is now by design,
+   not an oversight: the preview is session-less so swiping cannot hijack the media notification.
+   Tapping a video hands it to the shared player, which *does* play in the background.
+8. **Deferred by choice:** YouTube channel tabs, an EPG daily grid, per-tab counters, smarter
+   interest ranking.
 
 **Rules that constrain any new feature:** no piracy integrations (the Yacine decline stands — see
 HANDOFF §3), personal/legal sources only, and the test-first release rule (force personal, hold
