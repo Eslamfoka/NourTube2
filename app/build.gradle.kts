@@ -241,6 +241,11 @@ dependencies {
     // for test-only use before this main dependency existed).
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.common)
+    // v1.11.8: the TikTok feed's inline preview moved from libVLC to Media3, so :app now needs the
+    // ExoPlayer artifact directly. Already in the APK via :player, so this adds no download and no
+    // size -- it only makes the dependency explicit where it is now used. (libvlc-all STAYS: IPTV
+    // live channels still require it, so this is not a size win and should not be sold as one.)
+    implementation(libs.androidx.media3.exoplayer)
 
     // QR transfer (screen -> camera file transfer). ZXing rather than ML Kit deliberately: ML Kit's
     // barcode scanner needs Google Play Services in its usual form, and the owner's Huawei often

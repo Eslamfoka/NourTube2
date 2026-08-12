@@ -1,10 +1,7 @@
 package com.nourtube.app.tiktok
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -49,8 +46,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -60,13 +55,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import androidx.compose.material.icons.filled.Pause
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nourtube.app.iptv.SharedLibVlc
 import kotlinx.coroutines.delay
-import org.videolan.libvlc.Media
-import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.util.VLCVideoLayout
 
 /**
  * The TikTok tab (Round 10): a full-screen vertical swipe feed. Only the on-screen page plays; the
@@ -82,6 +81,12 @@ fun TikTokScreen(
     onSharedUrlConsumed: () -> Unit = {},
     /** Opens the WhatsApp status/chat-media saver — statuses expire, so it lives one tap away. */
     onOpenWhatsAppSaver: () -> Unit = {},
+    /**
+     * v1.11.8: hands a feed video to the SHARED NourTube player, with the position the preview had
+     * reached. The screen itself knows nothing about navigation or the external-video registry --
+     * it just reports which video was tapped.
+     */
+    onOpenInPlayer: (TikTokVideo, Long) -> Unit = { _, _ -> },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val feedKind by viewModel.feedKind.collectAsStateWithLifecycle()
@@ -124,6 +129,7 @@ fun TikTokScreen(
                 favoriteIds = favoriteIds,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onDownload = viewModel::download,
+                onOpenInPlayer = onOpenInPlayer,
             )
         }
 
@@ -271,6 +277,7 @@ private fun TikTokPager(
     favoriteIds: Set<String>,
     onToggleFavorite: (TikTokVideo) -> Unit,
     onDownload: (TikTokVideo) -> Unit,
+    onOpenInPlayer: (TikTokVideo, Long) -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { videos.size })
     VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
@@ -281,25 +288,29 @@ private fun TikTokPager(
         var userPaused by remember(page) { mutableStateOf(false) }
         LaunchedEffect(isActive) { if (!isActive) userPaused = false }
         Box(Modifier.fillMaxSize()) {
-            TikTokVideoPlayer(url = video.playUrl, isActive = isActive, paused = userPaused)
-
-            // Tap-to-toggle pause layer (under the action rail/caption, which take their own taps).
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { userPaused = !userPaused },
+            // v1.11.8: tapping the video opens the SHARED NourTube player, carrying the preview's
+            // position over so it continues rather than restarts. Pause is now an explicit control
+            // on the rail, because tap has the more useful job.
+            TikTokVideoPlayer(
+                url = video.playUrl,
+                isActive = isActive,
+                paused = userPaused,
+                onOpenInPlayer = { positionMs -> onOpenInPlayer(video, positionMs) },
             )
-            // Big play glyph while paused (TikTok-style).
+
+            // Big play glyph while paused (TikTok-style). Tapping it resumes the preview rather
+            // than opening the player, so a paused clip can be restarted in place.
             if (isActive && userPaused) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f)),
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { userPaused = false },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -352,6 +363,16 @@ private fun TikTokPager(
                     }
                 }
 
+                // Pause/resume the preview. Tap-on-video now opens the shared player, so this is
+                // where pausing in place lives.
+                RailButton(onClick = { userPaused = !userPaused }) {
+                    Icon(
+                        if (userPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                        contentDescription = if (userPaused) "Play" else "Pause",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
                 val isFav = video.id in favoriteIds
                 RailButton(onClick = { onToggleFavorite(video) }) {
                     Icon(
@@ -380,119 +401,81 @@ private fun TikTokPager(
 }
 
 @Composable
-private fun TikTokVideoPlayer(url: String, isActive: Boolean, paused: Boolean) {
+private fun TikTokVideoPlayer(
+    url: String,
+    isActive: Boolean,
+    paused: Boolean,
+    onOpenInPlayer: (positionMs: Long) -> Unit,
+) {
     val context = LocalContext.current
-    // Round 12: shared engine (SharedLibVlc) — the pager keeps ~3 pages composed, and each page
-    // booting its own LibVLC was a triple native-engine cost. TikTok's loop-forever behaviour moved
-    // from an engine flag to the per-media ":input-repeat" option below.
-    val libVLC = remember { SharedLibVlc.get(context) }
-    val mediaPlayer = remember { MediaPlayer(libVLC) }
-    val videoLayout = remember { VLCVideoLayout(context) }
-    // Round 15: yield to other apps' audio (see VlcAudioFocus) — only the ACTIVE page holds focus.
-    val audioFocus = remember { com.nourtube.app.iptv.VlcAudioFocus(context) }
+
+    // v1.11.8: Media3, not libVLC. The owner asked for one player everywhere; running a second
+    // engine here meant a second set of behaviours -- its own audio focus, its own seek gesture,
+    // its own error handling -- for a job the shared player already does.
+    //
+    // This is a session-less PREVIEW, deliberately. PlaybackService hosts exactly one MediaSession
+    // (the notification, PiP, background playback and the queue all key off it) and a VerticalPager
+    // keeps about three pages composed. If each page owned the session, swiping would repeatedly
+    // hijack the media notification and stop whatever the user actually had playing. So the preview
+    // stays local, and TAPPING hands the video to the real shared player -- which is where resume,
+    // PiP, background playback, speed, subtitles, the queue and the error messages all live.
+    val exoPlayer = remember {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE // loop the clip, TikTok-style
+            // Let Media3 duck/pause for other apps rather than fighting them -- what VlcAudioFocus
+            // was hand-rolling on the libVLC path.
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                /* handleAudioFocus = */ true,
+            )
+        }
+    }
 
     DisposableEffect(Unit) {
-        mediaPlayer.attachViews(videoLayout, null, false, true)
-        onDispose {
-            mediaPlayer.stop()
-            mediaPlayer.detachViews()
-            mediaPlayer.release()
-            audioFocus.release()
-        }
+        onDispose { exoPlayer.release() }
     }
 
-    // Only the on-screen page plays; others pause to save CPU/battery/data. Round 23: a user pause
-    // (tap) keeps the active page loaded but paused.
+    // Only the on-screen page plays; others pause to save CPU, battery and data. A user pause keeps
+    // the active page loaded but stopped.
     LaunchedEffect(isActive, url, paused) {
-        if (isActive && !paused) {
-            if (mediaPlayer.media == null) {
-                val media = Media(libVLC, Uri.parse(url)).apply {
-                    setHWDecoderEnabled(true, false)
-                    addOption(":network-caching=1500")
-                    // Loop the clip forever, TikTok-style (was an engine-wide flag pre-Round 12).
-                    addOption(":input-repeat=65535")
-                }
-                mediaPlayer.media = media
-                media.release()
+        if (isActive) {
+            if (exoPlayer.currentMediaItem == null) {
+                exoPlayer.setMediaItem(MediaItem.fromUri(url))
+                exoPlayer.prepare()
             }
-            mediaPlayer.play()
-            audioFocus.acquire(
-                onLoss = {
-                    if (mediaPlayer.isPlaying) {
-                        runCatching { mediaPlayer.pause() }
-                        true
-                    } else {
-                        false
-                    }
-                },
-                onResume = { runCatching { if (!paused) mediaPlayer.play() } },
-            )
+            exoPlayer.playWhenReady = !paused
         } else {
-            if (mediaPlayer.isPlaying) mediaPlayer.pause()
-            if (!isActive) audioFocus.release()
+            exoPlayer.playWhenReady = false
         }
     }
 
-    // Round 26: horizontal swipe = seek (the owner's choice). Vertical drags are deliberately NOT
-    // consumed, so the VerticalPager still pages between videos; a plain tap isn't consumed either,
-    // so the pause overlay still works. Only the active page seeks.
-    var seekChip by remember { mutableStateOf<String?>(null) }
+    // The Round 26 horizontal seek gesture is deliberately GONE. It was a second, ad-hoc player
+    // experience -- exactly what v1.11.8 removes -- and seeking now belongs to the shared player a
+    // tap opens. Vertical drags still page between videos.
     Box(Modifier.fillMaxSize()) {
         AndroidView(
-            factory = { videoLayout },
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = false // a preview; controls live in the real player
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Tap anywhere on the video to open it in the shared NourTube player, continuing from where
+        // the preview had got to rather than restarting.
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(isActive) {
-                    if (!isActive) return@pointerInput
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        var mode = 0 // 0 undecided · 1 horizontal-seek · 2 pass (vertical/tap)
-                        var accDx = 0f
-                        var accDy = 0f
-                        var startTime = 0L
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            val d = change.positionChange()
-                            accDx += d.x; accDy += d.y
-                            if (mode == 0 && (kotlin.math.abs(accDx) > 30f || kotlin.math.abs(accDy) > 30f)) {
-                                // Require a clearly horizontal drag to claim seek; otherwise let the
-                                // pager/pause handle it.
-                                if (kotlin.math.abs(accDx) > kotlin.math.abs(accDy) * 1.3f) {
-                                    mode = 1
-                                    startTime = mediaPlayer.time
-                                } else {
-                                    mode = 2
-                                }
-                            }
-                            if (mode == 1) {
-                                change.consume()
-                                val len = mediaPlayer.length
-                                if (len > 0) {
-                                    val span = if (len < 60_000L) len else 30_000L
-                                    val delta = (accDx / size.width * span).toLong()
-                                    val target = (startTime + delta).coerceIn(0L, len)
-                                    mediaPlayer.time = target
-                                    val secs = delta / 1000
-                                    seekChip = (if (secs >= 0) "+" else "") + secs + "s"
-                                }
-                            }
-                        }
-                        if (mode == 1) seekChip = null
-                    }
-                },
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onOpenInPlayer(runCatching { exoPlayer.currentPosition }.getOrDefault(0L)) },
         )
-        seekChip?.let { chip ->
-            Text(
-                text = chip,
-                color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-            )
-        }
     }
 }

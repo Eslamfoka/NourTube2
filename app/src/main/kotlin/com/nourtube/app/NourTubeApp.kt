@@ -340,6 +340,9 @@ private fun NourTubeScaffold(
     val inboxViewModel: InboxViewModel = hiltViewModel()
     val showUnseenDot by inboxViewModel.showUnseenDot.collectAsStateWithLifecycle()
     val videoActionsViewModel: VideoActionsViewModel = hiltViewModel()
+    // v1.11.8: hands external videos (TikTok/Facebook/Instagram/links/local) to the SHARED player
+    // by registering them under a stable id -- see ExternalMediaHolderViewModel.
+    val externalMedia: com.nourtube.app.links.ExternalMediaHolderViewModel = hiltViewModel()
     // Round 6 Task 6's in-app mini-player: a thin projection of the shared PlayerConnection session,
     // shown above the nav bar on every screen except the full player while something is playing.
     val miniPlayerViewModel: MiniPlayerViewModel = hiltViewModel()
@@ -583,6 +586,13 @@ private fun NourTubeScaffold(
                     sharedUrl = sharedUrlForTikTok,
                     onSharedUrlConsumed = { sharedUrlForTikTok = null },
                     onOpenWhatsAppSaver = { navController.navigate(ROUTE_WHATSAPP) },
+                    // v1.11.8: register the resolved stream under its STABLE id (derived from the
+                    // page URL, not the expiring media URL) and open the shared player route. From
+                    // here on the reel is indistinguishable from a YouTube video to the rest of the
+                    // app -- queue, history, watched state, downloads and resume all just work.
+                    onOpenInPlayer = { video, positionMs ->
+                        navController.navigate(playerRoute(externalMedia.openInPlayer(video, positionMs)))
+                    },
                 )
             }
             composable(ROUTE_SUBSCRIPTIONS) {
