@@ -15,6 +15,11 @@ approval — promote with `scratchpad/promote_shared_plus.py`, which rebuilds no
 `9f18c60ff7`. Full suite: **4,910 tests / 532 classes / 0 failures**. See HANDOFF.md's
 "✅ SHIPPED 2026-08-12" block for the per-item detail and the verification evidence.
 
+**Status at the end of that session: the owner installed the update and went to sleep, saying they
+would test and come back with feedback.** Nothing on-device is confirmed yet — HANDOFF.md's
+"START HERE NEXT SESSION" block lists exactly what to ask for, and no new work should start until
+they answer. Shared and Plus stay at 69 until they approve.
+
 **v1.11.8 delivered two features**, designed in
 `docs/superpowers/specs/2026-08-12-subscriptions-feed-and-shared-links-design.md`:
 

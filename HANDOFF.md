@@ -32,18 +32,33 @@ v1.11.6 = the IPTV early-"finished" fix._
 > The full suite went from **4,444 → 4,910 tests**. The pipeline is `scratchpad/ship6.sh` +
 > `publish_v1118.py` + `commit_v1118.txt`; copy and bump for the next round.
 >
-> ### 👉 ASK THE OWNER FIRST NEXT SESSION
+> ### 👉 START HERE NEXT SESSION — the owner is mid-test, ASK FOR RESULTS FIRST
 >
-> 1. **Did the forced update actually arrive?** They reported "no update showing" while the APKs
->    were still uploading — which was correct behaviour (`update.json` is written only after all
->    three uploads finish, and `raw.githubusercontent` then caches ~5 min). Confirm it landed.
-> 2. **The three device checks still open from earlier rounds**, none ever confirmed: queue
->    advancing with the screen off; the notification ▶ after a video ends; and whether the v1.11.6
->    IPTV reconnect fix holds on their portal.
-> 3. **v1.11.8's own checks:** drag-reorder the channels and confirm the order shows on Home too;
->    confirm a video leaves the feed after real watching and appears in Library ▸ Watched; paste a
->    TikTok/Facebook link into **Links & Shared** and confirm it opens in the normal player with
->    background playback and PiP.
+> **State as of the end of 2026-08-12: the owner took the update and went to sleep, saying they
+> would test and come back with feedback.** So the very first move next session is to ask for it —
+> do not assume any of the below passed, and do not start new work until they answer.
+>
+> Their earlier "no update showing" was **not** a bug: it came while the APKs were still uploading,
+> and `update.json` is deliberately written only after all three finish (plus `raw.githubusercontent`
+> caches ~5 min). It appeared once the write landed.
+>
+> **v1.11.8's own checks, none confirmed:**
+>
+> 1. Drag-reorder the channels — does the order show on **Home** as well as Subscriptions?
+> 2. Watch something properly — does it leave the feed and appear in **Library ▸ Watched**?
+> 3. Does the feed show *everything* from the last 48h now (the old build capped it at 3 per channel)?
+> 4. Paste or share a TikTok/Facebook link into **Links & Shared** — does it open in the normal
+>    player, with background playback and PiP?
+> 5. Does the app feel lighter opening Home/Subscriptions? (That is what the shared cache is for.)
+>
+> **Still open from earlier rounds, none ever confirmed across four sessions now — ask again:**
+> queue advancing with the screen off; the notification ▶ after a video ends; whether the v1.11.6
+> IPTV reconnect fix holds on their portal; and whether the queue-prefetch work (shipped inside 72)
+> made advances feel faster.
+>
+> **Do not promote shared/plus until the owner approves.** Both are live at 69;
+> `scratchpad/promote_shared_plus.py` with `TAG=v1.11.8` / `VERSION_CODE=72` does it with nothing
+> to rebuild.
 >
 > ## 📺 What v1.11.8 actually changed
 >
