@@ -2,6 +2,7 @@ package com.nourtube.app.library.api
 
 import com.nourtube.app.core.model.Video
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 interface ProfileRepository {
     val profile: Flow<UserProfile?>            // null => onboarding not completed
@@ -26,6 +27,29 @@ interface SubscriptionsRepository {
 
     suspend fun unsubscribe(channelId: String)
     fun isSubscribed(channelId: String): Flow<Boolean>
+
+    /**
+     * The user's manual channel ordering (v1.11.8), as channelIds in the order they want to see
+     * them. Commonly a *partial* view of [subscriptions]: it names only channels that existed when
+     * the reorder screen was last used, and may still name channels since unsubscribed.
+     * `orderSubscriptions` in `:library-impl` is what reconciles the two, and [subscriptions]
+     * already emits the reconciled result -- so ordinary readers of [subscriptions] need nothing
+     * from here. This exists for the reorder screen, which has to render the order itself.
+     *
+     * Defaulted to "no custom order" rather than declared abstract: seven test files fake this
+     * interface, and an abstract member would break every one of them for a feature none of them
+     * exercise.
+     */
+    val channelOrder: Flow<List<String>> get() = flowOf(emptyList())
+
+    /**
+     * Replaces the manual ordering with [channelIds] (duplicates collapsed, first position wins).
+     * Callers pass the whole resulting list rather than a delta, which makes a reorder idempotent
+     * and means a dropped write can never leave a half-applied order.
+     *
+     * Defaulted to a no-op for the same reason as [channelOrder].
+     */
+    suspend fun setChannelOrder(channelIds: List<String>) = Unit
 }
 
 interface WatchHistoryRepository {

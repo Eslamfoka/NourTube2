@@ -16,6 +16,24 @@ import javax.inject.Singleton
 
 internal val KEY_SUBSCRIPTIONS = stringPreferencesKey("subscriptions_json")
 
+/**
+ * The manual channel ordering (v1.11.8), a JSON array of channelIds. Deliberately a *separate* key
+ * from [KEY_SUBSCRIPTIONS] rather than a field on [StoredSubscribedChannel]: every existing writer
+ * of a channel record (Takeout import, seeder, subscribe) then needs no change, and a reorder is
+ * one small write instead of a rewrite of every channel.
+ */
+internal val KEY_CHANNEL_ORDER = stringPreferencesKey("subscription_order_json")
+
+/** Corrupt/unparseable JSON must never crash the app -- it decodes to "no custom order" instead. */
+internal fun decodeChannelOrder(raw: String?): List<String> {
+    if (raw == null) return emptyList()
+    return try {
+        libraryJson.decodeFromString<List<String>>(raw)
+    } catch (e: Exception) {
+        emptyList()
+    }
+}
+
 @Serializable
 internal data class StoredSubscribedChannel(
     val channelId: String,
@@ -45,10 +63,26 @@ class SubscriptionsRepositoryImpl @Inject constructor(
     @LibraryDataStore private val dataStore: DataStore<Preferences>,
 ) : SubscriptionsRepository {
 
+    /**
+     * v1.11.8: the emitted order is now the user's manual ordering where one exists, falling back
+     * to newest-subscribed-first per channel that it doesn't cover -- see [orderSubscriptions],
+     * which owns every reconciliation rule between the two independently-written keys.
+     */
     override val subscriptions: Flow<List<SubscribedChannel>> = dataStore.data.map { prefs ->
-        decodeSubscriptions(prefs[KEY_SUBSCRIPTIONS])
-            .map { it.toSubscribedChannel() }
-            .sortedByDescending { it.subscribedAtMillis }
+        orderSubscriptions(
+            channels = decodeSubscriptions(prefs[KEY_SUBSCRIPTIONS]).map { it.toSubscribedChannel() },
+            order = decodeChannelOrder(prefs[KEY_CHANNEL_ORDER]),
+        )
+    }
+
+    override val channelOrder: Flow<List<String>> = dataStore.data.map { prefs ->
+        decodeChannelOrder(prefs[KEY_CHANNEL_ORDER])
+    }
+
+    override suspend fun setChannelOrder(channelIds: List<String>) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CHANNEL_ORDER] = libraryJson.encodeToString(channelIds.distinct())
+        }
     }
 
     override suspend fun subscribe(channel: SubscribedChannel) {

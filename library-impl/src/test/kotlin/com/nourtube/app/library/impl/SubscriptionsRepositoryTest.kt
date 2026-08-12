@@ -166,4 +166,75 @@ class SubscriptionsRepositoryTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    // --- v1.11.8: manual channel ordering -------------------------------------------------
+
+    @Test
+    fun `channelOrder is empty until the user reorders`() = runTest {
+        val repository = SubscriptionsRepositoryImpl(newDataStore())
+        repository.subscribe(channel("a", 1_000L))
+
+        assertEquals(emptyList<String>(), repository.channelOrder.first())
+    }
+
+    @Test
+    fun `setChannelOrder drives the order subscriptions is emitted in`() = runTest {
+        val repository = SubscriptionsRepositoryImpl(newDataStore())
+        repository.subscribe(channel("a", 1_000L))
+        repository.subscribe(channel("b", 2_000L))
+        repository.subscribe(channel("c", 3_000L))
+        // Without an order this emits c, b, a (newest-subscribed first).
+
+        repository.setChannelOrder(listOf("a", "c", "b"))
+
+        assertEquals(listOf("a", "c", "b"), repository.subscriptions.first().map { it.channelId })
+    }
+
+    @Test
+    fun `the custom order survives a new repository over the same store`() = runTest {
+        val dataStore = newDataStore()
+        SubscriptionsRepositoryImpl(dataStore).apply {
+            subscribe(channel("a", 1_000L))
+            subscribe(channel("b", 2_000L))
+            setChannelOrder(listOf("a", "b"))
+        }
+
+        // A fresh instance is what the next app launch constructs.
+        val reopened = SubscriptionsRepositoryImpl(dataStore)
+
+        assertEquals(listOf("a", "b"), reopened.channelOrder.first())
+        assertEquals(listOf("a", "b"), reopened.subscriptions.first().map { it.channelId })
+    }
+
+    @Test
+    fun `unsubscribing a channel named in the order leaves the rest intact`() = runTest {
+        val repository = SubscriptionsRepositoryImpl(newDataStore())
+        repository.subscribe(channel("a", 1_000L))
+        repository.subscribe(channel("b", 2_000L))
+        repository.setChannelOrder(listOf("a", "b"))
+
+        repository.unsubscribe("a")
+
+        assertEquals(listOf("b"), repository.subscriptions.first().map { it.channelId })
+    }
+
+    @Test
+    fun `a channel subscribed after the order was saved still appears`() = runTest {
+        val repository = SubscriptionsRepositoryImpl(newDataStore())
+        repository.subscribe(channel("a", 1_000L))
+        repository.setChannelOrder(listOf("a"))
+
+        repository.subscribe(channel("new", 9_000L))
+
+        assertEquals(listOf("a", "new"), repository.subscriptions.first().map { it.channelId })
+    }
+
+    @Test
+    fun `setChannelOrder collapses a repeated id`() = runTest {
+        val repository = SubscriptionsRepositoryImpl(newDataStore())
+
+        repository.setChannelOrder(listOf("a", "a", "b"))
+
+        assertEquals(listOf("a", "b"), repository.channelOrder.first())
+    }
 }
