@@ -1,0 +1,256 @@
+package com.nourtube.app.links
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nourtube.app.PlayQueue
+import com.nourtube.app.extractor.impl.ExternalVideoRegistry
+import com.nourtube.app.iptv.IptvDownloadManager
+import com.nourtube.app.iptv.InMemoryIptvDownloadManager
+import com.nourtube.app.library.api.WatchedVideosRepository
+import com.nourtube.app.resolver.ResolverEngine
+import com.nourtube.app.tiktok.TikTokImportedStore
+import com.nourtube.app.tiktok.TikTokVideo
+import com.nourtube.app.whatsapp.WhatsAppMediaRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** One row in the Links & Shared list. */
+data class SharedMediaRow(
+    val item: TikTokVideo,
+    val source: MediaSource,
+    val isWatched: Boolean,
+    val isNew: Boolean,
+    /** Set while a download for this row is in flight, so a second tap can say so instead of duplicating. */
+    val isDownloading: Boolean = false,
+)
+
+/** Outcome of a paste/share, for the screen's snackbar. */
+sealed interface LinkImportResult {
+    data class Imported(val title: String) : LinkImportResult
+    data class Failed(val message: String) : LinkImportResult
+}
+
+/**
+ * Backs the **Links & Shared** section (v1.11.8): TikTok, Facebook, Instagram, X and other public
+ * links the user pasted or shared into NourTube, plus local WhatsApp Status media.
+ *
+ * Reuses rather than rebuilds, deliberately and throughout:
+ *
+ * - resolving a link is [ResolverEngine], unchanged;
+ * - the saved list is [TikTokImportedStore], which already persisted exactly this;
+ * - playing goes through [ExternalVideoRegistry] to the shared player route -- no player here;
+ * - downloading is [IptvDownloadManager], which already does full and partial downloads with
+ *   progress;
+ * - queueing is [PlayQueue], the same queue YouTube uses, so a mixed queue needs no new type;
+ * - watched state is [WatchedVideosRepository], the same one the subscriptions feed reads.
+ */
+@HiltViewModel
+class LinksViewModel @Inject constructor(
+    private val importedStore: TikTokImportedStore,
+    private val resolver: ResolverEngine,
+    private val registry: ExternalVideoRegistry,
+    private val watchedVideosRepository: WatchedVideosRepository,
+    private val playQueue: PlayQueue,
+    private val whatsAppMediaRepository: WhatsAppMediaRepository,
+    private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
+) : ViewModel() {
+
+    private val _rows = MutableStateFlow<List<SharedMediaRow>>(emptyList())
+    val rows: StateFlow<List<SharedMediaRow>> = _rows.asStateFlow()
+
+    private val _isResolving = MutableStateFlow(false)
+    val isResolving: StateFlow<Boolean> = _isResolving.asStateFlow()
+
+    private val _importResult = MutableStateFlow<LinkImportResult?>(null)
+    val importResult: StateFlow<LinkImportResult?> = _importResult.asStateFlow()
+
+    private val _statusMedia = MutableStateFlow<List<SharedMediaRow>>(emptyList())
+
+    /** Local WhatsApp Status media, only from folders the user has granted access to. */
+    val statusMedia: StateFlow<List<SharedMediaRow>> = _statusMedia.asStateFlow()
+
+    /** Ids with a download in flight, so a repeat tap reports rather than duplicates. */
+    private val downloadingIds = MutableStateFlow<Set<String>>(emptySet())
+
+    init {
+        viewModelScope.launch {
+            combine(
+                importedStore.imported,
+                watchedVideosRepository.watchedIds,
+                downloadingIds,
+            ) { imported, watchedIds, downloading ->
+                val now = System.currentTimeMillis()
+                imported.map { item ->
+                    val id = item.externalId()
+                    SharedMediaRow(
+                        item = item,
+                        source = mediaSourceFor(item.webUrl),
+                        isWatched = id in watchedIds,
+                        // "New" here means recently imported rather than recently uploaded -- an
+                        // external site rarely tells us when something was posted, and the useful
+                        // question for a saved link is "have I got round to this yet".
+                        isNew = item.importedAtMillis > 0L && now - item.importedAtMillis < NEW_WINDOW_MS,
+                        isDownloading = id in downloading,
+                    )
+                }
+            }.collect { rows ->
+                _rows.value = rows
+                // Keep the registry able to resolve every saved link, so tapping one after a
+                // restart plays instead of failing. Cheap: an in-memory map write per row.
+                registry.rehydrate(rows.map { Triple(it.item.webUrl, it.item.playUrl, it.item.description) })
+            }
+        }
+    }
+
+    /**
+     * Resolves a pasted or shared link and saves it to the list.
+     *
+     * A no-op while one is already running, matching how `SubscriptionsViewModel.importFromTakeout`
+     * and `PlayerViewModel.downloadSegment` guard their own long operations -- two resolves racing
+     * would both write [importResult] and `StateFlow` conflation would drop one of the messages.
+     */
+    fun resolveLink(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isBlank() || _isResolving.value) return
+        _isResolving.value = true
+
+        viewModelScope.launch {
+            try {
+                val resolved = runCatching { resolver.resolve(trimmed) }.getOrNull()
+                if (resolved == null) {
+                    _importResult.value = LinkImportResult.Failed(
+                        "Couldn't get a video from that link. Only public, non-DRM videos work — " +
+                            "private or login-only pages (most private Facebook and Instagram) can't " +
+                            "be opened.",
+                    )
+                    return@launch
+                }
+                val stamped = resolved.copy(
+                    sourceUrl = resolved.sourceUrl ?: trimmed,
+                    importedAtMillis = System.currentTimeMillis(),
+                )
+                registry.register(stamped.playUrl, stamped.description, stamped.webUrl)
+                // The store dedupes by id, so re-adding a link the user already has moves it to the
+                // front rather than duplicating it.
+                importedStore.add(stamped)
+                _importResult.value = LinkImportResult.Imported(
+                    stamped.description.ifBlank { mediaSourceFor(stamped.webUrl).label + " video" },
+                )
+            } finally {
+                _isResolving.value = false
+            }
+        }
+    }
+
+    fun importResultShown() {
+        _importResult.value = null
+    }
+
+    /**
+     * Registers [item] and returns the id to open in the **shared** player route.
+     *
+     * Re-registers on every open rather than trusting the saved URL: media URLs from these sites
+     * are signed and expire within hours, and the id is derived from the page URL, so re-registering
+     * is free and keeps the newest known stream against a stable id.
+     */
+    fun playerIdFor(item: TikTokVideo): String =
+        registry.register(item.playUrl, item.description, item.webUrl)
+
+    /** Adds [item] to the same queue YouTube uses -- that is what makes mixed queues work. */
+    fun addToQueue(item: TikTokVideo) {
+        playQueue.add(item.toVideo())
+    }
+
+    /** Whether a clip can be cut from this item, and if not, the reason to show the user. */
+    fun partialSupportFor(item: TikTokVideo): PartialSupport =
+        partialDownloadSupport(mimeType = null, url = item.playUrl)
+
+    /**
+     * Full download through the shared IPTV download pipeline. Deduped on the stable external id,
+     * so tapping twice reports "already downloading" instead of starting a second job.
+     */
+    fun download(item: TikTokVideo) {
+        val id = item.externalId()
+        if (id in downloadingIds.value) return
+        downloadingIds.value = downloadingIds.value + id
+        downloadManager.enqueueDownload(item.playUrl, downloadTitleFor(item))
+    }
+
+    /** Clip export for the window [startMs, endMs); callers must check [partialSupportFor] first. */
+    fun downloadClip(item: TikTokVideo, startMs: Long, endMs: Long) {
+        val id = item.externalId()
+        if (id in downloadingIds.value) return
+        downloadingIds.value = downloadingIds.value + id
+        downloadManager.enqueueDownload(item.playUrl, downloadTitleFor(item), startMs, endMs)
+    }
+
+    private fun downloadTitleFor(item: TikTokVideo): String {
+        val source = mediaSourceFor(item.webUrl).label
+        return if (item.author.isNotBlank()) "$source @${item.author}" else source
+    }
+
+    fun remove(item: TikTokVideo) {
+        viewModelScope.launch { importedStore.remove(item.id) }
+    }
+
+    /** Returns a watched item to "unwatched", mirroring Library ▸ Watched's own action. */
+    fun markUnwatched(item: TikTokVideo) {
+        viewModelScope.launch { watchedVideosRepository.unmarkWatched(item.externalId()) }
+    }
+
+    /**
+     * Lists local WhatsApp Status media the user has already granted access to.
+     *
+     * Strictly local files that are already on the device -- no private application data is read,
+     * nothing is downloaded from WhatsApp, and access depends on the folder grant the user gave
+     * through the system picker. Failures are swallowed to an empty list: no grant simply means
+     * nothing to show, which is not an error worth a dialog.
+     */
+    fun loadWhatsAppStatus() {
+        viewModelScope.launch {
+            // Both WhatsApp and WhatsApp Business write the same layout under their own package
+            // directory, so both are listed and merged newest-first -- matching what
+            // WhatsAppStatusViewModel already does.
+            val items = com.nourtube.app.whatsapp.WhatsAppSource.entries
+                .flatMap { source ->
+                    runCatching { whatsAppMediaRepository.listMedia(source.statusesPath) }
+                        .getOrDefault(emptyList())
+                }
+                .sortedByDescending { it.lastModifiedMillis }
+
+            val watchedIds = runCatching { watchedVideosRepository.watchedIds.first() }.getOrDefault(emptySet())
+            _statusMedia.value = items
+                .filter { it.isVideo }
+                .map { media ->
+                    val uri = media.uri.toString()
+                    val item = TikTokVideo(
+                        id = uri,
+                        description = media.name,
+                        author = "",
+                        playUrl = uri,
+                        coverUrl = null,
+                        sourceUrl = uri,
+                        importedAtMillis = media.lastModifiedMillis,
+                    )
+                    registry.register(uri, media.name, uri)
+                    SharedMediaRow(
+                        item = item,
+                        source = MediaSource.WhatsAppStatus,
+                        isWatched = item.externalId() in watchedIds,
+                        isNew = false,
+                    )
+                }
+        }
+    }
+
+    private companion object {
+        /** Imported within this window counts as NEW, matching the feed's 24-hour badge. */
+        const val NEW_WINDOW_MS = 24 * 60 * 60 * 1000L
+    }
+}

@@ -259,4 +259,103 @@ class PlayQueueTest {
 
         assertEquals(listOf("v1", "v3", "v2", "v4"), queue.items.value.map { it.id })
     }
+
+    // --- v1.11.8: shuffle, repeat and previous ---------------------------------------------
+
+    @Test
+    fun `shuffle keeps every queued video, losing none`() {
+        val queue = PlayQueue()
+        val videos = (1..20).map { video("v$it") }
+        videos.forEach(queue::add)
+
+        queue.shuffle()
+
+        assertEquals(videos.map { it.id }.toSet(), queue.items.value.map { it.id }.toSet())
+        assertEquals(20, queue.items.value.size)
+    }
+
+    @Test
+    fun `shuffling fewer than two videos is a no-op`() {
+        val queue = PlayQueue()
+        queue.add(video("only"))
+
+        queue.shuffle()
+
+        assertEquals(listOf("only"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `previous returns the video before the current one, not the current one`() {
+        val queue = PlayQueue()
+        queue.add(video("a"))
+        queue.add(video("b"))
+        queue.popNext()  // now playing a
+        queue.popNext()  // now playing b
+
+        val back = queue.previous()
+
+        assertEquals("a", back?.id)
+        // b is queued again, so skipping forward returns to it rather than skipping past it.
+        assertEquals(listOf("b"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `previous on the first video of a queue is a no-op`() {
+        val queue = PlayQueue()
+        queue.add(video("a"))
+        queue.popNext()  // now playing a -- there is nothing before it
+
+        assertNull(queue.previous())
+    }
+
+    @Test
+    fun `previous before anything has played is a no-op`() {
+        val queue = PlayQueue()
+        queue.add(video("a"))
+
+        assertNull(queue.previous())
+        assertEquals(listOf("a"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `an exhausted queue ends when repeat is off`() {
+        val queue = PlayQueue()
+        queue.add(video("a"))
+        queue.popNext()
+
+        assertNull(queue.popNext())
+    }
+
+    @Test
+    fun `an exhausted queue refills from what was played when repeat is on`() {
+        val queue = PlayQueue()
+        queue.add(video("a"))
+        queue.add(video("b"))
+        queue.setRepeatQueue(true)
+        assertEquals("a", queue.popNext()?.id)
+        assertEquals("b", queue.popNext()?.id)
+
+        // Round two, in the original order rather than reversed.
+        assertEquals("a", queue.popNext()?.id)
+        assertEquals("b", queue.popNext()?.id)
+    }
+
+    @Test
+    fun `repeat on an empty queue that never played anything still ends`() {
+        val queue = PlayQueue()
+        queue.setRepeatQueue(true)
+
+        assertNull(queue.popNext())
+    }
+
+    @Test
+    fun `clear also forgets the played history`() {
+        val queue = PlayQueue()
+        queue.add(video("a"))
+        queue.popNext()
+
+        queue.clear()
+
+        assertNull(queue.previous())
+    }
 }

@@ -76,9 +76,11 @@ import kotlinx.coroutines.delay
 @Composable
 fun TikTokScreen(
     viewModel: TikTokViewModel = hiltViewModel(),
-    // Round 25: a URL shared into NourTube (Android share sheet) auto-runs the resolver here.
-    sharedUrl: String? = null,
-    onSharedUrlConsumed: () -> Unit = {},
+    /**
+     * v1.11.8: opens the Links & Shared section. Pasted and shared links live there now -- they are
+     * saved items that play in the real player, not one-shot views the next search replaces.
+     */
+    onOpenLinksAndShared: () -> Unit = {},
     /** Opens the WhatsApp status/chat-media saver — statuses expire, so it lives one tap away. */
     onOpenWhatsAppSaver: () -> Unit = {},
     /**
@@ -98,16 +100,6 @@ fun TikTokScreen(
     // keeps playing, it just stops reacting, which matters most here: this is a vertical pager, so
     // an accidental brush of the thumb normally skips to another video.
     var isLocked by remember { mutableStateOf(false) }
-
-    // Round 25: resolve a shared URL exactly once per non-null value, then report back so the holder
-    // in NourTubeApp clears it and this doesn't re-fire on recomposition.
-    LaunchedEffect(sharedUrl) {
-        val url = sharedUrl
-        if (!url.isNullOrBlank()) {
-            viewModel.resolveLink(url)
-            onSharedUrlConsumed()
-        }
-    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when (val state = uiState) {
@@ -156,12 +148,13 @@ fun TikTokScreen(
                         onClick = { viewModel.showFavorites() },
                         text = { Text("Favorites", color = Color.White) },
                     )
-                    // Round 25: "Reels" — every external video pulled in by pasting or sharing a link
-                    // (Facebook Reels, Instagram, X, any public site), replayable + downloadable anytime.
+                    // v1.11.8: "Links" opens the full Links & Shared section, where pasted and
+                    // shared links live as a proper list -- thumbnail, source, duration, watched
+                    // state -- and play in the SHARED NourTube player rather than this preview.
                     Tab(
                         selected = feedKind == TikTokFeedKind.Imported,
-                        onClick = { viewModel.showImported() },
-                        text = { Text("Reels", color = Color.White) },
+                        onClick = onOpenLinksAndShared,
+                        text = { Text("Links", color = Color.White) },
                     )
                 }
                 IconButton(onClick = onOpenWhatsAppSaver) {

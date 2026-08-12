@@ -38,11 +38,81 @@ class PlayQueue @Inject constructor() {
         _items.value = _items.value.filterNot { it.id == videoId }
     }
 
-    /** Removes and returns the first queued video, or `null` if the queue is empty. */
+    /**
+     * Videos already played out of this queue, most recent first. Backs [previous] and, when
+     * [repeatQueue] is on, refills the queue once it empties.
+     *
+     * [popNext] used to simply discard what it returned, which is why there was no way to go back.
+     */
+    private val _played = MutableStateFlow<List<Video>>(emptyList())
+
+    private val _repeatQueue = MutableStateFlow(false)
+
+    /**
+     * When true, an exhausted queue refills from what was already played instead of ending.
+     *
+     * Distinct from `PlayerViewModel.setRepeatEnabled`, which loops the CURRENT video and (by
+     * design, see `PlaybackEndedGuard`) stops the queue advancing at all. This one is about the
+     * queue as a whole, so the two can be on independently without contradicting each other.
+     */
+    val repeatQueue: StateFlow<Boolean> = _repeatQueue.asStateFlow()
+
+    fun setRepeatQueue(enabled: Boolean) {
+        _repeatQueue.value = enabled
+    }
+
+    /**
+     * Removes and returns the first queued video, or `null` if the queue is empty.
+     *
+     * The returned video is remembered so [previous] can come back to it. When the queue empties
+     * and [repeatQueue] is on, the played list is turned back into the queue -- so a repeating
+     * queue plays round rather than stopping.
+     */
     fun popNext(): Video? {
-        val next = _items.value.firstOrNull() ?: return null
+        val next = _items.value.firstOrNull()
+        if (next == null) {
+            if (!_repeatQueue.value) return null
+            val replay = _played.value.reversed()
+            if (replay.isEmpty()) return null
+            _played.value = emptyList()
+            _items.value = replay
+            return popNext()
+        }
         _items.value = _items.value.drop(1)
+        _played.value = listOf(next) + _played.value
         return next
+    }
+
+    /**
+     * Steps back one video: returns the one played before the current one, and pushes the current
+     * one back to the front of the queue so ⏭ returns to it rather than skipping past it.
+     *
+     * Note [_played]'s head is the video playing **now** -- [popNext] records what it hands out --
+     * so "previous" is the second entry, not the first. Returning the first would hand back the
+     * video already on screen, which is what an earlier draft did.
+     *
+     * `null` while fewer than two videos have played: ⏮ on the first video of a queue is a no-op,
+     * not an error.
+     */
+    fun previous(): Video? {
+        val played = _played.value
+        if (played.size < 2) return null
+        val current = played[0]
+        val target = played[1]
+        _played.value = played.drop(1)
+        if (_items.value.none { it.id == current.id }) {
+            _items.value = listOf(current) + _items.value
+        }
+        return target
+    }
+
+    /**
+     * Randomises the pending queue. Only the not-yet-played items move -- already-played history is
+     * left alone, since shuffling the past would make [previous] jump somewhere the user never was.
+     */
+    fun shuffle() {
+        if (_items.value.size < 2) return
+        _items.value = _items.value.shuffled()
     }
 
     /**
@@ -85,9 +155,10 @@ class PlayQueue @Inject constructor() {
         }
     }
 
-    /** Empties the queue. */
+    /** Empties the queue, including the played history that backs [previous] and repeat. */
     fun clear() {
         _items.value = emptyList()
+        _played.value = emptyList()
     }
 
     /**

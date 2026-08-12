@@ -174,6 +174,9 @@ private const val ROUTE_WATCHED = "watched"
 
 /** v1.11.8: the drag-to-reorder screen for subscribed channels. */
 private const val ROUTE_REORDER_CHANNELS = "reorderChannels"
+
+/** v1.11.8: Links & Shared -- pasted/shared links + local WhatsApp Status, on the shared player. */
+private const val ROUTE_LINKS = "links"
 private const val ROUTE_WATCH_LATER = "watchLater"
 private const val ROUTE_LIKED = "liked"
 private const val ROUTE_PLAYLISTS = "playlists"
@@ -513,15 +516,19 @@ private fun NourTubeScaffold(
         }
     }
 
-    // Round 25: a URL shared into NourTube via the Android share sheet (ACTION_SEND) opens the
-    // TikTok tab and is auto-run through the resolver engine. Held in this state (it can't be a nav
-    // arg -- it's a full URL with slashes/query chars) until TikTokScreen consumes it below.
+    // Round 25: a URL shared into NourTube via the Android share sheet (ACTION_SEND) is auto-run
+    // through the resolver engine. Held in this state (it can't be a nav arg -- it's a full URL
+    // with slashes/query chars) until the receiving screen consumes it.
+    //
+    // v1.11.8: it now lands on Links & Shared rather than the swipe feed. A shared link is
+    // something the user wants KEPT -- playable in the real player, queueable, downloadable -- and
+    // the feed showed it as a one-shot view that the next search replaced.
     var sharedUrlForTikTok by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(pendingSharedUrl) {
         val url = pendingSharedUrl
         if (url != null) {
             sharedUrlForTikTok = url
-            navController.navigate(ROUTE_TIKTOK) { launchSingleTop = true }
+            navController.navigate(ROUTE_LINKS) { launchSingleTop = true }
             onSharedUrlConsumed()
         }
     }
@@ -583,8 +590,7 @@ private fun NourTubeScaffold(
                 // share/favorites. Honest anonymous scope (no real For-You algorithm).
                 // Round 25: a URL shared into NourTube auto-resolves here (see sharedUrlForTikTok).
                 com.nourtube.app.tiktok.TikTokScreen(
-                    sharedUrl = sharedUrlForTikTok,
-                    onSharedUrlConsumed = { sharedUrlForTikTok = null },
+                    onOpenLinksAndShared = { navController.navigate(ROUTE_LINKS) },
                     onOpenWhatsAppSaver = { navController.navigate(ROUTE_WHATSAPP) },
                     // v1.11.8: register the resolved stream under its STABLE id (derived from the
                     // page URL, not the expiring media URL) and open the shared player route. From
@@ -1035,6 +1041,16 @@ private fun NourTubeScaffold(
                     onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onBack = { navController.popBackStack() },
+                )
+            }
+            composable(ROUTE_LINKS) {
+                // v1.11.8: the share-sheet URL now lands HERE rather than on the swipe feed --
+                // a shared link is a saved item, not a one-shot view.
+                com.nourtube.app.links.LinksScreen(
+                    snackbarHostState = snackbarHostState,
+                    sharedUrl = sharedUrlForTikTok,
+                    onSharedUrlConsumed = { sharedUrlForTikTok = null },
+                    onOpenInPlayer = { externalId -> navController.navigate(playerRoute(externalId)) },
                 )
             }
             composable(ROUTE_WATCHED) {
