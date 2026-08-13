@@ -4,11 +4,58 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-13**. **LIVE: v1.11.11 (versionCode 75) forced on PERSONAL.** Promote
+_Last updated: **2026-08-13**. **LIVE: v1.11.12 (versionCode 76) forced on PERSONAL.** ONE BUG OPEN: TikTok/FB/IG download but do not play — see the red block below before touching it. Promote
 shared/plus with `scratchpad/promote_shared_plus.py` when the owner approves — both still 69.
 v1.11.11 = the football feature actually has data (FotMob-shaped); v1.11.10 = public Facebook videos
 no longer reported as deleted; v1.11.9 = 24h feed + New category + chronological channel pages +
 the Facebook "reported as private" fix; v1.11.8 = the subscriptions feed + Links & Shared._
+
+> ## ✅ SHIPPED 2026-08-13 — v1.11.12 (76), PERSONAL ONLY
+>
+> Commit `38a1333e69`. `update.json` → **76**; shared/plus untouched at **69**.
+> Gates: `BUILD SUCCESSFUL` (35m 01s) · **5,388 tests / 562 classes / 0 failures** · all three APKs
+> from this build · `aapt2` reads 76 in each. Verified live: all three assets on the release, all
+> three download URLs 200, raw configs 76/69/69, published personal asset byte-identical in size
+> (38,125,749) to the gated local APK.
+>
+> ### 🔴 START HERE — one bug is OPEN and needs one sentence from the owner
+>
+> **TikTok / Facebook / Instagram videos download but do not PLAY.** Not fixed. Do not start by
+> re-guessing — one hypothesis has already been measured and killed:
+>
+> > **DISPROVEN: the User-Agent theory.** Playback used Media3's default agent while every
+> > hand-rolled HTTP call in the app (`IptvDownloadWorker`, `TikTokSource`, `XtreamApi`) sets a
+> > browser one — which fits the symptom exactly. **Measured 2026-08-13 and false:** a live
+> > `v19.tiktokcdn.com` URL and a live `video-*.xx.fbcdn.net` URL each returned **HTTP 206** to
+> > Media3's default agent, to a browser agent, **and to no `User-Agent` header at all.**
+>
+> `MediaHttpFactory` (in `:player`) was kept but is **hardening, not a fix**, and its KDoc says so.
+> It sets `allowCrossProtocolRedirects` (a real failure mode: `DefaultHttpDataSource` refuses
+> `https → http` and these CDNs redirect) and keeps the resolve-agent and play-agent identical.
+>
+> **The next move is not more code.** Since v1.11.3 `PlayerScreen` renders `state.message`, the
+> specific failure reason. **Ask the owner what the screen actually says when playback fails**, or
+> get `adb logcat -s NourTubeExtract`. Two more corrections worth carrying:
+>
+> - **The in-feed TikTok player was never removed.** v1.11.8 swapped it libVLC → ExoPlayer; the
+>   `VerticalPager` preview still exists in `TikTokScreen.TikTokVideoPlayer`. There is nothing to
+>   "restore" — something makes playback *fail*.
+> - **Facebook `/share/v/` links are permanently unresolvable anonymously** (v1.11.10), so any such
+>   entry already in Links & Shared can never play. Some of the owner's failing items are these.
+>
+> ### What v1.11.12 did fix, with root causes
+>
+> - **"I opened it and it still says new."** The feed read only `WatchedVideosRepository` (the
+>   60%/2-min `WatchedRule` — the owner's own earlier correction, deliberately unchanged) and ignored
+>   the other signal the app already writes: `PlayerLibraryBridge.onVideoOpened` records a
+>   watch-history entry on every player open, and **nothing was reading it**. Opened videos now leave
+>   both the 24h feed and the New·48h tab; they remain in Library ▸ History.
+> - **"Only some subscribed channels."** `fetchSubscriptionsFeedWindow` started **one YouTube
+>   extraction per channel simultaneously** and dropped failures silently — the exact burst v1.11.3
+>   documents as having got the device IP throttled, which is why the missing channels differed run
+>   to run. Now `FEED_FETCH_CONCURRENCY = 4`.
+> - **A shared link now opens and plays immediately** (`LinksViewModel.autoPlayId`, consumed once so
+>   rotation can't re-open it) while still being saved to Links & Shared.
 
 > ## ✅ SHIPPED 2026-08-13 — v1.11.11 (75), PERSONAL ONLY
 >
