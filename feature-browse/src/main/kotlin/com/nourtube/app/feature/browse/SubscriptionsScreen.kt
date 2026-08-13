@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -74,7 +76,15 @@ fun SubscriptionsScreen(
     onReorderChannels: () -> Unit = {},
 ) {
     val channels by viewModel.channels.collectAsStateWithLifecycle()
-    val feedVideos by viewModel.feedVideos.collectAsStateWithLifecycle()
+    val recentVideos by viewModel.feedVideos.collectAsStateWithLifecycle()
+    val newVideos by viewModel.newCategoryVideos.collectAsStateWithLifecycle()
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    // The tab picks which of the two windows over the one cache is on screen; both are already
+    // collected above, so switching is instant and never touches the network.
+    val feedVideos = when (selectedTab) {
+        SubscriptionsTab.Recent -> recentVideos
+        SubscriptionsTab.New -> newVideos
+    }
     val importResult by viewModel.importResult.collectAsStateWithLifecycle()
     val isImporting by viewModel.isImporting.collectAsStateWithLifecycle()
     val isExporting by viewModel.isExporting.collectAsStateWithLifecycle()
@@ -165,11 +175,16 @@ fun SubscriptionsScreen(
                         Text("Reorder channels")
                     }
                 }
+                FeedTabRow(selected = selectedTab, onSelect = viewModel::selectTab, newCount = newVideos.size)
+                val windowLabel = when (selectedTab) {
+                    SubscriptionsTab.Recent -> "the last 24 hours"
+                    SubscriptionsTab.New -> "the last 48 hours"
+                }
                 Text(
                     text = if (feedVideos.isEmpty()) {
-                        "Nothing unwatched from the last 48 hours. Watched videos are in Library ▸ Watched."
+                        "Nothing unwatched from $windowLabel. Watched videos are in Library ▸ Watched."
                     } else {
-                        "${feedVideos.size} unwatched from the last 48 hours"
+                        "${feedVideos.size} unwatched from $windowLabel"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -185,6 +200,41 @@ fun SubscriptionsScreen(
                     badge = feedBadgeFor(video.uploadedAtMillis, nowMillis),
                 )
             }
+        }
+    }
+}
+
+/**
+ * The v1.11.9 partition control: the 24-hour main feed, and the 48-hour **New** category.
+ *
+ * A plain two-item `TabRow` rather than a chip row or a nav destination -- both lists are already
+ * in memory, so this is a view switch, and making it a separate screen would imply a separate fetch
+ * it does not need. The New tab carries its count so the wider window is worth a look without
+ * tapping it.
+ */
+@Composable
+private fun FeedTabRow(
+    selected: SubscriptionsTab,
+    onSelect: (SubscriptionsTab) -> Unit,
+    newCount: Int,
+) {
+    TabRow(selectedTabIndex = selected.ordinal, modifier = Modifier.fillMaxWidth()) {
+        SubscriptionsTab.entries.forEach { tab ->
+            Tab(
+                selected = tab == selected,
+                onClick = { onSelect(tab) },
+                text = {
+                    Text(
+                        text = if (tab == SubscriptionsTab.New && newCount > 0) {
+                            "${tab.label} ($newCount)"
+                        } else {
+                            tab.label
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
         }
     }
 }

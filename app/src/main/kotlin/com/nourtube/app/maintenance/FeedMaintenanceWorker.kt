@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.nourtube.app.feature.browse.FEED_WINDOW_HOURS
+import com.nourtube.app.feature.browse.FEED_CACHE_WINDOW_HOURS
 import com.nourtube.app.feature.browse.SubscriptionsFeedRefresher
 import com.nourtube.app.library.api.SubscriptionsFeedStore
 import com.nourtube.app.library.api.WatchedVideosRepository
@@ -43,7 +43,7 @@ class FeedMaintenanceWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         val now = System.currentTimeMillis()
 
-        runCatching { feedStore.trimToWindow(now, FEED_WINDOW_HOURS * 60L * 60L * 1000L) }
+        runCatching { feedStore.trimToWindow(now, FEED_CACHE_WINDOW_HOURS * 60L * 60L * 1000L) }
 
         // refreshNow rather than refreshIfStale: a weekly run is by definition past any staleness
         // threshold, and the point is to have fresh content waiting.

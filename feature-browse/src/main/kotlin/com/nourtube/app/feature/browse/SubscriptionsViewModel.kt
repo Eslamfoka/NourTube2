@@ -20,6 +20,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
+/**
+ * The two partitions of the Subscriptions page (v1.11.9).
+ *
+ * [Recent] is the main feed -- the last [SUBSCRIPTIONS_WINDOW_HOURS] hours. [New] is the wider
+ * category -- the last [NEW_CATEGORY_WINDOW_HOURS] hours, so it also carries yesterday's uploads
+ * that have just dropped out of the main feed. Both read the same cache; switching tabs never
+ * fetches.
+ */
+enum class SubscriptionsTab(val label: String) {
+    Recent("Last 24 hours"),
+    New("New · 48h"),
+}
+
 /** Result of a completed Takeout/NewPipe subscriptions import -- see [SubscriptionsViewModel.importFromTakeout]. */
 sealed class SubscriptionsImportResult {
     /** [newCount] excludes rows whose channel was already subscribed (repository `subscribe` is idempotent by id). */
@@ -59,13 +72,43 @@ class SubscriptionsViewModel @Inject constructor(
     private val _feedVideos = MutableStateFlow<List<Video>>(emptyList())
 
     /**
-     * The **unwatched** half of the cached 48-hour window, in the user's channel order.
+     * The main feed: the **unwatched** part of the last **24 hours**, in the user's channel order.
+     *
+     * v1.11.9 narrowed this from 48 hours to 24 at the owner's request. Nothing was lost by it --
+     * the 24-to-48-hour band moved to [newCategoryVideos], one tab across.
      *
      * Watched videos are filtered out here rather than removed from the cache: a refresh then
      * cannot resurrect one as new, and "Mark as unwatched" in Library ▸ Watched returns it to this
      * list immediately. They remain reachable in Library ▸ Watched -- nothing is deleted.
      */
     val feedVideos: StateFlow<List<Video>> = _feedVideos.asStateFlow()
+
+    private val _newCategoryVideos = MutableStateFlow<List<Video>>(emptyList())
+
+    /**
+     * The **New** category (v1.11.9): the unwatched part of the last **48 hours**, in the user's
+     * channel order and newest-first within each channel.
+     *
+     * Derived from the *same* cached feed as [feedVideos] rather than fetched separately, so it
+     * costs no network, inherits cache-first rendering and the stale-background-refresh rule for
+     * free, and cannot disagree with the main feed about what exists. Deduping is already
+     * guaranteed upstream by `orderFeed`, which is `distinctBy { it.id }`.
+     *
+     * Watched filtering is identical to the main feed's, which is what "respect the persistent
+     * watched state" means here: a video watched past the `WatchedRule` threshold leaves both
+     * lists for Library ▸ Watched, and un-marking it returns it to both.
+     */
+    val newCategoryVideos: StateFlow<List<Video>> = _newCategoryVideos.asStateFlow()
+
+    private val _selectedTab = MutableStateFlow(SubscriptionsTab.Recent)
+
+    /** Which partition the Subscriptions page is showing. */
+    val selectedTab: StateFlow<SubscriptionsTab> = _selectedTab.asStateFlow()
+
+    /** Switches between the 24-hour feed and the 48-hour New category. Pure UI state, no fetch. */
+    fun selectTab(tab: SubscriptionsTab) {
+        _selectedTab.value = tab
+    }
 
     private val _importResult = MutableStateFlow<SubscriptionsImportResult?>(null)
 
@@ -92,12 +135,20 @@ class SubscriptionsViewModel @Inject constructor(
         viewModelScope.launch {
             subscriptionsRepository.subscriptions.collect { _channels.value = it }
         }
+        // One upstream, two windows. The cache holds 48 hours; the feed shows the last 24 and the
+        // New category shows all 48. Both drop anything already watched, at the view layer.
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(
                 feedRefresher.feed,
                 watchedVideosRepository.watchedIds,
-            ) { feed, watchedIds -> feed.filterNot { it.id in watchedIds } }
-                .collect { _feedVideos.value = it }
+            ) { feed, watchedIds ->
+                val now = System.currentTimeMillis()
+                val unwatched = feed.filterNot { it.id in watchedIds }
+                subscriptionsWindow(unwatched, now) to newCategoryWindow(unwatched, now)
+            }.collect { (recent, new) ->
+                _feedVideos.value = recent
+                _newCategoryVideos.value = new
+            }
         }
         // Subscribing to or unsubscribing from a channel changes what the feed should contain, so
         // the cache is genuinely out of date -- unlike an ordinary re-open, this always re-fetches.

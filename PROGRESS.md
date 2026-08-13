@@ -7,7 +7,33 @@
 
 ---
 
-## Current state (2026-08-12) — where a new-features conversation starts
+## Current state (2026-08-13) — where a new-features conversation starts
+
+**Shipped: v1.11.9 / versionCode 73, PERSONAL ONLY** (`update.json` = 73, forced).
+`update-shared.json` and `update-plus.json` remain **untouched at 69**. See HANDOFF.md's
+"📌 v1.11.9 (73)" block for the full detail; the short version:
+
+1. **Subscriptions feed → last 24 hours.** The cache still holds 48; the feed is a window over it.
+2. **A separate "New" category → last 48 hours.** A tab on Subscriptions plus Home's NEW chip, both
+   reading the same cache, so it costs no extra network. New is a superset of the feed, by test.
+3. **Channel pages are chronological**, newest first, for subscribed and unsubscribed channels alike.
+4. **Public Facebook videos were being reported as private — fixed, with two measured causes.**
+   (a) cobalt refuses short links (`error.api.fetch.short_link`) and `fb.watch` / `share/v` is what
+   the Android share sheet produces, so the app now expands and canonicalizes first;
+   (b) every failure rendered one hardcoded string that said "private", so the reason is now typed
+   and carried to the surface. No privacy check was weakened — genuinely private content is still
+   refused, and only `LoginRequired` is allowed to say "private", asserted over every enum value.
+5. **FB/IG expired-media re-resolution**: their CDN URLs are signed and die in hours, so playback
+   re-resolves from the stable page URL. The *player* is still the shared NourTube one — see the
+   HANDOFF note on why a second player UI was deliberately not built.
+
+**Not device-tested.** The owner asked for this to be shipped autonomously; everything above is
+verified by unit tests, live resolver probes and the four release gates, but nothing is confirmed on
+their phone. What to ask for is listed in HANDOFF.md.
+
+---
+
+## Previous state (2026-08-12)
 
 **Shipped: v1.11.8 / versionCode 72, PERSONAL ONLY** (`update.json` = 72, forced).
 `update-shared.json` and `update-plus.json` are deliberately **untouched at 69** pending the owner's

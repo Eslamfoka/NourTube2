@@ -11,12 +11,40 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 /**
- * How far back the subscriptions feed reaches (v1.11.8). The owner asked for "everything my
- * channels published in the last 48 hours" -- all of it, however many that is.
+ * How far back the feed **cache** reaches: the superset that is fetched from the network and
+ * persisted. Unchanged at 48 hours since v1.11.8.
+ *
+ * v1.11.9 splits the two windows the user actually sees out of this one cache
+ * ([SUBSCRIPTIONS_WINDOW_HOURS] and [NEW_CATEGORY_WINDOW_HOURS]) rather than fetching twice. One
+ * fetch, one cache, two views: the New category costs no network of its own, and cache-first plus
+ * stale-background-refresh apply to both surfaces for free because there is still only one thing
+ * being refreshed.
  */
-const val FEED_WINDOW_HOURS = 48
+const val FEED_CACHE_WINDOW_HOURS = 48
 
-internal const val FEED_WINDOW_MS = FEED_WINDOW_HOURS * 60L * 60L * 1000L
+internal const val FEED_WINDOW_MS = FEED_CACHE_WINDOW_HOURS * 60L * 60L * 1000L
+
+/**
+ * The main Subscriptions feed (and Home's "From your subscriptions" block): **the last 24 hours**.
+ *
+ * v1.11.9, at the owner's request. The 24-hour feed is the "what happened today" surface; anything
+ * older but still recent lives in the New category below, so nothing is lost by narrowing this --
+ * it moves one tab across rather than out of the app.
+ */
+const val SUBSCRIPTIONS_WINDOW_HOURS = 24
+
+internal const val SUBSCRIPTIONS_WINDOW_MS = SUBSCRIPTIONS_WINDOW_HOURS * 60L * 60L * 1000L
+
+/**
+ * The **New** category: the last 48 hours, i.e. the whole cache window.
+ *
+ * Deliberately equal to [FEED_CACHE_WINDOW_HOURS] rather than defined in terms of it -- they answer
+ * different questions (how far back we *fetch* versus how far back this *category shows*), and a
+ * later change to one must not silently move the other.
+ */
+const val NEW_CATEGORY_WINDOW_HOURS = 48
+
+internal const val NEW_CATEGORY_WINDOW_MS = NEW_CATEGORY_WINDOW_HOURS * 60L * 60L * 1000L
 
 /** Uploads newer than this are badged NEW; the rest of the window is badged UNWATCHED. */
 const val FEED_NEW_BADGE_HOURS = 24
@@ -33,7 +61,7 @@ internal fun List<Video>.sortedByUploadDateDescNullsLast(): List<Video> =
     sortedByDescending { it.uploadedAtMillis ?: Long.MIN_VALUE }
 
 /**
- * Keeps only uploads inside the [FEED_WINDOW_HOURS] window ending at [nowMillis].
+ * Keeps only uploads inside the [FEED_CACHE_WINDOW_HOURS] window ending at [nowMillis].
  *
  * A video whose upload time is unknown (`uploadedAtMillis == null`) is **excluded**: we cannot
  * confirm it is recent, and the whole point of this feed is "what went up in the last two days".
@@ -44,10 +72,39 @@ internal fun List<Video>.sortedByUploadDateDescNullsLast(): List<Video> =
  * (which took 3 per channel and 50 overall). If three videos went up, three are shown; if a hundred
  * did, a hundred are.
  */
-fun withinFeedWindow(videos: List<Video>, nowMillis: Long): List<Video> {
-    val cutoff = nowMillis - FEED_WINDOW_MS
+fun withinFeedWindow(videos: List<Video>, nowMillis: Long): List<Video> =
+    withinWindow(videos, nowMillis, FEED_WINDOW_MS)
+
+/**
+ * Keeps only uploads inside a [windowMs] window ending at [nowMillis].
+ *
+ * The one window rule the whole feature shares, so the 24-hour feed, the 48-hour New category and
+ * the 48-hour fetch filter cannot drift apart in how they treat a boundary or an unknown date. An
+ * unknown upload time is excluded everywhere -- see [withinFeedWindow] for why.
+ *
+ * There is no cap of any kind here: if a channel published a hundred videos in the window, a
+ * hundred come back.
+ */
+fun withinWindow(videos: List<Video>, nowMillis: Long, windowMs: Long): List<Video> {
+    val cutoff = nowMillis - windowMs
     return videos.filter { (it.uploadedAtMillis ?: return@filter false) >= cutoff }
 }
+
+/**
+ * The main Subscriptions feed's window: the last [SUBSCRIPTIONS_WINDOW_HOURS] hours of the cache.
+ */
+fun subscriptionsWindow(videos: List<Video>, nowMillis: Long): List<Video> =
+    withinWindow(videos, nowMillis, SUBSCRIPTIONS_WINDOW_MS)
+
+/**
+ * The New category's window: the last [NEW_CATEGORY_WINDOW_HOURS] hours of the cache.
+ *
+ * A superset of [subscriptionsWindow] by construction, which is what makes "in the feed" and "in
+ * New" a single consistent story: everything in the 24-hour feed is also in New, and New adds the
+ * previous day on top.
+ */
+fun newCategoryWindow(videos: List<Video>, nowMillis: Long): List<Video> =
+    withinWindow(videos, nowMillis, NEW_CATEGORY_WINDOW_MS)
 
 /**
  * Orders the feed by the user's manual channel ordering first, then newest-upload-first within each
@@ -86,7 +143,7 @@ fun mayHaveMoreInWindow(channelVideos: List<Video>, nowMillis: Long): Boolean =
     channelVideos.isNotEmpty() && withinFeedWindow(channelVideos, nowMillis).size == channelVideos.size
 
 /**
- * Fetches every subscribed channel's uploads concurrently and assembles the [FEED_WINDOW_HOURS]
+ * Fetches every subscribed channel's uploads concurrently and assembles the [FEED_CACHE_WINDOW_HOURS]
  * feed: window-filtered, deduped, and ordered by [orderFeed].
  *
  * Keeps the per-channel-failure-tolerant `async`/[awaitAll] shape of the assembly it replaces -- a

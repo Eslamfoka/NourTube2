@@ -137,6 +137,78 @@ class ChannelViewModelTest {
         assertNull(viewModel.errorMessage.value)
     }
 
+    // --- v1.11.9: channel pages are chronological, newest first --------------------------------
+
+    private fun datedVideo(id: String, channelId: String, uploadedAtMillis: Long?) = Video(
+        id = id,
+        title = "Video $id",
+        channelName = "Channel",
+        thumbnailUrl = "",
+        durationSeconds = 100,
+        channelId = channelId,
+        uploadedAtMillis = uploadedAtMillis,
+    )
+
+    /**
+     * The screen used to render whatever order the extractor returned, which is not reliably
+     * newest-first: a pinned upload, a shorts shelf or a "popular" sort all disturb it.
+     */
+    @Test
+    fun `channel videos are sorted newest first regardless of the order fetched`() = runTest {
+        val id = "https://www.youtube.com/channel/UCsort"
+        val day = 24L * 60 * 60 * 1000
+        val fetchedOutOfOrder = listOf(
+            datedVideo("middle", id, 1_700_000_000_000L - 5 * day),
+            datedVideo("oldest", id, 1_700_000_000_000L - 40 * day),
+            datedVideo("newest", id, 1_700_000_000_000L - 1 * day),
+        )
+        val (viewModel, _, _) = buildViewModel(
+            rawChannelId = id,
+            channelResults = mapOf(
+                id to AppResult.Success(ChannelContent(Channel(id, "Channel", ""), fetchedOutOfOrder)),
+            ),
+        )
+
+        assertEquals(listOf("newest", "middle", "oldest"), viewModel.videos.value.map { it.id })
+    }
+
+    /** Unknown upload dates sort last -- they are not dropped, because a channel page is the whole channel. */
+    @Test
+    fun `videos with an unknown upload date sort last but are kept`() = runTest {
+        val id = "https://www.youtube.com/channel/UCnulls"
+        val videos = listOf(
+            datedVideo("undated", id, null),
+            datedVideo("dated", id, 1_700_000_000_000L),
+        )
+        val (viewModel, _, _) = buildViewModel(
+            rawChannelId = id,
+            channelResults = mapOf(id to AppResult.Success(ChannelContent(Channel(id, "Channel", ""), videos))),
+        )
+
+        assertEquals(listOf("dated", "undated"), viewModel.videos.value.map { it.id })
+    }
+
+    /**
+     * A channel page is not the subscriptions feed: no recency window and no cap, whether or not the
+     * user is subscribed. Ordering must be the only thing that changed.
+     */
+    @Test
+    fun `an unsubscribed channel page keeps every video, however old`() = runTest {
+        val id = "https://www.youtube.com/channel/UCold"
+        val year = 365L * 24 * 60 * 60 * 1000
+        val videos = (1..60).map { datedVideo("v$it", id, 1_700_000_000_000L - it * year / 12) }
+        val (viewModel, _, repository) = buildViewModel(
+            rawChannelId = id,
+            channelResults = mapOf(id to AppResult.Success(ChannelContent(Channel(id, "Channel", ""), videos))),
+            initiallySubscribed = emptySet(),
+        )
+
+        assertFalse(viewModel.isSubscribed.value)
+        assertEquals(60, viewModel.videos.value.size)
+        assertEquals("v1", viewModel.videos.value.first().id)
+        assertTrue(repository.subscribeCalls.isEmpty())
+    }
+
     @Test
     fun `errorMessage is set when fetchChannel fails`() = runTest {
         val rawChannelId = "https://example.com/channel/broken"

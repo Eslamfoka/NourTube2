@@ -23,17 +23,66 @@ import javax.inject.Singleton
 class ResolverEngine @Inject constructor(
     private val tikTokSource: TikTokSource,
     private val cobalt: CobaltResolver,
+    private val urlExpander: UrlExpander,
 ) {
-    /** Extracts the URL from [rawShareOrPasteText] (share sheets add surrounding text) and resolves it. */
-    suspend fun resolve(rawShareOrPasteText: String): TikTokVideo? {
-        val url = URL_IN_TEXT.find(rawShareOrPasteText)?.value ?: return null
+    /**
+     * Extracts the URL from [rawShareOrPasteText] (share sheets add surrounding text) and resolves
+     * it. Unchanged signature, so existing callers are untouched; [resolveDetailed] is the one that
+     * keeps the failure reason.
+     */
+    suspend fun resolve(rawShareOrPasteText: String): TikTokVideo? =
+        (resolveDetailed(rawShareOrPasteText) as? ResolveOutcome.Resolved)?.video
+
+    /**
+     * Resolves a link and reports **why** when it fails (v1.11.9) -- see [ResolveFailure].
+     *
+     * ### The Facebook path, and why it changed
+     *
+     * A Facebook link is now **expanded and canonicalized before any resolver sees it**. Probed on
+     * the live default instance, 2026-08-13:
+     *
+     * - `fb.watch/<id>/` → cobalt answers `error.api.fetch.short_link`; it will not follow short
+     *   links. This is what the Android share sheet produces, so the owner's most common way of
+     *   importing a Facebook video failed here every time.
+     * - `www.facebook.com/watch/?v=<public id>` → cobalt answers `status:"redirect"` with a real
+     *   `fbcdn.net` mp4.
+     *
+     * Since `fb.watch` `302`s to the second form, expanding first converts the failing case into the
+     * working one. `facebook.com/share/v/…` gets the same treatment for the same reason.
+     * [canonicalFacebookUrl] then normalizes the mobile front and strips per-share tracking
+     * parameters, so two shares of one public video also stop looking like two different videos to
+     * everything keyed on the page URL.
+     *
+     * **No privacy check was weakened to do this.** Nothing here logs in, sends a cookie or reaches
+     * private data; a genuinely private video still comes back [ResolveFailure.LoginRequired] from
+     * cobalt, and that is now reported as such instead of being applied to every failure alike.
+     */
+    suspend fun resolveDetailed(rawShareOrPasteText: String): ResolveOutcome {
+        val raw = URL_IN_TEXT.find(rawShareOrPasteText)?.value
+            ?: return ResolveOutcome.Failed(ResolveFailure.Unsupported, "no URL in text")
+
+        val url = normalizeForResolvers(raw, urlExpander::expand)
         val lower = url.lowercase()
-        return when {
-            lower.contains("tiktok.com") -> tikTokSource.resolveUrl(url) ?: cobalt.resolve(url)
-            isDirectMediaUrl(lower) -> directMediaVideo(url)
-            else -> cobalt.resolve(url) ?: tikTokSource.resolveGenericUrl(url)
+
+        if (isDirectMediaUrl(lower)) return ResolveOutcome.Resolved(directMediaVideo(url))
+
+        if (lower.contains("tiktok.com")) {
+            tikTokSource.resolveUrl(url)?.let { return ResolveOutcome.Resolved(it) }
+            return cobalt.resolveDetailed(url)
         }
+
+        val outcome = cobalt.resolveDetailed(url)
+        if (outcome is ResolveOutcome.Resolved) return outcome
+
+        // The page's own Open Graph / Facebook-JSON scrape, as a last-ditch fallback. It runs on the
+        // canonical URL now, so it is scraping the real video page rather than a shortener stub.
+        tikTokSource.resolveGenericUrl(url)?.let { return ResolveOutcome.Resolved(it) }
+
+        // Both paths failed. Keep cobalt's diagnosis -- it is evidence; the scrape returning null is
+        // not, since it returns null for every kind of failure alike.
+        return outcome
     }
+
 
     private fun directMediaVideo(url: String) = TikTokVideo(
         id = "direct-" + url.hashCode().toUInt().toString(16),

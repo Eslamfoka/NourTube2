@@ -269,6 +269,149 @@ class SubscriptionsViewModelTest {
         assertEquals(listOf("fresh"), harness.viewModel.feedVideos.value.map { it.id })
     }
 
+    // --- v1.11.9: 24-hour main feed, 48-hour New category ------------------------------------
+
+    /**
+     * The change the owner asked for, end to end through the view model: one cache, two windows.
+     * The 30-hour-old upload is the discriminator -- in New, absent from the main feed.
+     */
+    @Test
+    fun `the main feed is 24 hours and the New category is 48`() = runTest {
+        val today = video("today", channelId = "ch1", uploadedAtMillis = now - 3 * hourMs)
+        val yesterday = video("yesterday", channelId = "ch1", uploadedAtMillis = now - 30 * hourMs)
+        val old = video("old", channelId = "ch1", uploadedAtMillis = now - 60 * hourMs)
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(
+                    ChannelContent(Channel("ch1", "Ch1", ""), listOf(today, yesterday, old)),
+                ),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+        )
+
+        harness.viewModel.onOpened()
+
+        assertEquals(listOf("today"), harness.viewModel.feedVideos.value.map { it.id })
+        assertEquals(listOf("today", "yesterday"), harness.viewModel.newCategoryVideos.value.map { it.id })
+    }
+
+    /** Watched state is persistent and applies to both partitions identically. */
+    @Test
+    fun `a watched video leaves both the feed and the New category`() = runTest {
+        val watched = FakeWatchedVideosRepository()
+        val recent = video("recent", channelId = "ch1", uploadedAtMillis = now - 2 * hourMs)
+        val older = video("older", channelId = "ch1", uploadedAtMillis = now - 30 * hourMs)
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(recent, older))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            watched = watched,
+        )
+        harness.viewModel.onOpened()
+        assertEquals(listOf("recent"), harness.viewModel.feedVideos.value.map { it.id })
+        assertEquals(listOf("recent", "older"), harness.viewModel.newCategoryVideos.value.map { it.id })
+
+        watched.markWatched(older, now)
+
+        assertEquals(listOf("recent"), harness.viewModel.feedVideos.value.map { it.id })
+        assertEquals(listOf("recent"), harness.viewModel.newCategoryVideos.value.map { it.id })
+    }
+
+    /** The New category obeys the drag order too, then newest-first inside each channel. */
+    @Test
+    fun `the New category keeps the user's channel order and sorts newest first within a channel`() = runTest {
+        val subscriptions = listOf(subscribedChannel("ch-first", 1000), subscribedChannel("ch-second", 2000))
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch-first" to AppResult.Success(
+                    ChannelContent(
+                        Channel("ch-first", "First", ""),
+                        listOf(
+                            video("first-old", channelId = "ch-first", uploadedAtMillis = now - 40 * hourMs),
+                            video("first-new", channelId = "ch-first", uploadedAtMillis = now - 2 * hourMs),
+                        ),
+                    ),
+                ),
+                "ch-second" to AppResult.Success(
+                    ChannelContent(
+                        Channel("ch-second", "Second", ""),
+                        listOf(video("second", channelId = "ch-second", uploadedAtMillis = now - hourMs)),
+                    ),
+                ),
+            ),
+            subscriptions = subscriptions,
+        )
+        harness.repository.setChannelOrder(listOf("ch-first", "ch-second"))
+
+        harness.viewModel.refresh()
+
+        // ch-first's two, newest first, then ch-second's -- even though "second" is the most recent.
+        assertEquals(
+            listOf("first-new", "first-old", "second"),
+            harness.viewModel.newCategoryVideos.value.map { it.id },
+        )
+    }
+
+    /** No duplicates, even when two channels surface the same video (a collaboration re-upload). */
+    @Test
+    fun `the New category contains no duplicate videos`() = runTest {
+        val shared = video("shared", channelId = "ch1", uploadedAtMillis = now - 30 * hourMs)
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(shared))),
+                "ch2" to AppResult.Success(ChannelContent(Channel("ch2", "Ch2", ""), listOf(shared))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000), subscribedChannel("ch2", 2000)),
+        )
+
+        harness.viewModel.onOpened()
+
+        assertEquals(listOf("shared"), harness.viewModel.newCategoryVideos.value.map { it.id })
+    }
+
+    /** No cap on the New category either -- it is the "show me everything recent" surface. */
+    @Test
+    fun `the New category applies no video-count cap`() = runTest {
+        val subscriptions = (1..20).map { subscribedChannel("ch$it", subscribedAtMillis = it.toLong()) }
+        // Ages deliberately avoid the exact 24h and 48h boundaries: `now` is captured when the test
+        // class is constructed and the view model reads the wall clock a few milliseconds later, so
+        // a boundary-exact age lands on whichever side the clock happens to be on.
+        val ages = listOf(6L, 12L, 18L, 30L, 40L)
+        val channelResults = subscriptions.associate { sub ->
+            val videos = ages.mapIndexed { i, age ->
+                video("v-" + sub.channelId + "-" + i, channelId = sub.channelId, uploadedAtMillis = now - age * hourMs)
+            }
+            sub.channelId to AppResult.Success(ChannelContent(Channel(sub.channelId, sub.name, ""), videos))
+        }
+        val harness = buildViewModel(channelResults = channelResults, subscriptions = subscriptions)
+
+        harness.viewModel.onOpened()
+
+        // All five per channel are inside 48h; the 6/12/18-hour ones are inside 24h.
+        assertEquals(100, harness.viewModel.newCategoryVideos.value.size)
+        assertEquals(60, harness.viewModel.feedVideos.value.size)
+    }
+
+    /** Switching tabs is pure view state and must never trigger a fetch. */
+    @Test
+    fun `selecting a tab does not fetch`() = runTest {
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), emptyList())),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+        )
+        harness.viewModel.onOpened()
+        val fetchesAfterOpen = harness.contentSource.fetchedChannelIds.size
+
+        harness.viewModel.selectTab(SubscriptionsTab.New)
+        harness.viewModel.selectTab(SubscriptionsTab.Recent)
+
+        assertEquals(SubscriptionsTab.Recent, harness.viewModel.selectedTab.value)
+        assertEquals(fetchesAfterOpen, harness.contentSource.fetchedChannelIds.size)
+    }
+
     @Test
     fun `the user's channel order drives the feed, ahead of recency`() = runTest {
         val subscriptions = listOf(subscribedChannel("ch-first", 1000), subscribedChannel("ch-second", 2000))

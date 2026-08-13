@@ -35,7 +35,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +72,7 @@ fun LinksScreen(
     val isResolving by viewModel.isResolving.collectAsStateWithLifecycle()
     val importResult by viewModel.importResult.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
     var pasted by remember { mutableStateOf("") }
 
     // A URL arriving from the Android share sheet resolves straight away -- the user already chose
@@ -148,7 +151,10 @@ fun LinksScreen(
         items(rows, key = { it.item.externalId() }) { row ->
             SharedMediaRowItem(
                 row = row,
-                onPlay = { onOpenInPlayer(viewModel.playerIdFor(row.item)) },
+                // v1.11.9: re-resolves first if the saved Facebook/Instagram media URL has expired
+                // (they are signed and last hours). A URL with no expiry, or one still valid, takes
+                // the synchronous fast path inside and costs no request.
+                onPlay = { coroutineScope.launch { onOpenInPlayer(viewModel.freshPlayerIdFor(row.item)) } },
                 onQueue = { viewModel.addToQueue(row.item) },
                 onDownload = { viewModel.download(row.item) },
                 partialSupport = { viewModel.partialSupportFor(row.item) },

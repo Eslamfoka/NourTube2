@@ -33,6 +33,64 @@ class SubscriptionsFeedAssemblyTest {
         uploadedAtMillis = uploadedAtMillis,
     )
 
+    // --- v1.11.9: two windows over one cache ------------------------------------------------
+
+    /**
+     * The change the owner asked for: the main feed is 24 hours, the New category is 48.
+     *
+     * A 30-hour-old upload is the one that proves they are genuinely different windows rather than
+     * two names for the same list -- it must be in New and absent from the feed.
+     */
+    @Test
+    fun `a 30-hour-old upload is in the New category but not the main feed`() {
+        val videos = listOf(video("a", uploadedAtMillis = now - 30 * hour))
+        assertEquals(listOf("a"), newCategoryWindow(videos, now).map { it.id })
+        assertEquals(emptyList<String>(), subscriptionsWindow(videos, now).map { it.id })
+    }
+
+    @Test
+    fun `a 6-hour-old upload is in both windows`() {
+        val videos = listOf(video("a", uploadedAtMillis = now - 6 * hour))
+        assertEquals(listOf("a"), subscriptionsWindow(videos, now).map { it.id })
+        assertEquals(listOf("a"), newCategoryWindow(videos, now).map { it.id })
+    }
+
+    @Test
+    fun `an upload older than 48 hours is in neither window`() {
+        val videos = listOf(video("a", uploadedAtMillis = now - 49 * hour))
+        assertEquals(emptyList<String>(), subscriptionsWindow(videos, now).map { it.id })
+        assertEquals(emptyList<String>(), newCategoryWindow(videos, now).map { it.id })
+    }
+
+    @Test
+    fun `an unknown upload time is excluded from both windows`() {
+        val videos = listOf(video("a", uploadedAtMillis = null))
+        assertEquals(emptyList<String>(), subscriptionsWindow(videos, now).map { it.id })
+        assertEquals(emptyList<String>(), newCategoryWindow(videos, now).map { it.id })
+    }
+
+    /**
+     * The invariant that keeps "in the feed" and "in New" one coherent story rather than two lists
+     * a user has to reconcile: New is a superset, so a video can never vanish from both by being
+     * shown in neither.
+     */
+    @Test
+    fun `the main feed is always a subset of the New category`() {
+        val videos = (0..60).map { video("v$it", uploadedAtMillis = now - it * hour) }
+        val feedIds = subscriptionsWindow(videos, now).map { it.id }.toSet()
+        val newIds = newCategoryWindow(videos, now).map { it.id }.toSet()
+        assertTrue(newIds.containsAll(feedIds))
+        assertTrue(newIds.size > feedIds.size)
+    }
+
+    /** No arbitrary cap in either window -- the whole point of the v1.11.8 uncapping, preserved. */
+    @Test
+    fun `neither window applies a video-count cap`() {
+        val videos = (1..100).map { video("v$it", uploadedAtMillis = now - hour) }
+        assertEquals(100, subscriptionsWindow(videos, now).size)
+        assertEquals(100, newCategoryWindow(videos, now).size)
+    }
+
     // --- withinFeedWindow ------------------------------------------------------------------
 
     @Test

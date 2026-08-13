@@ -71,7 +71,17 @@ class ChannelViewModel @Inject constructor(
             when (val result = contentSource.fetchChannel(channelId)) {
                 is AppResult.Success -> {
                     _channel.value = result.value.channel
-                    _videos.value = result.value.videos
+                    // v1.11.9: chronological, newest first. The extractor returns a channel's
+                    // uploads tab in whatever order the page happened to carry -- which is usually
+                    // but NOT reliably newest-first (pinned uploads, shorts/live shelves and
+                    // "popular" sort orders all disturb it), and the screen was rendering that
+                    // verbatim. Sorting here rather than in the extractor keeps the fix local to
+                    // the screen that has the requirement.
+                    //
+                    // Applies identically whether or not the channel is subscribed, and does NOT
+                    // filter by any window or cap: a channel page is the whole channel, unlike the
+                    // subscriptions feed. Unknown upload dates sort last rather than being dropped.
+                    _videos.value = result.value.videos.sortedByUploadDateDescNullsLast()
                     _errorMessage.value = null
                 }
                 is AppResult.Failure -> {

@@ -4,11 +4,144 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-12**. **LIVE: v1.11.8 (versionCode 72) forced on PERSONAL — published and
-verified end to end (all three APKs on the release, `update.json` = 72, shared/plus deliberately
-untouched at 69).** Promote shared/plus with `scratchpad/promote_shared_plus.py` when the owner
-approves. v1.11.8 = the subscriptions feed + Links & Shared; v1.11.7 = the real TikTok search fix;
-v1.11.6 = the IPTV early-"finished" fix._
+_Last updated: **2026-08-13**. **LIVE: v1.11.9 (versionCode 73) forced on PERSONAL.** Promote
+shared/plus with `scratchpad/promote_shared_plus.py` when the owner approves — both still 69.
+v1.11.9 = 24h feed + New category + chronological channel pages + the Facebook "public reported as
+private" fix; v1.11.8 = the subscriptions feed + Links & Shared; v1.11.7 = the real TikTok search
+fix; v1.11.6 = the IPTV early-"finished" fix._
+
+> ## 📌 v1.11.9 (73) — what changed and why
+>
+> Four requirements, delivered in one round. The fourth is a real bug with a **measured** cause, not
+> a reasoned one.
+>
+> ### 1 + 2 — the feed splits into two windows over ONE cache
+>
+> **The main Subscriptions feed is now 24 hours; a separate "New" category shows the full 48.**
+>
+> The important design point, because it is what makes everything else free: the refresher still
+> fetches and persists the **48-hour superset exactly as before**, and the two surfaces are
+> *view-layer window filters* over that one cache (`subscriptionsWindow` / `newCategoryWindow` in
+> `SubscriptionsFeedAssembly.kt`). So the New category costs **no extra network**, and cache-first
+> rendering, the 10-minute stale-refresh rule, the mutex, the "an empty refresh never blanks a good
+> cache" guard and the persistent watched state all apply to it without being re-implemented.
+>
+> - `FEED_CACHE_WINDOW_HOURS = 48` (what is fetched), `SUBSCRIPTIONS_WINDOW_HOURS = 24`,
+>   `NEW_CATEGORY_WINDOW_HOURS = 48`. The last two are **deliberately not defined in terms of the
+>   first** — they answer different questions, and a later change to one must not silently move the other.
+> - **New is a superset of the feed by construction**, asserted by a test. That is what keeps "in
+>   the feed" and "in New" one story: a video can never drop out of both.
+> - Surfaces: a two-tab `TabRow` on Subscriptions (the New tab carries its count), and Home's
+>   existing `HomeFilter.NEW` chip — which until now showed a *copy of the block directly above it*
+>   and so did no work at all.
+> - Still **no caps**, and switching tabs never fetches.
+> - Badges are unchanged and now read correctly by accident of good design: everything in the 24-hour
+>   feed is NEW, and the New tab shows NEW for the first day and UNWATCHED for the second.
+>
+> ### 3 — channel pages are chronological
+>
+> `ChannelViewModel.load()` assigned `result.value.videos` **verbatim**, so the order was whatever
+> the extractor's page happened to carry — usually but *not reliably* newest-first, because pinned
+> uploads, shorts/live shelves and "popular" sort orders all disturb it. Now
+> `sortedByUploadDateDescNullsLast()`. No window filter, no cap, unknown dates last rather than
+> dropped, and identical for subscribed and unsubscribed channels. Pull-to-refresh untouched.
+>
+> ### 4 + 5 — public Facebook videos reported as private
+>
+> **Two independent causes. Both found by probing the live resolver, not by reading more code.**
+>
+> #### Cause A — cobalt refuses short links, and short links are what the share sheet produces
+>
+> Probed 2026-08-13 against the app's own default instance (`co.otomir23.me`, v11.7.1):
+>
+> | URL posted to cobalt | answer |
+> |---|---|
+> | `www.facebook.com/watch/?v=<public id>` | `status:"redirect"` + a real `fbcdn.net` mp4 |
+> | `fb.watch/<id>/` | `{"status":"error","error":{"code":"error.api.fetch.short_link"}}` |
+> | `facebook.com/share/v/<id>/` | `error.api.fetch.empty` |
+>
+> **Cobalt will not follow short links, by design.** `fb.watch/…` and `facebook.com/share/v/…` are
+> exactly what Android's Facebook share sheet hands you — so the owner's single most common way of
+> importing a Facebook video was failing at the first resolver every time, then failing again at the
+> HTML scrape, and being reported with a message that named "private".
+>
+> `fb.watch/<id>/` answers **302 → `www.facebook.com/…`**, and `facebook.com/share/v/…` answers
+> **302 → `m.facebook.com/share/…?wtsid=rdr_…`**. So the fix is to expand the redirect first:
+> `UrlExpander` + `normalizeForResolvers` (in `FacebookUrl.kt`) expand, then canonicalize
+> (`m.`/`web.`/`mbasic.` → `www.`, `l.facebook.com/l.php?u=` unwrapped, per-share tracking params
+> stripped) **before any resolver sees the URL**. Non-Facebook links cost no round trip.
+>
+> Stripping `fbclid`/`wtsid` matters beyond tidiness: they are **per-share**, so two shares of one
+> public video used to look like two different videos to everything keyed on the page URL —
+> including `ExternalVideoRegistry`'s `sha1(page URL)` id, and therefore its watched state.
+>
+> #### Cause B — the app knew more than it said, for the third time
+>
+> `parseCobaltResponse` returned `null` for *every* error shape, and `LinksViewModel.kt` rendered one
+> hardcoded sentence: *"private or login-only pages (most private Facebook and Instagram)"*. A dead
+> instance, a network drop, a short-link refusal and a genuinely private video were **indistinguishable
+> to the user** — and all four were called private. Cobalt names the cause precisely in its response
+> and the app was discarding it. Same defect class as v1.11.3's player screen and v1.11.5's tikwm
+> message.
+>
+> Now `ResolveOutcome` / `ResolveFailure` carry the reason to the surface, and the message
+> distinguishes: **public resolved · login-required/private · deleted/unavailable · unsupported URL ·
+> temporary resolver-network failure · expired media needing re-resolution**.
+>
+> **⚠️ Two rules here that must not be "simplified" later:**
+>
+> - **An unknown cobalt code maps to `Temporary`, never `LoginRequired`.** Community instances run
+>   different cobalt versions, so unknown codes are normal operation. Calling an unrecognised failure
+>   "private" *is* the bug this release fixes.
+> - **Only `LoginRequired` may use the words "private" or "login".** A test asserts this over **every**
+>   `ResolveFailure` value, so a reason added later cannot quietly opt back into the wording.
+>
+> **No privacy check was weakened.** Nothing logs in, sends a cookie, or reads private app data; the
+> expander only follows the redirect chain a browser would follow for the same link. A genuinely
+> private video still comes back `LoginRequired` and is still refused. `parseFacebookVideoUrl` and
+> `parseOgVideo` are **unmodified** — the "do not damage Facebook" constraint held; the change is
+> additive and upstream of them.
+>
+> ### The Facebook/Instagram "dedicated player" — read this before changing it
+>
+> The request asked for "a dedicated player implementation … while preserving the same general
+> NourTube visual quality and controls where technically possible". **What was built is a dedicated
+> resolution/playback *path*, not a second player UI**, and that is a deliberate call worth stating
+> plainly:
+>
+> - v1.11.8 exists largely to *delete* the TikTok feed's private libVLC player, precisely so external
+>   media gets resume, the media notification, background playback, PiP, speed, subtitles, the queue
+>   and v1.11.3's real error messages without any of it being reimplemented. Building a second player
+>   for FB/IG would reintroduce exactly what that round removed and would **lower** visual quality and
+>   control parity, not preserve it.
+> - What these two sites genuinely need that YouTube does not is **expiry handling**: their CDN URLs
+>   are *signed* and die within hours, so a link saved yesterday holds a URL the CDN now rejects.
+>   `ExternalMediaExpiry.kt` reads the `oe` (hex epoch seconds) / `_nc_exp` (decimal millis) signature
+>   parameters, and `LinksViewModel.freshPlayerIdFor` re-resolves from the **stable page URL** when
+>   expired — same id, so watched state and resume position survive.
+> - **The fast path costs nothing**: a URL with no expiry, or one still valid, is registered and
+>   returned with no request. That is every TikTok link, every direct media URL and every local file.
+>
+> **If the owner does want a visually distinct FB/IG player surface, that is a new round** — say so
+> rather than bolting it on, because the shared player is load-bearing for six other features.
+>
+> ### Where the code lives
+>
+> | Concern | File |
+> |---|---|
+> | The two windows | `feature-browse/.../SubscriptionsFeedAssembly.kt` |
+> | New category + tab state | `feature-browse/.../SubscriptionsViewModel.kt`, `SubscriptionsScreen.kt` |
+> | Home's NEW chip | `feature-browse/.../BrowseViewModel.kt` |
+> | Channel ordering | `feature-browse/.../ChannelViewModel.kt` |
+> | FB URL rules (pure) | `app/.../resolver/FacebookUrl.kt` |
+> | Short-link expansion | `app/.../resolver/UrlExpander.kt` |
+> | Typed failures + messages | `app/.../resolver/ResolveOutcome.kt` |
+> | Cobalt error codes | `app/.../resolver/CobaltResolver.kt` (`parseCobaltOutcome`) |
+> | Routing | `app/.../resolver/ResolverEngine.kt` (`resolveDetailed`) |
+> | Expiry rule (pure) | `app/.../links/ExternalMediaExpiry.kt` |
+>
+> Plan: `docs/superpowers/plans/2026-08-13-feed-windows-channel-order-facebook.md`.
+
 
 > ## ✅ SHIPPED 2026-08-12 — v1.11.8 (72), PERSONAL ONLY
 >

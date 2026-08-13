@@ -7,7 +7,10 @@ import com.nourtube.app.extractor.impl.ExternalVideoRegistry
 import com.nourtube.app.iptv.IptvDownloadManager
 import com.nourtube.app.iptv.InMemoryIptvDownloadManager
 import com.nourtube.app.library.api.WatchedVideosRepository
+import com.nourtube.app.resolver.ResolveFailure
+import com.nourtube.app.resolver.ResolveOutcome
 import com.nourtube.app.resolver.ResolverEngine
+import com.nourtube.app.resolver.resolveFailureMessage
 import com.nourtube.app.tiktok.TikTokImportedStore
 import com.nourtube.app.tiktok.TikTokVideo
 import com.nourtube.app.whatsapp.WhatsAppMediaRepository
@@ -122,14 +125,20 @@ class LinksViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val resolved = runCatching { resolver.resolve(trimmed) }.getOrNull()
-                if (resolved == null) {
-                    _importResult.value = LinkImportResult.Failed(
-                        "Couldn't get a video from that link. Only public, non-DRM videos work — " +
-                            "private or login-only pages (most private Facebook and Instagram) can't " +
-                            "be opened.",
-                    )
-                    return@launch
+                // v1.11.9: the outcome carries WHY, so the message is the resolver's diagnosis
+                // rather than a fixed guess. This is the fix for public Facebook videos being
+                // reported as private -- see ResolveOutcome's KDoc.
+                val outcome = runCatching { resolver.resolveDetailed(trimmed) }.getOrElse {
+                    ResolveOutcome.Failed(ResolveFailure.Temporary, it.javaClass.simpleName)
+                }
+                val resolved = when (outcome) {
+                    is ResolveOutcome.Resolved -> outcome.video
+                    is ResolveOutcome.Failed -> {
+                        _importResult.value = LinkImportResult.Failed(
+                            resolveFailureMessage(outcome.reason, mediaSourceFor(trimmed).label),
+                        )
+                        return@launch
+                    }
                 }
                 val stamped = resolved.copy(
                     sourceUrl = resolved.sourceUrl ?: trimmed,
@@ -161,6 +170,56 @@ class LinksViewModel @Inject constructor(
      */
     fun playerIdFor(item: TikTokVideo): String =
         registry.register(item.playUrl, item.description, item.webUrl)
+
+    /**
+     * The playback entry point for Facebook/Instagram and every other saved link (v1.11.9): returns
+     * the player id, **re-resolving first when the saved media URL has already expired**.
+     *
+     * Facebook and Instagram sign their CDN URLs with a few hours' life ([isExternalMediaExpired]),
+     * so a link saved yesterday holds a URL the CDN now rejects. Playing it produced a failure the
+     * user could do nothing about. Re-resolution goes through the ordinary public resolver against
+     * the **page** URL -- the stable identity the whole pipeline is keyed on -- so the refreshed
+     * stream lands against the *same* id and the item's watched state and resume position survive.
+     *
+     * The fast path costs nothing: a URL with no expiry, or one still valid, is registered and
+     * returned without a single request, which is every TikTok link, every direct media URL and
+     * every local file.
+     *
+     * If re-resolution fails, the id is still returned so the player opens and reports for itself,
+     * and [importResult] carries the honest reason -- an expired link is recoverable and is not the
+     * same thing as a private one.
+     */
+    suspend fun freshPlayerIdFor(item: TikTokVideo): String {
+        if (!isExternalMediaExpired(item.playUrl, System.currentTimeMillis())) {
+            return playerIdFor(item)
+        }
+        val source = mediaSourceFor(item.webUrl).label
+        val outcome = runCatching { resolver.resolveDetailed(item.webUrl) }.getOrElse {
+            ResolveOutcome.Failed(ResolveFailure.Temporary, it.javaClass.simpleName)
+        }
+        return when (outcome) {
+            is ResolveOutcome.Resolved -> {
+                val refreshed = item.copy(playUrl = outcome.video.playUrl)
+                // Persist the fresh URL so the next open (and any download) uses it too. The store
+                // dedupes by id, so this replaces the entry rather than adding a second one.
+                runCatching { importedStore.add(refreshed) }
+                registry.register(refreshed.playUrl, refreshed.description, refreshed.webUrl)
+            }
+            is ResolveOutcome.Failed -> {
+                _importResult.value = LinkImportResult.Failed(
+                    // An expired URL that would not re-resolve is reported as expired only when the
+                    // resolver gave no better reason; a definite answer (private, deleted) is more
+                    // informative and is passed through unchanged.
+                    if (outcome.reason == ResolveFailure.Temporary) {
+                        resolveFailureMessage(ResolveFailure.ExpiredMedia, source)
+                    } else {
+                        resolveFailureMessage(outcome.reason, source)
+                    },
+                )
+                playerIdFor(item)
+            }
+        }
+    }
 
     /** Adds [item] to the same queue YouTube uses -- that is what makes mixed queues work. */
     fun addToQueue(item: TikTokVideo) {

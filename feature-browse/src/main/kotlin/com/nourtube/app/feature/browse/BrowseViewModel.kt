@@ -88,6 +88,17 @@ class BrowseViewModel @Inject constructor(
     private val _subscriptionsVideos = MutableStateFlow<List<Video>>(emptyList())
     val subscriptionsVideos: StateFlow<List<Video>> = _subscriptionsVideos.asStateFlow()
 
+    /**
+     * The **New** category (v1.11.9): the unwatched last 48 hours from subscribed channels, in the
+     * user's channel order. What the [HomeFilter.NEW] chip shows.
+     *
+     * Uncapped, unlike [subscriptionsVideos] -- the chip is a dedicated destination for "show me
+     * everything recent", so taking a prefix of it would defeat its purpose. Derived from the same
+     * cached feed, so it costs no network.
+     */
+    private val _newCategoryVideos = MutableStateFlow<List<Video>>(emptyList())
+    val newCategoryVideos: StateFlow<List<Video>> = _newCategoryVideos.asStateFlow()
+
     private val _trendingVideos = MutableStateFlow<List<Video>>(emptyList())
     val trendingVideos: StateFlow<List<Video>> = _trendingVideos.asStateFlow()
 
@@ -147,11 +158,16 @@ class BrowseViewModel @Inject constructor(
         // 48-hour feed the Subscriptions page shows, minus anything already watched -- one source of
         // truth, one network cost shared between the two screens, and the user's channel ordering
         // applied on Home too, as they asked.
+        // v1.11.9: the section narrows to 24 hours, matching the Subscriptions page's main feed.
+        // The 24-to-48-hour band is not lost -- it is what the NEW filter chip now shows.
         val subscriptionsFeedFlow = combine(
             feedRefresher.feed,
             watchedVideosRepository.watchedIds,
         ) { feed, watchedIds ->
-            recencyShuffledFeed(feed.filterNot { it.id in watchedIds })
+            val now = System.currentTimeMillis()
+            val unwatched = feed.filterNot { it.id in watchedIds }
+            _newCategoryVideos.value = newCategoryWindow(unwatched, now)
+            recencyShuffledFeed(subscriptionsWindow(unwatched, now))
         }
 
         // The "For you" signals (interest keywords + subscribed-channel ids), recomputed whenever any
@@ -234,7 +250,10 @@ class BrowseViewModel @Inject constructor(
         _isFilterLoading.value = false
         when (filter) {
             HomeFilter.ALL, HomeFilter.DOWNLOADS -> _filterVideos.value = emptyList()
-            HomeFilter.NEW -> _filterVideos.value = _subscriptionsVideos.value
+            // v1.11.9: NEW is now the 48-hour category rather than a copy of the 24-hour Home
+            // block -- a chip called "New" that showed exactly what was already above it was doing
+            // no work. Hidden content is still filtered, matching the main sections.
+            HomeFilter.NEW -> _filterVideos.value = _newCategoryVideos.value
             // Round 21: "Continue watching" — videos the user started but hasn't finished. Purely
             // local: watch-history videos (newest first) whose id still has a saved resume position
             // (finished videos are cleared from the store, so every remaining id is resumable).
