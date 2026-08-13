@@ -36,8 +36,22 @@ class ResolveOutcomeTest {
             "error.api.content.video.unavailable",
             "error.api.content.post.unavailable",
             "error.api.content.video.region",
-            "error.api.fetch.empty",
         ).forEach { assertEquals(it, ResolveFailure.Unavailable, cobaltFailureFor(it)) }
+    }
+
+    /**
+     * The v1.11.9 correction, and the owner's actual report: a live public video from a verified
+     * page was being called deleted.
+     *
+     * `fetch.empty` was mapped to Unavailable on the strength of a probe using a **fabricated**
+     * Facebook id -- which naturally answered "empty" because it did not exist. Re-probed against a
+     * REAL public share link, the same code comes back on every attempt while
+     * `facebook.com/watch/?v=<public>` resolves on the same instance in the same second. The code
+     * means "the fetch came back empty", never "the content is gone".
+     */
+    @Test
+    fun `fetch empty is temporary, NOT deleted`() {
+        assertEquals(ResolveFailure.Temporary, cobaltFailureFor("error.api.fetch.empty"))
     }
 
     /**
@@ -146,6 +160,41 @@ class ResolveOutcomeTest {
         val json = """{"status":"error","error":{"code":"error.api.content.video.unavailable"}}"""
         val outcome = parseCobaltOutcome(json, "https://www.facebook.com/watch/?v=999")
         assertEquals(ResolveFailure.Unavailable, (outcome as ResolveOutcome.Failed).reason)
+    }
+
+    /**
+     * The regression guard for the owner's report: the exact body a real public share link returns
+     * must NOT produce a "deleted" claim.
+     */
+    @Test
+    fun `a real public share link's response is never reported as deleted`() {
+        val json = """{"status":"error","error":{"code":"error.api.fetch.empty"}}"""
+        val outcome = parseCobaltOutcome(json, "https://www.facebook.com/share/v/1CfuECrRNt/")
+        val reason = (outcome as ResolveOutcome.Failed).reason
+        assertEquals(ResolveFailure.Temporary, reason)
+        val message = resolveFailureMessage(reason, "Facebook").lowercase()
+        assertFalse(message, message.contains("deleted"))
+        assertFalse(message, message.contains("no longer exists"))
+    }
+
+    /** The share-link dead end names the workaround that provably works, and never says "deleted". */
+    @Test
+    fun `the share-link message points at the direct video link`() {
+        val message = resolveFailureMessage(ResolveFailure.ShareLinkUnresolvable, "Facebook")
+        assertTrue(message, message.contains("/watch/"))
+        assertFalse(message.lowercase(), message.lowercase().contains("deleted"))
+    }
+
+    /** Only cobalt's explicit content.* codes may ever claim the video is gone. */
+    @Test
+    fun `no failure except Unavailable claims the video was deleted`() {
+        ResolveFailure.entries.forEach { reason ->
+            val message = resolveFailureMessage(reason, "Facebook").lowercase()
+            val claimsGone = message.contains("deleted") || message.contains("no longer exists")
+            if (reason != ResolveFailure.Unavailable) {
+                assertFalse("$reason must not claim deleted: $message", claimsGone)
+            }
+        }
     }
 
     /** A photo-only picker is NoVideo, which is different from failing to reach the page. */

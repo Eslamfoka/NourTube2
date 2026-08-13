@@ -78,8 +78,17 @@ class ResolverEngine @Inject constructor(
         // canonical URL now, so it is scraping the real video page rather than a shortener stub.
         tikTokSource.resolveGenericUrl(url)?.let { return ResolveOutcome.Resolved(it) }
 
-        // Both paths failed. Keep cobalt's diagnosis -- it is evidence; the scrape returning null is
-        // not, since it returns null for every kind of failure alike.
+        // Both paths failed. A Facebook share link that survived expansion unchanged is a known,
+        // specific dead end rather than a mystery: Meta serves an HTTP 200 error page for these to
+        // any anonymous client, so neither cobalt nor the scrape can ever open one. Say so, and say
+        // what does work -- the direct /watch/, /reel/ or /videos/ link. Reporting this as
+        // "temporary, try again" would be advice that never comes good.
+        if (isFacebookShortLink(url)) {
+            return ResolveOutcome.Failed(ResolveFailure.ShareLinkUnresolvable, (outcome as? ResolveOutcome.Failed)?.detail)
+        }
+
+        // Otherwise keep cobalt's diagnosis -- it is evidence; the scrape returning null is not,
+        // since it returns null for every kind of failure alike.
         return outcome
     }
 

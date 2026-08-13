@@ -40,6 +40,21 @@ enum class ResolveFailure {
 
     /** The page resolved, but it holds no video (a photo post, a text post, an image carousel). */
     NoVideo,
+
+    /**
+     * A Facebook `/share/v/` or `fb.watch` link that nothing available to the app can open.
+     *
+     * Measured 2026-08-13 against a real, public, verified-page share link: Facebook serves an
+     * **HTTP 200 "Sorry, something went wrong" error page** to every anonymous host/User-Agent
+     * combination (`www`, `m`, `mbasic`, desktop and mobile UA alike), so the HTML scrape gets
+     * nothing; and cobalt answers `error.api.fetch.empty` on every attempt, while a direct
+     * `facebook.com/watch/?v=` URL for a public video resolves on the same instance in the same
+     * second. It is the share-link *shape* Meta will not serve anonymously, not the video.
+     *
+     * This is its own reason rather than [Temporary] because the user can act on it: the direct
+     * video link works. Telling them "try again later" would be advice that never comes good.
+     */
+    ShareLinkUnresolvable,
 }
 
 /** The result of resolving a pasted or shared link: a playable video, or why not. */
@@ -72,12 +87,18 @@ fun cobaltFailureFor(errorCode: String): ResolveFailure {
             code.contains("youtube.login") ||
             code.contains("auth.") && code.contains("login") -> ResolveFailure.LoginRequired
 
-        // Gone, deleted, or never existed. `fetch.empty` is what a valid-shaped but non-existent
-        // Facebook/Instagram id answers -- probed directly, so it is mapped from measurement.
+        // Gone, deleted, or never existed. ONLY cobalt's explicit content.* codes may claim this.
+        //
+        // `error.api.fetch.empty` is deliberately NOT here, and that is a v1.11.9 correction: it was
+        // mapped to Unavailable on the strength of a *fabricated* Facebook id in a probe, which of
+        // course answered "empty" because it did not exist. Measured against a REAL, public,
+        // verified-page share link on 2026-08-13, the same code comes back 3/3 while
+        // `facebook.com/watch/?v=<public>` resolves on the same instance in the same second. So
+        // `fetch.empty` means "cobalt's fetch came back empty", never "the video is deleted" --
+        // and reporting it as deleted is precisely what the owner saw over a live public video.
         code.contains("content.video.unavailable") ||
             code.contains("content.post.unavailable") ||
-            code.contains("content.video.region") ||
-            code.contains("fetch.empty") -> ResolveFailure.Unavailable
+            code.contains("content.video.region") -> ResolveFailure.Unavailable
 
         // Shapes the resolver will not take. `fetch.short_link` belongs here rather than under
         // Temporary because retrying it unchanged can never succeed -- the caller must expand the
@@ -123,4 +144,9 @@ fun resolveFailureMessage(reason: ResolveFailure, source: String): String = when
 
     ResolveFailure.NoVideo ->
         "That $source link has no video on it — it looks like a photo or text post."
+
+    ResolveFailure.ShareLinkUnresolvable ->
+        "$source doesn't let apps open its short \"share\" links. Open the video in $source, tap " +
+            "the video itself, then copy THAT link (it contains /watch/, /reel/ or /videos/) and " +
+            "paste it here — those work."
 }
