@@ -27,6 +27,8 @@
    re-resolves from the stable page URL. The *player* is still the shared NourTube one — see the
    HANDOFF note on why a second player UI was deliberately not built.
 
+**Commit `e32055a791`. Full suite: 5,186 tests / 550 classes / 0 failures.**
+
 **Not device-tested.** The owner asked for this to be shipped autonomously; everything above is
 verified by unit tests, live resolver probes and the four release gates, but nothing is confirmed on
 their phone. What to ask for is listed in HANDOFF.md.

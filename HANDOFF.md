@@ -10,6 +10,69 @@ v1.11.9 = 24h feed + New category + chronological channel pages + the Facebook "
 private" fix; v1.11.8 = the subscriptions feed + Links & Shared; v1.11.7 = the real TikTok search
 fix; v1.11.6 = the IPTV early-"finished" fix._
 
+> ## ✅ SHIPPED 2026-08-13 — v1.11.9 (73), PERSONAL ONLY
+>
+> Commit `e32055a791`, pushed to `Eslamfoka/nourtube`. Release `v1.11.9` on `Eslamfoka/nourtubeapk`
+> carries all three arm64 APKs. `update.json` → **73** (forced). `update-shared.json` /
+> `update-plus.json` **not touched, still 69** — verified after the write, not assumed.
+>
+> | Gate | Result |
+> |---|---|
+> | 1 — `BUILD SUCCESSFUL` (12m 23s) | ✅ |
+> | 2 — test XMLs | ✅ **5,186 tests / 550 classes / 0 failures / 0 errors** |
+> | 3 — all three APKs from this build | ✅ |
+> | 4 — `aapt2` reads `versionCode=73` in each APK | ✅ |
+>
+> **Verified live, not merely written:** API *and* raw both read **73 / 69 / 69**;
+> `releases/latest` resolves to **v1.11.9** with all three assets; the personal `download_url`
+> answers **200** with `application/vnd.android.package-archive` and first bytes `PK`; and the
+> published asset is **byte-identical in size (38,098,061) to the gated local APK**, whose
+> `aapt2 dump badging` reads `versionCode='73' versionName='1.11.9'`.
+>
+> The suite went **4,910 → 5,186 tests** (+276). Pipeline: `scratchpad/ship7.sh` +
+> `publish_v1119.py` + `commit_v1119.txt`; copy and bump for the next round.
+>
+> ### 👉 START HERE NEXT SESSION — nothing below is device-confirmed
+>
+> The owner asked for this round to be shipped autonomously, so **no on-device testing happened**.
+> Everything is backed by unit tests, live resolver probes and the four gates — none of that is a
+> phone. Ask for these:
+>
+> 1. **Facebook — the headline fix.** Share a *public* Facebook video from the Facebook app's share
+>    sheet into NourTube (this is the `fb.watch` / `share/v` path that was broken). Does it import
+>    and play? Try a pasted `facebook.com/watch/?v=…` link too.
+> 2. **A genuinely private Facebook video must still be refused** — and should now say *private or
+>    needs a login* specifically, not the old catch-all.
+> 3. **Instagram** — paste/share a public reel; it should behave exactly as before.
+> 4. **Subscriptions** — the main tab should show only the last 24 hours, and the **New · 48h** tab
+>    the last two days with a count on the tab.
+> 5. **Channel pages** — open any channel, subscribed or not: newest video first, oldest last.
+> 6. **A saved Facebook/Instagram link opened the next day** should now re-resolve itself and play
+>    rather than failing (this is the expiry path; it can only be tested after a few hours).
+>
+> **Still open from earlier rounds, never confirmed across five sessions — ask again:** queue
+> advancing with the screen off; the notification ▶ after a video ends; whether v1.11.6's IPTV
+> reconnect fix holds on their portal; whether queue-prefetch made advances feel faster; and whether
+> v1.11.7 fixed TikTok search on their phone.
+>
+> ### ⚠️ Remaining limitations, stated rather than hidden
+>
+> - **No device test at all this round** (above). The Facebook fix is verified against the live
+>   cobalt instance and by 60 new unit tests, but not on the owner's phone.
+> - **A real `fb.watch` id was never resolved end to end.** Both halves were proven separately —
+>   `fb.watch` 302s to `www.facebook.com/…`, and cobalt resolves a public `watch/?v=…` — but no
+>   genuine share link existed to test the composition. **This is the single most valuable thing the
+>   owner can check.**
+> - **Cobalt instances still rot.** `co.otomir23.me` answered v11.7.1 today;
+>   `cobalt-api.kwiatekmiki.com` returned nothing. The default list will need re-probing again — the
+>   check is a POST of `{"url":"…"}` looking for `"status":"tunnel"`.
+> - **The `oe`/`_nc_exp` expiry parameters are Meta's, not a documented contract.** If they rename
+>   them, `isExternalMediaExpired` returns `false` and playback degrades to exactly the pre-v1.11.9
+>   behaviour — never worse.
+> - **Download pause/resume is still NOT implemented** (see the v1.11.8 note below) — unchanged.
+> - **`recencyShuffledFeed` still has a misleading name**; it no longer shuffles and is a plain
+>   `take(15)` prefix for Home's section. Left alone deliberately to keep this round's diff honest.
+>
 > ## 📌 v1.11.9 (73) — what changed and why
 >
 > Four requirements, delivered in one round. The fourth is a real bug with a **measured** cause, not
