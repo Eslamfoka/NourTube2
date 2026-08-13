@@ -9,7 +9,7 @@
 
 ## Current state (2026-08-13) — where a new-features conversation starts
 
-**Shipped: v1.11.9 / versionCode 73, PERSONAL ONLY** (`update.json` = 73, forced).
+**Shipped: v1.11.11 / versionCode 75, PERSONAL ONLY** (`update.json` = 73, forced).
 `update-shared.json` and `update-plus.json` remain **untouched at 69**. See HANDOFF.md's
 "📌 v1.11.9 (73)" block for the full detail; the short version:
 

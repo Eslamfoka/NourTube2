@@ -10,6 +10,28 @@ v1.11.11 = the football feature actually has data (FotMob-shaped); v1.11.10 = pu
 no longer reported as deleted; v1.11.9 = 24h feed + New category + chronological channel pages +
 the Facebook "reported as private" fix; v1.11.8 = the subscriptions feed + Links & Shared._
 
+> ## ✅ SHIPPED 2026-08-13 — v1.11.11 (75), PERSONAL ONLY
+>
+> Commit `7aeb5ab8d0`. Release `v1.11.11` on `Eslamfoka/nourtubeapk` carries all three arm64 APKs.
+> `update.json` → **75** (forced). `update-shared.json` / `update-plus.json` **untouched, still 69**
+> — verified after the write, not assumed.
+>
+> | Gate | Result |
+> |---|---|
+> | 1 — `BUILD SUCCESSFUL` (31m 44s) | ✅ |
+> | 2 — test XMLs | ✅ **5,384 tests / 562 classes / 0 failures / 0 errors** |
+> | 3 — all three APKs from this build | ✅ |
+> | 4 — `aapt2` reads `versionCode=75` in each APK | ✅ |
+>
+> **Verified live:** release carries **all three** assets (checked explicitly this time — see the
+> v1.11.10 near-miss below); all three `releases/latest/download/…` URLs answer **200** with
+> `application/vnd.android.package-archive`; raw `update.json` reads **75**, shared/plus **69**; and
+> the published personal asset is **byte-identical in size (38,123,525)** to the gated local APK,
+> whose `aapt2 dump badging` reads `versionCode='75' versionName='1.11.11'`.
+>
+> Suite across this session: **4,910 → 5,384 tests** (73 → 74 → 75).
+> Pipeline: `scratchpad/ship9.sh` + `publish_v11111.py` + `message_v11111.py` + `commit_v11111.txt`.
+>
 > ## ⚽ v1.11.11 (75) — the football feature had no data, and now does
 >
 > **The owner's report:** LIVE EVENT was a blank screen with a spinner, with "Egyptian Premier
