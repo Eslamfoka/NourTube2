@@ -44,6 +44,24 @@ data class FootballMatch(
     val awayScore: Int? = null,
     /** Match clock as the feed words it ("62", "HT"), or null. */
     val minute: String? = null,
+    /**
+     * v1.11.11 detail fields, every one defaulted so TheSportsDB (which supplies none of them) and
+     * every existing caller and test keep compiling and behaving unchanged.
+     *
+     * The team ids are the load-bearing ones: head-to-head and the team page are addressed by id,
+     * not by name, and team names differ between competitions ("Al Ahly" / "Al Ahly SC") often
+     * enough that name matching would silently open the wrong team's page.
+     */
+    val homeTeamId: String? = null,
+    val awayTeamId: String? = null,
+    /** Competition season (the year API-Football keys standings by), when known. */
+    val season: Int? = null,
+    /** "Round 1", "Group A - 3", etc., as the provider words it. */
+    val round: String = "",
+    /** Stadium, and city when the feed gives one -- "Al-Awwal Park, Riyadh". */
+    val venue: String = "",
+    /** League/competition logo, for the grouped-by-league headers. */
+    val leagueLogoUrl: String? = null,
 ) {
     val hasScore: Boolean get() = homeScore != null && awayScore != null
 

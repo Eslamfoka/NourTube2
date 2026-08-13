@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -21,7 +22,15 @@ sealed interface FootballUiState {
 
     /** [reason] is shown to the user — an empty screen with no explanation reads as broken. */
     data class Empty(val reason: String) : FootballUiState
-    data class Content(val matches: List<FootballMatch>) : FootballUiState
+
+    /**
+     * [sections] is the FotMob-style per-league grouping (v1.11.11); [matches] is the same fixtures
+     * flat, kept so existing callers and tests are unaffected.
+     */
+    data class Content(
+        val matches: List<FootballMatch>,
+        val sections: List<LeagueSection> = emptyList(),
+    ) : FootballUiState
 }
 
 /** How often live scores refresh while the user is actually looking at the Live tab. */
@@ -86,6 +95,33 @@ class FootballViewModel @Inject constructor(
         applyFilter()
     }
 
+    // ---- v1.11.11: FotMob-style date browsing --------------------------------------------------
+
+    private val _selectedDate = MutableStateFlow(LocalDate.now())
+
+    /** Which day the strip is showing. Changing it costs at most ONE request (then it is cached). */
+    val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
+
+    /** The date strip itself: a week back, a fortnight forward. */
+    val dayTabs: List<MatchDayTab> get() = matchDayTabs(LocalDate.now())
+
+    /** Remaining daily API allowance, once known — the free plan is 100/day and users can't see it. */
+    private val _quotaRemaining = MutableStateFlow<Int?>(null)
+    val quotaRemaining: StateFlow<Int?> = _quotaRemaining.asStateFlow()
+
+    /**
+     * Shows [date] and fetches it if it isn't cached.
+     *
+     * Deliberately fetches **one day**, not a week. The previous `upcoming(7)` load spent EIGHT of
+     * the 100 daily requests on every refresh, most of them on days nobody was looking at; browsing
+     * a day at a time is both what the date strip needs and what keeps the quota alive.
+     */
+    fun selectDate(date: LocalDate) {
+        if (_selectedDate.value == date && _uiState.value is FootballUiState.Content) return
+        _selectedDate.value = date
+        refresh()
+    }
+
     init {
         refresh()
     }
@@ -100,12 +136,23 @@ class FootballViewModel @Inject constructor(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _isRefreshing.value = true
-            val result = runCatching { repository.upcoming(UPCOMING_DAYS, followStore) }
-                .getOrDefault(FootballRepository.FixtureResult(emptyList(), emptyList()))
-            allMatches = result.all
-            feedTotal = result.all.size
+            val date = _selectedDate.value
+            val day = runCatching { repository.fixturesOn(date) }.getOrDefault(emptyList())
+            // Only merge live scores when the day on screen could actually have any -- a past or
+            // future date cannot, and the live call is a request like any other.
+            val merged = if (date == LocalDate.now()) {
+                val live = runCatching { repository.liveScores() }.getOrDefault(emptyList())
+                mergeLive(day, live)
+            } else {
+                day
+            }
+            allMatches = merged.sortedBy { it.kickoffUtc ?: Instant.MAX }
+            feedTotal = allMatches.size
             _isRefreshing.value = false
             applyFilter()
+            // Cheap and useful: one status call tells the user how much of the day's allowance is
+            // left, instead of the feature silently going dark at request 101.
+            _quotaRemaining.value = runCatching { repository.quotaRemaining() }.getOrNull()
         }
     }
 
@@ -163,7 +210,6 @@ class FootballViewModel @Inject constructor(
     }
 
     private fun applyFilter() {
-        val today = LocalDate.now()
         val teams = followStore.followedTeams
         val competitions = followStore.followedCompetitions
         val source = if (_showAll.value) {
@@ -173,20 +219,22 @@ class FootballViewModel @Inject constructor(
                 matchesFollow(it.homeTeam, it.awayTeam, it.league, teams, competitions, it.leagueId)
             }
         }
+        // v1.11.11: the list is already scoped to the selected day, so Today/Upcoming no longer
+        // filter by date -- doing so would empty the screen the moment the user picked any other
+        // day. Live still narrows to matches actually being played.
         val filtered = when (_filter.value) {
             MatchFilter.Live -> source.filter {
                 it.status == MatchStatus.Live || it.status == MatchStatus.HalfTime
             }
-            MatchFilter.Today -> source.filter { it.localDate() == today }
-            MatchFilter.Upcoming -> source.filter {
-                val date = it.localDate()
-                date != null && date.isAfter(today)
-            }
+            MatchFilter.Today, MatchFilter.Upcoming -> source
         }
         _uiState.value = if (filtered.isEmpty()) {
             FootballUiState.Empty(emptyReason(_filter.value))
         } else {
-            FootballUiState.Content(filtered)
+            FootballUiState.Content(
+                matches = filtered,
+                sections = groupByLeague(filtered, followStore.followedCompetitions),
+            )
         }
     }
 
@@ -201,22 +249,25 @@ class FootballViewModel @Inject constructor(
      */
     private fun emptyReason(filter: MatchFilter): String {
         val starved = feedTotal <= FREE_TIER_SUSPICIOUS_TOTAL && !repository.hasLiveScoreKey()
+        val quota = _quotaRemaining.value
         return when {
+            // v1.11.11: the likeliest cause of a suddenly-empty screen on a working key is now the
+            // 100-a-day ceiling, and it recovers by itself at midnight UTC. Saying so beats letting
+            // the user conclude the feature is broken.
+            quota != null && quota <= 0 ->
+                "Today's free API allowance (100 requests) is used up. It resets at midnight UTC — " +
+                    "the days you already opened still work, because they're cached."
             starved ->
-                "The free schedule only returns a couple of matches a day worldwide — that's a limit " +
-                    "of the free TheSportsDB key, not your follow list. A Patreon key in " +
-                    "Settings ▸ Live scores unlocks the real schedule and live scores."
+                "The free TheSportsDB key returns only a couple of matches a day worldwide — that's " +
+                    "a limit of the data source, not your follow list. Add a free api-sports.io key " +
+                    "in Settings ▸ Live scores for the full schedule."
             filter == MatchFilter.Live && !repository.hasLiveScoreKey() ->
-                "Live in-play scores need a TheSportsDB Patreon key. Add it in Settings ▸ Live scores."
+                "Live in-play scores need an api-sports.io key. Add it in Settings ▸ Live scores."
             filter == MatchFilter.Live -> "No matches being played right now."
-            _showAll.value && filter == MatchFilter.Today -> "The schedule has no matches listed today."
-            filter == MatchFilter.Today ->
-                "No matches today for what you follow. Tap \"Show all\" to see everything the " +
-                    "schedule has."
-            _showAll.value -> "Nothing scheduled in the next $UPCOMING_DAYS days."
+            _showAll.value -> "No matches listed on this day."
             else ->
-                "Nothing in the next $UPCOMING_DAYS days for what you follow. Tap \"Show all\" to " +
-                    "see everything the schedule has."
+                "No matches on this day for what you follow. Tap \"Show all\" to see everything the " +
+                    "schedule has."
         }
     }
 

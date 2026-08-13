@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -47,9 +48,91 @@ import com.nourtube.app.iptv.IptvFrostedCard
 import com.nourtube.app.iptv.IptvPalette
 
 /**
- * Live scores + schedule. Replaces the old "today's fixtures, worldwide, unfiltered" list.
+ * The FotMob-style date strip (v1.11.11): a week back, a fortnight forward, Yesterday/Today/Tomorrow
+ * named rather than dated.
  *
- * Three slices — **Live / Today / Upcoming** — over the competitions and teams the user follows.
+ * Auto-scrolls so the selected day is visible, because "Today" sits in the middle of the range and
+ * a strip that opened on "7 days ago" would look like the wrong data.
+ */
+@Composable
+private fun DateStrip(
+    tabs: List<MatchDayTab>,
+    selected: java.time.LocalDate,
+    onSelect: (java.time.LocalDate) -> Unit,
+) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val selectedIndex = tabs.indexOfFirst { it.date == selected }
+    androidx.compose.runtime.LaunchedEffect(selectedIndex) {
+        if (selectedIndex >= 0) listState.animateScrollToItem(maxOf(0, selectedIndex - 1))
+    }
+    LazyRow(
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    ) {
+        items(tabs, key = { it.date.toString() }) { tab ->
+            val isSelected = tab.date == selected
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onSelect(tab.date) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = tab.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = when {
+                        isSelected -> Color.White
+                        tab.isToday -> IptvPalette.AccentGold
+                        else -> Color.White.copy(alpha = 0.55f)
+                    },
+                    maxLines = 1,
+                )
+                // The underline is the selection cue, matching the reference app's chrome.
+                Box(
+                    Modifier
+                        .padding(top = 4.dp)
+                        .height(2.dp)
+                        .width(if (isSelected) 28.dp else 0.dp)
+                        .background(IptvPalette.AccentRed, RoundedCornerShape(1.dp)),
+                )
+            }
+        }
+    }
+}
+
+/** A league section header: competition logo + "Country · Competition", as FotMob groups its day. */
+@Composable
+private fun LeagueHeader(section: LeagueSection) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (!section.logoUrl.isNullOrBlank()) {
+            AsyncImage(model = section.logoUrl, contentDescription = null, modifier = Modifier.size(20.dp))
+        } else {
+            Icon(Icons.Filled.SportsSoccer, null, tint = IptvPalette.AccentGold, modifier = Modifier.size(20.dp))
+        }
+        Text(
+            section.league,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = IptvPalette.AccentGold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Live scores + schedule, FotMob-shaped since v1.11.11: a date strip (a week back, a fortnight
+ * forward), matches grouped by competition with followed leagues first, and a match-detail pane
+ * carrying head-to-head, the league table and the venue.
+ *
  * Tapping a match asks "where do I watch this?" and offers the user's OWN channels ranked by
  * likelihood ([findMatchChannels]), which is the part a general score app can't do.
  *
@@ -68,6 +151,38 @@ fun FootballMatchesScreen(
     val filter by vm.filter.collectAsStateWithLifecycle()
     val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val picker by vm.channelPicker.collectAsStateWithLifecycle()
+    val selectedDate by vm.selectedDate.collectAsStateWithLifecycle()
+    val quotaRemaining by vm.quotaRemaining.collectAsStateWithLifecycle()
+    val detailVm: FootballDetailViewModel = hiltViewModel()
+    val matchDetail by detailVm.matchDetail.collectAsStateWithLifecycle()
+    val teamDetail by detailVm.teamDetail.collectAsStateWithLifecycle()
+
+    // v1.11.11: match detail and team pages are panes over the list rather than global routes --
+    // they are only ever reached from here, so the app's route table stays untouched.
+    teamDetail?.let { team ->
+        TeamDetailPane(
+            detail = team,
+            isFollowed = detailVm.isFollowed(team.teamName),
+            onBack = detailVm::closeTeam,
+            onToggleFollow = { detailVm.toggleFollow(team.teamName) },
+            onOpenMatch = { detailVm.openMatch(it); detailVm.closeTeam() },
+            modifier = modifier,
+        )
+        return
+    }
+    matchDetail?.let { detail ->
+        MatchDetailPane(
+            detail = detail,
+            onBack = detailVm::closeMatch,
+            onOpenChannel = onOpenChannel,
+            onBrowseSports = onBrowseSports,
+            onOpenTeam = { teamId, teamName, logoUrl ->
+                detailVm.openTeam(teamId, teamName, logoUrl, detail.match.leagueId, detail.match.season)
+            },
+            modifier = modifier,
+        )
+        return
+    }
 
     // Live polling costs quota on a key every install shares, so it runs only while this screen is
     // actually composed AND the Live tab is the one showing.
@@ -83,6 +198,11 @@ fun FootballMatchesScreen(
             onSelect = vm::selectFilter,
             onRefresh = vm::refresh,
         )
+        DateStrip(
+            tabs = vm.dayTabs,
+            selected = selectedDate,
+            onSelect = vm::selectDate,
+        )
         val showAll by vm.showAll.collectAsStateWithLifecycle()
         CompetitionChips(
             followed = vm.followedCompetitions,
@@ -90,19 +210,35 @@ fun FootballMatchesScreen(
             showAll = showAll,
             onToggleShowAll = vm::toggleShowAll,
         )
+        // The free plan is 100 requests a day and nothing else in the app can show how close the
+        // user is. Only surfaced when it starts to matter, so it isn't permanent clutter.
+        quotaRemaining?.takeIf { it in 1..15 }?.let { left ->
+            Text(
+                "$left API requests left today (resets midnight UTC)",
+                style = MaterialTheme.typography.labelSmall,
+                color = IptvPalette.AccentGold,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+            )
+        }
 
         when (val state = uiState) {
             is FootballUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 CircularProgressIndicator(color = IptvPalette.AccentRed)
             }
             is FootballUiState.Empty -> EmptyState(state.reason, onRefresh = vm::refresh)
+            // v1.11.11: grouped by league, FotMob-style, with followed competitions first. Tapping
+            // a match now opens the detail pane (which carries the channel picker inside it) rather
+            // than jumping straight to a channel sheet.
             is FootballUiState.Content -> LazyColumn(
                 contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(state.matches, key = { it.id }) { match ->
-                    MatchCard(match, onClick = { vm.onMatchTapped(match) })
+                state.sections.forEach { section ->
+                    item(key = "header-" + section.league) { LeagueHeader(section) }
+                    items(section.matches, key = { it.id }) { match ->
+                        MatchCard(match, onClick = { detailVm.openMatch(match) })
+                    }
                 }
             }
         }

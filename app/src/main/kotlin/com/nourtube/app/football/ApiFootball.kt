@@ -68,9 +68,126 @@ fun parseApiFootballFixtures(json: String): List<FootballMatch> {
             homeScore = goals?.int("home"),
             awayScore = goals?.int("away"),
             minute = elapsed?.toString(),
+            homeTeamId = (teams?.get("home") as? JsonObject)?.int("id")?.toString(),
+            awayTeamId = (teams?.get("away") as? JsonObject)?.int("id")?.toString(),
+            season = league?.int("season"),
+            round = league?.str("round").orEmpty(),
+            // "Al-Awwal Park, Riyadh" -- the venue object splits name and city, and the pair is what
+            // reads like an address on the detail screen.
+            venue = ((fixture?.get("venue") as? JsonObject)?.let { venue ->
+                listOfNotNull(
+                    venue.str("name").takeIf { it.isNotBlank() },
+                    venue.str("city").takeIf { it.isNotBlank() },
+                ).joinToString(", ")
+            }).orEmpty(),
+            leagueLogoUrl = league?.str("logo")?.takeIf { it.isNotBlank() },
         )
     }
 }
+
+/**
+ * One row of a league table (v1.11.11) — the FotMob-style standings block on the match and team
+ * screens.
+ */
+data class StandingRow(
+    val rank: Int,
+    val teamId: String,
+    val teamName: String,
+    val logoUrl: String?,
+    val played: Int,
+    val win: Int,
+    val draw: Int,
+    val lose: Int,
+    val goalsFor: Int,
+    val goalsAgainst: Int,
+    val points: Int,
+) {
+    val goalDifference: Int get() = goalsFor - goalsAgainst
+}
+
+/**
+ * Parses `/standings`.
+ *
+ * The response nests a **list of groups** inside each league (`response[0].league.standings` is an
+ * array of arrays), because a competition can have several tables — Champions League groups, or a
+ * league split into championship and relegation rounds. All groups are flattened into one ordered
+ * list: for a plain domestic league that is exactly the table, and for a grouped competition it is
+ * every group one after another, which is still the right order to render.
+ */
+fun parseApiFootballStandings(json: String): List<StandingRow> {
+    val root = runCatching { apiFootballJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return emptyList()
+    val response = root["response"] as? JsonArray ?: return emptyList()
+    return response.flatMap { leagueEntry ->
+        val league = (leagueEntry as? JsonObject)?.get("league") as? JsonObject ?: return@flatMap emptyList()
+        val groups = league["standings"] as? JsonArray ?: return@flatMap emptyList()
+        groups.flatMap { group ->
+            (group as? JsonArray).orEmptyArray().mapNotNull { row ->
+                val obj = row as? JsonObject ?: return@mapNotNull null
+                val team = obj["team"] as? JsonObject ?: return@mapNotNull null
+                val all = obj["all"] as? JsonObject
+                val goals = all?.get("goals") as? JsonObject
+                StandingRow(
+                    rank = obj.int("rank") ?: return@mapNotNull null,
+                    teamId = team.int("id")?.toString().orEmpty(),
+                    teamName = team.str("name").ifBlank { return@mapNotNull null },
+                    logoUrl = team.str("logo").takeIf { it.isNotBlank() },
+                    played = all?.int("played") ?: 0,
+                    win = all?.int("win") ?: 0,
+                    draw = all?.int("draw") ?: 0,
+                    lose = all?.int("lose") ?: 0,
+                    goalsFor = goals?.int("for") ?: 0,
+                    goalsAgainst = goals?.int("against") ?: 0,
+                    points = obj.int("points") ?: 0,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The plan restriction API-Football reports, or null when the response is unrestricted.
+ *
+ * **This is the trap that makes API-Football's free tier look broken rather than limited**, and it
+ * is the same shape as the tikwm lesson: the request returns **HTTP 200** with
+ * `{"errors":{"plan":"Free plans do not have access to..."},"results":0}`. Nothing fails at the
+ * transport layer, the parser sees an empty list, and the screen renders a blank section that looks
+ * like a bug.
+ *
+ * Measured on the owner's key, 2026-08-13:
+ *
+ * | request | free plan |
+ * |---|---|
+ * | `fixtures?date=` | works, current season — this is the whole match list |
+ * | `fixtures/headtohead?h2h=A-B` (no `last`) | works, 35 results |
+ * | `last=` / `next=` parameters | refused |
+ * | `standings` / `fixtures?team=` outside seasons 2022–2024 | refused |
+ *
+ * `errors` is an ARRAY (`[]`) when there is nothing wrong and an OBJECT when there is, so both
+ * shapes must be tolerated — reading it as one or the other is how this gets missed.
+ */
+fun parseApiFootballPlanError(json: String): String? {
+    val root = runCatching { apiFootballJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
+    val errors = root["errors"] as? JsonObject ?: return null
+    val plan = (errors["plan"] as? JsonPrimitive)?.contentOrNull
+    return plan?.takeIf { it.isNotBlank() }
+}
+
+/**
+ * Remaining requests on the day, from `/status`.
+ *
+ * Worth surfacing because the free plan's ceiling is 100/day and the user has no other way to see
+ * how close they are — an app that simply stops returning fixtures at request 101, with no
+ * explanation, is the kind of silent failure this codebase keeps having to fix.
+ */
+fun parseApiFootballQuotaRemaining(json: String): Int? {
+    val root = runCatching { apiFootballJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
+    val requests = ((root["response"] as? JsonObject)?.get("requests") as? JsonObject) ?: return null
+    val current = requests.int("current") ?: return null
+    val limit = requests.int("limit_day") ?: return null
+    return (limit - current).coerceAtLeast(0)
+}
+
+private fun JsonArray?.orEmptyArray(): List<kotlinx.serialization.json.JsonElement> = this ?: emptyList()
 
 /** Dates arrive as ISO-8601 with an offset ("2026-08-01T18:00:00+00:00"), which [Instant] rejects. */
 private fun parseOffsetDate(value: String): Instant? =

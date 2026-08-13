@@ -4,11 +4,159 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-13**. **LIVE: v1.11.9 (versionCode 73) forced on PERSONAL.** Promote
+_Last updated: **2026-08-13**. **LIVE: v1.11.11 (versionCode 75) forced on PERSONAL.** Promote
 shared/plus with `scratchpad/promote_shared_plus.py` when the owner approves — both still 69.
-v1.11.9 = 24h feed + New category + chronological channel pages + the Facebook "public reported as
-private" fix; v1.11.8 = the subscriptions feed + Links & Shared; v1.11.7 = the real TikTok search
-fix; v1.11.6 = the IPTV early-"finished" fix._
+v1.11.11 = the football feature actually has data (FotMob-shaped); v1.11.10 = public Facebook videos
+no longer reported as deleted; v1.11.9 = 24h feed + New category + chronological channel pages +
+the Facebook "reported as private" fix; v1.11.8 = the subscriptions feed + Links & Shared._
+
+> ## ⚽ v1.11.11 (75) — the football feature had no data, and now does
+>
+> **The owner's report:** LIVE EVENT was a blank screen with a spinner, with "Egyptian Premier
+> League" and "Today" selected. **The screen was never broken — its data source was empty.**
+> Measured on 2026-08-13, both providers, same day:
+>
+> | provider | fixtures that day |
+> |---|---|
+> | TheSportsDB free key `3` (what it was using) | **3 worldwide** — 2 Chilean, 1 American |
+> | API-Football, owner's key | **120 across 35 leagues** |
+>
+> `FootballKeyStore.provider()` falls back to `SportsDb` unless an api-sports.io key has been typed
+> into Settings, and one never had been. So the feature ran on a source returning three fixtures a
+> day, and the owner's league filters matched none of them.
+>
+> ### 🔑 The key is bundled — PERSONAL ONLY, and that gate must stay
+>
+> `FootballKeyStore.BUNDLED_API_FOOTBALL_KEY` is gated on `BuildAudience.isOwnerBuild`. The free plan
+> is **100 requests per day per key**, and a key baked into a hand-out APK is drawn on by every
+> install the owner ever gives away — and readable by anyone who unzips it. Hand-out builds keep a
+> blank default. A key typed in Settings still wins, so a paid plan needs no rebuild.
+>
+> ### 📉 The feature now costs LESS quota than before
+>
+> The old load called `upcoming(7)` — **eight requests per refresh**, mostly on days nobody was
+> looking at. It is now **one request per day viewed**; a past day is cached for a week (it cannot
+> change), standings and h2h for six hours, live scores merged only when the day on screen is today.
+> `upcoming()` is now unused and carries a warning so it isn't casually reinstated. Remaining quota
+> is read from `/status` and shown once it drops below 15.
+>
+> ### ⚠️ The trap: API-Football reports plan restrictions with HTTP 200
+>
+> **Same class as tikwm's `{"code":-1}` behind HTTP 200, which survived a whole release.** A refused
+> request answers `200`, `results: 0` and an `errors` **object**. Nothing fails at the transport
+> layer, the list parses to empty, and the section renders blank as though the app were broken.
+> Measured on the owner's key:
+>
+> | request | free plan |
+> |---|---|
+> | `fixtures?date=` — the whole match list | ✅ works, current season |
+> | `fixtures?live=all` | ✅ |
+> | `fixtures/headtohead?h2h=A-B` **without** `last` | ✅ 35 results |
+> | `last=` / `next=` parameters | ❌ **refused outright** |
+> | `standings` / `fixtures?team=` outside seasons **2022–2024** | ❌ refused |
+>
+> So head-to-head is fetched **without `last`** and trimmed locally, and team fixtures are addressed
+> **by season** — that is what makes them work at all. Current-season standings and team history are
+> genuinely unavailable on the free plan; `parseApiFootballPlanError` detects the refusal and the UI
+> states it plainly rather than showing an empty table. **`errors` is an ARRAY on success and an
+> OBJECT on failure** — both handled, with a test pinning that a successful body reports none.
+>
+> ### What was built
+>
+> - **Date strip** — a week back, a fortnight forward; Yesterday/Today/Tomorrow named rather than
+>   dated (`matchDayTabs`, pure, tested).
+> - **Grouped by competition** (`groupByLeague`, pure, tested): followed leagues first, then any
+>   league with a match in play, then earliest kick-off.
+> - **Match-detail pane**: score/status, kick-off, stadium, competition + round, head-to-head, and
+>   the league table with both teams highlighted.
+> - **Team pane** via either badge: W/D/L form, last results, next matches, table, follow toggle.
+> - **"Watch on your channels" sits directly under the scoreline, above every statistic** — it ranks
+>   the user's own Xtream channels via the existing `findMatchChannels()` and plays one on a tap.
+>   This already existed; it is now reachable and populated. It is the one thing FotMob cannot do,
+>   which is why it is placed first.
+> - Detail and team panes are **panes inside the football screen, not global routes**, so the app's
+>   route table is untouched.
+>
+> ### Where the code lives
+>
+> | Concern | File |
+> |---|---|
+> | Bundled key + provider choice | `app/.../football/FootballKeyStore.kt` |
+> | Date strip + league grouping (pure) | `app/.../football/MatchDay.kt` |
+> | Standings / quota / plan-error parsers | `app/.../football/ApiFootball.kt` |
+> | Caching + detail endpoints | `app/.../football/FootballRepository.kt` |
+> | Detail + team state | `app/.../football/FootballDetailViewModel.kt` |
+> | Detail + team UI | `app/.../football/FootballDetailScreens.kt` |
+> | Date strip UI + grouped list | `app/.../football/FootballMatchesScreen.kt` |
+> | IPTV channel matching (unchanged) | `app/.../football/MatchChannelFinder.kt` |
+>
+> ### 🧪 Ask the owner
+>
+> 1. Nour TV ▸ **LIVE EVENT** — a full day of matches, grouped by league?
+> 2. Slide the date strip to **Yesterday / Tomorrow** — do those days load?
+> 3. Tap a match — score, stadium, head-to-head. Does **"Watch on your channels"** list the right
+>    channels, and does tapping one play it?
+> 4. Tap a team badge — does the team page open?
+> 5. Does a "Not on the free API plan" note appear where a table would be? **That is correct
+>    behaviour, not a bug** — see the table above.
+>
+> ### Remaining limitations
+>
+> - **Current-season league tables and team history need a paid plan.** Not fixable in code.
+> - **100 requests/day.** Caching makes a normal evening comfortable; heavy date-flicking can still
+>   exhaust it, and the app then says so while cached days keep working.
+> - **No lineups, injuries or live commentary** — paid endpoints, not attempted.
+> - **Other free APIs were checked and are worse for these leagues:** football-data.org's free tier
+>   is ~12 European competitions (no Egyptian, no CAF); Sportmonks free is Danish + Scottish only;
+>   TheSportsDB free measured at 3/day. API-Football is the right choice.
+> - Not device-tested.
+
+> ## 🩹 v1.11.10 (74) — a public Facebook video was being called "deleted"
+>
+> The owner shared a live public video from a **verified page** and got *"isn't available any more —
+> it may have been deleted"*. **The bug was mine, introduced in v1.11.9.**
+>
+> I mapped cobalt's `error.api.fetch.empty` to `Unavailable` on the strength of a probe that used a
+> **fabricated** Facebook id — which of course answered "empty", because it did not exist. That is
+> generalising from an invalid fixture, and it is the same family as the "HTTP 200 is not success"
+> trap this codebase keeps meeting.
+>
+> Re-probed against the owner's **real** share ids:
+>
+> | request | answer |
+> |---|---|
+> | `facebook.com/share/v/1CfuECrRNt/` | `error.api.fetch.empty`, 3 attempts of 3 |
+> | `facebook.com/watch/?v=<public>` | resolves, real fbcdn mp4 — same instance, same second |
+>
+> So the instance is healthy for Facebook; `fetch.empty` means *"the fetch came back empty"*, never
+> *"the content is gone"*. **Only cobalt's explicit `content.*.unavailable` codes may now claim
+> deleted.**
+>
+> ### Why `/share/v/` links cannot be opened by anything, and what the app says instead
+>
+> Also measured: Facebook answers `/share/v/` with an **HTTP 200 "Sorry, something went wrong" error
+> page** for every anonymous host and User-Agent tried — `www`, `m`, `mbasic`, desktop UA, mobile UA,
+> with and without the tracking parameters. So the HTML scrape has nothing to read either. (The
+> v1.11.9 tracking-param stripping was tested as a suspect and **ruled out** — identical failure with
+> and without it.)
+>
+> There is no route, so the app now says the useful thing: `ResolveFailure.ShareLinkUnresolvable`
+> tells the user to open the video in Facebook and copy the direct link (`/watch/`, `/reel/` or
+> `/videos/`), which provably resolves. It is its own reason rather than `Temporary` because "try
+> again later" would be advice that never comes good.
+>
+> **Two invariants are now asserted over EVERY `ResolveFailure` value**, so neither wrong claim can
+> be reintroduced by a later branch:
+> - only `LoginRequired` may say "private" or "login" (v1.11.9);
+> - only `Unavailable` may say "deleted" / "no longer exists" (v1.11.10).
+>
+> ### ⚠️ A publish near-miss worth remembering
+>
+> The v1.11.10 upload returned **HTTP 500 for the Shared APK** while personal and plus returned 201,
+> and `publish_*.py` does not check the upload status. `releases/latest` had already moved to
+> v1.11.10 **with Shared missing**, so any shared user below code 69 would have been forced to update
+> into a **404**. Caught by listing the release assets afterwards and re-uploading. **Add an
+> upload-status assertion to the publish script** — it is the one step in the pipeline with no gate.
 
 > ## ✅ SHIPPED 2026-08-13 — v1.11.9 (73), PERSONAL ONLY
 >

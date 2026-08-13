@@ -18,6 +18,20 @@ import javax.inject.Singleton
  */
 private const val FIXTURES_TTL_MS = 30L * 60 * 1000
 
+/**
+ * A **finished** day never changes, so its fixtures are cached for a week rather than 30 minutes.
+ *
+ * This matters directly to the 100-requests-a-day ceiling: browsing back through the date strip is
+ * the single easiest way to spend the quota on data that cannot possibly have moved.
+ */
+private const val PAST_FIXTURES_TTL_MS = 7L * 24 * 60 * 60 * 1000
+
+/**
+ * Standings and head-to-head change at most once a matchday, so they are cached for six hours.
+ * Both are per-league / per-pair requests, i.e. exactly the kind that multiplies fastest.
+ */
+private const val DETAIL_TTL_MS = 6L * 60 * 60 * 1000
+
 /** Live scores are the one thing that must be fresh; this is the floor between two live fetches. */
 private const val LIVE_TTL_MS = 25L * 1000
 
@@ -57,10 +71,17 @@ class FootballRepository @Inject constructor(
         FootballProvider.SportsDb -> keyStore.key.isNotBlank()
     }
 
-    /** Fixtures for [date], from whichever provider is configured. */
+    /**
+     * Fixtures for [date], from whichever provider is configured.
+     *
+     * The TTL depends on whether the day can still change: a day in the past is settled, so it is
+     * held for a week. On a 100-request-a-day plan, re-fetching yesterday every half hour while the
+     * user scrolls the date strip is the fastest way to run out for no information at all.
+     */
     suspend fun fixturesOn(date: LocalDate): List<FootballMatch> = withContext(Dispatchers.IO) {
         val day = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
-        fixturesCache[day]?.takeIf { it.isFresh(FIXTURES_TTL_MS) }?.let { return@withContext it.value }
+        val ttl = if (date.isBefore(LocalDate.now())) PAST_FIXTURES_TTL_MS else FIXTURES_TTL_MS
+        fixturesCache[day]?.takeIf { it.isFresh(ttl) }?.let { return@withContext it.value }
         val parsed = when (keyStore.provider()) {
             FootballProvider.ApiFootball -> {
                 // One request returns the whole day worldwide — which is what makes a 100/day
@@ -111,6 +132,18 @@ class FootballRepository @Inject constructor(
     }
 
     /**
+     * ⚠️ **UNUSED since v1.11.11, and expensive — do not call this without reading this note.**
+     *
+     * It fetches `days + 1` separate days, i.e. **eight API requests** at the default, out of a free
+     * plan's **100 per day**. Four refreshes would spend a third of the daily allowance on days
+     * nobody is looking at. The screen now fetches only the day the user selected
+     * ([fixturesOn]), which is both what the date strip needs and what keeps the quota alive.
+     *
+     * Kept because the follow-filtering shape it returns is still the clearest expression of
+     * "followed versus everything", and a future paid plan would make it viable again.
+     *
+     * ---
+     *
      * Today's and the next [days] days of fixtures, merged with any live score we hold.
      *
      * Returns BOTH the followed subset and the raw total. The caller needs the total to tell two
@@ -138,6 +171,102 @@ class FootballRepository @Inject constructor(
 
     /** [followed] is what the user asked to see; [all] is everything the feed actually returned. */
     data class FixtureResult(val followed: List<FootballMatch>, val all: List<FootballMatch>)
+
+    // ---- match / team detail (v1.11.11) --------------------------------------------------------
+    //
+    // Every one of these is an extra request against a 100/day ceiling, so all three are cached for
+    // [DETAIL_TTL_MS] and all three return EMPTY rather than throwing: a detail screen that shows a
+    // score and no table is useful, one that shows an error instead of the score is not.
+
+    private val standingsCache = mutableMapOf<String, CacheEntry<Detail<List<StandingRow>>>>()
+    private val h2hCache = mutableMapOf<String, CacheEntry<Detail<List<FootballMatch>>>>()
+    private val teamFixturesCache = mutableMapOf<String, CacheEntry<Detail<List<FootballMatch>>>>()
+
+    /**
+     * A detail payload plus, when the API refused it, **why**.
+     *
+     * [planNote] exists because API-Football answers a plan restriction with **HTTP 200**, an empty
+     * result list and `{"errors":{"plan":"..."}}`. Without carrying that note, a restricted endpoint
+     * is indistinguishable from "there is no data", and the screen shows a blank section that reads
+     * as a bug in the app rather than a limit of the free plan.
+     */
+    data class Detail<T>(val value: T, val planNote: String? = null)
+
+    /**
+     * The league table for [leagueId] in [season]. API-Football only; TheSportsDB's free tier has no
+     * usable standings, so it returns empty there rather than pretending.
+     *
+     * **Free plans only carry seasons 2022–2024** (measured), so for a current-season match this
+     * comes back empty with a [Detail.planNote] the UI shows verbatim.
+     */
+    suspend fun standings(leagueId: String, season: Int): Detail<List<StandingRow>> = withContext(Dispatchers.IO) {
+        if (keyStore.provider() != FootballProvider.ApiFootball) return@withContext Detail(emptyList())
+        val cacheKey = "$leagueId-$season"
+        standingsCache[cacheKey]?.takeIf { it.isFresh(DETAIL_TTL_MS) }?.let { return@withContext it.value }
+        val body = get(
+            "$API_FOOTBALL_HOST/standings?league=$leagueId&season=$season",
+            apiFootballKey = keyStore.apiFootballKey,
+        ) ?: return@withContext standingsCache[cacheKey]?.value ?: Detail(emptyList())
+        val result = Detail(parseApiFootballStandings(body), parseApiFootballPlanError(body))
+        standingsCache[cacheKey] = CacheEntry(result, System.currentTimeMillis())
+        result
+    }
+
+    /**
+     * Previous meetings between two teams, newest first.
+     *
+     * **No `last` parameter**: free plans refuse it outright (measured — `{"errors":{"plan":"Free
+     * plans do not have access to the Last parameter."}}` with HTTP 200). The full history is
+     * fetched instead and trimmed to [limit] here, which costs the same one request and actually
+     * works.
+     */
+    suspend fun headToHead(homeTeamId: String, awayTeamId: String, limit: Int = 10): Detail<List<FootballMatch>> =
+        withContext(Dispatchers.IO) {
+            if (keyStore.provider() != FootballProvider.ApiFootball) return@withContext Detail(emptyList())
+            val cacheKey = "$homeTeamId-$awayTeamId"
+            h2hCache[cacheKey]?.takeIf { it.isFresh(DETAIL_TTL_MS) }?.let { return@withContext it.value }
+            val body = get(
+                "$API_FOOTBALL_HOST/fixtures/headtohead?h2h=$homeTeamId-$awayTeamId",
+                apiFootballKey = keyStore.apiFootballKey,
+            ) ?: return@withContext h2hCache[cacheKey]?.value ?: Detail(emptyList())
+            // Identical envelope to /fixtures, so the same parser reads it -- one parser, one set of
+            // status rules, no second place for them to drift apart.
+            val parsed = parseApiFootballFixtures(body)
+                .sortedByDescending { it.kickoffUtc ?: Instant.MIN }
+                .take(limit)
+            val result = Detail(parsed, parseApiFootballPlanError(body))
+            h2hCache[cacheKey] = CacheEntry(result, System.currentTimeMillis())
+            result
+        }
+
+    /**
+     * A team's fixtures for [season], for the team page.
+     *
+     * Addressed by season rather than by `last`/`next`, both of which free plans refuse. The caller
+     * splits the result into played and upcoming itself, which needs no extra request.
+     */
+    suspend fun teamFixtures(teamId: String, season: Int): Detail<List<FootballMatch>> =
+        withContext(Dispatchers.IO) {
+            if (keyStore.provider() != FootballProvider.ApiFootball) return@withContext Detail(emptyList())
+            val cacheKey = "$teamId-$season"
+            teamFixturesCache[cacheKey]?.takeIf { it.isFresh(DETAIL_TTL_MS) }?.let { return@withContext it.value }
+            val body = get(
+                "$API_FOOTBALL_HOST/fixtures?team=$teamId&season=$season",
+                apiFootballKey = keyStore.apiFootballKey,
+            ) ?: return@withContext teamFixturesCache[cacheKey]?.value ?: Detail(emptyList())
+            val parsed = parseApiFootballFixtures(body).sortedByDescending { it.kickoffUtc ?: Instant.MIN }
+            val result = Detail(parsed, parseApiFootballPlanError(body))
+            teamFixturesCache[cacheKey] = CacheEntry(result, System.currentTimeMillis())
+            result
+        }
+
+    /** Remaining daily quota as the provider itself reports it, or null when unknown. */
+    suspend fun quotaRemaining(): Int? = withContext(Dispatchers.IO) {
+        if (keyStore.provider() != FootballProvider.ApiFootball) return@withContext null
+        val body = get("$API_FOOTBALL_HOST/status", apiFootballKey = keyStore.apiFootballKey)
+            ?: return@withContext null
+        parseApiFootballQuotaRemaining(body)
+    }
 
     private fun get(url: String, apiKeyHeader: String? = null, apiFootballKey: String? = null): String? {
         val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return null
