@@ -158,14 +158,32 @@ suspend fun fetchSubscriptionsFeedWindow(
     subscriptions: List<SubscribedChannel>,
     nowMillis: Long,
 ): List<Video> = coroutineScope {
+    // v1.11.12: fetched in BOUNDED batches, not all at once.
+    //
+    // This previously started one extraction per subscribed channel simultaneously -- twenty-odd
+    // concurrent YouTube extractions for one screen open. That is precisely the request burst
+    // documented in v1.11.3 as having got the device's IP throttled, and a throttled channel fetch
+    // FAILS, and a failed channel is dropped silently below. The visible result is exactly the
+    // owner's report: the feed shows some subscribed channels and not others, differing run to run.
+    //
+    // Four at a time keeps a twenty-channel refresh quick while staying well under the burst that
+    // triggers throttling.
     val fetched = subscriptions
-        .map { subscription -> async { contentSource.fetchChannel(subscription.channelId) } }
-        .awaitAll()
+        .chunked(FEED_FETCH_CONCURRENCY)
+        .flatMap { batch ->
+            batch.map { subscription -> async { contentSource.fetchChannel(subscription.channelId) } }.awaitAll()
+        }
         .filterIsInstance<AppResult.Success<ChannelContent>>()
         .flatMap { success -> withinFeedWindow(success.value.videos, nowMillis) }
 
     orderFeed(fetched, subscriptions.map { it.channelId })
 }
+
+/**
+ * How many channels are fetched at once. See [fetchSubscriptionsFeedWindow] for why this is bounded
+ * rather than "all of them".
+ */
+const val FEED_FETCH_CONCURRENCY = 4
 
 /**
  * Which badge a feed card shows (v1.11.8).

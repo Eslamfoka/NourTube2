@@ -73,6 +73,19 @@ class LinksViewModel @Inject constructor(
     private val _importResult = MutableStateFlow<LinkImportResult?>(null)
     val importResult: StateFlow<LinkImportResult?> = _importResult.asStateFlow()
 
+    private val _autoPlayId = MutableStateFlow<String?>(null)
+
+    /**
+     * Set to a player id when a freshly resolved link should open and start playing immediately
+     * (v1.11.12). The screen consumes it once and calls [autoPlayConsumed], so rotating the device
+     * or coming back to the list does not re-open the player.
+     */
+    val autoPlayId: StateFlow<String?> = _autoPlayId.asStateFlow()
+
+    fun autoPlayConsumed() {
+        _autoPlayId.value = null
+    }
+
     private val _statusMedia = MutableStateFlow<List<SharedMediaRow>>(emptyList())
 
     /** Local WhatsApp Status media, only from folders the user has granted access to. */
@@ -144,13 +157,18 @@ class LinksViewModel @Inject constructor(
                     sourceUrl = resolved.sourceUrl ?: trimmed,
                     importedAtMillis = System.currentTimeMillis(),
                 )
-                registry.register(stamped.playUrl, stamped.description, stamped.webUrl)
+                val playerId = registry.register(stamped.playUrl, stamped.description, stamped.webUrl)
                 // The store dedupes by id, so re-adding a link the user already has moves it to the
                 // front rather than duplicating it.
                 importedStore.add(stamped)
                 _importResult.value = LinkImportResult.Imported(
                     stamped.description.ifBlank { mediaSourceFor(stamped.webUrl).label + " video" },
                 )
+                // v1.11.12: a shared link now OPENS AND PLAYS straight away, at the owner's request
+                // ("when I share this, [it] open[s] as I watch"). It is still saved to the list, so
+                // nothing is lost and the history of what was shared is intact -- the difference is
+                // that the user no longer has to find and tap the row they just created.
+                _autoPlayId.value = playerId
             } finally {
                 _isResolving.value = false
             }

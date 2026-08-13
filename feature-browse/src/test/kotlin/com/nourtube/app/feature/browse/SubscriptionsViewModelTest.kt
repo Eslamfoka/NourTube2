@@ -9,6 +9,8 @@ import com.nourtube.app.core.model.CommentItem
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.model.VideoDetails
 import com.nourtube.app.extractor.api.ContentSource
+import com.nourtube.app.library.api.HistoryEntry
+import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -135,6 +137,18 @@ class SubscriptionsViewModelTest {
     private fun subscribedChannel(channelId: String, subscribedAtMillis: Long) =
         SubscribedChannel(channelId = channelId, name = "Name $channelId", avatarUrl = "avatar-$channelId", subscribedAtMillis = subscribedAtMillis)
 
+    /** Opened-but-not-finished videos live here; the feed reads it so a video you've seen leaves. */
+    private class FakeWatchHistoryRepository(initial: List<HistoryEntry> = emptyList()) : WatchHistoryRepository {
+        private val state = MutableStateFlow(initial)
+        override val history: kotlinx.coroutines.flow.Flow<List<HistoryEntry>> = state.asStateFlow()
+        override suspend fun record(video: Video, watchedAtMillis: Long) {
+            state.value = listOf(HistoryEntry(video, watchedAtMillis)) + state.value.filterNot { it.video.id == video.id }
+        }
+        override suspend fun clear() {
+            state.value = emptyList()
+        }
+    }
+
     private class Harness(
         val viewModel: SubscriptionsViewModel,
         val contentSource: FakeContentSource,
@@ -154,6 +168,7 @@ class SubscriptionsViewModelTest {
         cache: SubscriptionsFeedCache = SubscriptionsFeedCache(),
         feedStore: FakeSubscriptionsFeedStore = FakeSubscriptionsFeedStore(),
         watched: FakeWatchedVideosRepository = FakeWatchedVideosRepository(),
+        watchHistory: FakeWatchHistoryRepository = FakeWatchHistoryRepository(),
         dispatcherProvider: DispatcherProvider = FakeDispatcherProvider(dispatcher),
     ): Harness {
         val contentSource = FakeContentSource(channelResults)
@@ -168,6 +183,7 @@ class SubscriptionsViewModelTest {
             subscriptionsRepository = repository,
             feedRefresher = refresher,
             watchedVideosRepository = watched,
+            watchHistoryRepository = watchHistory,
             dispatcherProvider = dispatcherProvider,
         )
         return Harness(viewModel, contentSource, repository, cache, feedStore, watched)
@@ -267,6 +283,58 @@ class SubscriptionsViewModelTest {
         harness.viewModel.onOpened()
 
         assertEquals(listOf("fresh"), harness.viewModel.feedVideos.value.map { it.id })
+    }
+
+    // --- v1.11.12: an OPENED video leaves the feed ------------------------------------------
+
+    /**
+     * The owner's report: "the new video, when I see it, still appears as new."
+     *
+     * `WatchedRule`'s 60% threshold (their own earlier correction — a two-hour film is not watched
+     * after two minutes) governs Library ▸ Watched and is deliberately unchanged. What was missing
+     * is that opening a video is ALSO a signal, already recorded in watch history by
+     * `PlayerLibraryBridge.onVideoOpened`, and the feed was ignoring it.
+     */
+    @Test
+    fun `a video that was opened but not finished leaves both the feed and the New category`() = runTest {
+        val history = FakeWatchHistoryRepository()
+        val opened = video("opened", channelId = "ch1", uploadedAtMillis = now - 2 * hourMs)
+        val untouched = video("untouched", channelId = "ch1", uploadedAtMillis = now - 30 * hourMs)
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(opened, untouched))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            watchHistory = history,
+        )
+        harness.viewModel.onOpened()
+        assertEquals(listOf("opened"), harness.viewModel.feedVideos.value.map { it.id })
+
+        // Opening it records history -- no 60% watch, no markWatched.
+        history.record(opened, now)
+
+        assertTrue(harness.viewModel.feedVideos.value.isEmpty())
+        assertEquals(listOf("untouched"), harness.viewModel.newCategoryVideos.value.map { it.id })
+    }
+
+    /** Opening one video must not disturb the rest of the feed. */
+    @Test
+    fun `opening one video leaves the other unwatched ones in place`() = runTest {
+        val history = FakeWatchHistoryRepository()
+        val a = video("a", channelId = "ch1", uploadedAtMillis = now - hourMs)
+        val b = video("b", channelId = "ch1", uploadedAtMillis = now - 2 * hourMs)
+        val harness = buildViewModel(
+            channelResults = mapOf(
+                "ch1" to AppResult.Success(ChannelContent(Channel("ch1", "Ch1", ""), listOf(a, b))),
+            ),
+            subscriptions = listOf(subscribedChannel("ch1", 1000)),
+            watchHistory = history,
+        )
+        harness.viewModel.onOpened()
+
+        history.record(a, now)
+
+        assertEquals(listOf("b"), harness.viewModel.feedVideos.value.map { it.id })
     }
 
     // --- v1.11.9: 24-hour main feed, 48-hour New category ------------------------------------

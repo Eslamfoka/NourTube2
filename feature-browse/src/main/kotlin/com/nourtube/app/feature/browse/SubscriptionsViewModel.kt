@@ -6,6 +6,7 @@ import com.nourtube.app.core.common.DispatcherProvider
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
+import com.nourtube.app.library.api.WatchHistoryRepository
 import com.nourtube.app.library.api.WatchedVideosRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.InputStream
@@ -63,6 +64,7 @@ class SubscriptionsViewModel @Inject constructor(
     private val subscriptionsRepository: SubscriptionsRepository,
     private val feedRefresher: SubscriptionsFeedRefresher,
     private val watchedVideosRepository: WatchedVideosRepository,
+    private val watchHistoryRepository: WatchHistoryRepository,
     private val dispatcherProvider: DispatcherProvider,
 ) : ViewModel() {
 
@@ -141,10 +143,26 @@ class SubscriptionsViewModel @Inject constructor(
             kotlinx.coroutines.flow.combine(
                 feedRefresher.feed,
                 watchedVideosRepository.watchedIds,
-            ) { feed, watchedIds ->
+                watchHistoryRepository.history,
+            ) { feed, watchedIds, history ->
                 val now = System.currentTimeMillis()
-                val unwatched = feed.filterNot { it.id in watchedIds }
-                subscriptionsWindow(unwatched, now) to newCategoryWindow(unwatched, now)
+                // v1.11.12: a video the user has OPENED leaves the feed too, not only one watched
+                // past the 60% threshold.
+                //
+                // The owner's report: "the new video, when I see it, still appears as new -- I need
+                // it to disappear, or tell me it's watched." Both states already existed and the
+                // feed was only reading one of them. `WatchedRule`'s 60%/2-minute threshold is the
+                // owner's own earlier correction (a two-hour film is not "watched" after two
+                // minutes) and is deliberately NOT weakened -- it still governs Library ▸ Watched.
+                // What changed is that the feed now also respects "I opened this", which
+                // `PlayerLibraryBridge.onVideoOpened` has been recording into watch history all
+                // along and nothing was reading.
+                //
+                // Nothing is lost: an opened video remains in Library ▸ History, and in Watched once
+                // it earns it.
+                val seenIds = history.mapTo(HashSet()) { it.video.id }
+                val remaining = feed.filterNot { it.id in watchedIds || it.id in seenIds }
+                subscriptionsWindow(remaining, now) to newCategoryWindow(remaining, now)
             }.collect { (recent, new) ->
                 _feedVideos.value = recent
                 _newCategoryVideos.value = new

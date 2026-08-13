@@ -86,6 +86,15 @@ fun LinksScreen(
 
     LaunchedEffect(Unit) { viewModel.loadWhatsAppStatus() }
 
+    // v1.11.12: a link that was just shared or pasted opens and plays straight away. Consumed once
+    // so returning to this list later does not re-open the player.
+    val autoPlayId by viewModel.autoPlayId.collectAsStateWithLifecycle()
+    LaunchedEffect(autoPlayId) {
+        val id = autoPlayId ?: return@LaunchedEffect
+        viewModel.autoPlayConsumed()
+        onOpenInPlayer(id)
+    }
+
     LaunchedEffect(importResult) {
         val result = importResult ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(

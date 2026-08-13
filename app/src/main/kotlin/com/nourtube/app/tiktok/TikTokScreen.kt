@@ -413,7 +413,15 @@ private fun TikTokVideoPlayer(
     // stays local, and TAPPING hands the video to the real shared player -- which is where resume,
     // PiP, background playback, speed, subtitles, the queue and the error messages all live.
     val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(context)
+            // v1.11.12: shared HTTP stack -- browser User-Agent and cross-protocol redirects.
+            // NOT a proven fix for "the TikTok section doesn't work": the User-Agent theory was
+            // measured and DISPROVEN (both CDNs answer 206 to Media3's default agent). Kept because
+            // refusing https->http redirects is a real failure mode. See MediaHttpFactory.
+            .setMediaSourceFactory(
+                com.nourtube.app.player.MediaHttpFactory.mediaSourceFactory(context),
+            )
+            .build().apply {
             repeatMode = Player.REPEAT_MODE_ONE // loop the clip, TikTok-style
             // Let Media3 duck/pause for other apps rather than fighting them -- what VlcAudioFocus
             // was hand-rolling on the libVLC path.

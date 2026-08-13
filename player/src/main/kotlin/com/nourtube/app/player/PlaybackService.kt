@@ -158,6 +158,9 @@ class PlaybackService : MediaSessionService() {
             .build()
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus= */ true)
+            // v1.11.12: shared HTTP stack -- browser User-Agent and cross-protocol redirects.
+            // Hardening, not a proven fix; see MediaHttpFactory for what was measured and ruled out.
+            .setMediaSourceFactory(MediaHttpFactory.mediaSourceFactory(this))
             .build()
         player.addListener(object : Player.Listener {
             // Keep the notification tap pointed at whatever is actually playing now: setMediaItem
