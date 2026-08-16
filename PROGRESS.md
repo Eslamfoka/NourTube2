@@ -765,3 +765,21 @@ links failing, with a screenshot of Settings ▸ Resolver. Plus a follow-up: rem
 deleted, temporary/network — plus routing, scrape fallback, expiry re-resolve and the paste-box
 message invariant), `ResolverInstancesTest`, `BottomBarTest`.
 
+### Promotion to shared + plus — 2026-08-17
+
+Owner approved ("updated the shard and plus virsion and build and paush and send update to current
+user"), lifting the standing hold. Both flavours were **rebuilt** at versionCode 77 rather than
+config-bumped: the shared/plus assets attached to the v1.11.13 release were still the unchanged
+v1.11.12 binaries (76), attached only to keep `releases/latest/download/...` resolving while those
+tracks were held. Bumping the configs to 77 while the APK behind the URL was 76 would have put both
+flavours in a permanent update loop — the gate would reject the download it had just told them to
+install. So `promote_shared_plus_77.py` deletes the stale assets, uploads the fresh ones, and only
+then bumps the configs.
+
+Release notes for these two cover **69 → 77**, not just this round — they had been held since
+v1.11.4, so a v1.11.13-only note would have been misleading.
+
+Verified by downloading all three APKs from the live `releases/latest/download/` URLs and reading
+`aapt2 dump badging` on each: 77 / 77 / 77, package ids `com.nourtube.app`,
+`com.nourtube.app.shared`, `com.nourtube.app.plus`.
+
