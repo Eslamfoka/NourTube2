@@ -41,9 +41,27 @@ import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.ViewCarousel
 
 /**
+ * One group of settings, so the Services hub can open a single group instead of the whole list.
+ *
+ * Added with the Services tab: the hub shows a card per group and opens the *same*
+ * [AppSettingsScreen] scoped to one [SettingsSection]. Nothing is reimplemented — every control,
+ * store write and side effect below is the one that was already here, which is what keeps
+ * "organize the settings" from turning into "have two settings screens that drift apart".
+ */
+enum class SettingsSection(val label: String) {
+    Appearance("Appearance"),
+    Notifications("Notifications"),
+    Resolver("Link resolver"),
+    LiveScores("Live scores"),
+}
+
+/**
  * Round 23: app settings — Theme (System/Light/Dark) and Language (System/English/Arabic). Theme
  * applies instantly (StateFlow-driven recompose); a language change persists then recreates the
  * Activity so `attachBaseContext` re-wraps the locale.
+ *
+ * [section] scopes the screen to one group for the Services hub. `null` — the default, and what the
+ * existing Settings route still passes — renders everything exactly as before.
  */
 @Composable
 fun AppSettingsScreen(
@@ -51,6 +69,7 @@ fun AppSettingsScreen(
     onReportProblem: () -> Unit = {},
     onOpenQrTransfer: () -> Unit = {},
     onOpenInstallQr: () -> Unit = {},
+    section: SettingsSection? = null,
 ) {
     val vm: AppSettingsViewModel = hiltViewModel()
     val theme by vm.store.themeMode.collectAsStateWithLifecycle()
@@ -67,36 +86,43 @@ fun AppSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            stringResource(R.string.settings_title),
+            section?.label ?: stringResource(R.string.settings_title),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
+        // The action rows and the owner dashboard belong to the full screen only -- when a section
+        // is being shown they live on the Services hub, and repeating them here would be the
+        // duplication this refactor exists to avoid.
+        val showAll = section == null
         // Owner's build only. Checks BuildAudience, NOT "has no bundled IPTV account" -- NourTube
         // Plus has no bundled account either, and must never see the owner's dashboard.
-        if (com.nourtube.app.BuildAudience.isOwnerBuild) {
+        if (showAll && com.nourtube.app.BuildAudience.isOwnerBuild) {
             androidx.compose.material3.TextButton(onClick = onOpenDashboard) {
                 Text("Open shared-app dashboard")
             }
         }
-        // Both builds: a way for users to report an issue with a screenshot, straight to the owner.
-        androidx.compose.material3.TextButton(onClick = onReportProblem) {
-            Text("Report a problem")
-        }
-        // Screen-to-camera transfer: share subscriptions (or any file) with no internet at all.
-        androidx.compose.material3.TextButton(onClick = onOpenQrTransfer) {
-            Text("Share by QR (no internet)")
-        }
-        // The permanent install code: one fixed QR anyone can scan to get the app.
-        androidx.compose.material3.TextButton(onClick = onOpenInstallQr) {
-            Text("Share NourTube (install QR)")
-        }
-        // Manual update check — for anyone who never got the automatic prompt.
-        com.nourtube.app.update.CheckForUpdates { onClick ->
-            androidx.compose.material3.TextButton(onClick = onClick) {
-                Text("Check for updates")
+        if (showAll) {
+            // Both builds: a way for users to report an issue with a screenshot, straight to the owner.
+            androidx.compose.material3.TextButton(onClick = onReportProblem) {
+                Text("Report a problem")
+            }
+            // Screen-to-camera transfer: share subscriptions (or any file) with no internet at all.
+            androidx.compose.material3.TextButton(onClick = onOpenQrTransfer) {
+                Text("Share by QR (no internet)")
+            }
+            // The permanent install code: one fixed QR anyone can scan to get the app.
+            androidx.compose.material3.TextButton(onClick = onOpenInstallQr) {
+                Text("Share NourTube (install QR)")
+            }
+            // Manual update check — for anyone who never got the automatic prompt.
+            com.nourtube.app.update.CheckForUpdates { onClick ->
+                androidx.compose.material3.TextButton(onClick = onClick) {
+                    Text("Check for updates")
+                }
             }
         }
 
+        if (showAll || section == SettingsSection.Appearance) {
         SettingSectionHeader(Icons.Filled.DarkMode, stringResource(R.string.settings_theme))
         RadioRow(stringResource(R.string.settings_theme_system), theme == ThemeMode.SYSTEM) { vm.store.setThemeMode(ThemeMode.SYSTEM) }
         RadioRow(stringResource(R.string.settings_theme_light), theme == ThemeMode.LIGHT) { vm.store.setThemeMode(ThemeMode.LIGHT) }
@@ -142,12 +168,16 @@ fun AppSettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
+        }
 
+        if (showAll || section == SettingsSection.LiveScores) {
         // Live scores need a TheSportsDB Patreon key. It lives in settings, not in the source, so
         // the owner can add it without a rebuild — and so it never ends up in a public APK or repo.
         SettingSectionHeader(Icons.Filled.SportsSoccer, "Live scores")
         FootballKeyRow()
+        }
 
+        if (showAll || section == SettingsSection.Notifications) {
         SettingSectionHeader(Icons.Filled.Notifications, stringResource(R.string.settings_notifications))
         SwitchRow(
             label = stringResource(R.string.settings_notifications_new_videos),
@@ -186,7 +216,9 @@ fun AppSettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
+        }
 
+        if (showAll || section == SettingsSection.Resolver) {
         SettingSectionHeader(Icons.Filled.Link, stringResource(R.string.settings_resolver))
         // Local state seeded from the store; persisted on every edit (plain SharedPreferences, no flow).
         var instances by remember { mutableStateOf(vm.resolverSettings.instancesRaw) }
@@ -199,6 +231,17 @@ fun AppSettingsScreen(
             modifier = Modifier.fillMaxWidth(),
             minLines = 2,
         )
+        // The box wants a cobalt SERVER address, and it replaces the built-in defaults outright, so
+        // a video link pasted here silently disables the resolver for every site at once. Those
+        // entries are dropped (see ResolverSettingsStore.NOT_A_RESOLVER_HOSTS); this says so, rather
+        // than leaving the user with a setting that looks accepted and a resolver that never works.
+        if (com.nourtube.app.resolver.ResolverSettingsStore.holdsOnlyRejectedEntries(instances)) {
+            Text(
+                stringResource(R.string.settings_resolver_not_an_instance),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         OutlinedTextField(
             value = apiKey,
             onValueChange = { apiKey = it; vm.resolverSettings.apiKey = it },
@@ -211,6 +254,7 @@ fun AppSettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
+        }
     }
 }
 

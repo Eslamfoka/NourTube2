@@ -57,53 +57,16 @@ class ResolverEngine @Inject constructor(
      * private data; a genuinely private video still comes back [ResolveFailure.LoginRequired] from
      * cobalt, and that is now reported as such instead of being applied to every failure alike.
      */
-    suspend fun resolveDetailed(rawShareOrPasteText: String): ResolveOutcome {
-        val raw = URL_IN_TEXT.find(rawShareOrPasteText)?.value
-            ?: return ResolveOutcome.Failed(ResolveFailure.Unsupported, "no URL in text")
-
-        val url = normalizeForResolvers(raw, urlExpander::expand)
-        val lower = url.lowercase()
-
-        if (isDirectMediaUrl(lower)) return ResolveOutcome.Resolved(directMediaVideo(url))
-
-        if (lower.contains("tiktok.com")) {
-            tikTokSource.resolveUrl(url)?.let { return ResolveOutcome.Resolved(it) }
-            return cobalt.resolveDetailed(url)
-        }
-
-        val outcome = cobalt.resolveDetailed(url)
-        if (outcome is ResolveOutcome.Resolved) return outcome
-
-        // The page's own Open Graph / Facebook-JSON scrape, as a last-ditch fallback. It runs on the
-        // canonical URL now, so it is scraping the real video page rather than a shortener stub.
-        tikTokSource.resolveGenericUrl(url)?.let { return ResolveOutcome.Resolved(it) }
-
-        // Both paths failed. A Facebook share link that survived expansion unchanged is a known,
-        // specific dead end rather than a mystery: Meta serves an HTTP 200 error page for these to
-        // any anonymous client, so neither cobalt nor the scrape can ever open one. Say so, and say
-        // what does work -- the direct /watch/, /reel/ or /videos/ link. Reporting this as
-        // "temporary, try again" would be advice that never comes good.
-        if (isFacebookShortLink(url)) {
-            return ResolveOutcome.Failed(ResolveFailure.ShareLinkUnresolvable, (outcome as? ResolveOutcome.Failed)?.detail)
-        }
-
-        // Otherwise keep cobalt's diagnosis -- it is evidence; the scrape returning null is not,
-        // since it returns null for every kind of failure alike.
-        return outcome
-    }
-
-
-    private fun directMediaVideo(url: String) = TikTokVideo(
-        id = "direct-" + url.hashCode().toUInt().toString(16),
-        description = "Video",
-        author = "",
-        playUrl = url,
-        coverUrl = null,
-        sourceUrl = url,
+    suspend fun resolveDetailed(rawShareOrPasteText: String): ResolveOutcome = resolveLinkOutcome(
+        rawShareOrPasteText = rawShareOrPasteText,
+        expand = urlExpander::expand,
+        resolveTikTok = tikTokSource::resolveUrl,
+        resolveWithCobalt = cobalt::resolveDetailed,
+        scrapePage = tikTokSource::resolveGenericUrl,
     )
 
     companion object {
-        private val URL_IN_TEXT = Regex("""https?://\S+""")
+        internal val URL_IN_TEXT = Regex("""https?://\S+""")
         private val DIRECT_MEDIA_EXTS = listOf(".mp4", ".m3u8", ".webm", ".mkv", ".mov", ".m4v")
 
         /** Whether [lowerUrl] points straight at a media file (checked on the path, before the query). */
@@ -113,3 +76,68 @@ class ResolverEngine @Inject constructor(
         }
     }
 }
+
+/**
+ * The whole paste/share routing rule, with the four network steps taken as functions.
+ *
+ * Extracted from [ResolverEngine.resolveDetailed] (which now only supplies the real steps) for the
+ * reason [normalizeForResolvers] takes its expander as a function: it makes the rule that actually
+ * decides what the user is told — which links get expanded, what the resolver is finally handed,
+ * and which failure survives to the screen — testable end to end without a network. The behaviour is
+ * unchanged; see `LinkResolverRegressionTest`.
+ *
+ * The order is per-site and deliberate:
+ *  - **TikTok** → [resolveTikTok] (tikwm, no watermark) first, [resolveWithCobalt] as the fallback.
+ *  - **Direct media** (`.mp4`/`.m3u8`/…) → played as-is, without a single resolver call.
+ *  - **Everything else** → [resolveWithCobalt], then [scrapePage] (the page's own Open-Graph /
+ *    Facebook-JSON markup) as a last-ditch fallback.
+ */
+suspend fun resolveLinkOutcome(
+    rawShareOrPasteText: String,
+    expand: suspend (String) -> String,
+    resolveTikTok: suspend (String) -> TikTokVideo?,
+    resolveWithCobalt: suspend (String) -> ResolveOutcome,
+    scrapePage: suspend (String) -> TikTokVideo?,
+): ResolveOutcome {
+    val raw = ResolverEngine.URL_IN_TEXT.find(rawShareOrPasteText)?.value
+        ?: return ResolveOutcome.Failed(ResolveFailure.Unsupported, "no URL in text")
+
+    val url = normalizeForResolvers(raw, expand)
+    val lower = url.lowercase()
+
+    if (ResolverEngine.isDirectMediaUrl(lower)) return ResolveOutcome.Resolved(directMediaVideo(url))
+
+    if (lower.contains("tiktok.com")) {
+        resolveTikTok(url)?.let { return ResolveOutcome.Resolved(it) }
+        return resolveWithCobalt(url)
+    }
+
+    val outcome = resolveWithCobalt(url)
+    if (outcome is ResolveOutcome.Resolved) return outcome
+
+    // The page's own Open Graph / Facebook-JSON scrape, as a last-ditch fallback. It runs on the
+    // canonical URL, so it is scraping the real video page rather than a shortener stub.
+    scrapePage(url)?.let { return ResolveOutcome.Resolved(it) }
+
+    // Both paths failed. A Facebook share link that survived expansion unchanged is a known,
+    // specific dead end rather than a mystery: Meta serves an HTTP 200 error page for these to
+    // any anonymous client, so neither cobalt nor the scrape can ever open one. Say so, and say
+    // what does work -- the direct /watch/, /reel/ or /videos/ link. Reporting this as
+    // "temporary, try again" would be advice that never comes good.
+    if (isFacebookShortLink(url)) {
+        return ResolveOutcome.Failed(ResolveFailure.ShareLinkUnresolvable, (outcome as? ResolveOutcome.Failed)?.detail)
+    }
+
+    // Otherwise keep cobalt's diagnosis -- it is evidence; the scrape returning null is not,
+    // since it returns null for every kind of failure alike.
+    return outcome
+}
+
+private fun directMediaVideo(url: String) = TikTokVideo(
+    id = "direct-" + url.hashCode().toUInt().toString(16),
+    description = "Video",
+    author = "",
+    playUrl = url,
+    coverUrl = null,
+    sourceUrl = url,
+)

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ConnectedTv
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.MusicVideo
@@ -164,6 +165,12 @@ private const val ROUTE_QR_TRANSFER = "qrTransfer"
 private const val ROUTE_INSTALL_QR = "installQr"
 private const val ROUTE_DOWNLOAD_MANAGER = "downloadManager"
 private const val ROUTE_SETTINGS = "settings"
+/** The Services hub -- the tab that took Nour TV's slot on the bottom bar. */
+private const val ROUTE_SERVICES = "services"
+/** One group of [AppSettingsScreen], opened from a Services card. */
+private const val ROUTE_SETTINGS_SECTION = "settingsSection/{section}"
+/** The football / live-scores feature, which used to be reachable only from the Nour TV tab. */
+private const val ROUTE_FOOTBALL = "football"
 private const val ROUTE_PAYWALL = "paywall"
 private const val ROUTE_PLAYER = "player/{videoId}"
 private const val ROUTE_CHANNEL = "channel/{channelId}"
@@ -183,7 +190,7 @@ private const val ROUTE_PLAYLISTS = "playlists"
 private const val ROUTE_PLAYLIST_DETAIL = "playlist/{playlistId}"
 
 /** The 4 bottom-nav tab routes; the app-level top bar is shown only while one of these is current. */
-private val TAB_ROUTES = setOf(ROUTE_HOME, ROUTE_TIKTOK, ROUTE_SUBSCRIPTIONS, ROUTE_LIBRARY)
+private val TAB_ROUTES = setOf(ROUTE_HOME, ROUTE_TIKTOK, ROUTE_SUBSCRIPTIONS, ROUTE_LIBRARY, ROUTE_SERVICES)
 
 private fun playerRoute(videoId: String) = "player/$videoId"
 
@@ -228,6 +235,8 @@ private fun iptvMovieDetailRoute(streamId: String, ext: String, name: String, po
 
 /** `section` is "live" | "movies" | "series" — the Nova browse screen's nav arg (redesign T7). */
 private fun iptvBrowseRoute(section: String) = "iptvBrowse/$section"
+
+private fun settingsSectionRoute(section: com.nourtube.app.SettingsSection) = "settingsSection/${section.name}"
 
 /**
  * The Nova list+preview Live layout (Round 12): opened from a channel tap in the two-pane browser,
@@ -1128,6 +1137,45 @@ private fun NourTubeScaffold(
                     onOpenInstallQr = { navController.navigate(ROUTE_INSTALL_QR) },
                 )
             }
+            composable(ROUTE_SERVICES) {
+                // The tab that replaced Nour TV. Every card opens a route that already existed --
+                // nothing here re-implements a setting or a service, which is what stops the hub
+                // and the Settings screen drifting apart.
+                com.nourtube.app.services.ServicesScreen(
+                    onReportProblem = { navController.navigate(ROUTE_FEEDBACK) },
+                    onOpenQrTransfer = { navController.navigate(ROUTE_QR_TRANSFER) },
+                    onOpenInstallQr = { navController.navigate(ROUTE_INSTALL_QR) },
+                    onOpenFootball = { navController.navigate(ROUTE_FOOTBALL) },
+                    onOpenSettingsSection = { navController.navigate(settingsSectionRoute(it)) },
+                )
+            }
+            composable(
+                route = ROUTE_SETTINGS_SECTION,
+                arguments = listOf(navArgument("section") { type = NavType.StringType }),
+            ) { entry ->
+                // The SAME settings screen, scoped to one group. An unknown/garbled argument falls
+                // back to the whole screen rather than to a blank one.
+                val section = com.nourtube.app.SettingsSection.entries
+                    .firstOrNull { it.name == entry.arguments?.getString("section") }
+                AppSettingsScreen(
+                    onOpenDashboard = { navController.navigate(ROUTE_DASHBOARD) },
+                    onReportProblem = { navController.navigate(ROUTE_FEEDBACK) },
+                    onOpenQrTransfer = { navController.navigate(ROUTE_QR_TRANSFER) },
+                    onOpenInstallQr = { navController.navigate(ROUTE_INSTALL_QR) },
+                    section = section,
+                )
+            }
+            composable(ROUTE_FOOTBALL) {
+                // v1.11.11's football feature, which was reachable ONLY through the Nour TV tab's
+                // LIVE EVENT chip. Dropping that tab without this route would have deleted a
+                // working feature by accident -- the reason the dependency check ran before the cut.
+                com.nourtube.app.football.FootballMatchesScreen(
+                    onOpenChannel = { streamId, name ->
+                        navController.navigate(iptvPlayerRoute("live", streamId, "ts", name))
+                    },
+                    onBrowseSports = { navController.navigate(iptvBrowseRoute("live")) },
+                )
+            }
             composable(ROUTE_QR_TRANSFER) {
                 // Screen-to-camera transfer: one phone animates QR codes, the other reads them.
                 com.nourtube.app.qrtransfer.QrTransferScreen()
@@ -1607,14 +1655,66 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
         style = navStyle,
         currentRoute = currentRoute,
         onNavigate = { navigateToTab(it) },
-        tabs = listOf(
-            NourNavTab(ROUTE_HOME, Icons.Rounded.Home, stringResource(R.string.nav_home), "Home"),
-            NourNavTab(ROUTE_TIKTOK, Icons.Rounded.MusicVideo, stringResource(R.string.nav_tiktok), "TikTok"),
-            NourNavTab(ROUTE_SUBSCRIPTIONS, Icons.Rounded.Subscriptions, stringResource(R.string.nav_subs), "Subscriptions"),
-            NourNavTab(ROUTE_LIBRARY, Icons.Rounded.VideoLibrary, stringResource(R.string.nav_library), "Library"),
-            NourNavTab(ROUTE_BROWSER, Icons.Rounded.Public, stringResource(R.string.nav_browser), "Browser"),
-            NourNavTab(ROUTE_IPTV, Icons.Rounded.LiveTv, stringResource(R.string.nav_live_tv), "Live TV"),
-            NourNavTab(ROUTE_NOUR_TV, Icons.Rounded.ConnectedTv, stringResource(R.string.nav_nour_tv), "Nour TV"),
-        ),
+        tabs = BOTTOM_BAR_TAB_ROUTES.map { route ->
+            NourNavTab(
+                route = route,
+                icon = bottomBarIcon(route),
+                label = stringResource(bottomBarLabelRes(route)),
+                contentDescription = bottomBarContentDescription(route),
+            )
+        },
     )
+}
+
+/**
+ * The bottom bar, in order — the single source of truth for which destinations have a door there.
+ *
+ * `nourTv` is deliberately absent. The bar carried **two** TV destinations, Live TV (the real Xtream
+ * section) and Nour TV (free iptv-org playlists), and the owner asked for one. Its `ROUTE_NOUR_TV`
+ * destination is still registered in the graph, so an existing deep link or a restored back-stack
+ * entry still resolves rather than crashing — it simply has no tab any more. `BottomBarTest` pins
+ * both halves of that.
+ */
+internal val BOTTOM_BAR_TAB_ROUTES = listOf(
+    ROUTE_HOME,
+    ROUTE_TIKTOK,
+    ROUTE_SUBSCRIPTIONS,
+    ROUTE_LIBRARY,
+    ROUTE_BROWSER,
+    ROUTE_IPTV,
+    ROUTE_SERVICES,
+)
+
+/** The route Nour TV used to occupy, kept resolvable for old deep links. Asserted by `BottomBarTest`. */
+internal const val LEGACY_NOUR_TV_ROUTE = ROUTE_NOUR_TV
+
+private fun bottomBarIcon(route: String) = when (route) {
+    ROUTE_TIKTOK -> Icons.Rounded.MusicVideo
+    ROUTE_SUBSCRIPTIONS -> Icons.Rounded.Subscriptions
+    ROUTE_LIBRARY -> Icons.Rounded.VideoLibrary
+    ROUTE_BROWSER -> Icons.Rounded.Public
+    ROUTE_IPTV -> Icons.Rounded.LiveTv
+    ROUTE_SERVICES -> Icons.Rounded.Apps
+    else -> Icons.Rounded.Home
+}
+
+private fun bottomBarLabelRes(route: String) = when (route) {
+    ROUTE_TIKTOK -> R.string.nav_tiktok
+    ROUTE_SUBSCRIPTIONS -> R.string.nav_subs
+    ROUTE_LIBRARY -> R.string.nav_library
+    ROUTE_BROWSER -> R.string.nav_browser
+    ROUTE_IPTV -> R.string.nav_live_tv
+    ROUTE_SERVICES -> R.string.nav_services
+    else -> R.string.nav_home
+}
+
+/** English, and deliberately so: TalkBack reads this, and it must not depend on the UI locale. */
+internal fun bottomBarContentDescription(route: String) = when (route) {
+    ROUTE_TIKTOK -> "TikTok"
+    ROUTE_SUBSCRIPTIONS -> "Subscriptions"
+    ROUTE_LIBRARY -> "Library"
+    ROUTE_BROWSER -> "Browser"
+    ROUTE_IPTV -> "Live TV"
+    ROUTE_SERVICES -> "Services"
+    else -> "Home"
 }

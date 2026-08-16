@@ -168,6 +168,24 @@ internal fun installedVersionCode(context: android.content.Context): Long {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
 }
 
+/**
+ * The running build's version, as `1.11.13 (77)`, for the Services ▸ Updates card.
+ *
+ * Read from the installed `PackageInfo` rather than `BuildConfig` so it reports what is *actually*
+ * on the device — the same source [installedVersionCode] compares against the remote config, so the
+ * number the user sees and the number the update check uses can never disagree.
+ */
+@Composable
+fun currentVersionLabel(): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(context) {
+        runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            "${info.versionName} (${installedVersionCode(context)})"
+        }.getOrDefault("")
+    }
+}
+
 internal suspend fun fetchRemoteConfig(configUrl: String): RemoteUpdateConfig? = withContext(Dispatchers.IO) {
     val connection = runCatching { URL(configUrl).openConnection() as HttpURLConnection }.getOrNull()
         ?: return@withContext null

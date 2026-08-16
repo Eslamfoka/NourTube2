@@ -4,7 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.iptv.IptvDownloadManager
 import com.nourtube.app.iptv.InMemoryIptvDownloadManager
+import com.nourtube.app.links.mediaSourceFor
+import com.nourtube.app.resolver.ResolveFailure
+import com.nourtube.app.resolver.ResolveOutcome
 import com.nourtube.app.resolver.ResolverEngine
+import com.nourtube.app.resolver.resolveFailureMessageWithInstanceHint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -74,22 +78,31 @@ class TikTokViewModel @Inject constructor(
      * (Round 25): TikTok → tikwm no-watermark; Facebook Reels / Instagram / X / other public sites →
      * the cobalt-style server-side engine (with an Open-Graph scrape fallback). Shows it as a
      * one-item feed and remembers it in the External Reels tab.
+     *
+     * **This path reports WHY a link failed, and that is a fix, not a tidy-up.** It was the last
+     * caller of the legacy [ResolverEngine.resolve], which collapses every outcome to `null` — a
+     * dead instance, a timeout, an unknown code and a genuinely private video alike — and it printed
+     * one fixed sentence naming "private" for all of them. So the exact defect [ResolveOutcome]'s
+     * KDoc records as fixed in v1.11.9 was still shipping here, on the paste box, telling the owner
+     * their PUBLIC Facebook and Instagram videos were private on evidence the app never had.
+     * [resolveFailureMessageWithInstanceHint] now carries the resolver's own diagnosis, and only a
+     * [ResolveFailure.LoginRequired] answer is allowed to say "private".
      */
     fun resolveLink(url: String) {
         _feedKind.value = TikTokFeedKind.Search
         _uiState.value = TikTokUiState.Loading
         viewModelScope.launch {
-            val video = runCatching { resolver.resolve(url) }.getOrNull()
-            _uiState.value = if (video != null) {
-                // Every successfully pulled link is remembered in the External Reels tab.
-                importedStore.add(video)
-                TikTokUiState.Content(listOf(video))
-            } else {
-                TikTokUiState.Empty(
-                    "Couldn't get a video from that link.\n\nOnly PUBLIC, non-DRM videos work. If " +
-                        "public links keep failing, the resolver instance may be down — set your own " +
-                        "in Settings ▸ Resolver (you can self-host one). Private/login-only videos " +
-                        "(most private Facebook/Instagram) can't be resolved.",
+            val outcome = runCatching { resolver.resolveDetailed(url) }.getOrElse {
+                ResolveOutcome.Failed(ResolveFailure.Temporary, it.javaClass.simpleName)
+            }
+            _uiState.value = when (outcome) {
+                is ResolveOutcome.Resolved -> {
+                    // Every successfully pulled link is remembered in the External Reels tab.
+                    importedStore.add(outcome.video)
+                    TikTokUiState.Content(listOf(outcome.video))
+                }
+                is ResolveOutcome.Failed -> TikTokUiState.Empty(
+                    resolveFailureMessageWithInstanceHint(outcome.reason, mediaSourceFor(url).label),
                 )
             }
         }

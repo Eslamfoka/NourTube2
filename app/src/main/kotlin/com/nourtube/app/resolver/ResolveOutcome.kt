@@ -150,3 +150,30 @@ fun resolveFailureMessage(reason: ResolveFailure, source: String): String = when
             "the video itself, then copy THAT link (it contains /watch/, /reel/ or /videos/) and " +
             "paste it here — those work."
 }
+
+/**
+ * [resolveFailureMessage] plus the Settings ▸ Resolver hint, for the paste box on the TikTok tab.
+ *
+ * ## Why this exists
+ *
+ * That paste box is the **second** entry point into the resolver, and it was left behind. v1.11.9
+ * carried the failure reason all the way to the user through `LinksViewModel`, but
+ * `TikTokViewModel.resolveLink` kept calling the legacy null-collapsing [ResolverEngine.resolve] and
+ * printing one fixed sentence that named "private" for *every* failure — a dead instance, a timeout,
+ * an unknown code, a public video the resolver simply could not reach. So the very bug
+ * [ResolveOutcome]'s KDoc describes as fixed was still shipping on the path the owner pastes into.
+ *
+ * The hint is attached to [ResolveFailure.Temporary] **only**. That is the one reason where the
+ * resolver instance is a real suspect; a private, deleted, or no-video answer came *from* a working
+ * instance, so sending the user to change that setting would be pointing at the wrong thing. It also
+ * names what the field actually wants — a cobalt server address — because pasting a video link there
+ * silently replaces the whole default instance list and breaks every site at once.
+ */
+fun resolveFailureMessageWithInstanceHint(reason: ResolveFailure, source: String): String {
+    val diagnosis = resolveFailureMessage(reason, source)
+    if (reason != ResolveFailure.Temporary) return diagnosis
+    return diagnosis +
+        "\n\nIf public links keep failing, the resolver instance may be down — set your own in " +
+        "Settings ▸ Resolver. That box wants a cobalt SERVER address (you can self-host one), " +
+        "not a video link."
+}

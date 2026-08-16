@@ -716,3 +716,52 @@ B7's codec/audio path and the on-device feel of A1/A6/B4/B5 is still pending (no
   For "tapping a video is slow": most of it is YouTube's extraction cost and can only be moved
   earlier, not removed. MEASURE before building anything — v1.11.2 is the precedent, where the owner
   believed the app had bloated and measurement showed 440 bytes of growth across five features.
+
+---
+
+## v1.11.13 (versionCode 77) — 2026-08-16 — PERSONAL only
+
+**Round input:** the owner reported public Facebook videos being called private again, and Instagram
+links failing, with a screenshot of Settings ▸ Resolver. Plus a follow-up: remove the duplicate
+"Nour TV" bottom-nav item and use the slot for a "Services" hub.
+
+### Root causes (found before any fix, per systematic-debugging)
+
+1. **`TikTokViewModel.resolveLink` was never migrated off the legacy API.** It was the last caller
+   in the app of `ResolverEngine.resolve()`, which collapses every `ResolveOutcome` to `null`, and
+   it printed one hardcoded sentence naming "private" for all failures. v1.11.9 fixed the identical
+   defect in `LinksViewModel` and missed this second path. `TikTokScreen` routes every pasted
+   `http…` link here, so the bug was live on the TikTok tab's paste box the whole time.
+2. **A video link was in the "Resolver instances" setting.** `parseInstances` accepted any
+   `http…` string and `instances()` uses the user's list *instead of* the defaults, so one mis-paste
+   pointed every cobalt POST at facebook.com and broke Facebook, Instagram, X and the TikTok
+   fallback simultaneously.
+
+### Fixes
+
+- `resolveFailureMessageWithInstanceHint(reason, source)` — the paste box's message, carrying the
+  resolver's own diagnosis. The Settings hint is attached to `Temporary` only: a private/deleted/
+  no-video answer came *from* a working instance, so blaming the instance there points at the wrong
+  thing.
+- `resolveLinkOutcome(...)` — the engine's routing rule extracted with its four network steps taken
+  as functions (the pattern `normalizeForResolvers` already used), so routing is testable end to
+  end without a network. Behaviour unchanged.
+- `parseInstances` drops content-site hosts; `holdsOnlyRejectedEntries` drives a Settings warning.
+  Host-suffix matched, so a self-hosted `cobalt.facebook-tools.example` still works.
+
+### Navigation
+
+- Nour TV's **tab** removed; its **route stays registered** for old deep links. Live TV untouched.
+- `BOTTOM_BAR_TAB_ROUTES` is now the single source of truth for the bar, and is unit-tested.
+- **The `nourtv` package was deliberately kept.** Dependency check found `com.nourtube.app.football`
+  (v1.11.11) was reachable only through Nour TV's LIVE EVENT chip — deleting the package would have
+  removed a working feature. Football now has its own route and a Services card.
+- `ServicesScreen` groups the old flat settings list into cards. Settings cards open the **same**
+  `AppSettingsScreen` scoped to a `SettingsSection`, so nothing is reimplemented.
+
+### Tests added
+
+`LinkResolverRegressionTest` (public FB share/v, public FB Reel, public Instagram, private/login,
+deleted, temporary/network — plus routing, scrape fallback, expiry re-resolve and the paste-box
+message invariant), `ResolverInstancesTest`, `BottomBarTest`.
+

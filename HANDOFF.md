@@ -4,11 +4,54 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-13**. **LIVE: v1.11.12 (versionCode 76) forced on PERSONAL.** ONE BUG OPEN: TikTok/FB/IG download but do not play — see the red block below before touching it. Promote
-shared/plus with `scratchpad/promote_shared_plus.py` when the owner approves — both still 69.
-v1.11.11 = the football feature actually has data (FotMob-shaped); v1.11.10 = public Facebook videos
-no longer reported as deleted; v1.11.9 = 24h feed + New category + chronological channel pages +
-the Facebook "reported as private" fix; v1.11.8 = the subscriptions feed + Links & Shared._
+_Last updated: **2026-08-16**. **LIVE: v1.11.13 (versionCode 77) forced on PERSONAL.** shared/plus still held at **69**; promote with `scratchpad/promote_shared_plus.py` when the owner approves. v1.11.13 = the "public Facebook video called private" bug fixed on the SECOND resolver path + Nour TV replaced by the Services tab; v1.11.12 = opened videos leave the feed, all channels fetched, a shared link plays; v1.11.11 = the football feature actually has data (FotMob-shaped); v1.11.10 = public Facebook videos no longer reported as deleted; v1.11.9 = 24h feed + New category + chronological channel pages + the first half of the Facebook "reported as private" fix._
+
+> ## ✅ SHIPPED 2026-08-16 — v1.11.13 (77), PERSONAL ONLY
+>
+> Two things, one release: the Facebook/Instagram "private" report is finally dead on BOTH paths,
+> and the bottom bar lost its duplicate TV section.
+>
+> ### 1. The regression: the v1.11.9 fix only ever covered ONE of the two paste paths
+>
+> `TikTokViewModel.resolveLink` was the **last caller in the app** of the legacy
+> `ResolverEngine.resolve()` — the entry point that collapses every outcome to `null`. Four lines
+> later it printed the exact sentence v1.11.9 was written to delete: *"Private/login-only videos
+> (most private Facebook/Instagram) can't be resolved."* `TikTokScreen` feeds every pasted `http…`
+> link into it (line ~180 on the Search action, ~228 on paste), so a **public** Facebook or Instagram
+> link pasted into the TikTok tab was still told it was private — whatever had actually failed.
+>
+> v1.11.9 fixed `LinksViewModel` (the Links & Shared box and the share sheet) and missed this one.
+> That is why the owner saw the bug "come back" without the resolver itself ever changing.
+>
+> Fixed by routing this path through `resolveDetailed` + `resolveFailureMessageWithInstanceHint`.
+> The invariant — only `LoginRequired` may say "private" — is now asserted over **every** enum value
+> for **both** message functions.
+>
+> ### 2. The owner's screenshot: a video link was in the "Resolver instances" box
+>
+> `https://www.facebook.com/share/v/…` was typed into Settings ▸ Resolver ▸ *Resolver instances*.
+> `instances()` uses the user's list **instead of** `DEFAULT_INSTANCES`, and `parseInstances`
+> accepted anything starting `http`, so every cobalt POST went to facebook.com — which answers HTML,
+> not JSON. Facebook, Instagram, X and the TikTok fallback all died at once, which is exactly the
+> "Instagram also fails" half of the report. `parseInstances` now drops content-site hosts
+> (host-suffix matched, so `cobalt.facebook-tools.example` still works), the list falls back to the
+> defaults, and Settings shows a warning instead of failing silently.
+>
+> ### 3. Nour TV is off the bar; Services took its slot
+>
+> The bar carried two TV destinations. Nour TV's **tab** is gone; its **route stays registered** so
+> old deep links and restored back-stack entries still resolve. Live TV is untouched.
+>
+> **The `nourtv` package was deliberately NOT deleted.** The dependency check found that
+> `com.nourtube.app.football` — v1.11.11's feature — was reachable *only* through Nour TV's LIVE
+> EVENT chip. Deleting the package would have silently removed a working feature, so football got
+> its own route and its own Services card instead.
+>
+> Services groups what was one long settings list into cards: Support · Sharing and transfer ·
+> Updates (with the running version, using the existing `CheckForUpdates`, so forced-update
+> behaviour is untouched by construction) · Appearance · Notifications · Link resolver · Live
+> scores. Each settings card opens **the same** `AppSettingsScreen` scoped to one `SettingsSection`
+> — nothing is reimplemented, so the hub and Settings cannot drift apart.
 
 > ## ✅ SHIPPED 2026-08-13 — v1.11.12 (76), PERSONAL ONLY
 >

@@ -26,6 +26,7 @@
     <string name="settings_resolver_instances">خوادم المحلّل (واحد في كل سطر)</string>
     <string name="settings_resolver_api_key">مفتاح API (اختياري)</string>
     <string name="settings_resolver_note">لصق أو مشاركة رابط فيديو (فيسبوك ريلز، إنستجرام، تيك توك، إكس…) يستخدم محلّل cobalt لاستخراج الفيديو العام. الفيديوهات العامة غير المحمية فقط. إذا فشلت الروابط فقد يكون الخادم متوقفًا — أدخل خادمك الخاص هنا (الاستضافة الذاتية لـ cobalt هي الأكثر موثوقية). اتركه فارغًا لاستخدام الإعدادات الافتراضية.</string>
+    <string name="settings_resolver_not_an_instance">هذا يبدو رابط فيديو وليس عنوان خادم. هذا الحقل يأخذ خادم cobalt (مثل https://co.otomir23.me) ويحل محل القائمة المدمجة، لذا وضع رابط فيديو هنا يوقف تحليل كل المواقع. الصق روابط الفيديو في «الروابط والمشاركات» بدلاً من ذلك، أو اترك الحقل فارغًا لاستخدام الإعدادات الافتراضية.</string>
     <string name="settings_nav_style">نمط الشريط السفلي</string>
     <string name="settings_nav_style_note">نور تعني «الضوء» — اختر كيف يعبّر الشريط السفلي عن ذلك ويضيء. تُطبَّق التغييرات فورًا.</string>
     <string name="settings_notifications_live_tv">تنبيهات البث المباشر</string>
@@ -36,4 +37,28 @@
     -->
     <string name="whatsapp_text_capture_label">نور تيوب — حافظ الحالات النصية في واتساب</string>
     <string name="whatsapp_text_capture_description">يتيح لنور تيوب حفظ الحالات النصية في واتساب (المنشورات النصية ذات الخلفية الملوّنة). واتساب لا يحفظ هذه الحالات كملفات، لذلك يقرأ نور تيوب النص من الشاشة أثناء عرضك للحالة، وفقط أثناء استخدامك لواتساب. لا يتم رفع أي شيء. يمكنك إيقاف هذا في أي وقت.</string>
+    <string name="nav_services">الخدمات</string>
+    <string name="services_group_support">الدعم</string>
+    <string name="services_report_title">الإبلاغ عن مشكلة</string>
+    <string name="services_report_note">أرسل وصفًا ولقطة شاشة إلى المالك.</string>
+    <string name="services_group_transfer">المشاركة والنقل</string>
+    <string name="services_qr_transfer_title">المشاركة عبر QR (بدون إنترنت)</string>
+    <string name="services_qr_transfer_note">انقل الاشتراكات أو أي ملف من هاتف إلى هاتف، من الشاشة إلى الكاميرا.</string>
+    <string name="services_install_qr_title">مشاركة نور تيوب</string>
+    <string name="services_install_qr_note">رمز التثبيت وروابط التحميل لنسخ Personal وShared وPlus.</string>
+    <string name="services_group_updates">التحديثات</string>
+    <string name="services_updates_title">التحقق من التحديثات</string>
+    <string name="services_updates_note">أنت تستخدم %1$s. اضغط للتحقق من وجود إصدار أحدث.</string>
+    <string name="services_group_preferences">التفضيلات</string>
+    <string name="services_appearance_title">المظهر</string>
+    <string name="services_appearance_note">اللغة والسمة وشكل الشريط السفلي وتصميم المشغّل.</string>
+    <string name="services_notifications_title">الإشعارات</string>
+    <string name="services_notifications_note">تنبيهات الفيديوهات الجديدة وتنبيهات البث المباشر وإشعارات التشغيل.</string>
+    <string name="services_resolver_title">محلّل الروابط</string>
+    <string name="services_resolver_note">خوادم cobalt ومفتاح API لروابط فيسبوك وإنستجرام وتيك توك وإكس.</string>
+    <string name="services_group_scores">النتائج المباشرة</string>
+    <string name="services_football_title">كرة القدم</string>
+    <string name="services_football_note">المباريات الجارية ومباريات اليوم والقادمة للبطولات التي تتابعها.</string>
+    <string name="services_football_key_title">مفتاح النتائج المباشرة</string>
+    <string name="services_football_key_note">مفتاح API الخاص بك لبيانات النتائج المباشرة.</string>
 </resources>
