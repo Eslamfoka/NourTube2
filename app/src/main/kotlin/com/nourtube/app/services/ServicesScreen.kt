@@ -12,6 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Notifications
@@ -71,6 +74,7 @@ fun ServicesScreen(
     onOpenQrTransfer: () -> Unit,
     onOpenInstallQr: () -> Unit,
     onOpenFootball: () -> Unit,
+    onOpenCast: () -> Unit,
     onOpenSettingsSection: (SettingsSection) -> Unit,
 ) {
     Column(
@@ -142,6 +146,29 @@ fun ServicesScreen(
         // shipped in v1.11.11, which happened to be reachable only through the Nour TV tab's LIVE
         // EVENT chip. Removing that tab without this card would have silently deleted a working
         // feature, which is why the dependency check came before the delete.
+        // Cast lives here too because the only other door -- a menu on a Links row -- proved
+        // undiscoverable: the owner could not find the feature at all after it shipped.
+        ServiceCard(
+            icon = Icons.Filled.DataSaverOn,
+            title = stringResource(R.string.settings_data_saver),
+            subtitle = stringResource(R.string.services_data_saver_note),
+            onClick = { onOpenSettingsSection(SettingsSection.DataSaver) },
+        )
+        ServiceCard(
+            icon = Icons.Filled.ChildCare,
+            title = stringResource(R.string.settings_kids),
+            subtitle = stringResource(R.string.services_kids_note),
+            onClick = { onOpenSettingsSection(SettingsSection.Kids) },
+        )
+
+        ServicesGroupLabel(stringResource(R.string.services_group_cast))
+        ServiceCard(
+            icon = Icons.Filled.Cast,
+            title = stringResource(R.string.cast_to_tv),
+            subtitle = stringResource(R.string.services_cast_note),
+            onClick = onOpenCast,
+        )
+
         ServicesGroupLabel(stringResource(R.string.services_group_scores))
         ServiceCard(
             icon = Icons.Filled.SportsSoccer,

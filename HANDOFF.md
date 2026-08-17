@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-17**. **LIVE: v1.12.1 (versionCode 81) forced on PERSONAL**; shared and plus live at **77**, the owner promotes those themselves. v1.12.1 = **voice search** (mic in YouTube, TikTok and Live TV search); v1.12.0 = **Cast to TV over DLNA** (Chromecast impossible here — no Play Services); v1.11.15 = Facebook share links resolve (wrong User-Agent) + the update check survives a bad host; v1.11.14 = saved external links rehydrated at app start._
+_Last updated: **2026-08-18**. **LIVE: v1.13.0 (versionCode 82) forced on PERSONAL**; shared and plus live at **77**, the owner promotes those themselves. v1.13.0 = Cast made findable + **Chromecast alongside DLNA** + **data saver** + **kids mode**; v1.12.1 = voice search; v1.12.0 = Cast to TV over DLNA; v1.11.15 = Facebook share links resolve (wrong User-Agent) + the update check survives a bad host; v1.11.14 = saved external links rehydrated at app start._
 
 > ## 🔴 START HERE — one owner action, one unfinished gate
 >
@@ -21,6 +21,54 @@ _Last updated: **2026-08-17**. **LIVE: v1.12.1 (versionCode 81) forced on PERSON
 >
 > **3. The long-open playback bug is FIXED in v1.11.14 — see below. It needs owner confirmation on
 > device**, since the whole point is behaviour after Android kills the backgrounded app.
+
+> ## ✅ SHIPPED 2026-08-18 — v1.13.0 (82), PERSONAL ONLY — Cast findable, Chromecast, data saver, kids mode
+>
+> ### 1. Cast was undiscoverable — my design failure, not the owner's
+>
+> v1.12.0 shipped casting with exactly one door: a menu behind a **download-looking icon** on a Links
+> row. The owner could not find the feature at all and asked where it was. Now there is a **Services ▸
+> Cast to TV** card opening a `CastScreen` that searches the network, names what it found, reports
+> the Chromecast situation, and can stop a cast in progress. It deliberately does **not** start a
+> cast: a cast needs a video, and offering a device list with nothing to send is a dead end.
+>
+> ### 2. Chromecast, because the app is not only on the owner's phone
+>
+> The owner's correction, and a fair one: *"this feature is for all phones, not my phone only."* DLNA
+> was chosen because their Huawei has no Play Services — but friends on shared/plus have ordinary
+> phones, and **a Chromecast dongle does not speak DLNA at all**, so those users had nothing.
+>
+> `ChromecastController` + `CastOptionsProvider` (the manifest `OPTIONS_PROVIDER_CLASS_NAME` is
+> mandatory — `CastContext.getSharedInstance()` **throws** without it). Every entry point is guarded
+> by `isAvailable()`, so on a GMS-less phone the class is inert: no crash, and the DLNA list is
+> untouched. Device discovery is left to Google's own picker rather than reimplemented — it handles
+> pairing, guest mode and session resumption, and a hand-rolled list would be a worse copy of all three.
+>
+> ### 3. Data saver — new behaviour, off by default
+>
+> Nothing in the app distinguished Wi-Fi from mobile data, so it would start 1080p or a full download
+> on Egyptian mobile data without comment. `DataSaverRules` (pure, unit-tested) + `NetworkStatus`
+> (the one class touching `ConnectivityManager`, using `NET_CAPABILITY_NOT_METERED` so a metered
+> Wi-Fi hotspot counts too). Enforced today on the Links download path, which reports *why* it is
+> waiting rather than failing silently.
+>
+> Two deliberate directions: a cap below every available variant falls back to the **smallest**
+> rather than refusing to play, and unknown network state counts as **un-metered** so this feature
+> can never be the reason something does not work.
+>
+> **Not yet wired: the quality cap inside the player.** Variant selection lives in `:player`, which
+> cannot see `:app`. The rule and the setting exist and are tested; the player-side hook does not.
+> Said here rather than left to be discovered.
+>
+> ### 4. Kids mode — and what it honestly is
+>
+> Hides browser, Live TV, Links and every settings screen; leaves Home, Subscriptions, Library.
+> Leaving needs a 4–8 digit PIN, stored SHA-256 hashed so it is not plain text in preferences.
+>
+> **It is a convenience lock, not a security boundary**, and both the code and the on-screen note say
+> so: anyone who can clear the app's data leaves kids mode. A parent should know what they are
+> relying on. `isRouteAllowedInKidsMode` **defaults to blocked** for unknown routes, so a screen added
+> later cannot quietly become reachable by a child.
 
 > ## ✅ SHIPPED 2026-08-17 — v1.12.1 (81), PERSONAL ONLY — **Voice search**
 >

@@ -22,8 +22,8 @@ android {
          */
         resourceConfigurations += listOf("en", "ar")
 
-        versionCode = 81
-        versionName = "1.12.1"
+        versionCode = 82
+        versionName = "1.13.0"
     }
     buildFeatures { compose = true }
 
@@ -164,6 +164,11 @@ dependencies {
     implementation(project(":core-model"))
     implementation(project(":core-common"))
     implementation(project(":core-ui"))
+    // Chromecast, for phones that HAVE Play Services (friends on shared/plus). Guarded at runtime
+    // -- the owner's Huawei has no GMS, which is why DLNA exists beside this and stays the
+    // primary path. See ChromecastController.
+    implementation(libs.play.services.cast.framework)
+    implementation(libs.androidx.mediarouter)
     implementation(project(":extractor-api"))
     implementation(project(":extractor-impl"))
     implementation(project(":player"))

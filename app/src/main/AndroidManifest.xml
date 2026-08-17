@@ -176,6 +176,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- Cast SDK: without this meta-data CastContext.getSharedInstance() throws, so the
+             Chromecast path could never initialise. Harmless on phones with no Play Services -
+             ChromecastController guards every call and the DLNA path is independent. -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.nourtube.app.cast.CastOptionsProvider" />
     </application>
 
 </manifest>

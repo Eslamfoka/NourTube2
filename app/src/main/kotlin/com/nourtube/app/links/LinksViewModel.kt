@@ -61,6 +61,8 @@ class LinksViewModel @Inject constructor(
     private val watchedVideosRepository: WatchedVideosRepository,
     private val playQueue: PlayQueue,
     private val whatsAppMediaRepository: WhatsAppMediaRepository,
+    private val appSettingsStore: com.nourtube.app.AppSettingsStore,
+    private val networkStatus: com.nourtube.app.datasaver.NetworkStatus,
     private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
 ) : ViewModel() {
 
@@ -253,6 +255,19 @@ class LinksViewModel @Inject constructor(
      * so tapping twice reports "already downloading" instead of starting a second job.
      */
     fun download(item: TikTokVideo) {
+        // Data saver: when "download on Wi-Fi only" is on and the connection is metered, say so
+        // instead of quietly spending the user's data allowance. Off by default, so this changes
+        // nothing until asked for.
+        if (com.nourtube.app.datasaver.shouldBlockDownload(
+                isMetered = networkStatus.isMetered(),
+                wifiOnlyDownloads = appSettingsStore.wifiOnlyDownloads.value,
+            )
+        ) {
+            _importResult.value = LinkImportResult.Failed(
+                "Waiting for Wi-Fi: downloads on mobile data are turned off in Services ▸ Data saver.",
+            )
+            return
+        }
         val id = item.externalId()
         if (id in downloadingIds.value) return
         downloadingIds.value = downloadingIds.value + id

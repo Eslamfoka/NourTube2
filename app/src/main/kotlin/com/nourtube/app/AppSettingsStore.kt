@@ -31,6 +31,10 @@ const val KEY_NEW_VIDEO_NOTIFICATIONS = "new_video_notifications"
 const val KEY_IPTV_ALERTS = "iptv_alerts"
 const val KEY_NAV_STYLE = "nav_style"
 const val KEY_PLAYER_SKIN = "player_skin"
+const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
+const val KEY_MOBILE_QUALITY = "mobile_quality"
+const val KEY_KIDS_MODE = "kids_mode_enabled"
+const val KEY_KIDS_PIN = "kids_mode_pin_hash"
 
 /**
  * The video-player control design the user picked, applied to the Live TV / movies / series player
@@ -86,6 +90,55 @@ class AppSettingsStore @Inject constructor(
     // `.random()` here runs once per launch. `setNavStyle` still works within a session.
     private val _navStyle = MutableStateFlow(NavStyle.entries.random())
     val navStyle: StateFlow<NavStyle> = _navStyle.asStateFlow()
+
+    /**
+     * Data saver (v1.13.0): downloads wait for Wi-Fi. **Default off** -- this changes existing
+     * behaviour, so nobody gets it without asking.
+     */
+    private val _wifiOnlyDownloads = MutableStateFlow(prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, false))
+    val wifiOnlyDownloads: StateFlow<Boolean> = _wifiOnlyDownloads.asStateFlow()
+
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_WIFI_ONLY_DOWNLOADS, enabled).apply()
+        _wifiOnlyDownloads.value = enabled
+    }
+
+    /** Video ceiling on mobile data. Default UNLIMITED, i.e. exactly the old behaviour. */
+    private val _mobileQuality = MutableStateFlow(readMobileQuality())
+    val mobileQuality: StateFlow<com.nourtube.app.datasaver.MobileQuality> = _mobileQuality.asStateFlow()
+
+    private fun readMobileQuality(): com.nourtube.app.datasaver.MobileQuality = runCatching {
+        com.nourtube.app.datasaver.MobileQuality.valueOf(
+            prefs.getString(KEY_MOBILE_QUALITY, com.nourtube.app.datasaver.MobileQuality.UNLIMITED.name)!!,
+        )
+    }.getOrDefault(com.nourtube.app.datasaver.MobileQuality.UNLIMITED)
+
+    fun setMobileQuality(quality: com.nourtube.app.datasaver.MobileQuality) {
+        prefs.edit().putString(KEY_MOBILE_QUALITY, quality.name).apply()
+        _mobileQuality.value = quality
+    }
+
+    /**
+     * Kids mode (v1.13.0): browser, Live TV, Links and settings are hidden until the PIN is entered.
+     * A local convenience lock, not a security boundary -- see `KidsModeRules`.
+     */
+    private val _kidsMode = MutableStateFlow(prefs.getBoolean(KEY_KIDS_MODE, false))
+    val kidsMode: StateFlow<Boolean> = _kidsMode.asStateFlow()
+
+    /** The hashed PIN, or null when kids mode has never been set up. */
+    val kidsPinHash: String? get() = prefs.getString(KEY_KIDS_PIN, null)
+
+    /** Turns kids mode on and stores the PIN that will be needed to leave it. */
+    fun enableKidsMode(pinHash: String) {
+        prefs.edit().putString(KEY_KIDS_PIN, pinHash).putBoolean(KEY_KIDS_MODE, true).apply()
+        _kidsMode.value = true
+    }
+
+    /** Leaves kids mode. Callers MUST verify the PIN first -- this does not check it. */
+    fun disableKidsMode() {
+        prefs.edit().putBoolean(KEY_KIDS_MODE, false).apply()
+        _kidsMode.value = false
+    }
 
     /** Chosen player-control design; persisted so it sticks across launches. Default CLASSIC. */
     private val _playerSkin = MutableStateFlow(readPlayerSkin())

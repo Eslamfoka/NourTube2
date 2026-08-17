@@ -926,3 +926,31 @@ device decides.
 
 Pure logic unit-tested, including that a blank first candidate is skipped rather than searched for.
 
+---
+
+## v1.13.0 (versionCode 82) — 2026-08-18 — PERSONAL only
+
+Four things, from three owner messages in one session.
+
+**1. Cast was undiscoverable.** v1.12.0's only entry point was a dropdown behind a download-looking
+icon on a Links row; the owner could not find the feature. Added Services ▸ Cast to TV → `CastScreen`
+(searches, lists, reports Chromecast state, can stop a cast). A design failure on my part, recorded
+as such.
+
+**2. Chromecast added alongside DLNA.** The owner's correction: the app runs on other people's phones
+too, and Chromecast dongles do not speak DLNA. `ChromecastController` guarded by `isAvailable()`;
+`CastOptionsProvider` registered in the manifest because `getSharedInstance()` throws without it.
+Inert on GMS-less phones — DLNA path unaffected.
+
+**3. Data saver.** `DataSaverRules` (pure, tested) + `NetworkStatus`. Quality cap on mobile data and
+Wi-Fi-only downloads, both OFF by default. A cap below every variant falls back to the smallest
+rather than refusing to play; unknown network state counts as un-metered. **The player-side quality
+cap is NOT wired** — variant selection is in `:player`, which cannot see `:app`.
+
+**4. Kids mode.** PIN-gated; hides browser, Live TV, Links, settings. `isRouteAllowedInKidsMode`
+defaults to BLOCKED for unknown routes so future screens are closed until reviewed. Documented
+plainly as a convenience lock, not security — clearing app data escapes it.
+
+A pre-existing test (`BottomBarTest`) failed on the new `SettingsSection` entries and was updated —
+it pins that every section has a card in the hub, so no section becomes a screen with no door.
+

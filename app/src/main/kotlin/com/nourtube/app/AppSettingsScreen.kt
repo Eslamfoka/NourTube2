@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Notifications
@@ -53,6 +55,8 @@ enum class SettingsSection(val label: String) {
     Notifications("Notifications"),
     Resolver("Link resolver"),
     LiveScores("Live scores"),
+    DataSaver("Data saver"),
+    Kids("Kids mode"),
 }
 
 /**
@@ -255,6 +259,40 @@ fun AppSettingsScreen(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
         }
+
+        if (showAll || section == SettingsSection.DataSaver) {
+            SettingSectionHeader(Icons.Filled.DataSaverOn, stringResource(R.string.settings_data_saver))
+            val wifiOnly by vm.store.wifiOnlyDownloads.collectAsStateWithLifecycle()
+            val mobileQuality by vm.store.mobileQuality.collectAsStateWithLifecycle()
+            SwitchRow(
+                label = stringResource(R.string.settings_wifi_only_downloads),
+                checked = wifiOnly,
+                onCheckedChange = { vm.store.setWifiOnlyDownloads(it) },
+            )
+            Text(
+                stringResource(R.string.settings_mobile_quality),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            com.nourtube.app.datasaver.MobileQuality.entries.forEach { quality ->
+                RadioRow(quality.label, mobileQuality == quality) { vm.store.setMobileQuality(quality) }
+            }
+            Text(
+                stringResource(R.string.settings_data_saver_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            )
+        }
+
+        if (showAll || section == SettingsSection.Kids) {
+            SettingSectionHeader(Icons.Filled.ChildCare, stringResource(R.string.settings_kids))
+            KidsModeRow(vm)
+            Text(
+                stringResource(R.string.settings_kids_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            )
+        }
     }
 }
 
@@ -372,5 +410,53 @@ private fun RadioRow(label: String, selected: Boolean, onSelect: () -> Unit) {
         RadioButton(selected = selected, onClick = onSelect)
         androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+
+/**
+ * Turning kids mode on and off.
+ *
+ * Enabling asks for a PIN; leaving asks for the same PIN. The PIN is stored hashed
+ * ([com.nourtube.app.kids.hashKidsPin]) so it is not readable in the preferences file — but this is
+ * a convenience lock, not a security boundary, and the note under it says so rather than letting a
+ * parent assume more than it delivers.
+ */
+@Composable
+private fun KidsModeRow(vm: AppSettingsViewModel) {
+    val kidsMode by vm.store.kidsMode.collectAsStateWithLifecycle()
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    OutlinedTextField(
+        value = pin,
+        onValueChange = { typed -> pin = typed.filter { it.isDigit() }.take(8); error = null },
+        label = { Text(stringResource(if (kidsMode) R.string.settings_kids_pin_unlock else R.string.settings_kids_pin_set)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    error?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+    TextButton(
+        onClick = {
+            if (kidsMode) {
+                if (com.nourtube.app.kids.verifyKidsPin(pin, vm.store.kidsPinHash)) {
+                    vm.store.disableKidsMode()
+                    pin = ""
+                } else {
+                    error = "Wrong PIN"
+                }
+            } else {
+                if (com.nourtube.app.kids.isValidKidsPin(pin)) {
+                    vm.store.enableKidsMode(com.nourtube.app.kids.hashKidsPin(pin))
+                    pin = ""
+                } else {
+                    error = "Use 4 to 8 digits"
+                }
+            }
+        },
+    ) {
+        Text(stringResource(if (kidsMode) R.string.settings_kids_turn_off else R.string.settings_kids_turn_on))
     }
 }

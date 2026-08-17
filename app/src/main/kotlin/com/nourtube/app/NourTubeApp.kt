@@ -171,6 +171,8 @@ private const val ROUTE_SERVICES = "services"
 private const val ROUTE_SETTINGS_SECTION = "settingsSection/{section}"
 /** The football / live-scores feature, which used to be reachable only from the Nour TV tab. */
 private const val ROUTE_FOOTBALL = "football"
+/** The Cast to TV hub, opened from Services. */
+private const val ROUTE_CAST = "cast"
 private const val ROUTE_PAYWALL = "paywall"
 private const val ROUTE_PLAYER = "player/{videoId}"
 private const val ROUTE_CHANNEL = "channel/{channelId}"
@@ -1150,6 +1152,7 @@ private fun NourTubeScaffold(
                     onOpenQrTransfer = { navController.navigate(ROUTE_QR_TRANSFER) },
                     onOpenInstallQr = { navController.navigate(ROUTE_INSTALL_QR) },
                     onOpenFootball = { navController.navigate(ROUTE_FOOTBALL) },
+                    onOpenCast = { navController.navigate(ROUTE_CAST) },
                     onOpenSettingsSection = { navController.navigate(settingsSectionRoute(it)) },
                 )
             }
@@ -1168,6 +1171,11 @@ private fun NourTubeScaffold(
                     onOpenInstallQr = { navController.navigate(ROUTE_INSTALL_QR) },
                     section = section,
                 )
+            }
+            composable(ROUTE_CAST) {
+                // The discoverable door to casting: the Links row menu alone proved impossible to
+                // find. Reports what the network has, and what this phone can and cannot do.
+                com.nourtube.app.cast.CastScreen()
             }
             composable(ROUTE_FOOTBALL) {
                 // v1.11.11's football feature, which was reachable ONLY through the Nour TV tab's
@@ -1655,11 +1663,20 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
     // save/restore-state wiring) + currentRoute stay here; NourNavBar is purely presentational.
     val settingsVm: AppSettingsViewModel = hiltViewModel()
     val navStyle by settingsVm.store.navStyle.collectAsStateWithLifecycle()
+    // Kids mode hides the browser, Live TV and Services from the bar entirely -- a child cannot tap
+    // what is not drawn. The route guard in the graph is the real gate; this is what makes the app
+    // *look* like a child's app rather than an adult one with locked doors.
+    val kidsMode by settingsVm.store.kidsMode.collectAsStateWithLifecycle()
+    val visibleTabs = if (kidsMode) {
+        com.nourtube.app.kids.kidsModeTabs(BOTTOM_BAR_TAB_ROUTES)
+    } else {
+        BOTTOM_BAR_TAB_ROUTES
+    }
     NourNavBar(
         style = navStyle,
         currentRoute = currentRoute,
         onNavigate = { navigateToTab(it) },
-        tabs = BOTTOM_BAR_TAB_ROUTES.map { route ->
+        tabs = visibleTabs.map { route ->
             NourNavTab(
                 route = route,
                 icon = bottomBarIcon(route),

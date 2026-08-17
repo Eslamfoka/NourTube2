@@ -70,4 +70,24 @@
     <string name="cast_stop">إيقاف العرض</string>
     <string name="cast_play">تشغيل</string>
     <string name="cast_pause">إيقاف مؤقت</string>
+    <string name="cast_chromecast_hint">كروم كاست: اضغط أيقونة العرض من شريط الإشعارات أو تطبيق Google Home لتوصيل الجهاز، ثم عد إلى هنا.</string>
+    <string name="cast_chromecast_connected">كروم كاست متصل: %1$s</string>
+    <string name="cast_chromecast_send">الإرسال إلى كروم كاست</string>
+    <string name="services_group_cast">التلفزيون</string>
+    <string name="services_cast_note">شغّل الفيديوهات على شاشة ذكية عبر الواي فاي (DLNA)، أو أرسلها إلى كروم كاست.</string>
+    <string name="cast_how_to">للعرض: افتح «الروابط»، اضغط قائمة الفيديو، ثم «العرض على التلفزيون». يجب أن يكون الهاتف والتلفزيون على نفس شبكة الواي فاي.</string>
+    <string name="cast_found_title">أجهزة التلفزيون المكتشفة</string>
+    <string name="cast_chromecast_unsupported">كروم كاست غير متاح على هذا الهاتف (يحتاج خدمات Google Play). الشاشات الذكية أعلاه تعمل عبر الواي فاي.</string>
+    <string name="settings_data_saver">توفير البيانات</string>
+    <string name="settings_wifi_only_downloads">التحميل عبر الواي فاي فقط</string>
+    <string name="settings_mobile_quality">جودة الفيديو على بيانات الجوال</string>
+    <string name="settings_data_saver_note">تُطبَّق على بيانات الجوال فقط. على الواي فاي لا يوجد أي تقييد. الخياران معطّلان افتراضيًا.</string>
+    <string name="settings_kids">وضع الأطفال</string>
+    <string name="settings_kids_pin_set">اختر رمزًا (٤ إلى ٨ أرقام)</string>
+    <string name="settings_kids_pin_unlock">أدخل الرمز لإيقاف الوضع</string>
+    <string name="settings_kids_turn_on">تفعيل وضع الأطفال</string>
+    <string name="settings_kids_turn_off">إيقاف وضع الأطفال</string>
+    <string name="settings_kids_note">يخفي المتصفح والبث المباشر والروابط والإعدادات، ويترك الرئيسية والاشتراكات والمكتبة. هذا قفل للتيسير وليس حماية حقيقية: من يستطيع مسح بيانات التطبيق يستطيع الخروج منه.</string>
+    <string name="services_data_saver_note">تحديد جودة الفيديو والتحميلات على بيانات الجوال.</string>
+    <string name="services_kids_note">وضع مقفل برمز يخفي المتصفح والبث المباشر والإعدادات.</string>
 </resources>

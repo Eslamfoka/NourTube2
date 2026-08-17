@@ -68,4 +68,24 @@
     <string name="cast_stop">Stop casting</string>
     <string name="cast_play">Play</string>
     <string name="cast_pause">Pause</string>
+    <string name="cast_chromecast_hint">Chromecast: connect a device from the Cast icon in your notification shade or from Google Home, then come back here.</string>
+    <string name="cast_chromecast_connected">Chromecast connected: %1$s</string>
+    <string name="cast_chromecast_send">Send to Chromecast</string>
+    <string name="services_group_cast">TV</string>
+    <string name="services_cast_note">Play videos on a smart TV over Wi-Fi (DLNA), or send to a Chromecast.</string>
+    <string name="cast_how_to">To cast: open Links, tap the menu on a video, then Cast to TV. Your phone and TV must be on the same Wi-Fi.</string>
+    <string name="cast_found_title">TVs found</string>
+    <string name="cast_chromecast_unsupported">Chromecast is not available on this phone (it needs Google Play Services). Smart TVs above still work over Wi-Fi.</string>
+    <string name="settings_data_saver">Data saver</string>
+    <string name="settings_wifi_only_downloads">Download on Wi-Fi only</string>
+    <string name="settings_mobile_quality">Video quality on mobile data</string>
+    <string name="settings_data_saver_note">These only apply on mobile data. On Wi-Fi nothing is limited. Both are off by default.</string>
+    <string name="settings_kids">Kids mode</string>
+    <string name="settings_kids_pin_set">Set a PIN (4-8 digits)</string>
+    <string name="settings_kids_pin_unlock">Enter PIN to turn off</string>
+    <string name="settings_kids_turn_on">Turn on kids mode</string>
+    <string name="settings_kids_turn_off">Turn off kids mode</string>
+    <string name="settings_kids_note">Hides the browser, Live TV, Links and settings, leaving Home, Subscriptions and Library. This is a convenience lock, not real security: anyone who can clear the app data can leave it.</string>
+    <string name="services_data_saver_note">Limit video quality and downloads on mobile data.</string>
+    <string name="services_kids_note">A PIN-locked mode that hides the browser, Live TV and settings.</string>
 </resources>

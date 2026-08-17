@@ -57,8 +57,24 @@ import javax.inject.Inject
 @HiltViewModel
 class CastViewModel @Inject constructor(
     private val discovery: DlnaDiscovery,
+    private val chromecast: ChromecastController,
     val session: CastSession,
 ) : ViewModel() {
+
+    /**
+     * Whether this phone can use Chromecast at all.
+     *
+     * False on the owner's Huawei (no Play Services) and true on an ordinary Android phone — which
+     * is exactly why both protocols ship: DLNA reaches smart TVs everywhere, Chromecast reaches
+     * dongles that do not speak DLNA. The picker shows whichever the phone in hand can reach.
+     */
+    val isChromecastAvailable: Boolean get() = chromecast.isAvailable()
+
+    /** Casts to an already-connected Chromecast session; false when the user has not picked one. */
+    fun castToChromecast(url: String, title: String): Boolean =
+        chromecast.playOnConnectedSession(url, title)
+
+    fun connectedChromecastName(): String? = chromecast.connectedDeviceName()
 
     private val _devices = MutableStateFlow<List<CastDevice>>(emptyList())
     val devices: StateFlow<List<CastDevice>> = _devices.asStateFlow()
@@ -163,6 +179,28 @@ fun CastDeviceSheet(
                 }
             }
 
+            // Chromecast, when this phone has Play Services. The SDK's own MediaRouteButton owns
+            // device discovery and pairing -- reimplementing that list would be a worse copy of it,
+            // so the flow is: connect with the Cast button, then send the video here.
+            if (viewModel.isChromecastAvailable) {
+                val connected = viewModel.connectedChromecastName()
+                Text(
+                    if (connected != null) {
+                        stringResource(R.string.cast_chromecast_connected, connected)
+                    } else {
+                        stringResource(R.string.cast_chromecast_hint)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                )
+                if (connected != null) {
+                    TextButton(onClick = {
+                        viewModel.castToChromecast(streamUrl, title)
+                        onDismiss()
+                    }) { Text(stringResource(R.string.cast_chromecast_send)) }
+                }
+            }
+
             if (isSearching) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -241,4 +279,93 @@ private fun formatClock(millis: Long): String {
     val minutes = (totalSeconds % 3600) / 60
     val seconds = totalSeconds % 60
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
+}
+
+/**
+ * The **Cast to TV** hub, opened from Services.
+ *
+ * It exists because the feature's only other door — a menu on a Links row — proved undiscoverable:
+ * the owner could not find casting at all after it shipped, which is a design failure rather than a
+ * user one. This screen answers "is this working here?" before any video is involved: it searches
+ * the network, names what it found, reports the Chromecast situation honestly, and can stop a cast
+ * in progress.
+ *
+ * It deliberately does not start a cast. A cast needs a video, and the place to choose one is the
+ * list or the player — offering a device list with nothing to send would be a dead end.
+ */
+@Composable
+fun CastScreen() {
+    val viewModel: CastViewModel = hiltViewModel()
+    val devices by viewModel.devices.collectAsStateWithLifecycle()
+    val isSearching by viewModel.isSearching.collectAsStateWithLifecycle()
+    val state by viewModel.session.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) { viewModel.search() }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            stringResource(R.string.cast_to_tv),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+        )
+
+        if (state.isCasting) {
+            Text(
+                stringResource(R.string.cast_playing_on, state.device?.friendlyName.orEmpty()),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            TextButton(onClick = { viewModel.session.stopCast() }) {
+                Text(stringResource(R.string.cast_stop))
+            }
+        }
+
+        Text(stringResource(R.string.cast_how_to), style = MaterialTheme.typography.bodyMedium)
+
+        Text(
+            stringResource(R.string.cast_found_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        devices.forEach { device ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(vertical = 6.dp),
+            ) {
+                Icon(Icons.Filled.Tv, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(device.friendlyName, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        if (isSearching) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Text(stringResource(R.string.cast_searching), style = MaterialTheme.typography.bodyMedium)
+            }
+        } else if (devices.isEmpty()) {
+            Text(
+                stringResource(R.string.cast_none_found),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+            )
+        }
+        TextButton(onClick = { viewModel.search() }) { Text(stringResource(R.string.cast_search_again)) }
+
+        // Chromecast is reported honestly rather than hidden: on a phone without Play Services it can
+        // never work, and saying so beats leaving the owner hunting for a button that cannot exist.
+        Text(
+            if (viewModel.isChromecastAvailable) {
+                viewModel.connectedChromecastName()?.let {
+                    stringResource(R.string.cast_chromecast_connected, it)
+                } ?: stringResource(R.string.cast_chromecast_hint)
+            } else {
+                stringResource(R.string.cast_chromecast_unsupported)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+    }
 }

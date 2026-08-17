@@ -77,10 +77,14 @@ class BottomBarTest {
         SettingsSection.entries.forEach { assertTrue(it.name, it.label.isNotBlank()) }
     }
 
+    /**
+     * Updated in v1.13.0 when Data saver and Kids mode were added. The list is pinned deliberately:
+     * every section here must have a card in the Services hub, or it becomes a screen with no door.
+     */
     @Test
     fun `the settings sections cover the groups the hub links to`() {
         assertEquals(
-            listOf("Appearance", "Notifications", "Resolver", "LiveScores"),
+            listOf("Appearance", "Notifications", "Resolver", "LiveScores", "DataSaver", "Kids"),
             SettingsSection.entries.map { it.name },
         )
     }
