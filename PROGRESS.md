@@ -903,3 +903,26 @@ control bar.
 **Never device-verified** — the protocol logic is tested, but first real discovery must happen on the
 owner's Wi-Fi.
 
+---
+
+## v1.12.1 (versionCode 81) — 2026-08-17 — PERSONAL only — Voice search
+
+Mic button beside the search box in YouTube search, TikTok search and Live TV master search. Spoken
+text takes the same path as typed text.
+
+**Third design decided by the same constraint:** Android speech recognition normally ships with the
+Google app, and the owner's Huawei has no Play Services (cf. ML Kit → ZXing, Google Cast → DLNA). So
+`isVoiceSearchAvailable` queries the package manager first, and the unavailable path shows a message
+naming the keyboard's mic — the alternative that genuinely works there. Firing the intent blindly
+throws `ActivityNotFoundException`.
+
+Voice search opens no `AudioRecord` and requests no permission; recognition runs in the system
+recognizer and only finished text comes back. (The manifest already declared `RECORD_AUDIO` for the
+existing screen-recording feature — separate and unchanged.)
+
+Placed in `:core-ui` because `:feature-browse` (YouTube search) cannot see `:app`. Needed
+`androidx.activity.compose` added to that module. Arabic → `ar-EG`, English → `en-US`, otherwise the
+device decides.
+
+Pure logic unit-tested, including that a blank first candidate is skipped rather than searched for.
+

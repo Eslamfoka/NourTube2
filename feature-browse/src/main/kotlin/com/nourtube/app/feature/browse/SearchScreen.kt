@@ -77,6 +77,17 @@ fun SearchScreen(
                     },
                 ),
             )
+            // Voice search: speaking a query is far quicker than typing Arabic on a phone keyboard.
+            // The spoken text goes through the SAME onQueryChange/search path as typing, so
+            // suggestions, history and results behave identically.
+            com.nourtube.app.core.ui.voice.VoiceSearchButton(
+                uiLanguage = java.util.Locale.getDefault().language,
+                onResult = { spoken ->
+                    viewModel.onQueryChange(spoken)
+                    focusManager.clearFocus()
+                    viewModel.search()
+                },
+            )
         }
         // Suggestion rows render only while there's a live suggestion list -- once a search has
         // been submitted (or the field is cleared), suggestions are cleared and this disappears,

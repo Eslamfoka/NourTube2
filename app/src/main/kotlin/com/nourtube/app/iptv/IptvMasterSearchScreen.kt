@@ -168,6 +168,14 @@ fun IptvMasterSearchScreen(
                 onValueChange = vm::setQuery,
                 placeholder = { Text("Search channels, movies, series…", color = IptvPalette.TextSecondary) },
                 leadingIcon = { Icon(Icons.Filled.Search, null, tint = IptvPalette.TextSecondary) },
+                // Speak a channel, film or series name -- quicker than typing on a TV-sized list.
+                trailingIcon = {
+                    com.nourtube.app.core.ui.voice.VoiceSearchButton(
+                        uiLanguage = java.util.Locale.getDefault().language,
+                        onResult = { spoken -> vm.setQuery(spoken) },
+                        tint = IptvPalette.TextSecondary,
+                    )
+                },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = IptvPalette.TextPrimary,

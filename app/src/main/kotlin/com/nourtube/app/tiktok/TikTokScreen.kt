@@ -197,8 +197,16 @@ fun TikTokScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { runQuery() }),
                     trailingIcon = {
-                        IconButton(onClick = { runQuery() }) {
-                            Icon(Icons.Filled.Search, "Go", tint = Color.White)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Speak a search or a creator's name instead of typing it.
+                            com.nourtube.app.core.ui.voice.VoiceSearchButton(
+                                uiLanguage = java.util.Locale.getDefault().language,
+                                onResult = { spoken -> query = spoken; runQuery() },
+                                tint = Color.White,
+                            )
+                            IconButton(onClick = { runQuery() }) {
+                                Icon(Icons.Filled.Search, "Go", tint = Color.White)
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

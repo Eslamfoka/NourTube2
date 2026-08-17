@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-17**. **LIVE: v1.12.0 (versionCode 80) forced on PERSONAL**; shared and plus live at **77**, the owner promotes those themselves. v1.12.0 = **Cast to TV over DLNA** (Chromecast is impossible here — no Play Services on the owner's Huawei); v1.11.15 = Facebook share links resolve (we were asking with the wrong User-Agent) + the update check survives a bad host; v1.11.14 = saved external links are rehydrated at app start so they play from anywhere; v1.11.13 = public Facebook no longer called private on the SECOND resolver path + Services tab replaced Nour TV._
+_Last updated: **2026-08-17**. **LIVE: v1.12.1 (versionCode 81) forced on PERSONAL**; shared and plus live at **77**, the owner promotes those themselves. v1.12.1 = **voice search** (mic in YouTube, TikTok and Live TV search); v1.12.0 = **Cast to TV over DLNA** (Chromecast impossible here — no Play Services); v1.11.15 = Facebook share links resolve (wrong User-Agent) + the update check survives a bad host; v1.11.14 = saved external links rehydrated at app start._
 
 > ## 🔴 START HERE — one owner action, one unfinished gate
 >
@@ -21,6 +21,35 @@ _Last updated: **2026-08-17**. **LIVE: v1.12.0 (versionCode 80) forced on PERSON
 >
 > **3. The long-open playback bug is FIXED in v1.11.14 — see below. It needs owner confirmation on
 > device**, since the whole point is behaviour after Android kills the backgrounded app.
+
+> ## ✅ SHIPPED 2026-08-17 — v1.12.1 (81), PERSONAL ONLY — **Voice search**
+>
+> A mic beside the search box in **YouTube search, TikTok search and Live TV master search**. Spoken
+> text goes through the same `onQueryChange` + `search()` path as typing, so suggestions, history and
+> results are unchanged.
+>
+> ### The Play Services constraint, for the THIRD time
+>
+> Android's speech recognition normally comes from the Google app, and the owner's Huawei has no Play
+> Services — the same fact that decided ZXing over ML Kit (QR) and DLNA over Chromecast (Cast). So
+> this **asks** (`isVoiceSearchAvailable`) instead of assuming, and when nothing is installed it names
+> the thing that does work on that phone: **the keyboard's own mic**, which types into the same box.
+> Firing the intent blindly would throw `ActivityNotFoundException`, so the check is not a nicety.
+> The `runCatching` around `launch` covers the recognizer being removed between check and tap.
+>
+> **Privacy: voice search opens no `AudioRecord` and requests no permission.** Recognition runs in
+> the system recognizer under its own UI and permission; only finished text comes back. Note the
+> manifest *does* already declare `RECORD_AUDIO` for the pre-existing screen-recording feature —
+> "this feature adds no mic access" is true, "the app has no mic access" is not.
+>
+> Lives in `:core-ui` because the YouTube search screen is in `:feature-browse` — `:app` is not
+> visible from there. Arabic maps to `ar-EG` (the owner's dialect), English to `en-US`, anything else
+> defers to the device. Pure parts unit-tested: language mapping, best-candidate selection (blank
+> candidates skipped — some recognizers return an empty first result, and searching for "" would wipe
+> the screen), and that the unavailable message names the keyboard mic.
+>
+> **Not device-verified** on a phone that HAS a recognizer, and unknown whether the owner's Huawei
+> has one — which is exactly why the unavailable path was built first.
 
 > ## ✅ SHIPPED 2026-08-17 — v1.12.0 (80), PERSONAL ONLY — **Cast to TV**
 >
