@@ -874,3 +874,32 @@ uses it), served public metadata only; private videos still report LoginRequired
 One fix, three symptoms resolved: share links resolve, the player auto-opens (v1.11.12's autoPlayId
 never fired because resolution failed first), and saved broken rows re-resolve on tap.
 
+---
+
+## v1.12.0 (versionCode 80) — 2026-08-17 — PERSONAL only — Cast to TV
+
+Owner asked for Cast to TV, then "add all the features".
+
+**The decision that shaped everything:** Google Cast requires Play Services; the owner's Huawei has
+none. Checked before writing code — the same trap recorded for ML Kit. So: DLNA/UPnP, hand-rolled,
+no library, no Google dependency. Chromecast dongles will not appear (they don't speak DLNA);
+Samsung/LG/Sony/Hisense/Philips TVs do.
+
+**Casting does not replace the player.** The resolved URL is handed to the TV; Media3 untouched.
+This keeps the unified player — recently fragile — out of the blast radius.
+
+All four requested capabilities are in: streaming URLs, downloaded files (via a Range-capable
+`LocalMediaServer`), subtitles (standard `res` + Samsung/LG `sec:CaptionInfoEx`, since vendor support
+is patchy), and queue mirroring.
+
+33 pure protocol tests. One caught a real bug: the AVTransport service must be matched on
+`serviceType`, not anywhere in the `<service>` block, or a device whose controlURL path merely
+contains "AVTransport" is accepted and every command goes into the void.
+
+**Not wired yet:** a cast button inside the YouTube/IPTV player — `:player` cannot reference `:app`,
+so it needs an app-level entry point. Entry today is Links & Shared ▸ ⋮ ▸ Cast to TV, plus a global
+control bar.
+
+**Never device-verified** — the protocol logic is tested, but first real discovery must happen on the
+owner's Wi-Fi.
+

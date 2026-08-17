@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -40,6 +41,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -203,6 +206,7 @@ fun LinksScreen(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun SharedMediaRowItem(
     row: SharedMediaRow,
@@ -216,6 +220,15 @@ private fun SharedMediaRowItem(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var pendingMessage by remember { mutableStateOf<String?>(null) }
+    // Cast to TV: the picker for THIS row, so the device list appears where it was asked for.
+    var showCastSheet by remember { mutableStateOf(false) }
+    if (showCastSheet) {
+        com.nourtube.app.cast.CastDeviceSheet(
+            streamUrl = row.item.playUrl,
+            title = row.item.description.ifBlank { row.source.label },
+            onDismiss = { showCastSheet = false },
+        )
+    }
 
     LaunchedEffect(pendingMessage) {
         val message = pendingMessage ?: return@LaunchedEffect
@@ -310,6 +323,17 @@ private fun SharedMediaRowItem(
                         },
                     )
                 }
+                // Cast to TV. Offered here first because these rows already hold a direct media URL
+                // -- a resolved fbcdn/tiktokcdn MP4 -- which is exactly what a renderer wants, and
+                // what TVs handle most reliably.
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.cast_to_tv)) },
+                    leadingIcon = { Icon(Icons.Filled.Cast, contentDescription = null) },
+                    onClick = {
+                        menuOpen = false
+                        showCastSheet = true
+                    },
+                )
                 if (row.isWatched) {
                     DropdownMenuItem(
                         text = { Text("Mark as unwatched") },

@@ -559,6 +559,10 @@ private fun NourTubeScaffold(
             // both -- so the landscape video is truly edge-to-edge.
             if (!isPlayerFullscreen) {
                 Column {
+                    // Cast to TV: while a renderer is playing, the phone is a remote control, so the
+                    // transport lives here -- above the nav bar, beside the mini-player, reachable
+                    // from every screen. Renders nothing when not casting.
+                    com.nourtube.app.cast.CastControlBar()
                     // Hidden on the full player screen itself (you're already watching it there) and
                     // whenever nothing is playing (null state). Tap reopens the player -- a reattach,
                     // since the session keeps running (see PlayerViewModel.init's reattach path).

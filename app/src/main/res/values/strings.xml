@@ -59,4 +59,13 @@
     <string name="services_football_note">Live, today and upcoming matches for the competitions you follow.</string>
     <string name="services_football_key_title">Live scores key</string>
     <string name="services_football_key_note">Your own API key for live score data.</string>
+    <string name="cast_to_tv">Cast to TV</string>
+    <string name="cast_connected">Casting to TV</string>
+    <string name="cast_searching">Looking for TVs on your Wi-Fi…</string>
+    <string name="cast_none_found">No TV found. Make sure the TV is on and the phone is on the SAME Wi-Fi network (not mobile data), then search again.</string>
+    <string name="cast_search_again">Search again</string>
+    <string name="cast_playing_on">Playing on %1$s</string>
+    <string name="cast_stop">Stop casting</string>
+    <string name="cast_play">Play</string>
+    <string name="cast_pause">Pause</string>
 </resources>

@@ -61,4 +61,13 @@
     <string name="services_football_note">المباريات الجارية ومباريات اليوم والقادمة للبطولات التي تتابعها.</string>
     <string name="services_football_key_title">مفتاح النتائج المباشرة</string>
     <string name="services_football_key_note">مفتاح API الخاص بك لبيانات النتائج المباشرة.</string>
+    <string name="cast_to_tv">العرض على التلفزيون</string>
+    <string name="cast_connected">جارٍ العرض على التلفزيون</string>
+    <string name="cast_searching">جارٍ البحث عن أجهزة تلفزيون على شبكتك…</string>
+    <string name="cast_none_found">لم يُعثر على تلفزيون. تأكد أن التلفزيون يعمل وأن الهاتف على نفس شبكة الواي فاي (وليس بيانات الجوال)، ثم ابحث مرة أخرى.</string>
+    <string name="cast_search_again">ابحث مرة أخرى</string>
+    <string name="cast_playing_on">يُعرض على %1$s</string>
+    <string name="cast_stop">إيقاف العرض</string>
+    <string name="cast_play">تشغيل</string>
+    <string name="cast_pause">إيقاف مؤقت</string>
 </resources>

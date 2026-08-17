@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-17**. **LIVE: v1.11.15 (versionCode 79) forced on PERSONAL**; shared and plus are live at **77** and the owner promotes those themselves. v1.11.15 = the update check no longer dies when one host wobbles (raw.githubusercontent was serving Timeout/429/503 while a published release sat there); v1.11.14 = the long-open **TikTok/Facebook/Instagram "downloads but won't play" bug is SOLVED** — the in-memory external registry was only ever rehydrated by the Links & Shared screen, so it was empty after every process death; v1.11.13 = public Facebook no longer called private (SECOND resolver path) + Nour TV replaced by the Services tab._
+_Last updated: **2026-08-17**. **LIVE: v1.12.0 (versionCode 80) forced on PERSONAL**; shared and plus live at **77**, the owner promotes those themselves. v1.12.0 = **Cast to TV over DLNA** (Chromecast is impossible here — no Play Services on the owner's Huawei); v1.11.15 = Facebook share links resolve (we were asking with the wrong User-Agent) + the update check survives a bad host; v1.11.14 = saved external links are rehydrated at app start so they play from anywhere; v1.11.13 = public Facebook no longer called private on the SECOND resolver path + Services tab replaced Nour TV._
 
 > ## 🔴 START HERE — one owner action, one unfinished gate
 >
@@ -21,6 +21,59 @@ _Last updated: **2026-08-17**. **LIVE: v1.11.15 (versionCode 79) forced on PERSO
 >
 > **3. The long-open playback bug is FIXED in v1.11.14 — see below. It needs owner confirmation on
 > device**, since the whole point is behaviour after Android kills the backgrounded app.
+
+> ## ✅ SHIPPED 2026-08-17 — v1.12.0 (80), PERSONAL ONLY — **Cast to TV**
+>
+> ### Chromecast was never an option here, and that decided the design
+>
+> The Cast SDK is a Google **Play Services** library and the owner's Huawei has none — the identical
+> trap already recorded for ML Kit during the QR work: *the obvious choice would have worked on every
+> phone except the one that matters*. Checked before writing any code; the app still has **zero**
+> Play Services dependencies.
+>
+> So this is **DLNA/UPnP**, hand-rolled in Kotlin (jUPnP/Cling are heavy and unmaintained; same call
+> as the hand-rolled fountain codes in `qrtransfer`). SSDP `M-SEARCH` over UDP multicast to find
+> renderers, then SOAP over HTTP to drive them. Most Samsung/LG/Sony/Hisense/Philips TVs speak it
+> natively. **Chromecast dongles do not speak DLNA and will not appear** — that is inherent, not a bug.
+>
+> ### The boundary that protects the player
+>
+> **Casting does not swap the player's backend.** A cast hands the already-resolved URL to the TV;
+> Media3 is untouched. Deeper integration would have meant surgery on the unified player — the most
+> depended-on and most recently fragile component — for no user-visible gain. The cost is that the TV
+> runs its own transport, which is why `CastSession` polls every 2s.
+>
+> ### Files
+>
+> - `DlnaProtocol.kt` — **all the hard parts, pure and unit-tested (33 tests)**: SSDP parsing, device
+>   XML, SOAP envelopes, DIDL-Lite metadata, UPnP time formats, MIME guessing, `Range` parsing, and
+>   the queue-advance rule. One test caught a real bug: matching "AVTransport" anywhere in a
+>   `<service>` block accepts a device whose *controlURL path* merely contains the word, so the match
+>   is on `serviceType` specifically.
+> - `DlnaDiscovery.kt` — sockets only. **The `MulticastLock` is not optional**: without it Android
+>   drops the replies and discovery silently finds nothing. Search is sent 3× because UDP multicast
+>   is lossy and one dropped datagram reads as "no TV here".
+> - `DlnaControlPoint.kt` — SetAVTransportURI/Play/Pause/Stop/Seek/GetPositionInfo. `SetAVTransportURI`
+>   then `Play` as two calls, because several renderers ignore a `Play` that arrives first.
+> - `LocalMediaServer.kt` — serves a **downloaded** file to the TV with byte-range support (a TV seeks
+>   via `Range`; ignore it and seeking restarts the video). Token-guarded, one file, closed with the cast.
+> - `CastSession.kt` / `CastUi.kt` — state, queue mirroring, device picker, control bar.
+>
+> The queue rule is subtler than it looks: `STOPPED` alone must **not** advance, because a renderer
+> also reports it before the first track and right after a user stop. An advance additionally
+> requires that playback started and the position reached the end; a live stream (no duration) can
+> never satisfy it.
+>
+> ### Entry points and what is NOT wired yet
+>
+> Shipped: **Links & Shared ▸ ⋮ ▸ Cast to TV** (these rows already hold a direct MP4, which is what
+> TVs handle best) and a global control bar above the nav bar.
+> **Not yet wired: a cast button inside the YouTube/IPTV player**, because `:player` cannot see
+> `:app` where the cast code lives — it needs an entry point in the app-level route or the video
+> options sheet. Honest state, not an oversight to rediscover.
+>
+> **Never device-verified.** The protocol logic is tested; the first real discovery has to happen on
+> the owner's Wi-Fi.
 
 > ## ✅ SHIPPED 2026-08-17 — v1.11.15 (79), PERSONAL ONLY
 >

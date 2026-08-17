@@ -2,6 +2,11 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Cast to TV (DLNA): ACCESS_WIFI_STATE + CHANGE_WIFI_MULTICAST_STATE are what allow the
+         MulticastLock that SSDP discovery needs. Both are normal permissions - no runtime
+         prompt, and nothing here reads the user's location or network contents. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!--
       FOREGROUND_SERVICE itself is already declared by :player's manifest (for PlaybackService)
       and merges into this one; not repeated here. FOREGROUND_SERVICE_MEDIA_PLAYBACK is likewise
