@@ -42,17 +42,28 @@ enum class ResolveFailure {
     NoVideo,
 
     /**
-     * A Facebook `/share/v/` or `fb.watch` link that nothing available to the app can open.
+     * A Facebook `/share/v/` or `fb.watch` link that expansion could not turn into a video page.
      *
-     * Measured 2026-08-13 against a real, public, verified-page share link: Facebook serves an
-     * **HTTP 200 "Sorry, something went wrong" error page** to every anonymous host/User-Agent
-     * combination (`www`, `m`, `mbasic`, desktop and mobile UA alike), so the HTML scrape gets
-     * nothing; and cobalt answers `error.api.fetch.empty` on every attempt, while a direct
-     * `facebook.com/watch/?v=` URL for a public video resolves on the same instance in the same
-     * second. It is the share-link *shape* Meta will not serve anonymously, not the video.
+     * ## CORRECTED 2026-08-17 — the earlier claim here was wrong
      *
-     * This is its own reason rather than [Temporary] because the user can act on it: the direct
-     * video link works. Telling them "try again later" would be advice that never comes good.
+     * This used to read "Facebook serves an HTTP 200 error page to every anonymous host/User-Agent
+     * combination", and `HANDOFF.md` recorded share links as permanently unresolvable. **Re-probed
+     * against the owner's own live share links, that is false**, and it had shaped three releases:
+     *
+     * | User-Agent on `facebook.com/share/v/<id>/` | result |
+     * |---|---|
+     * | mobile Chrome (what the expander sent) | HTTP **400** |
+     * | desktop Chrome | HTTP **400** |
+     * | `facebookexternalhit/1.1` | HTTP **302 → `facebook.com/reel/<real id>/`** |
+     *
+     * The expanded reel URL then resolves to a real `fbcdn.net` MP4. The share link was never the
+     * problem — the expander was asking with an agent Facebook rejects, so expansion failed at the
+     * first hop and this reason was reported for links that were perfectly resolvable. See
+     * [EXPANSION_USER_AGENTS], which now tries the crawler agent as a fallback.
+     *
+     * The reason is **kept**, because expansion can still genuinely fail (a deleted share, a
+     * network fault mid-chain), and when it does the direct `/watch/`, `/reel/` or `/videos/` link
+     * remains the actionable advice. It should now be rare rather than routine.
      */
     ShareLinkUnresolvable,
 }

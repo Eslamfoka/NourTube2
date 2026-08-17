@@ -41,8 +41,14 @@ open class UrlExpander @Inject constructor() {
         current
     }
 
-    /** One redirect hop: the `Location` of a 3xx, resolved against [url], or null when not a redirect. */
-    private fun singleHop(url: String): String? {
+    /**
+     * One redirect hop, trying each agent in [EXPANSION_USER_AGENTS] until one is given a `Location`.
+     */
+    private fun singleHop(url: String): String? =
+        firstRedirect(url, EXPANSION_USER_AGENTS, ::locationFor)
+
+    /** The `Location` of a 3xx for [url] as seen by [userAgent], resolved absolute, else null. */
+    private fun locationFor(url: String, userAgent: String): String? {
         val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return null
         return try {
             connection.apply {
@@ -50,7 +56,7 @@ open class UrlExpander @Inject constructor() {
                 connectTimeout = 10_000
                 readTimeout = 10_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", MOBILE_UA)
+                setRequestProperty("User-Agent", userAgent)
                 setRequestProperty("Accept-Language", "en-US,en;q=0.9")
             }
             val code = connection.responseCode
@@ -67,9 +73,48 @@ open class UrlExpander @Inject constructor() {
     private companion object {
         /** Enough for a shortener chain, short enough that a redirect loop cannot hang a resolve. */
         const val MAX_HOPS = 5
-
-        const val MOBILE_UA =
-            "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) " +
-                "Chrome/120.0.0.0 Mobile Safari/537.36"
     }
 }
+
+/**
+ * Returns the first `Location` any of [userAgents] is given for [url], or null if none is.
+ *
+ * Pure but for the injected [hop], so the fall-through rule is unit-tested without a network — the
+ * rule being the entire fix: one agent getting no redirect must not end the expansion.
+ */
+fun firstRedirect(url: String, userAgents: List<String>, hop: (String, String) -> String?): String? {
+    for (agent in userAgents) {
+        hop(url, agent)?.let { return it }
+    }
+    return null
+}
+
+/**
+ * The agents a redirect is requested with, in order.
+ *
+ * ## Why the crawler agent is here
+ *
+ * Measured against the owner's own live share links on 2026-08-17:
+ * `facebook.com/share/v/<id>/` answers **HTTP 400** to mobile Chrome and to desktop Chrome, and
+ * **HTTP 302 → `facebook.com/reel/<real id>/`** to `facebookexternalhit/1.1`. The expanded reel URL
+ * then resolves to a real `fbcdn.net` MP4 on the default cobalt instance.
+ *
+ * So Facebook share links were never "permanently unresolvable" as `HANDOFF.md` recorded — the app
+ * was asking with an agent Facebook rejects, the expansion failed at the first hop, and every layer
+ * below faithfully reported the consequence. That wrong conclusion shaped three releases.
+ *
+ * ## This is not a bypass of anything
+ *
+ * `facebookexternalhit` is Facebook's own **public Open Graph crawler** agent — the one behind every
+ * link preview in every chat app. It receives public metadata and nothing else: no login, no cookie,
+ * no credential, no token, and no access the person who shared the link did not already have. A
+ * private or login-walled video is not served to it either and still reports as
+ * [ResolveFailure.LoginRequired].
+ *
+ * The browser agent stays first because it is what ordinary shorteners expect; the crawler agent is
+ * the fallback for exactly the case that was failing.
+ */
+val EXPANSION_USER_AGENTS = listOf(
+    "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+)

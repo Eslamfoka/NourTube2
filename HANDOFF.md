@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-17**. **LIVE: v1.11.14 (versionCode 78) forced on PERSONAL**; shared and plus are live at **77** (promoted 2026-08-17, owner-approved) and deliberately not bumped this round. v1.11.14 = the long-open **TikTok/Facebook/Instagram "downloads but won't play" bug is SOLVED** — the in-memory external registry was only ever rehydrated by the Links & Shared screen, so it was empty after every process death; plus a 10-minute stream cache for faster opens. v1.11.13 = the "public Facebook video called private" bug fixed on the SECOND resolver path + Nour TV replaced by the Services tab; v1.11.12 = opened videos leave the feed, all channels fetched, a shared link plays; v1.11.11 = the football feature actually has data._
+_Last updated: **2026-08-17**. **LIVE: v1.11.15 (versionCode 79) forced on PERSONAL**; shared and plus are live at **77** and the owner promotes those themselves. v1.11.15 = the update check no longer dies when one host wobbles (raw.githubusercontent was serving Timeout/429/503 while a published release sat there); v1.11.14 = the long-open **TikTok/Facebook/Instagram "downloads but won't play" bug is SOLVED** — the in-memory external registry was only ever rehydrated by the Links & Shared screen, so it was empty after every process death; v1.11.13 = public Facebook no longer called private (SECOND resolver path) + Nour TV replaced by the Services tab._
 
 > ## 🔴 START HERE — one owner action, one unfinished gate
 >
@@ -21,6 +21,65 @@ _Last updated: **2026-08-17**. **LIVE: v1.11.14 (versionCode 78) forced on PERSO
 >
 > **3. The long-open playback bug is FIXED in v1.11.14 — see below. It needs owner confirmation on
 > device**, since the whole point is behaviour after Android kills the backgrounded app.
+
+> ## ✅ SHIPPED 2026-08-17 — v1.11.15 (79), PERSONAL ONLY
+>
+> ### 🟢 THE BIG ONE — Facebook share links were never unresolvable; we asked with the wrong agent
+>
+> **`HANDOFF.md` was wrong, and that wrong measurement shaped three releases.** It recorded
+> `facebook.com/share/v/…` as "permanently unresolvable anonymously (HTTP 200 error page to every
+> anonymous host/User-Agent combination)". Re-probed 2026-08-17 against the owner's OWN live share
+> links (`1CfuECrRNt`, `1SGx8E818y`):
+>
+> | User-Agent on `facebook.com/share/v/<id>/` | result |
+> |---|---|
+> | mobile Chrome — **what `UrlExpander` sent** | **HTTP 400** |
+> | desktop Chrome | **HTTP 400** |
+> | `facebookexternalhit/1.1` | **HTTP 302 → `facebook.com/reel/<real id>/`** |
+>
+> And the expanded reel URL resolves on the default cobalt instance to a real `fbcdn.net` MP4. Full
+> chain proven end to end on the owner's own links.
+>
+> So expansion was failing at the **first hop**, the URL stayed `/share/v/`, and every layer below
+> faithfully reported the consequence — `ShareLinkUnresolvable`, and before that "private"/"deleted".
+> The owner's screenshots (a list of `facebook_*` rows with black thumbnails and that exact toast)
+> are this, not a playback bug.
+>
+> `EXPANSION_USER_AGENTS` now tries the browser agent first (what ordinary shorteners expect) and
+> falls back to the crawler agent. `firstRedirect` is pure and unit-tested, so the fall-through rule
+> — one agent getting no redirect must not end the expansion — is pinned.
+>
+> **This is not a bypass.** `facebookexternalhit` is Facebook's own PUBLIC Open Graph crawler agent,
+> the one behind every chat-app link preview. Public metadata only: no login, no cookie, no
+> credential. A private video is not served to it either and still reports `LoginRequired`.
+>
+> Consequences, all from the one fix: sharing from Facebook resolves; the player then **opens and
+> plays automatically** (v1.11.12's `autoPlayId`, which had simply never fired because resolution
+> failed first); and the already-saved broken rows re-resolve when tapped.
+>
+> **The `ShareLinkUnresolvable` reason is kept** — expansion can still genuinely fail — but it
+> should now be rare rather than routine.
+
+
+>
+> **"Check for updates" said "Couldn't check right now" while v1.11.14 was published and live.**
+>
+> Not the phone, and not the release. `fetchRemoteConfig` made **one** attempt against **one** host
+> and mapped every non-200 to null. Measured at the time: three consecutive requests for the same
+> file returned **Timeout, then 429, then 503** from `raw.githubusercontent.com`, while jsDelivr and
+> the GitHub contents API both answered `200` with `min_version_code = 78` in the same minute.
+> GitHub's own web UI was showing *"Cannot retrieve latest commit at this time"* — a service-side
+> wobble. So a transient CDN failure disabled the **forced-update mechanism**, which is the delivery
+> path for every other fix. A single point of failure there is the worst place to have one.
+>
+> `updateConfigMirrors` now yields three routes to the **same file in the same repository** — the
+> configured URL first (always), then jsDelivr, then the contents API with
+> `Accept: application/vnd.github.raw`. Nothing new is trusted; there are simply more ways to reach
+> one source of truth. A **non-GitHub** config URL gets **no** invented mirrors: a self-hosted config
+> must be fetched from exactly where the owner pointed it.
+>
+> Verified live at the time of the fix: mirror 1 returned **503**, mirror 2 returned **200 / 78** —
+> i.e. with this build the owner's tap would have found the update instead of the error dialog.
 
 > ## ✅ SHIPPED 2026-08-17 — v1.11.14 (78), PERSONAL ONLY
 >

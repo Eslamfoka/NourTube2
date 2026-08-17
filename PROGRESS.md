@@ -831,3 +831,46 @@ observe work on a `Dispatchers.IO` scope it does not control. Rather than bolt o
 one-shot `rehydrateOnce()` was split out: the behaviour worth pinning is the mapping, not the
 coroutine plumbing.
 
+---
+
+## v1.11.15 (versionCode 79) — 2026-08-17 — PERSONAL only
+
+Owner reported "Check for updates" failing with *"Couldn't check right now"* while v1.11.14 (78) was
+published and live, and sent a second screenshot of GitHub's own UI showing "Cannot retrieve latest
+commit at this time".
+
+**Root cause:** `fetchRemoteConfig` did one attempt against one host and mapped any non-200 to null.
+Measured live: `raw.githubusercontent.com` returned Timeout, then 429, then 503 on consecutive tries
+for the same file, while jsDelivr and the GitHub contents API both returned 200 with
+`min_version_code = 78`. A transient CDN failure therefore disabled the forced-update mechanism —
+the delivery path for every other fix.
+
+**Fix:** `updateConfigMirrors` (pure, unit-tested) yields the configured URL first, then a jsDelivr
+mirror, then the contents API. Same repository, same file, same bytes — mirrors of one source of
+truth, not new sources. A non-`raw.githubusercontent.com` URL gets no invented mirrors, so a
+self-hosted config is fetched only from where it was configured. `fetchRemoteConfig` walks the list
+and takes the first that parses.
+
+**Verified live while fixing:** mirror 1 → 503, mirror 2 → 200 / 78. The chain produced the right
+answer while the primary host was still failing.
+
+### v1.11.15 addendum — the Facebook share-link root cause
+
+The owner's screenshots (a Links list full of `facebook_*` rows with black thumbnails, and the
+"Facebook doesn't let apps open its short share links" toast) turned out not to be a playback bug at
+all. `HANDOFF.md`'s claim that `/share/v/` links are permanently unresolvable was WRONG and had
+shaped three releases.
+
+Measured against the owner's own live links: `facebook.com/share/v/<id>/` returns HTTP 400 to mobile
+Chrome and to desktop Chrome, but HTTP 302 to `facebookexternalhit/1.1`, landing on
+`facebook.com/reel/<real id>/`, which cobalt then resolves to an `fbcdn.net` MP4. `UrlExpander` sent
+the mobile agent, so expansion failed at the first hop and everything downstream reported the
+consequence.
+
+`EXPANSION_USER_AGENTS` + the pure, unit-tested `firstRedirect` fix it. Not a bypass:
+`facebookexternalhit` is Facebook's public Open Graph crawler agent (every chat-app link preview
+uses it), served public metadata only; private videos still report LoginRequired.
+
+One fix, three symptoms resolved: share links resolve, the player auto-opens (v1.11.12's autoPlayId
+never fired because resolution failed first), and saved broken rows re-resolve on tap.
+

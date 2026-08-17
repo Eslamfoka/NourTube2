@@ -186,17 +186,40 @@ fun currentVersionLabel(): String {
     }
 }
 
+/**
+ * Fetches the update config, trying every mirror of it before giving up (v1.11.15).
+ *
+ * One attempt against one host used to be the whole implementation, and that made a transient CDN
+ * failure indistinguishable from "no update": the owner saw *"Couldn't check right now"* while
+ * v1.11.14 was published and live, because `raw.githubusercontent.com` was answering Timeout / 429 /
+ * 503 on consecutive tries. See [updateConfigMirrors] for what the mirrors are and why they are the
+ * same source of truth rather than new ones.
+ *
+ * Each mirror gets one attempt; the first that parses wins. A rate-limited or briefly unavailable
+ * host therefore costs a second or two rather than the whole update mechanism.
+ */
 internal suspend fun fetchRemoteConfig(configUrl: String): RemoteUpdateConfig? = withContext(Dispatchers.IO) {
+    for (url in updateConfigMirrors(configUrl)) {
+        fetchOneConfig(url)?.let { return@withContext it }
+    }
+    null
+}
+
+private fun fetchOneConfig(configUrl: String): RemoteUpdateConfig? {
     val connection = runCatching { URL(configUrl).openConnection() as HttpURLConnection }.getOrNull()
-        ?: return@withContext null
+        ?: return null
     connection.apply {
         requestMethod = "GET"
         connectTimeout = 8_000
         readTimeout = 8_000
         instanceFollowRedirects = true
+        // Asks the GitHub contents API for the file itself rather than its JSON metadata envelope.
+        // Ignored by the other mirrors, which serve the raw bytes already.
+        setRequestProperty("Accept", "application/vnd.github.raw, application/json, text/plain, */*")
+        setRequestProperty("User-Agent", "NourTube")
     }
-    try {
-        if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+    return try {
+        if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
         parseRemoteUpdateConfig(connection.inputStream.bufferedReader().use { it.readText() })
     } catch (e: Exception) {
         null
