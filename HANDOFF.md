@@ -6,7 +6,37 @@ Round 6 era — not maintained). This file is the source of truth going forward.
 
 _Last updated: **2026-08-17**. **LIVE: v1.11.13 (versionCode 77) forced on ALL THREE — personal, shared AND plus.** The owner approved the promotion on 2026-08-17; shared/plus had been held at 69 since v1.11.4, so their release notes cover the whole 69 → 77 jump (`scratchpad/message_shared_plus_77.py`). Both flavours were REBUILT at 77 — the assets on the release were still the v1.11.12 binaries, and forcing users onto 77 behind a 76 APK would have been a permanent update loop. v1.11.13 = the "public Facebook video called private" bug fixed on the SECOND resolver path + Nour TV replaced by the Services tab; v1.11.12 = opened videos leave the feed, all channels fetched, a shared link plays; v1.11.11 = the football feature actually has data (FotMob-shaped); v1.11.10 = public Facebook videos no longer reported as deleted; v1.11.9 = 24h feed + New category + chronological channel pages + the first half of the Facebook "reported as private" fix._
 
-> ## ✅ SHIPPED 2026-08-16 — v1.11.13 (77), PERSONAL ONLY
+> ## 🔴 START HERE — one owner action, one open bug, one unfinished gate
+>
+> **1. Tell the owner to clear Settings ▸ Link resolver ▸ "Resolver instances" on their phone.**
+> Their screenshot showed `https://www.facebook.com/share/v/…` typed into that box. It takes a
+> cobalt **server** address and it *replaces* the built-in list, so while that link sits there every
+> resolve is POSTed to facebook.com and Facebook, Instagram, X and the TikTok fallback all fail at
+> once. v1.11.13 refuses such entries and warns, but **clearing the box is what fixes their device
+> immediately**. This was half of the "it came back" report — do not re-debug the resolver before
+> confirming that box is empty.
+>
+> **2. STILL OPEN: TikTok / Facebook / Instagram videos download but do not PLAY.** Unchanged since
+> v1.11.12 and NOT addressed by v1.11.13, which fixed the *resolver's error reporting*, a different
+> thing. One hypothesis is already measured and dead — see the v1.11.12 block below for the
+> User-Agent disproof; do not re-run it. The next move is still **the owner's screen**: `PlayerScreen`
+> has rendered `state.message` since v1.11.3, so ask what it actually says, or get
+> `adb logcat -s NourTubeExtract`.
+>
+> **3. `lintPersonalDebug` has not passed since v1.11.12.** It hung past 20 minutes in the v1.11.13
+> session and was killed. Translations were verified by hand instead (56/56). One clean run is owed.
+
+> ## ✅ SHIPPED 2026-08-16 / PROMOTED 2026-08-17 — v1.11.13 (77), **ALL THREE TRACKS**
+>
+> Commits `3b15767a4f` (the work) and `b2de6382dd` (the promotion).
+> Gates: `BUILD SUCCESSFUL` · **5,632 tests / 583 classes / 0 failures** (`gradlew test`, every
+> module and flavour) · EN/AR string parity 56/56 · `aapt2` reads **77** in all three APKs.
+> Verified live by DOWNLOADING each published APK from `releases/latest/download/` and reading it:
+> 77 / 77 / 77 for `com.nourtube.app`, `.shared` and `.plus`; all three configs at **77**.
+>
+> ⚠️ **`lintPersonalDebug` was NOT completed** — it hung past 20 minutes and was killed to free the
+> Gradle lock. Its main risk (missing translations) was checked directly instead: 56 EN / 56 AR,
+> none missing either way. Worth one clean lint run next session.
 >
 > Two things, one release: the Facebook/Instagram "private" report is finally dead on BOTH paths,
 > and the bottom bar lost its duplicate TV section.
@@ -53,6 +83,22 @@ _Last updated: **2026-08-17**. **LIVE: v1.11.13 (versionCode 77) forced on ALL T
 > scores. Each settings card opens **the same** `AppSettingsScreen` scoped to one `SettingsSection`
 > — nothing is reimplemented, so the hub and Settings cannot drift apart.
 
+> ### 4. Promoted to shared + plus the next day — and why they were REBUILT
+>
+> The owner approved the promotion on 2026-08-17, lifting the standing personal-first hold. Both
+> flavours were **rebuilt at 77**, not config-bumped, and that distinction matters: the shared/plus
+> assets attached to the v1.11.13 release were still the unchanged **v1.11.12 binaries (76)**, put
+> there only so `releases/latest/download/...` kept resolving while those tracks were held at 69.
+> Bumping their configs to 77 while the APK behind the URL was 76 would have left both flavours in a
+> **permanent update loop** — the gate rejecting the very download it had just told them to install.
+> `scratchpad/promote_shared_plus_77.py` therefore deletes the stale assets, uploads the fresh ones,
+> and only then writes the configs. **Reuse that script's shape, not the older
+> `promote_shared_plus.py`, whenever the held flavours are behind on code rather than just on config.**
+>
+> Their release notes cover **69 → 77** (`scratchpad/message_shared_plus_77.py`), not just this
+> round — shared/plus had been held since v1.11.4, so a v1.11.13-only note would have been
+> misleading.
+
 > ## ✅ SHIPPED 2026-08-13 — v1.11.12 (76), PERSONAL ONLY
 >
 > Commit `38a1333e69`. `update.json` → **76**; shared/plus untouched at **69**.
@@ -61,7 +107,7 @@ _Last updated: **2026-08-17**. **LIVE: v1.11.13 (versionCode 77) forced on ALL T
 > three download URLs 200, raw configs 76/69/69, published personal asset byte-identical in size
 > (38,125,749) to the gated local APK.
 >
-> ### 🔴 START HERE — one bug is OPEN and needs one sentence from the owner
+> ### 🔴 The playback bug, as first recorded in v1.11.12 (STILL OPEN — see the top of this file)
 >
 > **TikTok / Facebook / Instagram videos download but do not PLAY.** Not fixed. Do not start by
 > re-guessing — one hypothesis has already been measured and killed:
