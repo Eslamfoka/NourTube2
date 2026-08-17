@@ -783,3 +783,51 @@ Verified by downloading all three APKs from the live `releases/latest/download/`
 `aapt2 dump badging` on each: 77 / 77 / 77, package ids `com.nourtube.app`,
 `com.nourtube.app.shared`, `com.nourtube.app.plus`.
 
+---
+
+## v1.11.14 (versionCode 78) — 2026-08-17 — PERSONAL only
+
+Owner asked for the four open problems to be fixed before any new feature. Two were already done and
+were **verified rather than redone**; two were real work.
+
+### 1. TikTok/Facebook/Instagram download but do not play — ROOT CAUSE FOUND, FIXED
+
+Not a network problem, which is why every CDN measurement came back clean.
+
+`ExternalVideoRegistry` is an in-memory map. `rehydrate` was called from exactly one place —
+`LinksViewModel.init`, a `@HiltViewModel` — so it only ran while the Links & Shared screen was open.
+After Android killed the backgrounded app the registry was empty for the whole session.
+
+Downloading reads the persisted `playUrl` and never consults the registry, so it kept working.
+Playing resolves `ext_<sha1>` through the registry, got null, and **fell through to
+`fetchStreamInfo("ext_…")`** — handing the YouTube extractor a SHA-1 hash. The CDN was never
+contacted on the failing path, so the v1.11.12 User-Agent probe was measuring an uninvolved component.
+
+Fixed by `ExternalMediaRehydrator` (started from `NourTubeApplication.onCreate`, mirrors the already
+persisted `TikTokImportedStore` into the registry) and `externalIdOutcome` (pure, unit-tested: a
+missing entry reports an honest recoverable message and never reaches extraction; a YouTube id never
+touches the registry).
+
+### 2. Public Facebook reported as private — VERIFIED, already fixed in v1.11.13
+
+Both resolver entry points carry the real reason; `LinkResolverRegressionTest` guards it. No change.
+
+### 3. Playback startup latency — improved safely
+
+`StreamInfoCache` TTL 120s → 10 min, LRU 12 → 24. Re-opening a recently watched video is now free.
+Strictly removes requests, so it cannot cause the v1.11.3 throttling; well inside `googlevideo` URL
+expiry. The first open of a cold video is still dominated by YouTube's `nsig` script under Rhino,
+which can be moved earlier but not removed.
+
+### 4. Queue next-video delay — VERIFIED, already correct
+
+`QueueAdvanceTrigger.watchForPrefetch()` polls every 5s and resolves the next video ~45s before the
+current ends, at process scope so it survives Activity destruction. Landed `68a64857e9`. No change.
+
+### Note on test design
+
+The rehydrator was first tested through its background collector and failed — `runTest` cannot
+observe work on a `Dispatchers.IO` scope it does not control. Rather than bolt on a scope seam, the
+one-shot `rehydrateOnce()` was split out: the behaviour worth pinning is the mapping, not the
+coroutine plumbing.
+

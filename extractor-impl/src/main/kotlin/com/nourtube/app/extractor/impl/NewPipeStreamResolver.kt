@@ -67,10 +67,23 @@ class NewPipeStreamResolver @Inject constructor(
     override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
         // Raw-URL player path: an external-browser video id resolves straight to its grabbed URL,
         // so download/audio work off it exactly like any other stream -- no NewPipe extraction.
-        externalVideoRegistry.resolve(videoId)?.let { external ->
-            return AppResult.Success(
-                Stream(videoId = videoId, streamUrl = external.url, mimeType = "video/mp4", isAudioOnly = audioOnly),
+        //
+        // A MISSING entry no longer falls through to extraction. It used to, and that was the cause
+        // of "TikTok/Facebook/Instagram links download but do not play": the registry is in-memory,
+        // so after the app was killed this handed NewPipe an id like `ext_9f2a1c...` and reported
+        // the resulting YouTube failure. See [externalIdOutcome].
+        when (val outcome = externalIdOutcome(videoId, externalVideoRegistry::resolve)) {
+            is ExternalIdOutcome.Registered -> return AppResult.Success(
+                Stream(
+                    videoId = videoId,
+                    streamUrl = outcome.video.url,
+                    mimeType = "video/mp4",
+                    isAudioOnly = audioOnly,
+                ),
             )
+            ExternalIdOutcome.MissingFromRegistry ->
+                return AppResult.Failure(AppError(externalStreamMissingMessage(), null))
+            ExternalIdOutcome.NotExternal -> Unit
         }
         return withContext(Dispatchers.IO) {
             fetchStreamInfo(videoId).fold(
@@ -81,16 +94,21 @@ class NewPipeStreamResolver @Inject constructor(
     }
 
     override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> {
-        externalVideoRegistry.resolve(videoId)?.let { external ->
-            return AppResult.Success(
+        // Same rule as resolveStream: a missing external entry is reported honestly, never handed
+        // to the YouTube extractor.
+        when (val outcome = externalIdOutcome(videoId, externalVideoRegistry::resolve)) {
+            is ExternalIdOutcome.Registered -> return AppResult.Success(
                 StreamOptions(
-                    variants = listOf(StreamVariant(url = external.url, qualityLabel = "Video", heightPx = null)),
+                    variants = listOf(StreamVariant(url = outcome.video.url, qualityLabel = "Video", heightPx = null)),
                     subtitles = emptyList(),
                     defaultVariantIndex = 0,
-                    title = external.title,
+                    title = outcome.video.title,
                     channelName = "",
                 ),
             )
+            ExternalIdOutcome.MissingFromRegistry ->
+                return AppResult.Failure(AppError(externalStreamMissingMessage(), null))
+            ExternalIdOutcome.NotExternal -> Unit
         }
         return withContext(Dispatchers.IO) {
             fetchStreamInfo(videoId).fold(

@@ -56,6 +56,8 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
 
     @Inject lateinit var queueAdvanceTrigger: QueueAdvanceTrigger
 
+    @Inject lateinit var externalMediaRehydrator: ExternalMediaRehydrator
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -80,6 +82,11 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
         // shell, so the queue keeps advancing after Android has destroyed the Activity out from
         // under still-running background playback. Two coroutine subscriptions; builds nothing.
         queueAdvanceTrigger.start()
+        // v1.11.14: put saved TikTok/Facebook/Instagram links back into the external-video
+        // registry HERE, at app start. Doing it only from LinksViewModel.init meant the
+        // registry was empty after every process death unless the user opened Links & Shared,
+        // so those links downloaded (persisted URL) but would not play (registry lookup).
+        externalMediaRehydrator.start()
         // Round 25: register the new-videos notification channel and (re)apply the periodic check
         // from the persisted toggle. PERF (0.19.2): done OFF the main thread — applyNewVideosSchedule
         // calls WorkManager.getInstance(), which eagerly initializes WorkManager (opens its Room DB

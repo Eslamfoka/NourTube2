@@ -4,27 +4,71 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-17**. **LIVE: v1.11.13 (versionCode 77) forced on ALL THREE — personal, shared AND plus.** The owner approved the promotion on 2026-08-17; shared/plus had been held at 69 since v1.11.4, so their release notes cover the whole 69 → 77 jump (`scratchpad/message_shared_plus_77.py`). Both flavours were REBUILT at 77 — the assets on the release were still the v1.11.12 binaries, and forcing users onto 77 behind a 76 APK would have been a permanent update loop. v1.11.13 = the "public Facebook video called private" bug fixed on the SECOND resolver path + Nour TV replaced by the Services tab; v1.11.12 = opened videos leave the feed, all channels fetched, a shared link plays; v1.11.11 = the football feature actually has data (FotMob-shaped); v1.11.10 = public Facebook videos no longer reported as deleted; v1.11.9 = 24h feed + New category + chronological channel pages + the first half of the Facebook "reported as private" fix._
+_Last updated: **2026-08-17**. **LIVE: v1.11.14 (versionCode 78) forced on PERSONAL**; shared and plus are live at **77** (promoted 2026-08-17, owner-approved) and deliberately not bumped this round. v1.11.14 = the long-open **TikTok/Facebook/Instagram "downloads but won't play" bug is SOLVED** — the in-memory external registry was only ever rehydrated by the Links & Shared screen, so it was empty after every process death; plus a 10-minute stream cache for faster opens. v1.11.13 = the "public Facebook video called private" bug fixed on the SECOND resolver path + Nour TV replaced by the Services tab; v1.11.12 = opened videos leave the feed, all channels fetched, a shared link plays; v1.11.11 = the football feature actually has data._
 
-> ## 🔴 START HERE — one owner action, one open bug, one unfinished gate
+> ## 🔴 START HERE — one owner action, one unfinished gate
 >
 > **1. Tell the owner to clear Settings ▸ Link resolver ▸ "Resolver instances" on their phone.**
-> Their screenshot showed `https://www.facebook.com/share/v/…` typed into that box. It takes a
-> cobalt **server** address and it *replaces* the built-in list, so while that link sits there every
-> resolve is POSTed to facebook.com and Facebook, Instagram, X and the TikTok fallback all fail at
-> once. v1.11.13 refuses such entries and warns, but **clearing the box is what fixes their device
-> immediately**. This was half of the "it came back" report — do not re-debug the resolver before
-> confirming that box is empty.
+> Their screenshot had `https://www.facebook.com/share/v/…` typed into that box. It takes a cobalt
+> **server** address and it *replaces* the built-in list, so while that link sits there every resolve
+> is POSTed to facebook.com and Facebook, Instagram, X and the TikTok fallback all fail at once.
+> v1.11.13 refuses such entries and warns, but **clearing the box is what fixes their device**.
+> Confirm it is empty before re-debugging any resolver report.
 >
-> **2. STILL OPEN: TikTok / Facebook / Instagram videos download but do not PLAY.** Unchanged since
-> v1.11.12 and NOT addressed by v1.11.13, which fixed the *resolver's error reporting*, a different
-> thing. One hypothesis is already measured and dead — see the v1.11.12 block below for the
-> User-Agent disproof; do not re-run it. The next move is still **the owner's screen**: `PlayerScreen`
-> has rendered `state.message` since v1.11.3, so ask what it actually says, or get
-> `adb logcat -s NourTubeExtract`.
+> **2. `lintPersonalDebug` has not passed since v1.11.12.** It hangs (killed twice at 20+ minutes,
+> and once left a stale `annotation_processor_list` intermediate that broke `:extractor-impl`'s
+> compile until deleted). Translations are verified by hand instead. One clean run is owed.
 >
-> **3. `lintPersonalDebug` has not passed since v1.11.12.** It hung past 20 minutes in the v1.11.13
-> session and was killed. Translations were verified by hand instead (56/56). One clean run is owed.
+> **3. The long-open playback bug is FIXED in v1.11.14 — see below. It needs owner confirmation on
+> device**, since the whole point is behaviour after Android kills the backgrounded app.
+
+> ## ✅ SHIPPED 2026-08-17 — v1.11.14 (78), PERSONAL ONLY
+>
+> The bug that had been open since v1.11.12 is solved, and it was **never a network problem** —
+> which is why every measurement taken against the CDNs came back clean.
+>
+> ### The root cause of "TikTok/Facebook/Instagram download but do not PLAY"
+>
+> `ExternalVideoRegistry` is an **in-memory map**, and `registry.rehydrate(...)` was called from
+> exactly one place: `LinksViewModel.init` — a `@HiltViewModel`, so it only ran **while the Links &
+> Shared screen was open**. Android kills backgrounded apps routinely, so in ordinary use the
+> registry was empty for the entire session unless the user happened to visit that one screen.
+>
+> The two paths diverge precisely there:
+>
+> - **Downloading** reads the persisted `playUrl` off the item and never consults the registry.
+>   It kept working — which is exactly why the bug presented as "playback only".
+> - **Playing** resolves `ext_<sha1>` through the registry. Empty registry → lookup returns null →
+>   `NewPipeStreamResolver` **fell through to `fetchStreamInfo("ext_9f2a1c…")`**, i.e. it asked the
+>   *YouTube* extractor for a video whose id was a SHA-1 hash. It failed, and reported that failure.
+>
+> **The CDN was never contacted on the failing path.** The v1.11.12 User-Agent probe was therefore
+> measuring something that was never involved, and correctly found nothing wrong. Recorded so nobody
+> repeats it.
+>
+> ### The fix
+>
+> - **`ExternalMediaRehydrator`**, started from `NourTubeApplication.onCreate` beside
+>   `playQueuePersistence.start()` and `queueAdvanceTrigger.start()`. It mirrors the *already
+>   persisted* `TikTokImportedStore` into the registry at app start and keeps mirroring it, so saved
+>   links play from **History, the queue, the notification** — anywhere, not just the Links screen.
+>   No new storage: the store already holds page URL, media URL and title, which is precisely what
+>   `rehydrate` needs. A second copy would only be a second thing to keep in step.
+> - **`externalIdOutcome`** (pure, unit-tested — the codebase's established pattern for decisions a
+>   resolver can't be stood up to test): a missing external entry now returns an honest, recoverable
+>   message and **never** reaches extraction. A YouTube id is asserted never to touch the registry.
+>
+> ### Also in this round
+>
+> - **Open latency:** `StreamInfoCache` TTL 120s → **10 min**, LRU 12 → **24**. Re-opening a video
+>   watched earlier in the session is now free. This **removes** requests rather than adding them,
+>   so it cannot contribute to the v1.11.3 throttling; 10 minutes stays far inside `googlevideo`
+>   URL expiry.
+> - **Queue advance: verified already correct, no change needed.** `QueueAdvanceTrigger`
+>   `watchForPrefetch()` polls every 5s and resolves the next video ~45s early, at process scope so
+>   it survives Activity destruction. Landed in `68a64857e9` (v1.11.12).
+> - **Public Facebook "private" report: verified fixed** in v1.11.13 and guarded by
+>   `LinkResolverRegressionTest`; no further change.
 
 > ## ✅ SHIPPED 2026-08-16 / PROMOTED 2026-08-17 — v1.11.13 (77), **ALL THREE TRACKS**
 >

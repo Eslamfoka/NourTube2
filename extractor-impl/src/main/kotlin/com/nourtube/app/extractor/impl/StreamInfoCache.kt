@@ -17,11 +17,31 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** How long a fetched [StreamInfo] stays reusable. Long enough to cover one player open. */
-private const val CACHE_TTL_MS = 120_000L
+/**
+ * How long a fetched [StreamInfo] stays reusable.
+ *
+ * **Raised from 120s to 10 minutes in v1.11.14**, against the owner's report that opening a video
+ * "takes many sec". The dominant cost of an open is running YouTube's obfuscated `nsig` script
+ * through Rhino, which Android forces into interpreted mode — unavoidable the first time, and pure
+ * waste every time after. Two minutes was short enough that the ordinary loop of backing out of a
+ * video and opening it again, or returning to one watched earlier in the session, paid that cost
+ * afresh.
+ *
+ * This adds **no** requests — it strictly removes them, so it cannot contribute to the request-burst
+ * throttling documented in v1.11.3. The bound on how long it may safely be is stream-URL expiry:
+ * YouTube's `googlevideo` URLs carry an `expire` several hours out, so ten minutes stays far inside
+ * the window where a cached entry is still playable.
+ */
+private const val CACHE_TTL_MS = 600_000L
 
-/** How many videos' info to keep. Small — this exists to de-duplicate, not to be an archive. */
-private const val MAX_CACHED = 12
+/**
+ * How many videos' info to keep.
+ *
+ * 12 → 24 alongside the TTL rise: a longer window is only useful if entries survive it, and 12 was
+ * small enough that a scroll through a feed could evict a video the user was about to reopen. Still
+ * a de-duplicating cache, not an archive — a `StreamInfo` is a modest object and 24 is bounded.
+ */
+private const val MAX_CACHED = 24
 
 /** Attempts per request: the first try plus two retries. */
 private const val MAX_ATTEMPTS = 3
