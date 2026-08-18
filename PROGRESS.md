@@ -34,6 +34,11 @@ Full detail in HANDOFF.md's "v1.14.0 (83)" block; the short version:
 4. **The user's own subscriptions are never modified** by Kids Mode; turning it off restores the
    normal feed unchanged.
 
+**Verified live 2026-08-19:** `gradlew test` = **6,236 tests / 633 classes / 0 failures**;
+`aapt2` reads `versionCode='83'` in the built APK; raw `update.json` = **83** with shared/plus read
+back as **77**; all three asset URLs 200; and the **published** APK re-downloaded and confirmed as
+83 at 38,960,252 bytes — byte-identical in size to the gated local build. Commit `f7b2bde6ec`.
+
 **Known open:** `lintPersonalDebug` still owed (open since v1.11.12; EN/AR parity checked by hand
 instead — app 88/88, `:feature-browse` 22/22). The restart path is **not device-verified**: it has
 only run in tests, and the first real proof is the owner installing 83 over 82.

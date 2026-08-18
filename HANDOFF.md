@@ -24,6 +24,39 @@ _Last updated: **2026-08-18**. **LIVE: v1.14.0 (versionCode 83) forced on PERSON
 
 > ## ✅ SHIPPED 2026-08-18 — v1.14.0 (83), PERSONAL ONLY — restart after update, YouTube Kids Mode
 >
+>
+> ### Gates — all green, 2026-08-19
+>
+> | Gate | Result |
+> |---|---|
+> | 1 — `gradlew test` (every module, every flavour) | ✅ **6,236 tests / 633 classes / 0 failures / 0 errors** (33m 24s) |
+> | 2 — `assemblePersonalRelease` | ✅ `BUILD SUCCESSFUL` (8m 26s) |
+> | 3 — `aapt2` on the built APK | ✅ `versionCode='83' versionName='1.14.0'`, package `com.nourtube.app` |
+> | 4 — EN/AR string parity | ✅ app 88/88, `:feature-browse` 22/22 |
+>
+> New tests this round: `KidsChannelsTest` 12, `KidsFeedFilterTest` 7, `UpdateRestartRulesTest` 9,
+> plus 9 Kids integration tests in `SubscriptionsViewModelTest`, 2 in `SearchViewModelTest` and 4 in
+> `PlayQueueTest`. The existing `KidsModeRulesTest` (13) still passes — the older navigation lock is
+> untouched. The suite covers `testSharedDebugUnitTest`/`testPlusDebugUnitTest` too, which
+> `testPersonalDebugUnitTest` silently skips and which have hidden real breakage twice before.
+>
+> ### Verified LIVE from the server, not from local build output
+>
+> - raw `update.json` → **83**, `kill: false`, `download_url` → the personal asset
+> - raw `update-shared.json` → **77**, `update-plus.json` → **77** (read back, not assumed)
+> - all three `releases/latest/download/…` URLs → **200** `application/vnd.android.package-archive`
+> - the **published** personal APK was re-downloaded and read with `aapt2`: `versionCode='83'`,
+>   package `com.nourtube.app`, and **38,960,252 bytes — byte-identical in size to the gated local
+>   build**. Uploading an asset and writing a config both succeeding does not prove the bytes behind
+>   that URL are the build that passed the gates; v1.11.13 records a near-miss of exactly this shape.
+>
+> Release `v1.14.0` carries all three assets. Shared and plus are the **unchanged v1.11.13 (77)
+> binaries** — downloaded off the previous release, `aapt2`-verified as 77 before upload, and
+> re-attached only so `releases/latest/download/…` keeps resolving for those flavours. Their configs
+> were never written, so nobody on shared or plus is prompted. **The owner will say when to promote.**
+>
+> Commit `f7b2bde6ec` (43 files, +3,032/-71).
+>
 > ### 1. The app restarts itself after an update — as far as Android actually allows
 >
 > A self-update kills our own process the instant the package is replaced, so nothing scheduled
