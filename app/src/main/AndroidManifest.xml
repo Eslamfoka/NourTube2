@@ -176,6 +176,25 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!--
+          v1.14.0: restart NourTube once after its own in-app update installs.
+
+          MY_PACKAGE_REPLACED (not the generic PACKAGE_REPLACED) for two reasons: it is delivered
+          explicitly to the replaced app, so it is exempt from Android 8's implicit-broadcast ban
+          that makes a manifest-registered PACKAGE_REPLACED receiver never fire; and it is sent
+          ONLY when this package really was replaced, which is what makes "never restart after a
+          cancelled or failed install" true by construction rather than by a check.
+
+          exported="false": the system delivers this regardless, and nothing else has any business
+          triggering an app restart.
+        -->
+        <receiver
+            android:name=".update.PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- Cast SDK: without this meta-data CastContext.getSharedInstance() throws, so the
              Chromecast path could never initialise. Harmless on phones with no Play Services -
              ChromecastController guards every call and the DLNA path is independent. -->

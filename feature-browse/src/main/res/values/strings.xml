@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  YouTube Kids Mode (v1.14.0).
+
+  The first string resources in :feature-browse. Every other string on these screens is a hard-coded
+  English literal, which was tolerable while the screens were the owner's own; Kids Mode is used BY
+  a child and configured by an Arabic-speaking parent, so it is translated properly. Library-module
+  resources merge into the app at build time, and values-ar/ is picked up by the app's existing
+  language setting with no extra wiring. RTL needs nothing here: the app already sets
+  android:supportsRtl and these are plain strings inside standard Material layouts.
+-->
+<resources>
+    <string name="kids_mode_title">Kids Mode</string>
+    <string name="kids_mode_desc">Show only approved children\'s channels</string>
+    <string name="kids_mode_banner">Kids Mode is on — approved children\'s channels only</string>
+    <string name="kids_mode_subs_kept">Your own subscriptions are kept, and come back as soon as you turn this off.</string>
+    <string name="kids_mode_safety">Kids Mode chooses which channels appear. It is a content filter, not complete parental control.</string>
+    <string name="kids_mode_manage">Kids channels</string>
+    <string name="kids_mode_manage_count">%1$d of %2$d channels on</string>
+    <string name="kids_mode_pin_prompt">Enter the parent PIN to turn off Kids Mode</string>
+    <string name="kids_mode_pin_wrong">Wrong PIN</string>
+    <string name="kids_mode_turn_off">Turn off</string>
+    <string name="kids_mode_cancel">Cancel</string>
+    <string name="kids_mode_no_channels">No kids channels are switched on. Open “Kids channels” to choose some.</string>
+    <string name="kids_mode_empty_feed">Nothing new from the kids channels yet. Pull down to refresh.</string>
+    <string name="kids_channels_title">Kids channels</string>
+    <string name="kids_channels_note">These channels were checked against YouTube\'s own public feeds. Switch off any you would rather not have.</string>
+    <string name="kids_channels_select_all">Select all</string>
+    <string name="kids_channels_clear_all">Clear all</string>
+    <string name="kids_cat_songs">Children\'s songs</string>
+    <string name="kids_cat_cartoons">Cartoons</string>
+    <string name="kids_cat_learning">Learning</string>
+    <string name="kids_cat_stories">Stories</string>
+    <string name="kids_cat_religion">Quran &amp; Islamic learning</string>
+</resources>

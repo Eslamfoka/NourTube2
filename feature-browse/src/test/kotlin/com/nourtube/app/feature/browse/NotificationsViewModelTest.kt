@@ -123,6 +123,7 @@ class NotificationsViewModelTest {
             subscriptionsRepository = FakeSubscriptionsRepository(subscriptions),
             feedStore = FakeSubscriptionsFeedStore(cachedFeed, cacheRefreshedAt),
             subscriptionsFeedCache = cache,
+            kidsModeSettings = FakeKidsModeSettings(),
         )
         val viewModel = NotificationsViewModel(
             feedRefresher = refresher,

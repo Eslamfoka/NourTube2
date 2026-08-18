@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kids_mode_title">وضع الأطفال</string>
+    <string name="kids_mode_desc">عرض قنوات الأطفال المعتمدة فقط</string>
+    <string name="kids_mode_banner">وضع الأطفال مُفعَّل — قنوات الأطفال المعتمدة فقط</string>
+    <string name="kids_mode_subs_kept">اشتراكاتك محفوظة، وتعود فور إيقاف هذا الوضع.</string>
+    <string name="kids_mode_safety">وضع الأطفال يختار القنوات التي تظهر. هو مُرشِّح محتوى وليس رقابة أبوية كاملة.</string>
+    <string name="kids_mode_manage">قنوات الأطفال</string>
+    <string name="kids_mode_manage_count">%1$d من %2$d قناة مُفعَّلة</string>
+    <string name="kids_mode_pin_prompt">أدخل رمز ولي الأمر لإيقاف وضع الأطفال</string>
+    <string name="kids_mode_pin_wrong">الرمز غير صحيح</string>
+    <string name="kids_mode_turn_off">إيقاف</string>
+    <string name="kids_mode_cancel">إلغاء</string>
+    <string name="kids_mode_no_channels">لا توجد قنوات أطفال مُفعَّلة. افتح «قنوات الأطفال» لاختيار ما تريد.</string>
+    <string name="kids_mode_empty_feed">لا يوجد جديد من قنوات الأطفال بعد. اسحب للأسفل للتحديث.</string>
+    <string name="kids_channels_title">قنوات الأطفال</string>
+    <string name="kids_channels_note">تم التحقق من هذه القنوات عبر خلاصات يوتيوب العامة الرسمية. أوقف أي قناة لا ترغب بها.</string>
+    <string name="kids_channels_select_all">تحديد الكل</string>
+    <string name="kids_channels_clear_all">إلغاء التحديد</string>
+    <string name="kids_cat_songs">أغاني الأطفال</string>
+    <string name="kids_cat_cartoons">رسوم متحركة</string>
+    <string name="kids_cat_learning">تعليم الأطفال</string>
+    <string name="kids_cat_stories">قصص الأطفال</string>
+    <string name="kids_cat_religion">القرآن والتربية الإسلامية</string>
+</resources>

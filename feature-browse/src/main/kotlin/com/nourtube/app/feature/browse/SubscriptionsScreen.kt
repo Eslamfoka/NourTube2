@@ -27,13 +27,17 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -74,8 +78,17 @@ fun SubscriptionsScreen(
     onVideoClick: (String) -> Unit,
     onVideoOptions: (Video) -> Unit,
     onReorderChannels: () -> Unit = {},
+    onManageKidsChannels: () -> Unit = {},
 ) {
     val channels by viewModel.channels.collectAsStateWithLifecycle()
+    // v1.14.0 — YouTube Kids Mode. The feed itself is already filtered upstream (see
+    // SubscriptionsFeedRefresher.feed); what this screen adds is the control, the visible
+    // indicator, and hiding the actions that would reach past the mode.
+    val kidsMode by viewModel.kidsMode.collectAsStateWithLifecycle()
+    val kidsDisabled by viewModel.kidsDisabledChannelIds.collectAsStateWithLifecycle()
+    val kidsPinError by viewModel.kidsPinError.collectAsStateWithLifecycle()
+    var showKidsPinDialog by rememberSaveable { mutableStateOf(false) }
+    val activeKidsChannels = remember(kidsDisabled) { activeKidsChannels(kidsDisabled) }
     val recentVideos by viewModel.feedVideos.collectAsStateWithLifecycle()
     val newVideos by viewModel.newCategoryVideos.collectAsStateWithLifecycle()
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
@@ -136,24 +149,65 @@ fun SubscriptionsScreen(
         viewModel.importResultShown()
     }
 
-    if (channels.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Subscribe to channels to see their videos here")
-                Text(
-                    text = "Import your YouTube subscriptions (Google Takeout)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                TextButton(
-                    onClick = { importLauncher.launch(IMPORT_MIME_TYPES) },
-                    // Guards against a second picker invocation racing an import still in flight
-                    // -- the same debounce role isDownloadingFullVideo / isExportingClip play for
-                    // their own buttons (see SubscriptionsViewModel.isImporting's KDoc).
-                    enabled = !isImporting,
-                    modifier = Modifier.padding(top = 8.dp),
-                ) {
-                    Text(if (isImporting) "Importing…" else "Import")
+    // The PIN gate for LEAVING Kids Mode. Hoisted above every early return below so it is reachable
+    // in the empty-subscriptions state too -- otherwise a parent with no subscriptions of their own
+    // could turn the mode on and have no way to turn it off.
+    if (showKidsPinDialog) {
+        // Closed by the STATE going off, not by the submit call returning: disableKidsMode writes
+        // through a coroutine, so reading kidsMode straight after submitting would still see the
+        // old value and leave the dialog up over a mode that had just been turned off. A wrong PIN
+        // never changes the state, so the dialog correctly stays open and shows the error.
+        LaunchedEffect(kidsMode) { if (!kidsMode) showKidsPinDialog = false }
+        KidsPinDialog(
+            error = kidsPinError,
+            onSubmit = viewModel::disableKidsMode,
+            onDismiss = {
+                viewModel.kidsPinErrorShown()
+                showKidsPinDialog = false
+            },
+        )
+    }
+
+    val onRequestDisableKids = {
+        if (viewModel.kidsPinRequired()) {
+            viewModel.kidsPinErrorShown()
+            showKidsPinDialog = true
+        } else {
+            viewModel.disableKidsMode(pin = "")
+        }
+    }
+
+    // Kids Mode has its own channel list, so "you aren't subscribed to anything" is not the right
+    // screen while it is on -- the feed is the catalogue's, not the user's.
+    if (channels.isEmpty() && !kidsMode) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            KidsModeCard(
+                kidsMode = false,
+                activeChannelCount = activeKidsChannels.size,
+                totalChannelCount = KIDS_CHANNEL_CATALOG.size,
+                onEnable = viewModel::enableKidsMode,
+                onRequestDisable = onRequestDisableKids,
+                onManageChannels = onManageKidsChannels,
+            )
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Subscribe to channels to see their videos here")
+                    Text(
+                        text = "Import your YouTube subscriptions (Google Takeout)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    TextButton(
+                        onClick = { importLauncher.launch(IMPORT_MIME_TYPES) },
+                        // Guards against a second picker invocation racing an import still in
+                        // flight -- the same debounce role isDownloadingFullVideo /
+                        // isExportingClip play for their own buttons (see
+                        // SubscriptionsViewModel.isImporting's KDoc).
+                        enabled = !isImporting,
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        Text(if (isImporting) "Importing…" else "Import")
+                    }
                 }
             }
         }
@@ -163,16 +217,32 @@ fun SubscriptionsScreen(
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             item {
-                ImportHeader(
-                    isImporting = isImporting,
-                    onImportClick = { importLauncher.launch(IMPORT_MIME_TYPES) },
-                    isExporting = isExporting,
-                    onExportClick = { exportLauncher.launch(viewModel.exportFileName()) },
+                KidsModeCard(
+                    kidsMode = kidsMode,
+                    activeChannelCount = activeKidsChannels.size,
+                    totalChannelCount = KIDS_CHANNEL_CATALOG.size,
+                    onEnable = viewModel::enableKidsMode,
+                    onRequestDisable = onRequestDisableKids,
+                    onManageChannels = onManageKidsChannels,
                 )
-                SubscribedChannelRow(channels = channels, onChannelClick = onChannelClick)
-                if (channels.size > 1) {
-                    TextButton(onClick = onReorderChannels, modifier = Modifier.padding(horizontal = 8.dp)) {
-                        Text("Reorder channels")
+                if (kidsMode) {
+                    // Import/Export and Reorder all act on the user's REAL subscriptions, which
+                    // Kids Mode is not showing -- leaving them here would let a child reorder or
+                    // overwrite a list they cannot even see, and would read as if the kids
+                    // catalogue were the thing being edited.
+                    KidsChannelRow(channels = activeKidsChannels, onChannelClick = onChannelClick)
+                } else {
+                    ImportHeader(
+                        isImporting = isImporting,
+                        onImportClick = { importLauncher.launch(IMPORT_MIME_TYPES) },
+                        isExporting = isExporting,
+                        onExportClick = { exportLauncher.launch(viewModel.exportFileName()) },
+                    )
+                    SubscribedChannelRow(channels = channels, onChannelClick = onChannelClick)
+                    if (channels.size > 1) {
+                        TextButton(onClick = onReorderChannels, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Text("Reorder channels")
+                        }
                     }
                 }
                 FeedTabRow(selected = selectedTab, onSelect = viewModel::selectTab, newCount = newVideos.size)
@@ -181,10 +251,17 @@ fun SubscriptionsScreen(
                     SubscriptionsTab.New -> "the last 48 hours"
                 }
                 Text(
-                    text = if (feedVideos.isEmpty()) {
-                        "Nothing unwatched from $windowLabel. Watched videos are in Library ▸ Watched."
-                    } else {
-                        "${feedVideos.size} unwatched from $windowLabel"
+                    text = when {
+                        // In Kids Mode an empty feed usually means the catalogue is switched off,
+                        // not that everything has been watched -- saying the wrong one sends the
+                        // parent looking in Library for videos that were never fetched.
+                        kidsMode && activeKidsChannels.isEmpty() ->
+                            stringResource(R.string.kids_mode_no_channels)
+                        kidsMode && feedVideos.isEmpty() ->
+                            stringResource(R.string.kids_mode_empty_feed)
+                        feedVideos.isEmpty() ->
+                            "Nothing unwatched from $windowLabel. Watched videos are in Library ▸ Watched."
+                        else -> "${feedVideos.size} unwatched from $windowLabel"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -358,4 +358,72 @@ class PlayQueueTest {
 
         assertNull(queue.previous())
     }
+
+    // --- v1.14.0: YouTube Kids Mode queue guard -------------------------------------------
+    //
+    // Filtering the feed stops a child FINDING a non-approved video; it does nothing about one
+    // already queued when the mode is switched on. That queue would otherwise keep playing
+    // straight through, under a kids feed showing innocently above it.
+
+    private fun videoOn(id: String, channelId: String?) = Video(
+        id = id,
+        title = "Video $id",
+        channelName = "Channel",
+        thumbnailUrl = "",
+        durationSeconds = 100,
+        channelId = channelId,
+    )
+
+    @Test
+    fun `retainOnlyChannels drops queued videos from channels that are not allowed`() {
+        val queue = PlayQueue()
+        queue.add(videoOn("kid", "ch-allowed"))
+        queue.add(videoOn("general", "ch-other"))
+
+        val removed = queue.retainOnlyChannels(setOf("ch-allowed"))
+
+        assertEquals(1, removed)
+        assertEquals(listOf("kid"), queue.items.value.map { it.id })
+    }
+
+    /** Default-closed, matching the feed: an unknown channel is not an approved one. */
+    @Test
+    fun `retainOnlyChannels drops a queued video with no channel id`() {
+        val queue = PlayQueue()
+        queue.add(videoOn("unknown", null))
+
+        queue.retainOnlyChannels(setOf("ch-allowed"))
+
+        assertTrue(queue.items.value.isEmpty())
+    }
+
+    /**
+     * The easy-to-miss half: with repeat on, popNext refills the queue from the PLAYED history, so
+     * a purge that only cleaned `items` would let a non-approved video come back around by itself.
+     */
+    @Test
+    fun `retainOnlyChannels also purges the played history that repeat refills from`() {
+        val queue = PlayQueue()
+        queue.setRepeatQueue(true)
+        queue.add(videoOn("general", "ch-other"))
+        queue.popNext() // moves it into the played history
+
+        queue.retainOnlyChannels(setOf("ch-allowed"))
+
+        assertTrue(queue.items.value.isEmpty())
+        // Nothing left to refill from, so repeat cannot resurrect it.
+        assertNull(queue.popNext())
+    }
+
+    @Test
+    fun `retainOnlyChannels leaves an already-clean queue untouched`() {
+        val queue = PlayQueue()
+        queue.add(videoOn("kid1", "ch-allowed"))
+        queue.add(videoOn("kid2", "ch-allowed"))
+
+        val removed = queue.retainOnlyChannels(setOf("ch-allowed"))
+
+        assertEquals(0, removed)
+        assertEquals(listOf("kid1", "kid2"), queue.items.value.map { it.id })
+    }
 }

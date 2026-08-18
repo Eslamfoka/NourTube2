@@ -2,6 +2,7 @@ package com.nourtube.app.feature.browse
 
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
+import com.nourtube.app.library.api.KidsModeSettings
 import com.nourtube.app.library.api.SubscriptionsFeedStore
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.shouldRefreshFeed
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,10 +43,29 @@ class SubscriptionsFeedRefresher @Inject constructor(
     private val subscriptionsRepository: SubscriptionsRepository,
     private val feedStore: SubscriptionsFeedStore,
     private val subscriptionsFeedCache: SubscriptionsFeedCache,
+    private val kidsModeSettings: KidsModeSettings,
 ) {
 
-    /** The cached 48-hour window, already in the user's channel order. Renders with no network. */
-    val feed: Flow<List<Video>> = feedStore.feed
+    /**
+     * The cached 48-hour window, already in the user's channel order. Renders with no network.
+     *
+     * **v1.14.0 — this is where YouTube Kids Mode is enforced for every subscriptions surface at
+     * once.** Home, Subscriptions and Notifications all read this one flow, so filtering here means
+     * none of the three can be the one that forgets. Filtering at each screen instead would be
+     * three places to get right and three places for a future screen to miss.
+     *
+     * The filter is applied on **read**, not only at fetch, because the persisted cache still holds
+     * the previous mode's videos the moment the switch is flipped and renders before any refresh
+     * can land -- see [kidsFilteredFeed] for the full list of paths this covers. With Kids Mode off
+     * it is a pass-through, so the normal feed is returned byte-for-byte as before.
+     */
+    val feed: Flow<List<Video>> = combine(
+        feedStore.feed,
+        kidsModeSettings.kidsModeEnabled,
+        kidsModeSettings.disabledChannelIds,
+    ) { feed, kidsMode, disabled ->
+        kidsFilteredFeed(feed, kidsMode, allowedKidsChannelIds(disabled))
+    }
 
     private val _isRefreshing = MutableStateFlow(false)
 
@@ -84,7 +105,18 @@ class SubscriptionsFeedRefresher @Inject constructor(
     private suspend fun fetchAndSave(now: Long) {
         _isRefreshing.value = true
         try {
-            val subscriptions = subscriptionsRepository.subscriptions.first()
+            // v1.14.0: in Kids Mode the fetch itself is redirected to the approved catalogue, so a
+            // refresh cannot pull down a single video from a channel the parent has not approved --
+            // "refresh does not introduce non-approved channels" holds because the request is never
+            // made, not because the result is filtered afterwards. The user's real subscriptions are
+            // untouched: nothing is written to SubscriptionsRepository here, and switching the mode
+            // off goes straight back to reading it.
+            val kidsMode = kidsModeSettings.kidsModeEnabled.first()
+            val subscriptions = if (kidsMode) {
+                kidsSubscriptions(kidsModeSettings.disabledChannelIds.first(), now)
+            } else {
+                subscriptionsRepository.subscriptions.first()
+            }
             val feed = fetchSubscriptionsFeedWindow(contentSource, subscriptions, now)
             // An empty result from a user who HAS subscriptions is far more likely to be a network
             // failure than a genuine two days of silence across every channel, and overwriting a

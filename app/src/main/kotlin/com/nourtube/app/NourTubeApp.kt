@@ -184,6 +184,16 @@ private const val ROUTE_WATCHED = "watched"
 /** v1.11.8: the drag-to-reorder screen for subscribed channels. */
 private const val ROUTE_REORDER_CHANNELS = "reorderChannels"
 
+/**
+ * v1.14.0: the YouTube Kids Mode channel picker.
+ *
+ * Deliberately **absent** from `KidsModeRules.KIDS_ALLOWED_ROUTE_PREFIXES`, so it stays unreachable
+ * under the older PIN-locked navigation kids mode. That rule refuses unknown routes by default and
+ * this one is left to be refused: it is a parent's screen, and the whole point of the lock is that
+ * a child cannot open parent screens.
+ */
+private const val ROUTE_KIDS_CHANNELS = "kidsChannels"
+
 /** v1.11.8: Links & Shared -- pasted/shared links + local WhatsApp Status, on the shared player. */
 private const val ROUTE_LINKS = "links"
 private const val ROUTE_WATCH_LATER = "watchLater"
@@ -623,6 +633,16 @@ private fun NourTubeScaffold(
                     onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onReorderChannels = { navController.navigate(ROUTE_REORDER_CHANNELS) },
+                    onManageKidsChannels = { navController.navigate(ROUTE_KIDS_CHANNELS) },
+                )
+            }
+            composable(ROUTE_KIDS_CHANNELS) { backStackEntry ->
+                // Same ViewModel as the Subscriptions tab, for the same reason as the reorder
+                // screen below: a channel switched off here has to be reflected in the feed on the
+                // way back, and a second hiltViewModel() here would be a second copy of the state.
+                val parentEntry = remember(backStackEntry) { navController.getBackStackEntry(ROUTE_SUBSCRIPTIONS) }
+                com.nourtube.app.feature.browse.KidsChannelsScreen(
+                    viewModel = androidx.hilt.navigation.compose.hiltViewModel(parentEntry),
                 )
             }
             composable(ROUTE_REORDER_CHANNELS) { backStackEntry ->

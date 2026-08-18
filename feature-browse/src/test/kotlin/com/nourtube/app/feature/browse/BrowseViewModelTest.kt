@@ -196,6 +196,9 @@ class BrowseViewModelTest {
         searchHistory: List<String> = emptyList(),
         watched: FakeWatchedVideosRepository = FakeWatchedVideosRepository(),
         feedStore: FakeSubscriptionsFeedStore = FakeSubscriptionsFeedStore(),
+        // ONE instance shared by the refresher and the view model -- two would be two copies of
+        // the state, and a kids test could pass while the shipping @Singleton wiring was broken.
+        kidsModeSettings: FakeKidsModeSettings = FakeKidsModeSettings(),
     ): Pair<BrowseViewModel, FakeContentSource> {
         val contentSource = FakeContentSource(homeResult, channelResults)
         val subscriptionsRepository = FakeSubscriptionsRepository(subscriptions)
@@ -206,6 +209,7 @@ class BrowseViewModelTest {
             subscriptionsRepository = subscriptionsRepository,
             feedStore = feedStore,
             subscriptionsFeedCache = subscriptionsFeedCache,
+            kidsModeSettings = kidsModeSettings,
         )
         val viewModel = BrowseViewModel(
             contentSource = contentSource,
@@ -216,6 +220,7 @@ class BrowseViewModelTest {
             watchHistoryRepository = FakeWatchHistoryRepository(watchHistory),
             searchHistoryRepository = FakeSearchHistoryRepository(searchHistory),
             watchProgressStore = FakeWatchProgressStore(),
+            kidsModeSettings = kidsModeSettings,
         )
         return viewModel to contentSource
     }
@@ -427,11 +432,13 @@ class BrowseViewModelTest {
                 subscriptionsRepository = repository,
                 feedStore = FakeSubscriptionsFeedStore(),
                 subscriptionsFeedCache = SubscriptionsFeedCache(),
+                kidsModeSettings = FakeKidsModeSettings(),
             ),
             watchedVideosRepository = FakeWatchedVideosRepository(),
             watchHistoryRepository = FakeWatchHistoryRepository(),
             searchHistoryRepository = FakeSearchHistoryRepository(),
             watchProgressStore = FakeWatchProgressStore(),
+            kidsModeSettings = FakeKidsModeSettings(),
         )
 
         assertEquals(listOf("older", "newer"), viewModel.subscriptionsVideos.value.map { it.id })
@@ -558,11 +565,13 @@ class BrowseViewModelTest {
                 subscriptionsRepository = subscriptionsRepository,
                 feedStore = FakeSubscriptionsFeedStore(),
                 subscriptionsFeedCache = cache,
+                kidsModeSettings = FakeKidsModeSettings(),
             ),
             watchedVideosRepository = FakeWatchedVideosRepository(),
             watchHistoryRepository = FakeWatchHistoryRepository(),
             searchHistoryRepository = FakeSearchHistoryRepository(),
             watchProgressStore = FakeWatchProgressStore(),
+            kidsModeSettings = FakeKidsModeSettings(),
         )
         assertEquals(listOf(video("stale")), viewModel.trendingVideos.value)
 

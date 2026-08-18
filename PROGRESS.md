@@ -7,7 +7,40 @@
 
 ---
 
-## Current state (2026-08-13) — where a new-features conversation starts
+## Current state (2026-08-18) — where a new-features conversation starts
+
+**Shipped: v1.14.0 / versionCode 83, PERSONAL ONLY** (`update.json` = 83, forced).
+`update-shared.json` and `update-plus.json` remain **untouched at 77**.
+Full detail in HANDOFF.md's "v1.14.0 (83)" block; the short version:
+
+1. **The app restarts itself once after an in-app update.** Driven by
+   `ACTION_MY_PACKAGE_REPLACED`, which fires *only* when the package really was replaced — so a
+   cancelled or failed install produces no broadcast and therefore no restart, by construction
+   rather than by a check. The direct Activity start is attempted **and** a "tap to reopen"
+   notification is always posted, because whether a receiver may start an Activity is genuinely
+   version- and OEM-dependent (the docs contradict each other). The arm is consumed *before* the
+   relaunch, so no redelivery or crash can loop it.
+2. **YouTube Kids Mode** — YouTube subscriptions **and** Home only; Live TV/IPTV untouched.
+   Filtering lives in the one place all three subscription surfaces read
+   (`SubscriptionsFeedRefresher.feed`), and the *fetch* is redirected to the approved catalogue so a
+   refresh never even requests a non-approved channel. Home's general Trending feed is not fetched
+   at all in the mode, the search-backed chips are refused in the view model, and "Continue
+   watching" is run through the same allowlist (watch history predates the mode).
+3. **37 Arabic/Egyptian children's channels**, every one verified live against YouTube's own public
+   RSS feed on 2026-08-18 (37/37 → HTTP 200): songs, cartoons, learning, stories, and Qur'an /
+   hadith / tajweed / Islamic education. Stored as stable `UC...` ids, never handles. Rejections and
+   candidates are documented with reasons in **`docs/KIDS_CHANNELS.md`** — including two channels
+   whose *names* claimed children's/educational content and whose actual uploads did not.
+4. **The user's own subscriptions are never modified** by Kids Mode; turning it off restores the
+   normal feed unchanged.
+
+**Known open:** `lintPersonalDebug` still owed (open since v1.11.12; EN/AR parity checked by hand
+instead — app 88/88, `:feature-browse` 22/22). The restart path is **not device-verified**: it has
+only run in tests, and the first real proof is the owner installing 83 over 82.
+
+---
+
+## Previous state (2026-08-13) — where a new-features conversation starts
 
 **Shipped: v1.11.12 / versionCode 76, PERSONAL ONLY** (`update.json` = 73, forced).
 `update-shared.json` and `update-plus.json` remain **untouched at 69**. See HANDOFF.md's

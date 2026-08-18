@@ -156,6 +156,7 @@ class SubscriptionsViewModelTest {
         val cache: SubscriptionsFeedCache,
         val feedStore: FakeSubscriptionsFeedStore,
         val watched: FakeWatchedVideosRepository,
+        val kidsMode: FakeKidsModeSettings,
     )
 
     /**
@@ -170,6 +171,10 @@ class SubscriptionsViewModelTest {
         watched: FakeWatchedVideosRepository = FakeWatchedVideosRepository(),
         watchHistory: FakeWatchHistoryRepository = FakeWatchHistoryRepository(),
         dispatcherProvider: DispatcherProvider = FakeDispatcherProvider(dispatcher),
+        // ONE instance, shared by the refresher and the view model. Two would be two copies of the
+        // state: the view model would flip a switch the refresher never sees, and the kids tests
+        // would pass while the shipping wiring (a @Singleton binding) was broken.
+        kidsMode: FakeKidsModeSettings = FakeKidsModeSettings(),
     ): Harness {
         val contentSource = FakeContentSource(channelResults)
         val repository = FakeSubscriptionsRepository(subscriptions)
@@ -178,6 +183,7 @@ class SubscriptionsViewModelTest {
             subscriptionsRepository = repository,
             feedStore = feedStore,
             subscriptionsFeedCache = cache,
+            kidsModeSettings = kidsMode,
         )
         val viewModel = SubscriptionsViewModel(
             subscriptionsRepository = repository,
@@ -185,8 +191,9 @@ class SubscriptionsViewModelTest {
             watchedVideosRepository = watched,
             watchHistoryRepository = watchHistory,
             dispatcherProvider = dispatcherProvider,
+            kidsModeSettings = kidsMode,
         )
-        return Harness(viewModel, contentSource, repository, cache, feedStore, watched)
+        return Harness(viewModel, contentSource, repository, cache, feedStore, watched, kidsMode)
     }
 
     // --- v1.11.8: the 48-hour feed, cache-first, unwatched only ---------------------------
@@ -841,5 +848,153 @@ class SubscriptionsViewModelTest {
         assertEquals(1, harness.repository.subscribeAllCalls.size)
         assertEquals(SubscriptionsImportResult.Imported(2), harness.viewModel.importResult.value)
         assertFalse(harness.viewModel.isImporting.value)
+    }
+
+    // --- v1.14.0: YouTube Kids Mode -------------------------------------------------------
+    //
+    // Wired through the REAL SubscriptionsFeedRefresher, so these exercise the shipping path:
+    // the fetch is redirected to the catalogue AND the read is filtered. A test that only stubbed
+    // the filter would pass while the fetch still pulled the user's own channels.
+
+    /** Inside both the 24h feed and the 48h New window, since the view model reads the wall clock. */
+    private fun recentVideo(id: String, channelId: String) =
+        video(id, channelId = channelId, uploadedAtMillis = now - hourMs)
+
+    private fun kidsVideo(id: String, catalogIndex: Int = 0) =
+        recentVideo(id, KIDS_CHANNEL_CATALOG[catalogIndex].channelId)
+
+    @Test
+    fun `kids mode off shows the normal subscriptions feed`() = runTest {
+        val harness = buildViewModel(
+            feedStore = FakeSubscriptionsFeedStore(listOf(recentVideo("mine", channelId = "https://www.youtube.com/channel/UCmine0000000000000000"))),
+        )
+
+        assertEquals(listOf("mine"), harness.viewModel.feedVideos.value.map { it.id })
+        assertFalse(harness.viewModel.kidsMode.value)
+    }
+
+    /** The dangerous transition: a cache full of the parent's own channels, the instant the switch flips. */
+    @Test
+    fun `turning kids mode on immediately hides non-approved cached videos`() = runTest {
+        val harness = buildViewModel(
+            feedStore = FakeSubscriptionsFeedStore(
+                listOf(
+                    recentVideo("general", channelId = "https://www.youtube.com/channel/UCgeneral00000000000000"),
+                    kidsVideo("approved"),
+                ),
+            ),
+        )
+        assertEquals(listOf("general", "approved"), harness.viewModel.feedVideos.value.map { it.id })
+
+        harness.viewModel.enableKidsMode()
+
+        assertTrue(harness.viewModel.kidsMode.value)
+        assertEquals(listOf("approved"), harness.viewModel.feedVideos.value.map { it.id })
+    }
+
+    @Test
+    fun `turning kids mode off restores the normal subscriptions without deleting them`() = runTest {
+        val subs = listOf(SubscribedChannel("https://www.youtube.com/channel/UCmine0000000000000000", "Mine", "", 1))
+        val harness = buildViewModel(
+            subscriptions = subs,
+            feedStore = FakeSubscriptionsFeedStore(listOf(recentVideo("mine", channelId = subs.first().channelId))),
+        )
+
+        harness.viewModel.enableKidsMode()
+        assertTrue(harness.viewModel.feedVideos.value.isEmpty())
+
+        harness.viewModel.disableKidsMode(pin = "")
+
+        assertFalse(harness.viewModel.kidsMode.value)
+        assertEquals(listOf("mine"), harness.viewModel.feedVideos.value.map { it.id })
+        // The subscriptions themselves were never touched.
+        assertEquals(subs, harness.repository.subscriptions.first())
+    }
+
+    /**
+     * A refresh in kids mode must fetch the CATALOGUE, not the user's channels -- so a non-approved
+     * video cannot enter the cache in the first place.
+     */
+    @Test
+    fun `a refresh in kids mode never fetches a non-approved channel`() = runTest {
+        val mine = "https://www.youtube.com/channel/UCmine0000000000000000"
+        val harness = buildViewModel(
+            subscriptions = listOf(SubscribedChannel(mine, "Mine", "", 1)),
+            kidsMode = FakeKidsModeSettings(enabled = true),
+        )
+
+        harness.viewModel.refresh()
+
+        assertTrue(harness.contentSource.fetchedChannelIds.isNotEmpty())
+        assertFalse(mine in harness.contentSource.fetchedChannelIds)
+        assertTrue(harness.contentSource.fetchedChannelIds.all { it in KIDS_ALLOWED_CHANNEL_IDS })
+    }
+
+    @Test
+    fun `the new 48h category is filtered in kids mode too`() = runTest {
+        val harness = buildViewModel(
+            feedStore = FakeSubscriptionsFeedStore(
+                listOf(
+                    recentVideo("general", channelId = "https://www.youtube.com/channel/UCgeneral00000000000000"),
+                    kidsVideo("approved"),
+                ),
+            ),
+            kidsMode = FakeKidsModeSettings(enabled = true),
+        )
+
+        assertEquals(listOf("approved"), harness.viewModel.newCategoryVideos.value.map { it.id })
+    }
+
+    @Test
+    fun `deselecting a kids channel removes its videos`() = runTest {
+        val harness = buildViewModel(
+            feedStore = FakeSubscriptionsFeedStore(listOf(kidsVideo("a", 0), kidsVideo("b", 1))),
+            kidsMode = FakeKidsModeSettings(enabled = true),
+        )
+        assertEquals(listOf("a", "b"), harness.viewModel.feedVideos.value.map { it.id })
+
+        harness.viewModel.setKidsChannelEnabled(KIDS_CHANNEL_CATALOG[0].channelId, enabled = false)
+
+        assertEquals(listOf("b"), harness.viewModel.feedVideos.value.map { it.id })
+    }
+
+    /** A wrong PIN must leave the mode ON -- the failure mode that matters is failing open. */
+    @Test
+    fun `a wrong pin does not leave kids mode`() = runTest {
+        val harness = buildViewModel(kidsMode = FakeKidsModeSettings(enabled = true, pin = "1234"))
+
+        harness.viewModel.disableKidsMode(pin = "9999")
+
+        assertTrue(harness.viewModel.kidsMode.value)
+        assertTrue(harness.viewModel.kidsPinError.value)
+
+        harness.viewModel.disableKidsMode(pin = "1234")
+
+        assertFalse(harness.viewModel.kidsMode.value)
+    }
+
+    @Test
+    fun `with no pin set kids mode can be turned off directly`() = runTest {
+        val harness = buildViewModel(kidsMode = FakeKidsModeSettings(enabled = true))
+
+        assertFalse(harness.viewModel.kidsPinRequired())
+        harness.viewModel.disableKidsMode(pin = "")
+
+        assertFalse(harness.viewModel.kidsMode.value)
+    }
+
+    /** The persisted state is the source of truth, so a fresh view model over it starts filtered. */
+    @Test
+    fun `kids mode survives a view model restart`() = runTest {
+        val store = FakeKidsModeSettings(enabled = true)
+        val harness = buildViewModel(
+            feedStore = FakeSubscriptionsFeedStore(
+                listOf(recentVideo("general", channelId = "https://www.youtube.com/channel/UCgeneral00000000000000")),
+            ),
+            kidsMode = store,
+        )
+
+        assertTrue(harness.viewModel.kidsMode.value)
+        assertTrue(harness.viewModel.feedVideos.value.isEmpty())
     }
 }

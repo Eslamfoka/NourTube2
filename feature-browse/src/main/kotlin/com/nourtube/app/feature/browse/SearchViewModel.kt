@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -27,7 +28,24 @@ sealed interface SearchUiState {
 class SearchViewModel @Inject constructor(
     private val contentSource: ContentSource,
     private val searchHistoryRepository: SearchHistoryRepository,
+    private val kidsModeSettings: com.nourtube.app.library.api.KidsModeSettings,
 ) : ViewModel() {
+
+    /**
+     * YouTube Kids Mode (v1.14.0): search results are restricted to approved children's channels.
+     *
+     * Search is the most direct way past a feed filter -- a child who can type reaches all of
+     * YouTube regardless of what the Subscriptions page is showing. Filtering the RESULTS (rather
+     * than removing the search box) keeps search useful inside the mode: searching for an approved
+     * channel's name still finds its videos, and everything else simply is not there.
+     *
+     * A video with no channelId is dropped, same default-closed rule as the feed.
+     */
+    private suspend fun visibleResults(videos: List<Video>): List<Video> = kidsFilteredFeed(
+        videos,
+        kidsModeSettings.kidsModeEnabled.first(),
+        allowedKidsChannelIds(kidsModeSettings.disabledChannelIds.first()),
+    )
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -113,7 +131,7 @@ class SearchViewModel @Inject constructor(
         searchJob = viewModelScope.launch {
             searchHistoryRepository.record(trimmedQuery)
             _results.value = when (val result = contentSource.search(trimmedQuery)) {
-                is AppResult.Success -> SearchUiState.Success(result.value)
+                is AppResult.Success -> SearchUiState.Success(visibleResults(result.value))
                 is AppResult.Failure -> SearchUiState.Error(result.error.message)
             }
         }

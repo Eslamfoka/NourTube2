@@ -43,10 +43,26 @@ class NewVideoNotificationWorker @AssistedInject constructor(
     private val contentSource: ContentSource,
     private val subscriptionsRepository: SubscriptionsRepository,
     private val notifierStore: NewVideoNotifierStore,
+    private val kidsModeSettings: com.nourtube.app.library.api.KidsModeSettings,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val subscriptions = subscriptionsRepository.subscriptions.first()
+        // v1.14.0: this worker fetches subscriptions INDEPENDENTLY of SubscriptionsFeedRefresher,
+        // so the feed's Kids Mode filter does not reach it. Left alone it would notify about the
+        // parent's own channels while the mode was on, and tapping the notification deep-links
+        // straight into that video -- a bypass of the whole feature, from the lock screen.
+        //
+        // Same substitution the refresher makes: in Kids Mode the approved catalogue IS the
+        // subscription list, so no non-approved channel is even fetched.
+        val kidsMode = kidsModeSettings.kidsModeEnabled.first()
+        val subscriptions = if (kidsMode) {
+            com.nourtube.app.feature.browse.kidsSubscriptions(
+                kidsModeSettings.disabledChannelIds.first(),
+                System.currentTimeMillis(),
+            )
+        } else {
+            subscriptionsRepository.subscriptions.first()
+        }
         if (subscriptions.isEmpty()) return Result.success()
 
         val cutoff = System.currentTimeMillis() - LAST_24H_MS

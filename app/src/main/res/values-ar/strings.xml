@@ -90,4 +90,7 @@
     <string name="settings_kids_note">يخفي المتصفح والبث المباشر والروابط والإعدادات، ويترك الرئيسية والاشتراكات والمكتبة. هذا قفل للتيسير وليس حماية حقيقية: من يستطيع مسح بيانات التطبيق يستطيع الخروج منه.</string>
     <string name="services_data_saver_note">تحديد جودة الفيديو والتحميلات على بيانات الجوال.</string>
     <string name="services_kids_note">وضع مقفل برمز يخفي المتصفح والبث المباشر والإعدادات.</string>
+    <string name="update_restart_title">تم تحديث نورتيوب</string>
+    <string name="update_restart_body">اضغط لإعادة فتح نورتيوب.</string>
+    <string name="update_restart_note">سيعيد نورتيوب فتح نفسه بعد التحديث. إذا لم يسمح هاتفك بذلك، اضغط على إشعار «تم تحديث نورتيوب».</string>
 </resources>

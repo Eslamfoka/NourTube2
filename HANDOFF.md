@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-18**. **LIVE: v1.13.0 (versionCode 82) forced on PERSONAL**; shared and plus live at **77**, the owner promotes those themselves. v1.13.0 = Cast made findable + **Chromecast alongside DLNA** + **data saver** + **kids mode**; v1.12.1 = voice search; v1.12.0 = Cast to TV over DLNA; v1.11.15 = Facebook share links resolve (wrong User-Agent) + the update check survives a bad host; v1.11.14 = saved external links rehydrated at app start._
+_Last updated: **2026-08-18**. **LIVE: v1.14.0 (versionCode 83) forced on PERSONAL**; shared and plus live at **77**, the owner promotes those themselves. v1.14.0 = **restart after update** + **YouTube Kids Mode** (37 verified Arabic/Egyptian children's channels); v1.13.0 = Cast made findable + **Chromecast alongside DLNA** + **data saver** + **kids mode** (the navigation lock); v1.12.1 = voice search; v1.12.0 = Cast to TV over DLNA; v1.11.15 = Facebook share links resolve (wrong User-Agent) + the update check survives a bad host._
 
 > ## 🔴 START HERE — one owner action, one unfinished gate
 >
@@ -21,6 +21,101 @@ _Last updated: **2026-08-18**. **LIVE: v1.13.0 (versionCode 82) forced on PERSON
 >
 > **3. The long-open playback bug is FIXED in v1.11.14 — see below. It needs owner confirmation on
 > device**, since the whole point is behaviour after Android kills the backgrounded app.
+
+> ## ✅ SHIPPED 2026-08-18 — v1.14.0 (83), PERSONAL ONLY — restart after update, YouTube Kids Mode
+>
+> ### 1. The app restarts itself after an update — as far as Android actually allows
+>
+> A self-update kills our own process the instant the package is replaced, so nothing scheduled
+> before the install survives to do the relaunch. The only hook that runs afterwards is
+> **`ACTION_MY_PACKAGE_REPLACED`**, and choosing it settled two requirements at once:
+>
+> - it is delivered **explicitly to the replaced app**, so it is exempt from Android 8's
+>   implicit-broadcast ban that makes a manifest-registered `PACKAGE_REPLACED` receiver never fire;
+> - it fires **only when the package really was replaced**, so "never restart after a cancelled or
+>   failed install" is true **by construction** — there is no broadcast to suppress. That is also why
+>   this is not a `PackageInstaller` session with a status callback: for a *self*-update that
+>   callback usually never arrives, because the process it would arrive in has been killed.
+>
+> **What is NOT guaranteed, and is not pretended to be:** whether that receiver may then start an
+> Activity. Android's older background-activity-start guidance lists `ACTION_MY_PACKAGE_REPLACED`
+> among the exemptions; the current Background Activity Launch page does not list it at all. Both
+> were read, they disagree, and no reading settles what a given Huawei/Samsung build will do. So the
+> receiver **tries** the direct start (free when allowed, silently refused when not) **and always**
+> posts a notification whose tap reopens the app — a notification tap being the one path documented
+> as exempt on every version. The update dialogs say so in EN/AR up front (`update_restart_note`)
+> rather than promising an automatic relaunch Android may refuse.
+>
+> **Nothing can loop.** The arm is written before the installer is launched (the process can die at
+> any moment after that, so `commit`, not `apply`) and **consumed before** the relaunch is
+> attempted. A redelivered broadcast, a crash mid-launch, or a hand-reinstall all land on "not
+> armed", which is silence. `shouldRestartAfterPackageReplaced` is pure and unit-tested (9 tests):
+> not armed, downgrade, stale arm (24h), missing timestamp, clock skew, consumed arm.
+>
+> ### 2. YouTube Kids Mode — subscriptions *and* Home
+>
+> Scope, per the owner's correction: **YouTube only.** Live TV, IPTV and every other section are
+> untouched. Distinct from v1.13.0's kids mode, which is a *navigation* lock (hide screens behind a
+> PIN); this one asks "whose videos may a child see". They cooperate — this reuses that PIN.
+>
+> **One choke point does the work.** Home, Subscriptions and Notifications all read
+> `SubscriptionsFeedRefresher.feed`, so the filter went **there** rather than into three screens.
+> Two layers, and the second is not redundant:
+>
+> - **the fetch** is redirected to the approved catalogue, so a refresh never *requests* a
+>   non-approved channel — "refresh cannot introduce non-approved channels" holds because the
+>   request is never made, not because the result is cleaned up afterwards;
+> - **the read** is filtered too, which covers the persisted cache still holding the previous mode's
+>   videos the instant the switch flips (it renders before any refresh lands), a refresh that fails
+>   or is skipped as still-fresh, and collaboration re-uploads carrying a different `channelId`.
+>
+> A video with **no** `channelId` is **blocked** in kids mode — the same default-closed direction
+> `isRouteAllowedInKidsMode` already takes, and for the same reason.
+>
+> **Home needed more than the feed filter.** Its Trending/"For you" section is
+> `ContentSource.fetchHome()` — general YouTube, no channel restriction — so in kids mode it is
+> **not fetched at all**, rather than fetched and then hidden. The category chips run open-ended
+> searches and are refused in the **view model**, not merely hidden by the screen (a hidden control
+> is undone by a restored state; a refused one is not). "Continue watching" stays available but is
+> **run through the same allowlist**, because watch history predates Kids Mode and holds the
+> parent's own viewing — that one chip would otherwise have been the way past the whole feature.
+>
+> **The user's subscriptions are never written to.** The kids catalogue is synthesised per fetch and
+> handed straight to the assembly; turning the mode off reads `SubscriptionsRepository` again and the
+> normal feed returns unchanged (the off path is a literal pass-through, asserted with `assertSame`).
+>
+> ### 3. The channel list: 37 channels, every one verified live
+>
+> Verified against **YouTube's own public feed** (`/feeds/videos.xml?channel_id=...`) on 2026-08-18 —
+> **37/37 answered 200**. That endpoint proves three things at once: the id resolves, the title is the
+> channel's real name, and the recent uploads show the actual language and content type. Ids are
+> stored as stable `UC...`, never `@handles`: a handle can be reassigned by its owner, and a renamed
+> handle silently becomes a *different* channel — exactly the failure a kids allowlist must not have.
+>
+> Categories: Arabic/Egyptian children's songs (12), cartoons (3), learning (10), stories (3), and
+> **Quran / hadith / tajweed / Islamic education (9)** — the brief named those explicitly, so a
+> Qur'an-memorisation channel, a tajweed-for-children channel and a hadith-for-children channel are
+> each in deliberately.
+>
+> **Names were never treated as evidence.** A search hit titled "Islamic children's stories" turned
+> out to upload re-hosted *Tom & Jerry*; a channel presenting as educational turned out to post
+> family prank vlogs. Both are in the **rejected** table. Dormant or ambiguous ones — Spacetoon is
+> legitimate and official, but its current uploads include action anime — are listed as
+> **candidates for the owner**, not shipped switched on.
+> Full per-channel reasoning, rejections and candidates: **`docs/KIDS_CHANNELS.md`**.
+>
+> ### 4. What is NOT covered, said plainly
+>
+> - **Kids Mode is a content filter, not parental control**, and the UI says so. It restricts which
+>   *channels* appear; it does not review individual videos on an approved channel, and anyone who
+>   can clear the app's data leaves it. The PIN is the existing convenience lock, on the same terms.
+> - **Downloads are not filtered.** The DOWNLOADS chip is refused in kids mode, but the Downloads
+>   library itself holds files saved before the mode existed and no channel filter governs it.
+> - **Not device-verified.** The restart path in particular has only ever run in tests — the first
+>   real proof is the owner installing this build over v1.13.0 and seeing whether it reopens itself
+>   or shows the notification. Both are acceptable outcomes; which one happens is the open question.
+> - `lintPersonalDebug` still owed (open since v1.11.12). EN/AR parity checked by hand instead:
+>   app 88/88, and the new `:feature-browse` resources 22/22.
 
 > ## ✅ SHIPPED 2026-08-18 — v1.13.0 (82), PERSONAL ONLY — Cast findable, Chromecast, data saver, kids mode
 >

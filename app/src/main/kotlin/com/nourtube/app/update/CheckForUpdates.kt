@@ -1,6 +1,7 @@
 package com.nourtube.app.update
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -14,7 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import com.nourtube.app.R
 import kotlinx.coroutines.launch
 
@@ -64,7 +67,18 @@ fun CheckForUpdates(content: @Composable (onClick: () -> Unit) -> Unit) {
         is CheckState.Available -> AlertDialog(
             onDismissRequest = { state = CheckState.Idle },
             title = { Text("Update available") },
-            text = { Text(s.config.message) },
+            text = {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(s.config.message)
+                    // v1.14.0: set the expectation before the install, not after -- see
+                    // UpdateRestart for why an automatic relaunch cannot be promised outright.
+                    Text(
+                        text = stringResource(R.string.update_restart_note),
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     val url = s.config.downloadUrl
@@ -74,6 +88,9 @@ fun CheckForUpdates(content: @Composable (onClick: () -> Unit) -> Unit) {
                         val apk = ApkUpdateInstaller.download(context, url) { p ->
                             state = CheckState.Downloading(s.config, p)
                         }
+                        // v1.14.0: arm the one-shot restart before the installer is launched --
+                        // this process can be killed the moment the package is replaced.
+                        if (apk != null) UpdateRestart.armRestart(context, s.config.minVersionCode)
                         state = if (apk != null && ApkUpdateInstaller.install(context, apk)) CheckState.Idle
                         else CheckState.Failed
                     }

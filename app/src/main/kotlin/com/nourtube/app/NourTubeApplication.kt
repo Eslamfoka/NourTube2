@@ -58,6 +58,8 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
 
     @Inject lateinit var externalMediaRehydrator: ExternalMediaRehydrator
 
+    @Inject lateinit var kidsQueueGuard: com.nourtube.app.kids.KidsQueueGuard
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -68,6 +70,11 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
         // First thing, before anything can crash: the app is sideloaded with no adb and no crash
         // service, so without this a crash leaves nothing behind but "the app closed".
         CrashReporter.install(this)
+        // v1.14.0: if the app is running, the post-update "tap to reopen" notification has done its
+        // job (or was never needed because the automatic relaunch worked). Clearing it here rather
+        // than relying on setAutoCancel covers the case the direct relaunch DID succeed, where
+        // nobody ever taps it and it would otherwise sit in the shade.
+        com.nourtube.app.update.UpdateRestart.clearRestartNotification(this)
         initOpenVpn()
         // Give a brand-new install the bundled starter subscriptions, so Home and Subscriptions
         // aren't empty before the user has subscribed to anything. Off the main thread, once ever,
@@ -87,6 +94,11 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
         // registry was empty after every process death unless the user opened Links & Shared,
         // so those links downloaded (persisted URL) but would not play (registry lookup).
         externalMediaRehydrator.start()
+        // v1.14.0: keep the play queue inside YouTube Kids Mode. Started here, at process scope,
+        // for the same reason queueAdvanceTrigger is: the queue outlives any Activity, so a guard
+        // scoped to a screen would stop applying the moment that screen went away -- while the
+        // queue kept playing.
+        kidsQueueGuard.start()
         // Round 25: register the new-videos notification channel and (re)apply the periodic check
         // from the persisted toggle. PERF (0.19.2): done OFF the main thread — applyNewVideosSchedule
         // calls WorkManager.getInstance(), which eagerly initializes WorkManager (opens its Room DB

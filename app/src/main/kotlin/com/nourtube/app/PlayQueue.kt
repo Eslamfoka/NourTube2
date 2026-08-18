@@ -162,6 +162,26 @@ class PlayQueue @Inject constructor() {
     }
 
     /**
+     * Drops every queued video whose channel is not in [allowedChannelIds] (v1.14.0, YouTube Kids
+     * Mode). Returns how many were removed.
+     *
+     * **[_played] is filtered too, and that is the part that is easy to miss.** With
+     * [repeatQueue] on, [popNext] refills the queue from the played history once it empties — so
+     * purging only [_items] would let a non-approved video the child had already watched come back
+     * around by itself, after the mode was switched on.
+     *
+     * A video with a `null` channelId is removed, matching the feed's default-closed rule: an
+     * unknown channel is not an approved one. Applied by `KidsQueueGuard`, which owns the *when*.
+     */
+    fun retainOnlyChannels(allowedChannelIds: Set<String>): Int {
+        val before = _items.value.size + _played.value.size
+        fun allowed(video: Video) = video.channelId != null && video.channelId in allowedChannelIds
+        _items.value = _items.value.filter(::allowed)
+        _played.value = _played.value.filter(::allowed)
+        return before - (_items.value.size + _played.value.size)
+    }
+
+    /**
      * Seeds the queue with [videos] saved from a previous app run (Round 15 — the queue used to be
      * memory-only, so an app restart silently dropped everything the user had lined up). Only fills
      * an EMPTY queue: if the user already queued something this session, their fresh choices win

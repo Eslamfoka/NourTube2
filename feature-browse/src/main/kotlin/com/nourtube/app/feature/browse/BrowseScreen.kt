@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -46,16 +47,29 @@ fun BrowseScreen(
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
     val filterVideos by viewModel.filterVideos.collectAsStateWithLifecycle()
     val isFilterLoading by viewModel.isFilterLoading.collectAsStateWithLifecycle()
+    // v1.14.0: Home in Kids Mode. The subscriptions block is already filtered upstream and the
+    // general Trending feed is not fetched at all -- what is left here is hiding the controls that
+    // reach outside the mode.
+    val kidsMode by viewModel.kidsMode.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.autoRefresh() }
 
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
         LazyColumn {
             item {
+                if (kidsMode) {
+                    Text(
+                        text = stringResource(R.string.kids_mode_banner),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
                 FilterChipRow(
                     selected = selectedFilter,
                     onSelect = viewModel::selectFilter,
                     onOpenDownloads = onOpenDownloads,
+                    kidsMode = kidsMode,
                 )
             }
 
@@ -102,21 +116,34 @@ private fun FilterChipRow(
     selected: HomeFilter,
     onSelect: (HomeFilter) -> Unit,
     onOpenDownloads: () -> Unit,
+    kidsMode: Boolean = false,
 ) {
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val chips = listOf(
-            HomeFilter.ALL to "All",
-            HomeFilter.CONTINUE to "Continue",
-            HomeFilter.NEW to "New",
-            HomeFilter.LIVE to "Live",
-            HomeFilter.PODCASTS to "Podcasts",
-            HomeFilter.FOOTBALL to "Football",
-            HomeFilter.RELIGIOUS to "Religious",
-        )
+        // The category chips run open-ended `contentSource.search` calls, so in Kids Mode they are
+        // not offered. BrowseViewModel.selectFilter refuses them anyway -- this is the visible half,
+        // so a child is not shown controls that would do nothing, and the view model is the half
+        // that a restored state or a future caller cannot get around.
+        val chips = if (kidsMode) {
+            listOf(
+                HomeFilter.ALL to "All",
+                HomeFilter.CONTINUE to "Continue",
+                HomeFilter.NEW to "New",
+            )
+        } else {
+            listOf(
+                HomeFilter.ALL to "All",
+                HomeFilter.CONTINUE to "Continue",
+                HomeFilter.NEW to "New",
+                HomeFilter.LIVE to "Live",
+                HomeFilter.PODCASTS to "Podcasts",
+                HomeFilter.FOOTBALL to "Football",
+                HomeFilter.RELIGIOUS to "Religious",
+            )
+        }
         items(chips) { (filter, label) ->
             FilterChip(
                 selected = selected == filter,
@@ -124,7 +151,10 @@ private fun FilterChipRow(
                 label = { Text(label) },
             )
         }
-        item {
+        // Downloads is hidden in Kids Mode: it NAVIGATES rather than filtering, so it never
+        // passes through selectFilter's guard, and the Downloads library holds files saved before
+        // the mode existed that no channel allowlist governs.
+        if (!kidsMode) item {
             // Downloads opens the Downloads page rather than filtering the feed in place.
             FilterChip(
                 selected = false,

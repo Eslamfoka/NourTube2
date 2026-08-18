@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.DispatcherProvider
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.library.api.KidsModeSettings
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
@@ -11,12 +12,14 @@ import com.nourtube.app.library.api.WatchedVideosRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.InputStream
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -66,7 +69,64 @@ class SubscriptionsViewModel @Inject constructor(
     private val watchedVideosRepository: WatchedVideosRepository,
     private val watchHistoryRepository: WatchHistoryRepository,
     private val dispatcherProvider: DispatcherProvider,
+    private val kidsModeSettings: KidsModeSettings,
 ) : ViewModel() {
+
+    /**
+     * YouTube Kids Mode (v1.14.0): when true the feed above shows only approved children's
+     * channels. The filtering itself is not done here -- it is applied once inside
+     * [SubscriptionsFeedRefresher.feed] so Home and Notifications get it too.
+     */
+    val kidsMode: StateFlow<Boolean> = kidsModeSettings.kidsModeEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Approved channels the user has switched off, for the Kids channels management screen. */
+    val kidsDisabledChannelIds: StateFlow<Set<String>> = kidsModeSettings.disabledChannelIds
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Whether leaving Kids Mode needs the parent PIN. False when no PIN has ever been set. */
+    fun kidsPinRequired(): Boolean = kidsModeSettings.parentPinIsSet()
+
+    private val _kidsPinError = MutableStateFlow(false)
+
+    /** True after a wrong PIN, cleared by [kidsPinErrorShown] once the screen has reacted. */
+    val kidsPinError: StateFlow<Boolean> = _kidsPinError.asStateFlow()
+
+    fun kidsPinErrorShown() {
+        _kidsPinError.value = false
+    }
+
+    /** Turns Kids Mode on. Entering is never gated -- only leaving is. */
+    fun enableKidsMode() {
+        viewModelScope.launch { kidsModeSettings.enable() }
+    }
+
+    /**
+     * Turns Kids Mode off, requiring [pin] when a parent PIN is set.
+     *
+     * Returns nothing and reports a wrong PIN through [kidsPinError] rather than throwing: the
+     * caller is a dialog that has to stay open and say "wrong PIN", not a flow that can fail.
+     */
+    fun disableKidsMode(pin: String) {
+        if (kidsModeSettings.parentPinIsSet() && !kidsModeSettings.verifyParentPin(pin)) {
+            _kidsPinError.value = true
+            return
+        }
+        _kidsPinError.value = false
+        viewModelScope.launch { kidsModeSettings.disable() }
+    }
+
+    /** Switches one approved channel on/off inside Kids Mode. */
+    fun setKidsChannelEnabled(channelId: String, enabled: Boolean) {
+        viewModelScope.launch { kidsModeSettings.setChannelEnabled(channelId, enabled) }
+    }
+
+    /** Bulk select/deselect on the Kids channels screen. */
+    fun setAllKidsChannelsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            kidsModeSettings.setAllChannelsEnabled(KIDS_CHANNEL_CATALOG.map { it.channelId }, enabled)
+        }
+    }
 
     private val _channels = MutableStateFlow<List<SubscribedChannel>>(emptyList())
     val channels: StateFlow<List<SubscribedChannel>> = _channels.asStateFlow()
@@ -173,6 +233,24 @@ class SubscriptionsViewModel @Inject constructor(
         viewModelScope.launch {
             subscriptionsRepository.subscriptions
                 .map { subscriptions -> subscriptions.map { it.channelId }.toSet() }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { feedRefresher.refreshNow() }
+        }
+        // v1.14.0: flipping Kids Mode, or changing which kids channels are on, changes what the
+        // feed should contain just as decisively as subscribing does -- and the cache still holds
+        // the other mode's videos. Same shape as the rule above, and `drop(1)` keeps the initial
+        // emission from costing a fetch on every screen open.
+        //
+        // Correctness does not depend on this refresh landing: the read-side filter in
+        // SubscriptionsFeedRefresher.feed already prevents any non-approved video from being shown
+        // while the mode is on. This is what makes the right videos ARRIVE, not what keeps the
+        // wrong ones out.
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(
+                kidsModeSettings.kidsModeEnabled,
+                kidsModeSettings.disabledChannelIds,
+            ) { enabled, disabled -> enabled to disabled }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { feedRefresher.refreshNow() }

@@ -6,6 +6,7 @@ import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.HiddenContentRepository
+import com.nourtube.app.library.api.KidsModeSettings
 import com.nourtube.app.library.api.SearchHistoryRepository
 import com.nourtube.app.library.api.SubscriptionsRepository
 import com.nourtube.app.library.api.WatchHistoryRepository
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -41,6 +43,18 @@ private const val MAX_INTEREST_KEYWORDS = 15
  * page); the rest run a category search and re-rank it by the user's interests + subscriptions.
  */
 enum class HomeFilter { ALL, CONTINUE, NEW, LIVE, PODCASTS, FOOTBALL, RELIGIOUS, DOWNLOADS }
+
+/**
+ * The Home chips a child may use (v1.14.0). Everything absent is refused by [BrowseViewModel.selectFilter].
+ *
+ * ALL and NEW are built from the kids-filtered subscriptions feed. CONTINUE is local watch history,
+ * which is allowed **only because its result is itself run through the kids allowlist** -- the
+ * history predates Kids Mode and will contain the parent's own viewing otherwise.
+ *
+ * DOWNLOADS is deliberately **not** here: it navigates to a library of files saved before the mode
+ * existed, which no channel filter on this screen governs.
+ */
+private val KIDS_SAFE_HOME_FILTERS = setOf(HomeFilter.ALL, HomeFilter.NEW, HomeFilter.CONTINUE)
 
 /** The search query each category chip runs (bilingual terms so it works for Arabic + English content). */
 internal fun homeFilterQuery(filter: HomeFilter): String = when (filter) {
@@ -83,7 +97,21 @@ class BrowseViewModel @Inject constructor(
     private val watchHistoryRepository: WatchHistoryRepository,
     private val searchHistoryRepository: SearchHistoryRepository,
     private val watchProgressStore: WatchProgressStore,
+    private val kidsModeSettings: KidsModeSettings,
 ) : ViewModel() {
+
+    /**
+     * YouTube Kids Mode (v1.14.0), for [BrowseScreen] to hide what a child must not reach.
+     *
+     * Home is two sections plus a chip row, and only the *first* section is built from
+     * subscriptions. "From your subscriptions" is filtered upstream in
+     * [SubscriptionsFeedRefresher.feed] and needs nothing here -- but Trending/"For you" comes from
+     * `ContentSource.fetchHome()`, which is general YouTube with no channel restriction whatsoever,
+     * and the category chips run open-ended searches. Both are suppressed below while the mode is
+     * on, because a kids feed with a general trending shelf underneath it is not a kids feed.
+     */
+    val kidsMode: StateFlow<Boolean> = kidsModeSettings.kidsModeEnabled
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
 
     private val _subscriptionsVideos = MutableStateFlow<List<Video>>(emptyList())
     val subscriptionsVideos: StateFlow<List<Video>> = _subscriptionsVideos.asStateFlow()
@@ -153,7 +181,12 @@ class BrowseViewModel @Inject constructor(
     private val refreshSignal = MutableStateFlow(0)
 
     init {
-        val homeResultFlow = refreshSignal.map { contentSource.fetchHome() }
+        // v1.14.0: in Kids Mode the general Home feed is not fetched at all -- not fetched and
+        // then hidden, not fetched and then filtered. There is no allowlist that makes YouTube's
+        // trending shelf child-safe, and a request that is never sent cannot leak through a later
+        // mistake. Home is left showing only the (already kids-filtered) subscriptions block.
+        val homeResultFlow = combine(refreshSignal, kidsModeSettings.kidsModeEnabled) { _, kids -> kids }
+            .map { kids -> if (kids) AppResult.Success(emptyList()) else contentSource.fetchHome() }
         // v1.11.8: Home no longer runs its own 15-channel fetch. It reads the same cached, ordered,
         // 48-hour feed the Subscriptions page shows, minus anything already watched -- one source of
         // truth, one network cost shared between the two screens, and the user's channel ordering
@@ -245,6 +278,18 @@ class BrowseViewModel @Inject constructor(
      * + subscriptions, so the results lean toward channels/topics the user cares about.
      */
     fun selectFilter(filter: HomeFilter) {
+        // v1.14.0: the category chips (LIVE/PODCASTS/FOOTBALL/RELIGIOUS) are `contentSource.search`
+        // calls against all of YouTube, so in Kids Mode they are refused here as well as hidden by
+        // the screen. Hiding a control is a UI decision that a restored state, a rotation or a
+        // future caller can undo; refusing it in the view model cannot be bypassed that way.
+        // CONTINUE, NEW and the subscriptions feed stay available -- they are built from the
+        // already-filtered kids feed and local history, never from a search.
+        if (kidsMode.value && filter !in KIDS_SAFE_HOME_FILTERS) {
+            _selectedFilter.value = HomeFilter.ALL
+            _filterVideos.value = emptyList()
+            _isFilterLoading.value = false
+            return
+        }
         _selectedFilter.value = filter
         filterJob?.cancel()
         _isFilterLoading.value = false
@@ -262,7 +307,15 @@ class BrowseViewModel @Inject constructor(
                 filterJob = viewModelScope.launch {
                     val positions = watchProgressStore.progress.first()
                     val history = watchHistoryRepository.history.first()
-                    _filterVideos.value = history.map { it.video }.filter { it.id in positions.keys }
+                    val resumable = history.map { it.video }.filter { it.id in positions.keys }
+                    // Watch history is older than Kids Mode and holds whatever the parent watched,
+                    // so "Continue watching" is filtered by the same allowlist as the feed. Without
+                    // this, the one chip built from local state would be the way past the mode.
+                    _filterVideos.value = kidsFilteredFeed(
+                        resumable,
+                        kidsMode.value,
+                        allowedKidsChannelIds(kidsModeSettings.disabledChannelIds.first()),
+                    )
                     _isFilterLoading.value = false
                 }
             }

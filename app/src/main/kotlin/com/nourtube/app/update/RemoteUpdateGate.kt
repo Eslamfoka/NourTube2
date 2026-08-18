@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,6 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import com.nourtube.app.R
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +108,10 @@ fun RemoteUpdateGate() {
                 ui = UpdateUi.Failed(config)
                 return@launch
             }
+            // v1.14.0: arm the one-shot restart before handing the APK over. From here the package
+            // manager may kill this process at any moment, so anything recorded after install()
+            // might never be written -- see UpdateRestart.armRestart.
+            UpdateRestart.armRestart(context, config.minVersionCode)
             // install() may bounce to the "allow unknown sources" settings screen and return false;
             // keep the prompt up so the user comes back and taps update again to actually install.
             if (!ApkUpdateInstaller.install(context, apk)) ui = UpdateUi.Prompt(config)
@@ -140,6 +146,15 @@ fun RemoteUpdateGate() {
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(6.dp),
                         )
                     }
+                    // v1.14.0: say what will happen after the install, including the case Android
+                    // may refuse. Promising an automatic relaunch and then not delivering one is
+                    // worse than saying up front that there is a notification to fall back on --
+                    // see UpdateRestart for why the automatic path cannot be guaranteed.
+                    Text(
+                        text = stringResource(R.string.update_restart_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
                 }
             }
         },

@@ -93,7 +93,7 @@ class SearchViewModelTest {
 
     @Test
     fun `initial state is Idle with an empty query and no suggestions`() = runTest {
-        val viewModel = SearchViewModel(FakeContentSource(), FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(FakeContentSource(), FakeSearchHistoryRepository(), FakeKidsModeSettings())
 
         assertEquals("", viewModel.query.value)
         assertEquals(SearchUiState.Idle, viewModel.results.value)
@@ -103,7 +103,7 @@ class SearchViewModelTest {
     @Test
     fun `onQueryChange updates the query without triggering a search`() = runTest {
         val source = FakeContentSource()
-        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository(), FakeKidsModeSettings())
 
         viewModel.onQueryChange("cats")
 
@@ -115,7 +115,7 @@ class SearchViewModelTest {
     @Test
     fun `search with a blank query resets to Idle and never calls the source`() = runTest {
         val source = FakeContentSource()
-        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository(), FakeKidsModeSettings())
         viewModel.onQueryChange("   ")
 
         viewModel.search()
@@ -127,7 +127,7 @@ class SearchViewModelTest {
     @Test
     fun `search shows Loading while the fetch is in flight, then Success on completion`() = runTest {
         val deferred = CompletableDeferred<AppResult<List<Video>>>()
-        val viewModel = SearchViewModel(FakeContentSource(onSearch = { deferred.await() }), FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(FakeContentSource(onSearch = { deferred.await() }), FakeSearchHistoryRepository(), FakeKidsModeSettings())
         viewModel.onQueryChange("cats")
 
         viewModel.search()
@@ -144,6 +144,7 @@ class SearchViewModelTest {
         val viewModel = SearchViewModel(
             FakeContentSource(onSearch = { AppResult.Failure(AppError("network is down")) }),
             FakeSearchHistoryRepository(),
+            FakeKidsModeSettings(),
         )
         viewModel.onQueryChange("cats")
 
@@ -169,7 +170,7 @@ class SearchViewModelTest {
                 AppResult.Success(resultB)
             }
         })
-        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository(), FakeKidsModeSettings())
 
         viewModel.onQueryChange("slow query")
         viewModel.search()
@@ -194,6 +195,7 @@ class SearchViewModelTest {
                 AppResult.Success(emptyList())
             }),
             FakeSearchHistoryRepository(),
+            FakeKidsModeSettings(),
         )
         viewModel.onQueryChange("  cats  ")
 
@@ -206,7 +208,7 @@ class SearchViewModelTest {
     @Test
     fun `onQueryChange does not fetch suggestions until the 300ms debounce elapses`() = runTest {
         val source = FakeContentSource(onSuggestions = { AppResult.Success(listOf("cats near me")) })
-        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository(), FakeKidsModeSettings())
 
         viewModel.onQueryChange("cats")
         advanceTimeBy(299)
@@ -223,7 +225,7 @@ class SearchViewModelTest {
     @Test
     fun `onQueryChange with a blank query clears suggestions immediately without a network call`() = runTest {
         val source = FakeContentSource()
-        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository(), FakeKidsModeSettings())
         viewModel.onQueryChange("cats")
 
         viewModel.onQueryChange("   ")
@@ -237,7 +239,7 @@ class SearchViewModelTest {
     @Test
     fun `a suggestions failure degrades to an empty list rather than an error state`() = runTest {
         val source = FakeContentSource(onSuggestions = { AppResult.Failure(AppError("suggestions down")) })
-        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository(), FakeKidsModeSettings())
 
         viewModel.onQueryChange("cats")
         advanceTimeBy(300)
@@ -261,7 +263,7 @@ class SearchViewModelTest {
                 AppResult.Success(listOf("fast suggestion"))
             }
         })
-        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository(), FakeKidsModeSettings())
 
         viewModel.onQueryChange("slow query")
         advanceTimeBy(300)
@@ -287,7 +289,7 @@ class SearchViewModelTest {
             onSearch = { AppResult.Success(sample) },
             onSuggestions = { AppResult.Success(listOf("cats near me")) },
         )
-        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository(), FakeKidsModeSettings())
         viewModel.onQueryChange("cat")
         advanceTimeBy(300)
         runCurrent()
@@ -304,7 +306,7 @@ class SearchViewModelTest {
     @Test
     fun `search clears any pending suggestions`() = runTest {
         val source = FakeContentSource(onSuggestions = { AppResult.Success(listOf("cats near me")) })
-        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository())
+        val viewModel = SearchViewModel(source, FakeSearchHistoryRepository(), FakeKidsModeSettings())
         viewModel.onQueryChange("cats")
         advanceTimeBy(300)
         runCurrent()
@@ -317,7 +319,7 @@ class SearchViewModelTest {
 
     @Test
     fun `history starts with whatever the repository already has`() = runTest {
-        val viewModel = SearchViewModel(FakeContentSource(), FakeSearchHistoryRepository(listOf("old search")))
+        val viewModel = SearchViewModel(FakeContentSource(), FakeSearchHistoryRepository(listOf("old search")), FakeKidsModeSettings())
 
         assertEquals(listOf("old search"), viewModel.history.value)
     }
@@ -325,7 +327,7 @@ class SearchViewModelTest {
     @Test
     fun `search records the trimmed query into history`() = runTest {
         val historyRepository = FakeSearchHistoryRepository()
-        val viewModel = SearchViewModel(FakeContentSource(), historyRepository)
+        val viewModel = SearchViewModel(FakeContentSource(), historyRepository, FakeKidsModeSettings())
         viewModel.onQueryChange("  cats  ")
 
         viewModel.search()
@@ -337,7 +339,7 @@ class SearchViewModelTest {
     @Test
     fun `search with a blank query never records anything into history`() = runTest {
         val historyRepository = FakeSearchHistoryRepository()
-        val viewModel = SearchViewModel(FakeContentSource(), historyRepository)
+        val viewModel = SearchViewModel(FakeContentSource(), historyRepository, FakeKidsModeSettings())
         viewModel.onQueryChange("   ")
 
         viewModel.search()
@@ -348,7 +350,7 @@ class SearchViewModelTest {
     @Test
     fun `re-searching an existing query moves it to the front of history instead of duplicating it`() = runTest {
         val historyRepository = FakeSearchHistoryRepository()
-        val viewModel = SearchViewModel(FakeContentSource(), historyRepository)
+        val viewModel = SearchViewModel(FakeContentSource(), historyRepository, FakeKidsModeSettings())
         viewModel.onQueryChange("cats")
         viewModel.search()
         viewModel.onQueryChange("dogs")
@@ -365,7 +367,7 @@ class SearchViewModelTest {
         val sample = listOf(Video("1", "Cats compilation", "Channel", "", 100))
         val historyRepository = FakeSearchHistoryRepository(listOf("cats near me"))
         val source = FakeContentSource(onSearch = { AppResult.Success(sample) })
-        val viewModel = SearchViewModel(source, historyRepository)
+        val viewModel = SearchViewModel(source, historyRepository, FakeKidsModeSettings())
 
         viewModel.onHistoryClick("cats near me")
 
@@ -378,10 +380,56 @@ class SearchViewModelTest {
     @Test
     fun `clearHistory empties the history`() = runTest {
         val historyRepository = FakeSearchHistoryRepository(listOf("cats", "dogs"))
-        val viewModel = SearchViewModel(FakeContentSource(), historyRepository)
+        val viewModel = SearchViewModel(FakeContentSource(), historyRepository, FakeKidsModeSettings())
 
         viewModel.clearHistory()
 
         assertEquals(emptyList<String>(), viewModel.history.value)
+    }
+
+    // --- v1.14.0: YouTube Kids Mode ------------------------------------------------------
+    //
+    // Search is the most direct way past a feed filter: a child who can type reaches all of
+    // YouTube no matter what Subscriptions is showing. Results are filtered rather than the search
+    // box removed, so searching an approved channel's name still works inside the mode.
+
+    @Test
+    fun `search results are restricted to approved channels in kids mode`() = runTest {
+        val approved = KIDS_CHANNEL_CATALOG.first().channelId
+        val results = listOf(
+            Video("kid", "Kids video", "Channel", "", 100, channelId = approved),
+            Video("general", "General video", "Channel", "", 100, channelId = "https://www.youtube.com/channel/UCgeneral00000000000000"),
+            Video("unknown", "No channel", "Channel", "", 100, channelId = null),
+        )
+        val viewModel = SearchViewModel(
+            FakeContentSource(onSearch = { AppResult.Success(results) }),
+            FakeSearchHistoryRepository(),
+            FakeKidsModeSettings(enabled = true),
+        )
+
+        viewModel.onQueryChange("anything")
+        viewModel.search()
+
+        assertEquals(
+            SearchUiState.Success(listOf(results[0])),
+            viewModel.results.value,
+        )
+    }
+
+    @Test
+    fun `search is unfiltered when kids mode is off`() = runTest {
+        val results = listOf(
+            Video("general", "General video", "Channel", "", 100, channelId = "https://www.youtube.com/channel/UCgeneral00000000000000"),
+        )
+        val viewModel = SearchViewModel(
+            FakeContentSource(onSearch = { AppResult.Success(results) }),
+            FakeSearchHistoryRepository(),
+            FakeKidsModeSettings(enabled = false),
+        )
+
+        viewModel.onQueryChange("anything")
+        viewModel.search()
+
+        assertEquals(SearchUiState.Success(results), viewModel.results.value)
     }
 }

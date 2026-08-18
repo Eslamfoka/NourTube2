@@ -88,4 +88,7 @@
     <string name="settings_kids_note">Hides the browser, Live TV, Links and settings, leaving Home, Subscriptions and Library. This is a convenience lock, not real security: anyone who can clear the app data can leave it.</string>
     <string name="services_data_saver_note">Limit video quality and downloads on mobile data.</string>
     <string name="services_kids_note">A PIN-locked mode that hides the browser, Live TV and settings.</string>
+    <string name="update_restart_title">NourTube updated</string>
+    <string name="update_restart_body">Tap to reopen NourTube.</string>
+    <string name="update_restart_note">NourTube will reopen itself after the update. If your phone does not allow that, tap the “NourTube updated” notification.</string>
 </resources>
