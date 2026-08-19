@@ -117,6 +117,58 @@ _Last updated: **2026-08-18**. **LIVE: v1.14.0 (versionCode 83) forced on PERSON
 > handed straight to the assembly; turning the mode off reads `SubscriptionsRepository` again and the
 > normal feed returns unchanged (the off path is a literal pass-through, asserted with `assertSame`).
 >
+>
+> ### 2b. Three bypasses the feed filter did NOT close — each fixed at its own source
+>
+> Filtering `SubscriptionsFeedRefresher.feed` covers Home, Subscriptions and Notifications *as
+> feeds*. It does nothing about the paths that reach a video **without going through a feed**, and
+> each of these was found by walking the brief's own list rather than by testing:
+>
+> - **The upload-notification worker.** `NewVideoNotificationWorker` fetches
+>   `SubscriptionsRepository` **independently** of the refresher on its 3-hourly schedule, so the
+>   feed filter never touched it. Left alone it would have posted "new from your subscriptions" for
+>   the parent's own channels while the mode was on — and tapping that notification deep-links
+>   straight into the video (`EXTRA_OPEN_VIDEO_ID`). That is a bypass **from the lock screen**,
+>   which is the worst possible shape for this feature. It now makes the same substitution the
+>   refresher does: in Kids Mode the approved catalogue *is* the subscription list, so no
+>   non-approved channel is fetched and none can be notified about.
+> - **Search.** The most direct way past any feed filter — a child who can type reaches all of
+>   YouTube regardless of what Subscriptions is showing. `SearchViewModel` now filters its
+>   **results** rather than the search box being removed, so searching an approved channel's name
+>   still works inside the mode and everything else simply is not there.
+> - **The play queue.** A queue built before the switch keeps playing straight through, one video
+>   at a time, under a kids feed showing innocently above it. `KidsQueueGuard` (process-scoped,
+>   started from `Application.onCreate` beside `queueAdvanceTrigger` — the queue outlives any
+>   Activity) observes both the mode and the queue, so it covers the mode being switched on over an
+>   existing queue *and* anything enqueued while it is already on.
+>
+>   **`PlayQueue.retainOnlyChannels` purges `_played`, not just `_items`**, and that is the part
+>   that was easy to miss: with repeat on, `popNext` refills the queue from the played history, so
+>   cleaning only the visible queue would let a non-approved video the child had already watched
+>   come back around by itself.
+>
+> The policy lives in `KidsQueueGuard`; the mechanics live in `PlayQueue`. `PlayQueue` is a
+> deliberately dependency-free `@Singleton` used by the player, the notification and the cast path
+> — giving it a `KidsModeSettings` dependency would have put a policy decision inside a data
+> structure and forced every one of its existing tests to fake a settings store.
+>
+> ### 2c. Where the code is
+>
+> | File | Role |
+> |---|---|
+> | `library-api/…/KidsModeSettings.kt` | The contract. In `:library-api` because the feed (`:feature-browse`) and the PIN (`:app`) live in modules that cannot see each other. |
+> | `app/…/kids/KidsModeSettingsImpl.kt` | Persistence + the PIN check. In `:app` because it reuses `AppSettingsStore`'s existing hashed kids PIN — a second copy of that salt is the one thing that must not exist. |
+> | `feature-browse/…/KidsChannels.kt` | The 37-channel catalogue + `kidsSubscriptions`. |
+> | `feature-browse/…/KidsFeedFilter.kt` | The pure allow/deny rule, incl. default-closed on `null` channelId. |
+> | `feature-browse/…/KidsModeUi.kt` | The card, the PIN dialog, the channel picker, the channel strip. |
+> | `feature-browse/src/main/res/values{,-ar}/` | **First string resources in `:feature-browse`** (22/22). Everything else on these screens is a hard-coded English literal — tolerable while the screens were the owner's own, not when a child uses the screen and an Arabic-speaking parent configures it. |
+> | `app/…/kids/KidsQueueGuard.kt` | The queue guard above. |
+> | `app/…/update/UpdateRestart*.kt` | The restart arm, receiver, rules. |
+>
+> **The Kids channel picker route is deliberately NOT in `KIDS_ALLOWED_ROUTE_PREFIXES`**, so it
+> stays unreachable under the older PIN-locked navigation kids mode. That rule refuses unknown
+> routes by default and this one is left to be refused: it is a parent's screen.
+>
 > ### 3. The channel list: 37 channels, every one verified live
 >
 > Verified against **YouTube's own public feed** (`/feeds/videos.xml?channel_id=...`) on 2026-08-18 —

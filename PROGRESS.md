@@ -33,6 +33,15 @@ Full detail in HANDOFF.md's "v1.14.0 (83)" block; the short version:
    whose *names* claimed children's/educational content and whose actual uploads did not.
 4. **The user's own subscriptions are never modified** by Kids Mode; turning it off restores the
    normal feed unchanged.
+5. **Three non-feed bypasses closed at their source**, found by walking the brief's list rather
+   than by testing: the **upload-notification worker** (fetches subscriptions independently of the
+   refresher, and its notification deep-links into a video from the lock screen), **search** (the
+   most direct way past any feed filter — results are filtered, the box is not removed), and the
+   **play queue** — including `_played`, the history `repeat` refills from, which would otherwise
+   let an already-watched non-approved video come back around by itself.
+6. **First string resources in `:feature-browse`** (EN/AR, 22/22). Every other string on those
+   screens is still a hard-coded English literal; Kids Mode is translated because a child uses the
+   screen and an Arabic-speaking parent configures it.
 
 **Verified live 2026-08-19:** `gradlew test` = **6,236 tests / 633 classes / 0 failures**;
 `aapt2` reads `versionCode='83'` in the built APK; raw `update.json` = **83** with shared/plus read
