@@ -1,3 +1,41 @@
+> ## 🔴 START HERE — what is open right now
+>
+> **1. v1.15.0 (84) is live and forced on ALL THREE tracks, but NOTHING is device-confirmed.**
+> Personal, shared and plus configs all read 84 and every published APK was re-downloaded and
+> verified by SHA-256 against the gated build. What has *not* happened is an install on the owner's
+> phone: the device was unplugged before the build finished. **Ask them to confirm the app opens,
+> updates, and reports the VPN message correctly.** `adb shell dumpsys package com.nourtube.app |
+> grep versionCode` settles it in one line if they plug in.
+>
+> **2. The VPN report is FIXED-AS-FAR-AS-POSSIBLE, not solved — say this plainly if it comes back.**
+> YouTube refuses the VPN server's datacenter exit IP (measured: HTTP 200 + `"Sign in to confirm
+> that you're not a bot"`). **No code can make that video play** without a login, which is out of
+> scope. v1.15.0 makes the app say so and point at the two remedies that work. If the owner reports
+> "still not working with VPN", the answer is **switch off "Auto Select Server" and try specific
+> servers** — not more code. Full detail in the v1.15.0 block below and in the
+> `nourtube-vpn-youtube-block` memory.
+>
+> **3. Tell the owner to clear Settings ▸ Link resolver ▸ "Resolver instances" on their phone.**
+> Their screenshot had `https://www.facebook.com/share/v/…` typed into that box. It takes a cobalt
+> **server** address and it *replaces* the built-in list, so while that link sits there every resolve
+> is POSTed to facebook.com and Facebook, Instagram, X and the TikTok fallback all fail at once.
+> v1.11.13 refuses such entries and warns, but **clearing the box is what fixes their device**.
+> Confirm it is empty before re-debugging any resolver report.
+>
+> **4. `lintPersonalDebug` has not passed since v1.11.12.** It hangs (killed twice at 20+ minutes,
+> and once left a stale `annotation_processor_list` intermediate that broke `:extractor-impl`'s
+> compile until deleted). Translations are verified by hand instead. One clean run is owed.
+>
+> **5. Two publishing traps that nearly caused real damage this round — read before any release.**
+> - **The stale-binary loop.** Every config points at `releases/latest/download/<asset>`. Bumping a
+>   config while an OLD binary sits behind that URL forces installs to download the old one, install
+>   it, still be below the floor, and block again — with no escape from inside the app. **Replace
+>   the binary first, write the config last**, always.
+> - **`raw.githubusercontent.com` lags ~5 minutes.** It served the OLD `min_version_code` after the
+>   write while the GitHub *contents API* already showed the new one. The app reads the raw URL, so
+>   a late prompt is normal. **Check the contents API before concluding a publish failed** — never
+>   re-publish on a stale raw read.
+>
 # NourTube — Session Handoff
 
 **Read this file first when resuming.** It's the current, code-free snapshot of the app, how the owner

@@ -84,6 +84,8 @@ Everything that broke historically in this app broke because something assumed t
 | `ClipTrimming.kt` | 80 | Pure clip-range validation (unit-tested) |
 | `FrameCapture.kt` | 45 | `PixelCopy` from the `SurfaceView` |
 | `PlaybackEndedGuard.kt` | 44 | Makes "video ended" fire exactly once per transition |
+| `PlaybackFailureClassification.kt` | 97 | Turns a Media3 `PlaybackException` into an actionable failure kind (§18) |
+| `MediaHttpFactory.kt` | 68 | The one HTTP stack every ExoPlayer uses — UA, cross-protocol redirects, 20 s timeouts |
 | `ResumePositionSource.kt` | 25 | Resume interface + a no-op default for tests |
 | `PlaybackCommands.kt` | 31 | Service → app signal bus (notification "next") |
 
@@ -412,10 +414,82 @@ Only the differences that matter:
     portals genuinely return duplicate stream ids, and the symptom is "tap a row, app closes".
 11. **Scores/positions: null ≠ 0.** Null is "unknown", 0 is a real value. Conflating them prints
     `0-0` on unplayed fixtures and `0:00` on unwatched videos.
+12. **Implement `onPlayerError`, or the entire playback stage fails silently.** This app shipped for
+    months without it: a video that resolved fine and then refused to play showed no message, no
+    log, nothing to retry into — the player just sat there. §18.
+13. **A resolved stream URL is not portable across networks.** YouTube signs `googlevideo` URLs
+    against the exit IP that requested them. Cache the `StreamInfo` and you are caching links that
+    die the moment the user's network changes. §18.
 
 ---
 
-## 17. Rebuild checklist
+## 17. Failure handling — the part that was missing for months
+
+Added v1.15.0, after a report that YouTube would not play under a device-level VPN.
+
+**Two stages can fail, and before v1.15.0 only one of them said anything.**
+
+| Stage | What fails | Where it surfaces |
+|---|---|---|
+| **Extraction** | NewPipeExtractor can't produce a stream URL | `PlayerUiState.Error` — always had a message |
+| **Playback** | Media3 can't fetch the bytes behind a URL that resolved fine | **nothing at all**, until v1.15.0 |
+
+`onPlayerError` did not appear anywhere in this repository. Media3 reports a load failure and then
+sits in `STATE_IDLE` forever, so the symptom is a player that never starts, with no error and no log
+line for a later session to work from. **If you rebuild this player elsewhere, implement that
+callback on day one.**
+
+### The classification, and why it is shared
+
+`PlaybackFailureClassification.kt` maps a `PlaybackException` onto `NetworkFailureKind`
+(`:core-common`), the same vocabulary the extractor and the IPTV client use, so the three cannot
+drift into describing the same failure three different ways.
+
+Three rules earned by measurement:
+
+1. **Walk the cause chain, don't inspect the top throwable.** OkHttp, NewPipeExtractor and Media3
+   all wrap; a `SocketTimeoutException` typically sits two or three levels down. A top-level-only
+   check reports every one of them as an unremarkable IO error. Bound the walk (8) — a cyclic cause
+   chain would otherwise spin forever inside a failure path on a user's device.
+2. **Prefer the HTTP status over Media3's error code.** A 403 and a 404 both arrive as
+   `ERROR_CODE_IO_BAD_HTTP_STATUS`, but one is a link that can be re-resolved and the other is
+   content that is gone.
+3. **Split the pure core from the adapter.** `PlaybackException`'s constructor reads
+   `SystemClock.elapsedRealtime()` and `InvalidResponseCodeException` needs a `DataSpec`/`Uri`, so
+   neither can be built in a plain JVM test. The decisions therefore live in a function taking
+   `(errorCode, cause, responseCode)` — three plain values — and the adapter that extracts them is
+   six untested lines. Same split as `WatchedRule` and `ClipTrimming`.
+
+### Stream URLs are pinned to the exit IP
+
+A `googlevideo` URL carries `ip=<address>` and lists `ip` inside its own `sparams`, so the signature
+covers it — verified on a live URL. **A `StreamInfo` is therefore not network-neutral data.** With a
+10-minute cache, a video resolved before a VPN came up is served from cache afterwards and every
+link in it is refused by the CDN.
+
+Two pieces handle it, and both are needed:
+
+- `NetworkChangeInvalidator` (`:app`) watches `registerDefaultNetworkCallback` and clears the cache
+  when the default network changes. It only *observes* — no `bindProcessToNetwork`, no proxy, no
+  network selection. The user's VPN keeps carrying every request.
+- `resolveOptions(forceRefresh = true)` on the one-shot re-resolve. **Without this the recovery is a
+  silent no-op**: re-resolving through the same cache hands back the identical dead links. This was
+  caught in review, not in testing, and the test now asserts the *bypass* rather than just the
+  retry.
+
+The re-resolve is one shot per open (`reresolvedAfterFailure`), re-armed by an explicit user Retry —
+a link that keeps being refused is a real answer, not something to loop on.
+
+### The headline must move with the failure
+
+`PlayerUiState.Error` carries a `headline` alongside the message. The screen used to print a fixed
+*"This video can't be played"* over every failure, which is simply **false** when the video is fine
+and the network is the problem — and it is the first thing the user reads. Only genuinely
+unavailable content keeps that wording.
+
+---
+
+## 18. Rebuild checklist
 
 1. `MediaSessionService` owning `ExoPlayer` + `MediaSession`; `MediaController` in a
    `PlayerConnection` interface.
@@ -426,10 +500,12 @@ Only the differences that matter:
 5. Resume: interface in the player module, DataStore impl in the app module, position passed to
    `setMediaItem`.
 6. Notification: custom `CommandButton`s + a `DefaultMediaNotificationProvider` subclass for order.
-7. Extras as needed: `FrameCapture` + `ScreenshotSaver`, `ClipExporter`, `ScreenRecordService`,
+7. **`onPlayerError` + a failure classifier, from the start.** Not an extra — without it an entire
+   class of failure is invisible to both the user and to you. See §17.
+8. Extras as needed: `FrameCapture` + `ScreenshotSaver`, `ClipExporter`, `ScreenRecordService`,
    `PlayQueue` + an app-scoped auto-advancer, `NourScreenLock`.
 
 **Copy-paste order that works standalone:** `NourPlayerControls.kt` and `NourScreenLock.kt` have no
-dependencies beyond Compose. `FrameCapture`, `ScreenshotSaver`, `ClipExporter`, `ClipTrimming` and
-`PlaybackEndedGuard` depend only on Media3 + AndroidX. Everything else is wired to this app's
+dependencies beyond Compose. `FrameCapture`, `ScreenshotSaver`, `ClipExporter`, `ClipTrimming`,
+`PlaybackEndedGuard` and `PlaybackFailureClassification` depend only on Media3 + AndroidX. Everything else is wired to this app's
 modules and needs adapting.

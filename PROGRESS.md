@@ -7,11 +7,43 @@
 
 ---
 
-## Current state (2026-08-18) — where a new-features conversation starts
+## Current state (2026-08-21) — where a new-features conversation starts
 
-**Shipped: v1.14.0 / versionCode 83, PERSONAL ONLY** (`update.json` = 83, forced).
-`update-shared.json` and `update-plus.json` remain **untouched at 77**.
-Full detail in HANDOFF.md's "v1.14.0 (83)" block; the short version:
+**Shipped: v1.15.0 / versionCode 84, forced on ALL THREE TRACKS** — `update.json`,
+`update-shared.json` and `update-plus.json` all read 84. Shared and plus were promoted the same day
+at the owner's explicit request, so they jumped **77 → 84** and their update also carries
+v1.12.0–v1.14.0. Full detail in HANDOFF.md's v1.15.0 block; the short version:
+
+1. **Device-level VPN failures are reported honestly.** The owner reported that with an external VPN
+   app running, YouTube would not play in NourTube while the app — and YouTube in the app's own
+   browser tab — kept working. Measured on the device through the tunnel: YouTube answers **HTTP
+   200** with `"status": "LOGIN_REQUIRED"` and `"reason": "Sign in to confirm that you're not a
+   bot"`, because the tunnel's exit address is a datacenter range (Hetzner, Germany). **The app
+   cannot make that video play** without a login, which is out of scope — what was broken is that it
+   reported the wrong reason and advised a retry that could never succeed. DNS, TLS, ports,
+   redirects and User-Agent were all probed and ruled out. The browser tab works because it carries
+   Google's cookies, so the bot check never runs — which confirms the diagnosis rather than
+   contradicting it.
+2. **Stale stream URLs are dropped on a network change.** `googlevideo` URLs are signed against the
+   exit IP (`ip` sits inside the URL's own `sparams`, verified live), so the 10-minute `StreamInfo`
+   cache was serving dead links after a VPN transition — a video that silently never starts, with
+   nothing to retry into. A `NetworkChangeInvalidator` clears the cache on the default network
+   changing, and a refused link re-resolves itself once via `resolveOptions(forceRefresh = true)`.
+3. **The playback stage is no longer silent.** `onPlayerError` did not exist anywhere in the app
+   before this, so every failure *after* a successful extraction produced no message and no log.
+4. **IPTV reports network failures instead of blaming credentials.** `XtreamApi` returned a bare
+   `null` for every failure, so a portal refusing the VPN's address read as "check the server URL,
+   username and password" — three things that were all correct.
+
+Gates: **5,960 tests / 0 failures / 0 errors** across every module and flavour; all three published
+APKs re-downloaded and SHA-256-matched against the gated builds. **Not device-confirmed** — the
+phone was unplugged before the build finished.
+
+---
+
+## Previous state (2026-08-18) — v1.14.0 / versionCode 83
+
+**Was: PERSONAL ONLY** (`update.json` = 83, forced), shared and plus untouched at 77.
 
 1. **The app restarts itself once after an in-app update.** Driven by
    `ACTION_MY_PACKAGE_REPLACED`, which fires *only* when the package really was replaced — so a
