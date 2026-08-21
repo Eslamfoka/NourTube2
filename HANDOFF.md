@@ -66,7 +66,31 @@ _Last updated: **2026-08-21**. **LIVE: v1.15.0 (versionCode 84) forced on PERSON
 > Arabic translation) would silently send every VPN rejection back to "private, removed, or
 > blocked in your region". `looksLikeBotChallenge` is the net, tested in all three languages.
 >
-> ### Gates
+> ### Gates — all green, 2026-08-21
+>
+> | Gate | Result |
+> |---|---|
+> | 1 — `gradlew test` (every module, every flavour) | ✅ **5,960 tests / 0 failures / 0 errors** (32m 08s) |
+> | 2 — `assemblePersonalRelease` | ✅ `BUILD SUCCESSFUL` (6m 26s) |
+> | 3 — `aapt2` on the built APK | ✅ `versionCode='84' versionName='1.15.0'`, package `com.nourtube.app` |
+>
+> ### Verified LIVE from the server, not from local build output
+>
+> - raw `update.json` → **84**, `kill: false`, `download_url` → the personal asset
+> - raw `update-shared.json` → **77**, `update-plus.json` → **77** (read back, not assumed)
+> - all three `releases/latest/download/…` URLs → **200** `application/vnd.android.package-archive`
+> - the **published** personal APK was re-downloaded and read with `aapt2`: `versionCode='84'`,
+>   package `com.nourtube.app`, and its **SHA-256 is identical** to the gated local build
+>   (`3dd82f864a842027943ecea7211496a539b52494213727e4adeeb30f0f7b284c`). Uploading an asset and
+>   writing a config both succeeding does not prove the bytes behind that URL are the build that
+>   passed the gates; v1.11.13 records a near-miss of exactly this shape.
+> - the published **shared** and **plus** assets were re-downloaded too and read `versionCode='77'`
+>   (`1.11.13-shared` / `1.11.13-plus`), so nobody on those tracks is prompted.
+> - `RemoteUpdateConfig.blocks()` simulated against the live config: personal 83 → forced,
+>   84 → runs normally; shared/plus at 77 → not blocked.
+>
+> Release `v1.15.0`, published `2026-08-21T13:44:35Z`, not a draft. Source commit `e6cba90685` on
+> `master` (confirmed with `git ls-remote`, not just a local `git log`).
 >
 > New tests: 46 — `NetworkFailureTest` 20, `ExtractionFailureClassificationTest` 10,
 > `StreamInfoCacheTest` +6 (10 total), `PlaybackFailureClassificationTest` 9,
