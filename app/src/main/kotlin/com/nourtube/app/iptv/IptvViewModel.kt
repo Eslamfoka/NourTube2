@@ -2,6 +2,10 @@ package com.nourtube.app.iptv
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.core.common.NetworkFailureKind
+import com.nourtube.app.core.common.NoVpnState
+import com.nourtube.app.core.common.VpnState
+import com.nourtube.app.core.common.networkFailureMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +45,8 @@ class IptvViewModel @Inject constructor(
     private val credentialStore: IptvCredentialStore,
     private val parentalStore: IptvParentalStore = InMemoryIptvParentalStore(),
     private val parentalSession: IptvParentalSession = IptvParentalSession(),
+    // Read-only, and only ever used to word a failure message. Nothing here routes around a VPN.
+    private val vpnState: VpnState = NoVpnState,
 ) : ViewModel() {
 
     val credentials: StateFlow<IptvCredentials?> =
@@ -92,7 +98,7 @@ class IptvViewModel @Inject constructor(
                 runCatching { sourceFactory.create(workingCreds).accountInfo() }.getOrNull()
                     ?.let { credentialStore.saveAccountInfo(it) }
             } else {
-                _loginError.value = "Login failed — check the server URL, username and password."
+                _loginError.value = loginFailureMessage()
             }
             _isLoggingIn.value = false
         }
@@ -107,10 +113,41 @@ class IptvViewModel @Inject constructor(
      * and the user never has to retype -- or null if both attempts failed.
      */
     private suspend fun attemptLoginWithHttpFallback(creds: IptvCredentials): IptvCredentials? {
-        if (runCatching { sourceFactory.create(creds).login() }.getOrDefault(false)) return creds
+        val source = sourceFactory.create(creds)
+        if (runCatching { source.login() }.getOrDefault(false)) {
+            lastLoginFailure = null
+            return creds
+        }
+        lastLoginFailure = source.lastFailure()
         if (!creds.serverUrl.startsWith("https://")) return null
         val httpCreds = creds.copy(serverUrl = "http://" + creds.serverUrl.removePrefix("https://"))
-        return if (runCatching { sourceFactory.create(httpCreds).login() }.getOrDefault(false)) httpCreds else null
+        val httpSource = sourceFactory.create(httpCreds)
+        if (runCatching { httpSource.login() }.getOrDefault(false)) {
+            lastLoginFailure = null
+            return httpCreds
+        }
+        // The http:// attempt is the one that decides, since it is the last thing tried -- but only
+        // when it produced a reason of its own. A portal that refuses the address answers both
+        // attempts the same way, and either reason is the right one to show.
+        httpSource.lastFailure()?.let { lastLoginFailure = it }
+        return null
+    }
+
+    /** Why the last login attempt failed at the network level, if the source could say. */
+    private var lastLoginFailure: NetworkFailureKind? = null
+
+    /**
+     * What to tell the user after a failed login.
+     *
+     * The old text was always *"Login failed — check the server URL, username and password."* When
+     * the owner ran a device-level VPN and the portal refused its datacenter exit address, that
+     * sent them to re-check three things that were all correct. A network-level reason is reported
+     * as what it is; only a genuine rejection by a reachable portal still blames the credentials.
+     */
+    private fun loginFailureMessage(): String = when (val kind = lastLoginFailure) {
+        // The portal answered, and said no. Credentials really are the likely problem.
+        null -> "Login failed — check the server URL, username and password."
+        else -> networkFailureMessage(kind, vpnState.isActive(), service = "your IPTV portal")
     }
 
     fun logout() {

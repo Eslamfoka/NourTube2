@@ -187,7 +187,7 @@ class MiniPlayerViewModelTest {
     private class NoopStreamResolver : StreamResolver {
         override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
             AppResult.Failure(AppError("noop"))
-        override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> =
+        override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> =
             AppResult.Failure(AppError("noop"))
     }
 

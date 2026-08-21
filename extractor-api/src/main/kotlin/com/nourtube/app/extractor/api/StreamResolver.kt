@@ -25,6 +25,14 @@ interface StreamResolver {
      * [StreamOptions.variants] list; a video with no usable progressive stream is a
      * [AppResult.Failure], mirroring [resolveStream]'s own "no usable stream" failure contract.
      * [StreamOptions.subtitles] is commonly empty -- most videos have no captions at all.
+     *
+     * [forceRefresh] skips any cached result and goes back to the network. It exists for exactly
+     * one caller: the player re-resolving after the CDN refused an already-issued stream URL.
+     * YouTube signs `googlevideo` URLs against the exit address that requested them, so when the
+     * network changes (a VPN connecting or dropping) the cached links are dead — and re-resolving
+     * *from that same cache* would hand back the identical dead links, making the recovery a no-op.
+     * Defaults to `false`, so every ordinary open still gets the de-duplication and caching that
+     * make a repeat open fast.
      */
-    suspend fun resolveOptions(videoId: String): AppResult<StreamOptions>
+    suspend fun resolveOptions(videoId: String, forceRefresh: Boolean = false): AppResult<StreamOptions>
 }

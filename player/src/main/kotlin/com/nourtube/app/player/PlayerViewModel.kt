@@ -6,6 +6,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.common.NoVpnState
+import com.nourtube.app.core.common.VpnState
+import com.nourtube.app.core.common.networkFailureHeadline
+import com.nourtube.app.core.common.networkFailureMessage
 import com.nourtube.app.core.model.Feature
 import com.nourtube.app.core.model.SubtitleTrack
 import com.nourtube.app.extractor.api.StreamResolver
@@ -39,6 +43,8 @@ class PlayerViewModel @Inject constructor(
     featureGate: FeatureGate,
     private val resumePositions: ResumePositionSource = NoOpResumePositionSource,
     private val watchedMarker: WatchedMarker = NoOpWatchedMarker,
+    // Read-only: only ever used to word a failure message. Nothing here routes around a VPN.
+    private val vpnState: VpnState = NoVpnState,
 ) : ViewModel() {
 
     private val videoId: String = checkNotNull(savedStateHandle[NAV_ARG_VIDEO_ID]) {
@@ -181,6 +187,44 @@ class PlayerViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { connectThenLoad() }
+        watchForPlaybackFailures()
+    }
+
+    /**
+     * Whether this open has already re-resolved after a dead stream URL. One shot per video.
+     *
+     * Without this bound, a URL that keeps being refused would loop: fail -> re-resolve -> fail.
+     * The second failure is a real answer, and the user is shown it.
+     */
+    private var reresolvedAfterFailure = false
+
+    /**
+     * Surfaces failures from the playback stage — the ones that happen *after* extraction already
+     * succeeded, and that produced no message at all before v1.15.0.
+     *
+     * One of them the app can fix by itself. YouTube signs `googlevideo` URLs against the exit
+     * address that fetched them, so if the network changed between resolving and playing (a VPN
+     * connecting or dropping mid-session), the link is refused with 403 while the video itself is
+     * perfectly fine. Re-resolving produces a link signed for the address the app is on now, so
+     * that case gets one silent retry rather than an error screen. Everything else is reported.
+     */
+    private fun watchForPlaybackFailures() {
+        viewModelScope.launch {
+            playerConnection.playbackFailureSignal().collect { kind ->
+                if (isWorthReresolving(kind) && !reresolvedAfterFailure) {
+                    reresolvedAfterFailure = true
+                    _uiState.value = PlayerUiState.Loading
+                    // forceRefresh: without it the re-resolve is served the SAME cached links the
+                    // CDN just refused, and the recovery silently does nothing.
+                    connectThenLoad(forceRefresh = true)
+                } else {
+                    _uiState.value = PlayerUiState.Error(
+                        networkFailureMessage(kind, vpnState.isActive()),
+                        networkFailureHeadline(kind),
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -196,11 +240,14 @@ class PlayerViewModel @Inject constructor(
      */
     fun retry() {
         _uiState.value = PlayerUiState.Loading
+        // An explicit user retry is a fresh start: allow the automatic one-shot re-resolve again,
+        // since the user may well have changed VPN server between the failure and this tap.
+        reresolvedAfterFailure = false
         viewModelScope.launch { connectThenLoad() }
     }
 
     /** Connects (guarding a connect failure into the Error state) then runs [loadOptions]. */
-    private suspend fun connectThenLoad() {
+    private suspend fun connectThenLoad(forceRefresh: Boolean = false) {
         // playerConnection.connect() (MediaController.Builder(...).buildAsync().await() in the real
         // implementation) can fail — session-connect failure, OEM restriction, security exception —
         // and viewModelScope has no installed CoroutineExceptionHandler, so an uncaught throw here
@@ -215,14 +262,14 @@ class PlayerViewModel @Inject constructor(
             _uiState.value = PlayerUiState.Error("Couldn't connect to the player")
             return
         }
-        loadOptions()
+        loadOptions(forceRefresh)
     }
 
     /**
      * The reattach-or-fresh-open stream-resolution sequence, extracted so both the initial open and
      * [retry] reach it through [connectThenLoad]. Assumes [playerConnection] is already connected.
      */
-    private suspend fun loadOptions() {
+    private suspend fun loadOptions(forceRefresh: Boolean = false) {
             // Reattach check (Round 5 Task 9 review, Critical finding): init runs on *every*
             // PlayerViewModel construction, including re-navigating to a video already playing on
             // the connected session -- backgrounding and returning, tapping the mini-player, or
@@ -255,7 +302,7 @@ class PlayerViewModel @Inject constructor(
             // Fresh open: resolveOptions (not resolveStream) so the quality/caption selectors have
             // every available option from the very same call that picks what actually starts playing
             // -- see NewPipeStreamResolver's class doc for why this isn't a further "double fetch".
-            when (val result = streamResolver.resolveOptions(videoId)) {
+            when (val result = streamResolver.resolveOptions(videoId, forceRefresh)) {
                 is AppResult.Success -> {
                     val options = result.value
                     val defaultVariant = options.variants[options.defaultVariantIndex]
@@ -300,7 +347,11 @@ class PlayerViewModel @Inject constructor(
                     _uiState.value = PlayerUiState.Ready
                 }
                 is AppResult.Failure -> {
-                    _uiState.value = PlayerUiState.Error(result.error.message)
+                    // Carry the resolver's headline when it supplied one -- a VPN rejection must
+                    // not be titled "This video can't be played". Absent, the default stands.
+                    _uiState.value = result.error.headline
+                        ?.let { PlayerUiState.Error(result.error.message, it) }
+                        ?: PlayerUiState.Error(result.error.message)
                 }
             }
     }

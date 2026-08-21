@@ -151,7 +151,7 @@ class QueueAdvanceTriggerTest {
     private class FakeStreamResolver : StreamResolver {
         override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
             AppResult.Success(Stream(videoId, "https://stream/$videoId.mp4", "video/mp4", audioOnly))
-        override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> =
+        override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> =
             AppResult.Failure(AppError("not needed in tests"))
     }
 

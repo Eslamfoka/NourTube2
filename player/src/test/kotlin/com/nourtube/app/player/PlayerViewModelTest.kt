@@ -5,6 +5,9 @@ import androidx.media3.common.Player
 import app.cash.turbine.test
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.common.NetworkFailureKind
+import com.nourtube.app.core.common.NoVpnState
+import com.nourtube.app.core.common.VpnState
 import com.nourtube.app.core.model.Feature
 import com.nourtube.app.core.model.Stream
 import com.nourtube.app.core.model.StreamOptions
@@ -16,6 +19,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -24,6 +28,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -74,25 +79,36 @@ class PlayerViewModelTest {
         override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
             throw UnsupportedOperationException("PlayerViewModel resolves via resolveOptions only")
 
-        override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> {
+        override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> {
             requestedVideoId = videoId
             return optionsDeferred.await()
         }
     }
 
     private class ImmediateStreamResolver(private val result: AppResult<StreamOptions>) : StreamResolver {
+        /** Records whether the last resolveOptions asked for a cache-bypassing fetch. */
+        var lastForceRefresh: Boolean? = null
         var requestedVideoId: String? = null
 
         override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
             throw UnsupportedOperationException("PlayerViewModel resolves via resolveOptions only")
 
-        override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> {
+        override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> {
             requestedVideoId = videoId
+            lastForceRefresh = forceRefresh
             return result
         }
     }
 
     private class FakePlayerConnection : PlayerConnection {
+        /**
+         * Lets a test push a playback-stage failure, the way Media3's `onPlayerError` does on a
+         * real device. `extraBufferCapacity = 1` mirrors the real connection so `tryEmit` succeeds
+         * without a subscriber racing it.
+         */
+        val playbackFailures = MutableSharedFlow<NetworkFailureKind>(extraBufferCapacity = 1)
+        override fun playbackFailureSignal(): Flow<NetworkFailureKind> = playbackFailures
+
         override val isPlaying = MutableStateFlow(false)
         override val isConnected = MutableStateFlow(false)
         override val nowPlaying = MutableStateFlow<NowPlaying?>(null)
@@ -275,13 +291,119 @@ class PlayerViewModelTest {
         playerConnection: PlayerConnection = FakePlayerConnection(),
         featureGate: FeatureGate = FakeFeatureGate(unlocked = false),
         resumePositions: ResumePositionSource = NoOpResumePositionSource,
+        vpnState: VpnState = NoVpnState,
     ) = PlayerViewModel(
         savedStateHandle = SavedStateHandle(mapOf("videoId" to videoId)),
         streamResolver = streamResolver,
         playerConnection = playerConnection,
         featureGate = featureGate,
         resumePositions = resumePositions,
+        vpnState = vpnState,
     )
+
+    /** A [VpnState] a test can set, standing in for a device-level tunnel being up. */
+    private class FakeVpnState(private val active: Boolean) : VpnState {
+        override fun isActive(): Boolean = active
+    }
+
+    // ---- playback-stage failures (v1.15.0) ----
+
+    /**
+     * The self-healing case. YouTube signs `googlevideo` URLs against the exit address that
+     * fetched them, so a stream resolved before a VPN came up is refused with 403 afterwards. The
+     * video is fine and a fresh extraction fixes it, so the app re-resolves once rather than
+     * dropping an error screen on the user.
+     */
+    @Test
+    fun `a rejected stream URL re-resolves once instead of erroring`() = runTest {
+        val resolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val connection = FakePlayerConnection()
+        val viewModel = newViewModel(streamResolver = resolver, playerConnection = connection)
+        assertEquals(PlayerUiState.Ready, viewModel.uiState.value)
+        assertEquals("an ordinary open must NOT bypass the cache", false, resolver.lastForceRefresh)
+        val playsBefore = connection.playStreamCallCount
+
+        connection.playbackFailures.emit(NetworkFailureKind.STREAM_URL_REJECTED)
+
+        assertEquals("should recover, not show an error", PlayerUiState.Ready, viewModel.uiState.value)
+        assertEquals("should have re-resolved and replayed", playsBefore + 1, connection.playStreamCallCount)
+        // Without this the re-resolve is served the SAME cached links the CDN just refused, and
+        // the whole recovery silently does nothing.
+        assertEquals("the re-resolve must bypass the cache", true, resolver.lastForceRefresh)
+    }
+
+    /** Once only — a link that keeps being refused is a real answer, not a loop. */
+    @Test
+    fun `a second rejected stream URL stops re-resolving and reports it`() = runTest {
+        val resolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val connection = FakePlayerConnection()
+        val viewModel = newViewModel(streamResolver = resolver, playerConnection = connection)
+
+        connection.playbackFailures.emit(NetworkFailureKind.STREAM_URL_REJECTED)
+        val playsAfterFirst = connection.playStreamCallCount
+        connection.playbackFailures.emit(NetworkFailureKind.STREAM_URL_REJECTED)
+
+        assertTrue("second failure must surface", viewModel.uiState.value is PlayerUiState.Error)
+        assertEquals("must not re-resolve again", playsAfterFirst, connection.playStreamCallCount)
+    }
+
+    /**
+     * The report's headline requirement, at the playback stage: a rejected VPN exit must say so,
+     * and must not be titled "This video can't be played".
+     */
+    @Test
+    fun `a rejected VPN exit during playback names the VPN and does not blame the video`() = runTest {
+        val resolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val connection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = resolver,
+            playerConnection = connection,
+            vpnState = FakeVpnState(active = true),
+        )
+
+        connection.playbackFailures.emit(NetworkFailureKind.VPN_IP_REJECTED)
+
+        val state = viewModel.uiState.value as PlayerUiState.Error
+        assertTrue(state.message, state.message.contains("VPN server"))
+        assertTrue(state.message, state.message.contains("turn off"))
+        assertNotEquals("This video can't be played", state.headline)
+    }
+
+    /** Without a tunnel up, the same failure must not send the user hunting for a VPN setting. */
+    @Test
+    fun `a playback failure without a VPN does not mention one`() = runTest {
+        val resolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val connection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = resolver,
+            playerConnection = connection,
+            vpnState = FakeVpnState(active = false),
+        )
+
+        connection.playbackFailures.emit(NetworkFailureKind.DNS_UNRESOLVED)
+
+        val state = viewModel.uiState.value as PlayerUiState.Error
+        assertFalse(state.message, state.message.contains("VPN"))
+    }
+
+    /** An explicit user Retry re-arms the one-shot: they may have switched VPN server meanwhile. */
+    @Test
+    fun `retry re-arms the automatic re-resolve`() = runTest {
+        val resolver = ImmediateStreamResolver(AppResult.Success(sampleOptions))
+        val connection = FakePlayerConnection()
+        val viewModel = newViewModel(streamResolver = resolver, playerConnection = connection)
+
+        connection.playbackFailures.emit(NetworkFailureKind.STREAM_URL_REJECTED)
+        connection.playbackFailures.emit(NetworkFailureKind.STREAM_URL_REJECTED)
+        assertTrue(viewModel.uiState.value is PlayerUiState.Error)
+
+        viewModel.retry()
+        val playsAfterRetry = connection.playStreamCallCount
+        connection.playbackFailures.emit(NetworkFailureKind.STREAM_URL_REJECTED)
+
+        assertEquals("re-resolve should be available again", PlayerUiState.Ready, viewModel.uiState.value)
+        assertEquals(playsAfterRetry + 1, connection.playStreamCallCount)
+    }
 
     /**
      * v1.9.3: the saved position is handed to [PlayerConnection.playStream] itself, not applied as

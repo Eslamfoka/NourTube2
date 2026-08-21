@@ -1,6 +1,9 @@
 package com.nourtube.app.extractor.impl
 
 import android.util.Log
+import com.nourtube.app.core.common.NetworkFailureKind
+import com.nourtube.app.core.common.networkFailureHeadline
+import com.nourtube.app.core.common.networkFailureMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +132,37 @@ class StreamInfoCache @Inject constructor() {
         mutex.withLock { cache.remove(videoId) }
     }
 
+    /**
+     * Drop every cached entry, because the network this app leaves by has changed.
+     *
+     * **This is the second half of the VPN fix, and it is not about error messages.** YouTube signs
+     * each `googlevideo` URL against the exit address that requested it: the URL carries `ip=<our
+     * address>`, and `ip` sits inside its own `sparams` list, so the signature covers it. Measured
+     * on a live URL:
+     *
+     * ```
+     * sparams = expire,ei,ip,id,itag,source,requiressl,xpc,bui,spc,vprv,svpuc,mime,rqh,gir,clen,...
+     *                    ^^
+     * ```
+     *
+     * A `StreamInfo` therefore is not network-neutral data — it is a set of links that only work
+     * from the address that fetched them. Entries live for ten minutes ([CACHE_TTL_MS]), and
+     * turning a VPN on or off takes a moment, so without this a video resolved before the tunnel
+     * came up would be *served from cache* afterwards and its stream URLs refused by the CDN. The
+     * user would see a video that will not start, with no error and nothing to retry into, and it
+     * would persist for the rest of the TTL.
+     *
+     * Called from `NetworkChangeInvalidator` on Android's `onAvailable`/`onLost` callbacks. Only
+     * the cache is cleared; nothing here changes routing.
+     */
+    suspend fun invalidateAll() {
+        mutex.withLock {
+            val dropped = cache.size
+            cache.clear()
+            if (dropped > 0) Log.i("NourTubeExtract", "network changed — dropped $dropped cached stream(s)")
+        }
+    }
+
     private suspend fun fetchWithRetries(videoId: String): Result<StreamInfo> {
         val watchUrl = "https://www.youtube.com/watch?v=$videoId"
         var lastError: Throwable? = null
@@ -160,11 +194,23 @@ class StreamInfoCache @Inject constructor() {
         error is IOException || error is ExtractionException
 
     /**
-     * A definitive "no" from YouTube — private, deleted, age-restricted, region-blocked, members-only.
-     * [ContentNotAvailableException] is the parent of all of those in NewPipeExtractor, so one check
-     * covers them and the user gets the real answer immediately instead of after two pointless waits.
+     * A definitive "no" — asking again cannot change the answer, so the user gets it immediately
+     * instead of after two pointless waits.
+     *
+     * [ContentNotAvailableException] is the parent of private, deleted, age-restricted,
+     * region-blocked and members-only in NewPipeExtractor, so one check covers all of those.
+     *
+     * **[NetworkFailureKind.VPN_IP_REJECTED] joined them in v1.15.0.** YouTube's "Sign in to confirm
+     * you're not a bot" is a judgement about the *exit address*, not about this moment: the tunnel
+     * is already established, so a retry 400 ms later leaves from the identical IP and is refused
+     * identically. The old behaviour burned all three attempts plus 1.6 s of backoff to arrive at
+     * the answer it already had. Note this is deliberately keyed on the classified *kind* rather
+     * than on the exception type, so it keeps working through the locale hazard documented on
+     * [classifyExtractionFailure].
      */
-    private fun isPermanent(error: Throwable): Boolean = error is ContentNotAvailableException
+    private fun isPermanent(error: Throwable): Boolean =
+        error is ContentNotAvailableException ||
+            classifyExtractionFailure(error) == NetworkFailureKind.VPN_IP_REJECTED
 }
 
 /**
@@ -194,17 +240,22 @@ private fun logExtractionFailure(videoId: String, attempt: Int, error: Throwable
  *
  * The old text was `Failed to fetch video details for videoId="kgaIClin81c"` — an internal
  * identifier and a verb, printed in red across the info panel. It told the owner nothing about
- * whether to wait, retry, or give up. This says which of those it is: content YouTube refuses to
- * serve reads differently from a connection that dropped, and both read differently from a throttle
- * that will clear on its own. Pure, so it's unit-testable.
+ * whether to wait, retry, or give up.
+ *
+ * **v1.15.0 widened it past four buckets.** The four were still too few: with a device-level VPN
+ * running, YouTube's "Sign in to confirm you're not a bot" verdict on the tunnel's datacenter exit
+ * address landed in the generic `ExtractionException` bucket and read *"YouTube didn't answer with
+ * the details this time. Tap to try again."* Tapping again cannot clear a judgement about an IP
+ * address. Classification now lives in [classifyExtractionFailure] and the wording in
+ * [networkFailureMessage], which both this and the Media3 playback listener and the IPTV portal
+ * client share, so the three can never drift apart.
+ *
+ * [vpnActive] comes from [com.nourtube.app.core.common.VpnState] at the moment of failure. It is
+ * only ever used to choose wording — nothing in this app routes around a VPN.
  */
-fun videoDetailsErrorMessage(error: Throwable): String = when {
-    error is ContentNotAvailableException ->
-        "YouTube won't share this video's details — it may be private, removed, or blocked in your region."
-    error is IOException ->
-        "Couldn't reach YouTube. Check your connection and try again."
-    error is ExtractionException ->
-        "YouTube didn't answer with the details this time. Tap to try again."
-    else ->
-        "Couldn't load this video's details. Tap to try again."
-}
+fun videoDetailsErrorMessage(error: Throwable, vpnActive: Boolean = false): String =
+    networkFailureMessage(classifyExtractionFailure(error), vpnActive)
+
+/** The bold heading the player screen shows above [videoDetailsErrorMessage]. */
+fun videoDetailsErrorHeadline(error: Throwable): String =
+    networkFailureHeadline(classifyExtractionFailure(error))

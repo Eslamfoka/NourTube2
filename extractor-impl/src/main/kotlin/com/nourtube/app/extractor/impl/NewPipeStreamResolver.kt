@@ -2,6 +2,7 @@ package com.nourtube.app.extractor.impl
 
 import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.common.VpnState
 import com.nourtube.app.core.model.Stream
 import com.nourtube.app.core.model.StreamOptions
 import com.nourtube.app.core.model.StreamVariant
@@ -62,6 +63,7 @@ class NewPipeStreamResolver @Inject constructor(
     private val newPipeInitializer: NewPipeInitializer,
     private val externalVideoRegistry: ExternalVideoRegistry,
     private val streamInfoCache: StreamInfoCache,
+    private val vpnState: VpnState,
 ) : StreamResolver {
 
     override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
@@ -88,12 +90,20 @@ class NewPipeStreamResolver @Inject constructor(
         return withContext(Dispatchers.IO) {
             fetchStreamInfo(videoId).fold(
                 onSuccess = { streamInfo -> streamFromInfo(videoId, streamInfo, audioOnly) },
-                onFailure = { AppResult.Failure(AppError(videoDetailsErrorMessage(it), it as? Exception)) },
+                onFailure = {
+                    AppResult.Failure(
+                        AppError(
+                            videoDetailsErrorMessage(it, vpnState.isActive()),
+                            it as? Exception,
+                            videoDetailsErrorHeadline(it),
+                        ),
+                    )
+                },
             )
         }
     }
 
-    override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> {
+    override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> {
         // Same rule as resolveStream: a missing external entry is reported honestly, never handed
         // to the YouTube extractor.
         when (val outcome = externalIdOutcome(videoId, externalVideoRegistry::resolve)) {
@@ -111,9 +121,20 @@ class NewPipeStreamResolver @Inject constructor(
             ExternalIdOutcome.NotExternal -> Unit
         }
         return withContext(Dispatchers.IO) {
+            // Drop the cached entry first when the caller demands a genuinely fresh fetch, so the
+            // re-resolve cannot be served the very links that were just refused.
+            if (forceRefresh) streamInfoCache.invalidate(videoId)
             fetchStreamInfo(videoId).fold(
                 onSuccess = { streamInfo -> optionsFromInfo(streamInfo) },
-                onFailure = { AppResult.Failure(AppError(videoDetailsErrorMessage(it), it as? Exception)) },
+                onFailure = {
+                    AppResult.Failure(
+                        AppError(
+                            videoDetailsErrorMessage(it, vpnState.isActive()),
+                            it as? Exception,
+                            videoDetailsErrorHeadline(it),
+                        ),
+                    )
+                },
             )
         }
     }

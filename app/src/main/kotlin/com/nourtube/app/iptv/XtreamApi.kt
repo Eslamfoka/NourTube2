@@ -1,5 +1,8 @@
 package com.nourtube.app.iptv
 
+import com.nourtube.app.core.common.NetworkFailureKind
+import com.nourtube.app.core.common.classifyHttpStatus
+import com.nourtube.app.core.common.classifyTransportFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -86,8 +89,29 @@ class XtreamApi @Inject constructor() {
         return parseXtreamShortEpg(body)
     }
 
+    /**
+     * Why the last [get] failed, or `null` if the last one succeeded.
+     *
+     * Every method here returns `null`/empty on failure, which is fine for the call sites — they
+     * all degrade to an empty list — but it throws away *why*. That became a real problem with a
+     * device-level VPN: the owner reported "IPTV not working during VPN" alongside the YouTube
+     * report, and there was nothing in the app that could tell a portal blocking the tunnel's
+     * datacenter address apart from a wrong password.
+     *
+     * Recorded rather than returned so the many `String?`-returning methods above keep their
+     * signatures. The login flow reads it right after a failed attempt — a single-threaded
+     * sequence, which is why a plain field is enough.
+     */
+    @Volatile
+    var lastFailure: NetworkFailureKind? = null
+        private set
+
     private suspend fun get(url: String): String? = withContext(Dispatchers.IO) {
-        val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: return@withContext null
+        val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull()
+            ?: run {
+                lastFailure = NetworkFailureKind.UNKNOWN
+                return@withContext null
+            }
         connection.apply {
             requestMethod = "GET"
             connectTimeout = 15_000
@@ -98,9 +122,22 @@ class XtreamApi @Inject constructor() {
             setRequestProperty("User-Agent", "IPTVSmartersPro")
         }
         try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            val code = connection.responseCode
+            if (code != HttpURLConnection.HTTP_OK) {
+                // 403 from a portal is the datacenter-address block, not a dead link -- the same
+                // shape of refusal YouTube expresses in its response body. classifyHttpStatus maps
+                // it to STREAM_URL_REJECTED, which is about signed media URLs and would read
+                // strangely here, so the portal's own 403 is named for what it is at this layer.
+                lastFailure = if (code == 403) NetworkFailureKind.VPN_IP_REJECTED else classifyHttpStatus(code)
+                return@withContext null
+            }
+            lastFailure = null
             connection.inputStream.bufferedReader().use { it.readText() }
         } catch (e: Exception) {
+            // Preserves the distinction the old blanket `null` destroyed: a VPN whose DNS can't
+            // resolve the portal, a tunnel too slow to finish, and a TLS failure are three
+            // different problems with three different answers.
+            lastFailure = classifyTransportFailure(e) ?: NetworkFailureKind.UNKNOWN
             null
         } finally {
             connection.disconnect()

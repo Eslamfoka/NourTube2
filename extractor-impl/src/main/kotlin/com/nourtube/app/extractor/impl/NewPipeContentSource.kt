@@ -1,6 +1,7 @@
 package com.nourtube.app.extractor.impl
 
 import com.nourtube.app.core.common.AppError
+import com.nourtube.app.core.common.VpnState
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Channel
 import com.nourtube.app.core.model.ChannelContent
@@ -58,6 +59,7 @@ import javax.inject.Inject
 class NewPipeContentSource @Inject constructor(
     private val newPipeInitializer: NewPipeInitializer,
     private val streamInfoCache: StreamInfoCache,
+    private val vpnState: VpnState,
 ) : ContentSource {
 
     override suspend fun fetchHome(): AppResult<List<Video>> = withContext(Dispatchers.IO) {
@@ -221,7 +223,11 @@ class NewPipeContentSource @Inject constructor(
             val streamInfo = streamInfoCache.get(videoId)
                 .getOrElse { error ->
                     return@withContext AppResult.Failure(
-                        AppError(videoDetailsErrorMessage(error), error as? Exception),
+                        AppError(
+                            videoDetailsErrorMessage(error, vpnState.isActive()),
+                            error as? Exception,
+                            videoDetailsErrorHeadline(error),
+                        ),
                     )
                 }
             val details = toVideoDetails(videoId, streamInfo, ::toVideo)

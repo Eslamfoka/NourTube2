@@ -1,6 +1,7 @@
 package com.nourtube.app.player
 
 import androidx.media3.common.Player
+import com.nourtube.app.core.common.NetworkFailureKind
 import com.nourtube.app.core.model.SubtitleTrack
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -269,6 +270,26 @@ interface PlayerConnection {
      * `Application.onCreate`.
      */
     fun playbackEndedSignal(): Flow<Unit> = emptyFlow()
+
+    /**
+     * Emits when the underlying player fails to play what it was given — a failure that happens
+     * *after* extraction already succeeded.
+     *
+     * **This whole stage used to be silent.** `onPlayerError` was not implemented anywhere in the
+     * app before v1.15.0, so a video that resolved fine and then refused to play produced no
+     * message, no log line and nothing to retry into. The player just sat there.
+     *
+     * The failure that made this matter is the VPN one: YouTube signs `googlevideo` URLs against
+     * the exit address that requested them, so a stream resolved before a tunnel came up is
+     * answered with 403 when the player fetches it afterwards. The emitted
+     * [com.nourtube.app.core.common.NetworkFailureKind] is what tells that apart from a timeout,
+     * a dead connection, or a genuinely missing file.
+     *
+     * Same hot-flow contract as [playbackEndedSignal]: `replay = 0`, so a failure with nobody
+     * subscribed is gone rather than queued. The player screen subscribes while it is open, which
+     * is the only place this is shown.
+     */
+    fun playbackFailureSignal(): Flow<NetworkFailureKind> = emptyFlow()
 
     /**
      * Resumes playback if (and only if) it was auto-paused by an audio-focus LOSS — i.e. another

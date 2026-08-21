@@ -388,8 +388,12 @@ fun PlayerScreen(
                         modifier = Modifier.size(48.dp),
                     )
                     Spacer(Modifier.height(12.dp))
+                    // The headline moves with the failure now. It used to be the fixed string
+                    // "This video can't be played", which was simply false for the failure this
+                    // app was measured on: a device-level VPN whose exit address YouTube refuses.
+                    // The video is fine there; the address isn't. See PlayerUiState.Error.
                     Text(
-                        "This video can't be played",
+                        state.headline,
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center,
                     )

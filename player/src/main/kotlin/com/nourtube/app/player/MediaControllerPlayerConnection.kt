@@ -3,12 +3,15 @@ package com.nourtube.app.player
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.nourtube.app.core.common.NetworkFailureKind
 import com.nourtube.app.core.model.SubtitleTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -76,6 +79,9 @@ class MediaControllerPlayerConnection @Inject constructor(
     private val _playbackEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override fun playbackEndedSignal(): Flow<Unit> = _playbackEnded.asSharedFlow()
 
+    private val _playbackFailure = MutableSharedFlow<NetworkFailureKind>(extraBufferCapacity = 1)
+    override fun playbackFailureSignal(): Flow<NetworkFailureKind> = _playbackFailure.asSharedFlow()
+
     @Volatile
     private var playbackEndArmed = true
 
@@ -127,6 +133,24 @@ class MediaControllerPlayerConnection @Inject constructor(
                 } else {
                     playbackEndArmed = true
                 }
+            }
+
+            /**
+             * The stage that used to fail silently.
+             *
+             * Media3 reports a load failure here and then sits in `STATE_IDLE` forever. Nothing in
+             * the app implemented this callback before v1.15.0, so the user saw a player that
+             * never started and there was no log line to debug from afterwards. Now the failure is
+             * classified (see [classifyPlaybackFailure]) and both logged and forwarded to whoever
+             * is watching the player screen.
+             */
+            override fun onPlayerError(error: PlaybackException) {
+                val kind = classifyPlaybackFailure(error)
+                Log.w(
+                    "NourTubePlayback",
+                    "playback failed: $kind — errorCode=${error.errorCodeName} ${error.message.orEmpty().take(160)}",
+                )
+                _playbackFailure.tryEmit(kind)
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

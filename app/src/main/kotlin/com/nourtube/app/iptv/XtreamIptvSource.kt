@@ -1,5 +1,6 @@
 package com.nourtube.app.iptv
 
+import com.nourtube.app.core.common.NetworkFailureKind
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -9,6 +10,7 @@ class XtreamIptvSource(
     private val api: XtreamApi,
 ) : IptvSource {
     override suspend fun login(): Boolean = api.login(credentials)
+    override fun lastFailure(): NetworkFailureKind? = api.lastFailure
     override suspend fun accountInfo(): IptvAccountInfo? = api.getAccountInfo(credentials)
     override suspend fun vodInfo(vodId: String): IptvContentDetails? = api.getVodInfo(credentials, vodId)
     override suspend fun shortEpg(streamId: String): List<IptvEpgProgram> = api.getShortEpg(credentials, streamId)

@@ -84,6 +84,13 @@ tasks.register<JavaExec>("runExtractDiag") {
     classpath = sourceSets["main"].runtimeClasspath
 }
 
+// Diagnostic: why YouTube playback fails under a device-level VPN. See VpnRoutingDiag.kt.
+tasks.register<JavaExec>("runVpnRoutingDiag") {
+    group = "verification"
+    mainClass.set("com.nourtube.desktop.VpnRoutingDiagKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
 // Headless end-to-end test of the Wi-Fi fast path: real server, real client, real socket.
 tasks.register<JavaExec>("runWifiTest") {
     group = "verification"

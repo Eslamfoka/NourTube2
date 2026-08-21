@@ -4,8 +4,77 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-18**. **LIVE: v1.14.0 (versionCode 83) forced on PERSONAL**; shared and plus live at **77**, the owner promotes those themselves. v1.14.0 = **restart after update** + **YouTube Kids Mode** (37 verified Arabic/Egyptian children's channels); v1.13.0 = Cast made findable + **Chromecast alongside DLNA** + **data saver** + **kids mode** (the navigation lock); v1.12.1 = voice search; v1.12.0 = Cast to TV over DLNA; v1.11.15 = Facebook share links resolve (wrong User-Agent) + the update check survives a bad host._
+_Last updated: **2026-08-21**. **LIVE: v1.15.0 (versionCode 84) forced on PERSONAL**; shared and plus live at **77**, the owner promotes those themselves. v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all; v1.14.0 = restart after update + YouTube Kids Mode; v1.13.0 = Cast made findable + Chromecast alongside DLNA + data saver + kids mode (the navigation lock); v1.12.1 = voice search; v1.12.0 = Cast to TV over DLNA._
 
+> ## ✅ SHIPPED 2026-08-21 — v1.15.0 (84), PERSONAL ONLY — the device-level VPN round
+>
+> **The owner's report:** with an external VPN app running, YouTube videos would not play inside
+> NourTube, while the app itself — and YouTube inside the app's own browser tab — kept working.
+> IPTV failed too.
+>
+> ### The cause, MEASURED on the owner's device through the tunnel — not inferred
+>
+> ```
+> exit address : 178.105.208.231  (Hetzner Online GmbH, Germany — a datacenter range)
+> POST https://www.youtube.com/youtubei/v1/player   ->  HTTP 200
+>   "status": "LOGIN_REQUIRED"
+>   "reason": "Sign in to confirm that you're not a bot"
+> ```
+>
+> **YouTube refuses the VPN server's exit address.** Everything else was probed and came back
+> clean: DNS resolved, TLS valid (TLS 1.3, Google Trust Services), ports 80/443/8080/8000/2082/25461
+> all reachable through the tunnel, no redirects, and the User-Agent theory re-disproven (206 to
+> Media3's UA, to no UA, and to an Android-YouTube UA alike).
+>
+> **The app cannot make that video play.** Clearing the verdict needs a login, which is out of
+> scope. What v1.15.0 fixes is that the app reported the *wrong reason* and gave advice that could
+> not work. Tell the owner: switch the VPN app off "Auto Select Server" and try specific servers.
+>
+> **Why the browser tab works, and why that confirms it:** the browser is a WebView carrying
+> Google's cookies, so the bot check never runs. The extractor has no cookies by design. Same
+> tunnel, different verdict — exactly what an IP-reputation check does.
+>
+> ### Why the message was wrong
+>
+> NewPipeExtractor turns that response into `SignInConfirmNotBotException`, which extends
+> `ParsingException` → `ExtractionException` and is **not** a `ContentNotAvailableException`.
+> `videoDetailsErrorMessage` tested those two in that order, so the bot verdict fell into the
+> generic bucket and printed *"YouTube didn't answer with the details this time. Tap to try
+> again."* — then `StreamInfoCache` retried it three times with backoff.
+>
+> ### What changed
+>
+> | Area | Change |
+> |---|---|
+> | `:core-common` `NetworkFailure.kt` | One vocabulary (10 kinds) + the wording, shared by extractor, player and IPTV so the three cannot drift. `classifyTransportFailure` walks the **cause chain** — OkHttp/NewPipe/Media3 all wrap, so a timeout arrives 2–3 levels down |
+> | `:core-common` `VpnState` + `:app` `AndroidVpnState` | **Read-only.** Only answers "should this message mention a VPN?". No binding, no proxy, no network selection |
+> | `classifyExtractionFailure` | `SignInConfirmNotBotException` → `VPN_IP_REJECTED`; consulted **before** the generic `ExtractionException` case, so a VPN timeout isn't called a parsing bug |
+> | `isPermanent` | `VPN_IP_REJECTED` joins it — an IP verdict can't change 400 ms later |
+> | `StreamInfoCache.invalidateAll()` + `NetworkChangeInvalidator` | `googlevideo` URLs are signed against the exit IP (`ip` is inside `sparams`, verified live), so the 10-min cache served dead links after a VPN change. `invalidate()` had **zero callers** and nothing watched the network at all |
+> | `resolveOptions(forceRefresh)` | Defaulted, so every caller and fake stays source-compatible. Without it the re-resolve below is served the links the CDN just refused — a silent no-op. Gives `invalidate()` its first real caller |
+> | `onPlayerError` | **Did not exist anywhere in the app.** The whole playback stage failed silently. Now implemented, classified, logged; a 403 re-resolves **once** (bounded) |
+> | `PlayerUiState.Error.headline` | "This video can't be played" was printed over every failure and is false when the video is fine |
+> | Extractor HTTP client | Had OkHttp's bare **10 s** defaults while Media3 used 20 s — the two halves of one open disagreed, and the extractor (multi-MB player JS for `nsig`) was the impatient one. Both 20 s now |
+> | IPTV `XtreamApi` | Returned a bare `null` for every failure, so a portal refusing the tunnel's address read as *"check the server URL, username and password"* — three things that were all correct |
+>
+> ### The locale trap, guarded
+>
+> NewPipeExtractor detects the challenge by matching the **English** substring `"a bot"`. That only
+> works because `NewPipe.init(...)` is called without a localization (its default is `en`/`GB`).
+> Measured through the same tunnel: `hl=ar` returned `"روبوت دردشة"`, a German exit returned
+> `"kein Bot"` — neither matches. Localizing the extractor later (natural, in an app with a full
+> Arabic translation) would silently send every VPN rejection back to "private, removed, or
+> blocked in your region". `looksLikeBotChallenge` is the net, tested in all three languages.
+>
+> ### Gates
+>
+> New tests: 46 — `NetworkFailureTest` 20, `ExtractionFailureClassificationTest` 10,
+> `StreamInfoCacheTest` +6 (10 total), `PlaybackFailureClassificationTest` 9,
+> `PlayerViewModelTest` +5 (55 total).
+>
+> **Diagnostic kept:** `desktop/.../VpnRoutingDiag.kt` — `cd desktop && ./gradlew.bat
+> runVpnRoutingDiag`. Proves the exit-IP signing and probes DNS/TLS/redirects/UA in one run.
+>
 > ## 🔴 START HERE — one owner action, one unfinished gate
 >
 > **1. Tell the owner to clear Settings ▸ Link resolver ▸ "Resolver instances" on their phone.**

@@ -257,7 +257,7 @@ class VideoActionsViewModelTest {
         override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
             throw UnsupportedOperationException("VideoActionsViewModel resolves via resolveOptions only")
 
-        override suspend fun resolveOptions(videoId: String): AppResult<StreamOptions> {
+        override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> {
             requestedVideoId = videoId
             return result
         }

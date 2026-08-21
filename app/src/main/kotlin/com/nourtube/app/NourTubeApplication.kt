@@ -60,6 +60,8 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
 
     @Inject lateinit var kidsQueueGuard: com.nourtube.app.kids.KidsQueueGuard
 
+    @Inject lateinit var networkChangeInvalidator: com.nourtube.app.network.NetworkChangeInvalidator
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -99,6 +101,11 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
         // scoped to a screen would stop applying the moment that screen went away -- while the
         // queue kept playing.
         kidsQueueGuard.start()
+        // v1.15.0: watch for the default network changing -- which is what enabling or disabling a
+        // device-level VPN is -- and drop cached YouTube stream URLs when it does. Those URLs are
+        // signed against the exit address that fetched them, so a cached entry from before the
+        // tunnel came up cannot play after it. Registers one callback; changes no routing.
+        networkChangeInvalidator.start()
         // Round 25: register the new-videos notification channel and (re)apply the periodic check
         // from the persisted toggle. PERF (0.19.2): done OFF the main thread — applyNewVideosSchedule
         // calls WorkManager.getInstance(), which eagerly initializes WorkManager (opens its Room DB

@@ -1,11 +1,26 @@
 package com.nourtube.app.iptv
 
+import com.nourtube.app.core.common.NetworkFailureKind
+
 /**
  * The IPTV portal seam. Phase 1 has one implementation ([XtreamIptvSource]); Phase 4 adds M3U and
  * Stalker implementations behind this same interface without touching the ViewModel or UI.
  */
 interface IptvSource {
     suspend fun login(): Boolean
+
+    /**
+     * Why the most recent call failed, or `null` when it succeeded or the protocol can't tell.
+     *
+     * Every method here degrades to `null`/empty on failure, which suits the call sites but throws
+     * away the reason. That became a real problem when the owner reported "IPTV not working during
+     * VPN" (2026-08-21): nothing in the app could tell a portal refusing the tunnel's datacenter
+     * address apart from a wrong password, so the UI said "check the server URL, username and
+     * password" for a failure that had nothing to do with any of them.
+     *
+     * Defaulted to `null` so [M3uIptvSource] and every test fake are untouched.
+     */
+    fun lastFailure(): NetworkFailureKind? = null
 
     /**
      * The portal's account info (username + expiry) from its login endpoint, or null when the
