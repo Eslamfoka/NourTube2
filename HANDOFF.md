@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-21**. **LIVE: v1.15.0 (versionCode 84) forced on PERSONAL**; shared and plus live at **77**, the owner promotes those themselves. v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all; v1.14.0 = restart after update + YouTube Kids Mode; v1.13.0 = Cast made findable + Chromecast alongside DLNA + data saver + kids mode (the navigation lock); v1.12.1 = voice search; v1.12.0 = Cast to TV over DLNA._
+_Last updated: **2026-08-21**. **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
 
 > ## ✅ SHIPPED 2026-08-21 — v1.15.0 (84), PERSONAL ONLY — the device-level VPN round
 >
@@ -149,6 +149,27 @@ _Last updated: **2026-08-21**. **LIVE: v1.15.0 (versionCode 84) forced on PERSON
 > were never written, so nobody on shared or plus is prompted. **The owner will say when to promote.**
 >
 > Commit `f7b2bde6ec` (43 files, +3,032/-71).
+>
+> ### Shared and plus promoted the same day — 77 -> 84
+>
+> The owner asked for shared and plus to get the same update, so both were built at 84 and
+> published. **The 77-binary trap was the hazard**: the shared/plus assets on this release were the
+> old v1.11.13 (77) binaries, attached only so `releases/latest/download/…` kept resolving while
+> their configs sat at 77. Writing `min_version_code: 84` while a 77 binary sat behind that URL
+> would have forced every install to download 77, install it, still be below 84, and block again —
+> a loop with no way out from inside the app. So the binaries were **replaced first** and the
+> configs written **last**, and `publish_v1150_sharedplus.py` refuses to write a config whose
+> upload did not return 201, with its own `aapt2` gate independent of the shell wrapper's.
+>
+> Verified: published shared/plus APKs re-downloaded → `versionCode='84'`, `1.15.0-shared` /
+> `1.15.0-plus`, SHA-256 identical to the gated local builds
+> (`bfd0a642…c809` / `60454a9a…a8a1`). Config commits on the release repo: `407c34ec` personal,
+> `a2920653` shared, `929942cc` plus.
+>
+> **`raw.githubusercontent.com` lags.** Right after the write it still served 77 for shared/plus
+> while the GitHub contents API already showed 84 — a CDN cache, ~5 minutes. The app reads the raw
+> URL, so a prompt can be that late. Verify with the contents API when the raw URL looks stale;
+> don't re-publish.
 >
 > ### 1. The app restarts itself after an update — as far as Android actually allows
 >
