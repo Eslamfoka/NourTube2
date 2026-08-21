@@ -36,8 +36,10 @@ v1.12.0–v1.14.0. Full detail in HANDOFF.md's v1.15.0 block; the short version:
    username and password" — three things that were all correct.
 
 Gates: **5,960 tests / 0 failures / 0 errors** across every module and flavour; all three published
-APKs re-downloaded and SHA-256-matched against the gated builds. **Not device-confirmed** — the
-phone was unplugged before the build finished.
+APKs re-downloaded and SHA-256-matched against the gated builds. **Device-confirmed 2026-08-21** —
+the owner got the forced-update prompt, installed it, and with their external VPN on a failing
+YouTube video showed "Blocked because of your VPN — This VPN server is being rejected by YouTube.
+Try another VPN server/location, or turn off VPN."
 
 ---
 
