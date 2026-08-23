@@ -56,16 +56,21 @@ const val YOUTUBE_CHANNEL_URL_PREFIX = "https://www.youtube.com/channel/"
  * The shelves the Kids channels screen groups by, and the order it shows them in.
  *
  * These follow the owner's brief: children's songs, then age-appropriate cartoons, then learning,
- * then stories, then religious education. The label is a **string resource** rather than a literal
- * so the screen reads Arabic for an Arabic-speaking parent -- which for this feature is the
- * expected case, not the exception.
+ * then stories, then religious education.
+ *
+ * The Arabic/English label is a **string resource**, because for this feature an Arabic-speaking
+ * parent is the expected reader rather than the exception -- but it is looked up by
+ * [kidsCategoryLabelRes] in `KidsCategoryLabels.kt` rather than carried on the enum. That keeps this
+ * file free of `R`, which is what lets the **desktop build compile this exact allowlist** instead of
+ * keeping a second copy of it. A second copy of a list that decides what a child may watch would
+ * drift, and the drift would be silent.
  */
-enum class KidsCategory(@androidx.annotation.StringRes val labelRes: Int) {
-    SONGS(R.string.kids_cat_songs),
-    CARTOONS(R.string.kids_cat_cartoons),
-    LEARNING(R.string.kids_cat_learning),
-    STORIES(R.string.kids_cat_stories),
-    RELIGION(R.string.kids_cat_religion),
+enum class KidsCategory {
+    SONGS,
+    CARTOONS,
+    LEARNING,
+    STORIES,
+    RELIGION,
 }
 
 /** One approved channel. [id] is the bare `UC…`; [channelId] is what the rest of the app uses. */

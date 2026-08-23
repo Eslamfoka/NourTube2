@@ -13,6 +13,19 @@ data class PersistedState(
     val username: String? = null,
     val password: String? = null,
     val favorites: List<FavoriteChannel> = emptyList(),
+    /** Kids mode — see `DesktopKidsMode`. The PIN is stored hashed, never in the clear. */
+    val kidsModeEnabled: Boolean = false,
+    val kidsPinHash: String? = null,
+    /** Approved kids channels the parent has switched OFF; everything else in the allowlist is on. */
+    val kidsDisabledChannelIds: Set<String> = emptySet(),
+    /**
+     * An API-Football key the owner pasted in Settings.
+     *
+     * Deliberately NOT bundled the way the phone bundles one: that key allows 100 requests a day,
+     * and a desktop sharing it would compete with the phone for the same small quota. Blank means
+     * the free TheSportsDB provider, which needs no key at all.
+     */
+    val apiFootballKey: String? = null,
 ) {
     fun credentials(): IptvCredentials? =
         if (!server.isNullOrBlank() && !username.isNullOrBlank() && password != null)
@@ -57,6 +70,10 @@ object AppStore {
             .put("username", state.username ?: "")
             .put("password", state.password ?: "")
             .put("favorites", favs)
+            .put("kidsModeEnabled", state.kidsModeEnabled)
+            .put("kidsPinHash", state.kidsPinHash ?: "")
+            .put("kidsDisabledChannelIds", JSONArray(state.kidsDisabledChannelIds.toList()))
+            .put("apiFootballKey", state.apiFootballKey ?: "")
             .toString(2)
     }
 
@@ -67,11 +84,18 @@ object AppStore {
                 arr.optJSONObject(i)?.let { FavoriteChannel(it.optString("streamId"), it.optString("name")) }
             }
         }.orEmpty()
+        val disabled = o.optJSONArray("kidsDisabledChannelIds")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i -> arr.optString(i).ifBlank { null } }
+        }.orEmpty().toSet()
         return PersistedState(
             server = o.optString("server").ifBlank { null },
             username = o.optString("username").ifBlank { null },
             password = o.optString("password").ifBlank { null },
             favorites = favs,
+            kidsModeEnabled = o.optBoolean("kidsModeEnabled", false),
+            kidsPinHash = o.optString("kidsPinHash").ifBlank { null },
+            kidsDisabledChannelIds = disabled,
+            apiFootballKey = o.optString("apiFootballKey").ifBlank { null },
         )
     }
 }

@@ -35,40 +35,6 @@ import javax.inject.Singleton
  */
 private val Context.playQueueDataStore: DataStore<Preferences> by preferencesDataStore(name = "play_queue")
 
-private val queueJson = Json { ignoreUnknownKeys = true; isLenient = true }
-
-/** Manual JSON codec (`:app` has no kotlinx-serialization compiler plugin), TikTok-store style. */
-fun encodeQueuedVideos(videos: List<Video>): String = buildJsonArray {
-    videos.forEach { v ->
-        add(
-            buildJsonObject {
-                put("id", v.id)
-                put("title", v.title)
-                put("channel", v.channelName)
-                put("thumb", v.thumbnailUrl)
-                put("duration", v.durationSeconds)
-                v.channelId?.let { put("channelId", it) }
-            },
-        )
-    }
-}.toString()
-
-fun parseQueuedVideos(raw: String): List<Video> {
-    val array = runCatching { queueJson.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()
-    return array.mapNotNull { element ->
-        val obj = element as? JsonObject ?: return@mapNotNull null
-        val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-        Video(
-            id = id,
-            title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            channelName = obj["channel"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            thumbnailUrl = obj["thumb"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            durationSeconds = obj["duration"]?.jsonPrimitive?.intOrNull ?: 0,
-            channelId = obj["channelId"]?.jsonPrimitive?.contentOrNull,
-        )
-    }
-}
-
 @Singleton
 class PlayQueuePersistence @Inject constructor(
     @ApplicationContext private val context: Context,

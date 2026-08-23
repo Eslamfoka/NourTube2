@@ -5,7 +5,11 @@ import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.common.networkFailureHeadline
 import com.nourtube.app.core.common.networkFailureMessage
 import com.nourtube.app.core.model.StreamVariant
+import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.impl.bestAudioStream
+import com.nourtube.app.extractor.impl.bestThumbnailUrl
+import com.nourtube.app.extractor.impl.uploadedAtMillis
+import com.nourtube.app.extractor.impl.videoIdFromYoutubeUrl
 import com.nourtube.app.extractor.impl.classifyExtractionFailure
 import com.nourtube.app.extractor.impl.toStreamVariants
 import kotlinx.coroutines.Dispatchers
@@ -21,9 +25,6 @@ import java.util.concurrent.TimeUnit
 import okhttp3.Request as OkRequest
 import org.schabi.newpipe.extractor.downloader.Request as NpRequest
 import org.schabi.newpipe.extractor.downloader.Response as NpResponse
-
-/** A YouTube search hit. */
-data class YtResult(val title: String, val url: String, val uploader: String, val durationSec: Long)
 
 /**
  * One selectable way to play a video.
@@ -115,25 +116,25 @@ object YouTube {
         }
     }
 
-    suspend fun search(query: String): AppResult<List<YtResult>> = extraction {
+    suspend fun search(query: String): AppResult<List<Video>> = extraction {
         val extractor = ServiceList.YouTube.getSearchExtractor(query)
         extractor.fetchPage()
-        extractor.initialPage.items.filterIsInstance<StreamInfoItem>().map { it.toResult() }
+        extractor.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideo() }
     }
 
     /** The YouTube home feed (Trending kiosk). */
-    suspend fun trending(): AppResult<List<YtResult>> = extraction {
+    suspend fun trending(): AppResult<List<Video>> = extraction {
         val kiosk = ServiceList.YouTube.kioskList.defaultKioskExtractor
         kiosk.fetchPage()
-        kiosk.initialPage.items.filterIsInstance<StreamInfoItem>().map { it.toResult() }
+        kiosk.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideo() }
     }
 
-    /** Recent videos of a channel (for the bundled Subscriptions). */
-    suspend fun channelVideos(channelUrl: String): AppResult<List<YtResult>> = extraction {
+    /** Recent videos of a channel — one subscription's uploads. */
+    suspend fun channelVideos(channelUrl: String): AppResult<List<Video>> = extraction {
         val info = org.schabi.newpipe.extractor.channel.ChannelInfo.getInfo(ServiceList.YouTube, channelUrl)
         val tab = info.tabs.firstOrNull() ?: return@extraction emptyList()
         val tabInfo = org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo.getInfo(ServiceList.YouTube, tab)
-        tabInfo.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toResult() }
+        tabInfo.relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull { it.toVideo() }
     }
 
     /**
@@ -144,11 +145,11 @@ object YouTube {
      * the exit address changed. Re-resolving *from cache* would hand back the identical dead link
      * and the recovery would be a silent no-op.
      */
-    suspend fun resolve(videoUrl: String, forceRefresh: Boolean = false): AppResult<DesktopStreamOptions> {
+    suspend fun resolve(videoId: String, forceRefresh: Boolean = false): AppResult<DesktopStreamOptions> {
         // The cache stores successes only, so a failure has to travel out of the loader beside it.
         var failure: AppResult.Failure? = null
-        val cached = cache.get(videoUrl, forceRefresh) {
-            when (val fresh = resolveFresh(videoUrl)) {
+        val cached = cache.get(videoId, forceRefresh) {
+            when (val fresh = resolveFresh(watchUrl(videoId))) {
                 is AppResult.Success -> fresh.value
                 is AppResult.Failure -> { failure = fresh; null }
             }
@@ -157,6 +158,10 @@ object YouTube {
             ?: failure
             ?: AppResult.Failure(AppError("Couldn't work out how to play that video."))
     }
+
+    /** The watch URL NewPipeExtractor wants, from the bare id this app stores. */
+    private fun watchUrl(videoId: String): String =
+        if (videoId.startsWith("http")) videoId else "https://www.youtube.com/watch?v=$videoId"
 
     /** Throws away every cached resolution. Called when the network changes — see [StreamUrlCache]. */
     suspend fun invalidateAll() = cache.invalidateAll()
@@ -204,8 +209,35 @@ object YouTube {
         }
     }
 
-    private fun StreamInfoItem.toResult() =
-        YtResult(name.orEmpty(), url, uploaderName.orEmpty(), duration)
+    /**
+     * A NewPipeExtractor search/feed item as this app's [Video].
+     *
+     * Mirrors the phone's `NewPipeContentSource.toVideo` deliberately, down to the `null` returns:
+     * every getter here is a Java-interop platform type, and assigning a null into a non-null field
+     * trips Kotlin's constructor null-check and crashes — for exactly the degraded item (age- or
+     * region-restricted) that a real network path produces. An item with no id or no name is
+     * dropped instead; a video that cannot even be named is not worth a blank row.
+     *
+     * `id` is the **bare video id**, not a URL, so a queue or a cached feed written here means the
+     * same thing on the phone.
+     */
+    private fun StreamInfoItem.toVideo(): Video? {
+        val videoId = videoIdFromYoutubeUrl(url) ?: return null
+        val itemTitle = name ?: return null
+        return Video(
+            id = videoId,
+            title = itemTitle,
+            channelName = uploaderName ?: "",
+            thumbnailUrl = bestThumbnailUrl(thumbnails),
+            // NewPipeExtractor reports -1 for unknown/livestream durations.
+            durationSeconds = duration.toInt().coerceAtLeast(0),
+            channelId = uploaderUrl,
+            channelAvatarUrl = bestThumbnailUrl(uploaderAvatars ?: emptyList()),
+            viewCount = viewCount.takeIf { it >= 0 },
+            uploadedText = textualUploadDate,
+            uploadedAtMillis = uploadedAtMillis(uploadDate),
+        )
+    }
 
     private const val TIMEOUT_SECONDS = 20L
 }

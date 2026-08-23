@@ -80,8 +80,11 @@ val qrCodecSources by tasks.registering(Copy::class) {
  *
  * `from(<module>/src/main/kotlin)` keeps each file's package directories, so what lands in the
  * generated tree already matches its `package` line.
+ *
+ * A `Sync`, not a `Copy`: a file dropped from the include list must disappear from the generated
+ * tree, or it keeps compiling from a stale snapshot that nothing is updating any more.
  */
-val sharedCoreSources by tasks.registering(Copy::class) {
+val sharedCoreSources by tasks.registering(Sync::class) {
     from("../core-common/src/main/kotlin") {
         include(
             // The 10-kind vocabulary, the cause-chain walk, and the wording for every kind.
@@ -104,10 +107,74 @@ val sharedCoreSources by tasks.registering(Copy::class) {
             "com/nourtube/app/extractor/impl/ExtractionFailureClassification.kt",
             // parseVideoResolution / bestVideoStream / bestAudioStream / toStreamVariants.
             "com/nourtube/app/extractor/impl/StreamSelection.kt",
+            // StreamInfoItem -> Video needs both of these to fill uploadedAtMillis and thumbnailUrl.
+            "com/nourtube/app/extractor/impl/UploadDateMapping.kt",
+            "com/nourtube/app/extractor/impl/ThumbnailSelection.kt",
+            // videoIdFromYoutubeUrl — the desktop's Video.id must be the same bare id the phone
+            // uses, or a queue or feed written on one would not resolve on the other.
+            "com/nourtube/app/extractor/impl/YoutubeUrlParsing.kt",
+        )
+    }
+    // --- slice 2: the feed, the queue, kids mode and football ---
+    from("../core-model/src/main/kotlin") {
+        // The model every one of those features operates on. Carries uploadedAtMillis, which the
+        // desktop's old YtResult had no equivalent of — the feed windows are unimplementable
+        // without it.
+        include("com/nourtube/app/core/model/Video.kt")
+    }
+    from("../library-api/src/main/kotlin") {
+        include("com/nourtube/app/library/api/SubscribedChannel.kt")
+    }
+    from("../core-ui/src/main/kotlin") {
+        // Only the badge enum, which uses nothing but multiplatform Compose Color. The card it used
+        // to live inside drags in Coil and the rest of the Android UI.
+        include("com/nourtube/app/core/ui/components/FeedBadge.kt")
+    }
+    from("../feature-browse/src/main/kotlin") {
+        include(
+            // The feed RULES: 24h window, the New category, ordering, badges. The fetching half
+            // stays Android-side in SubscriptionsFeedAssembly.kt, which needs ContentSource.
+            "com/nourtube/app/feature/browse/SubscriptionsFeedRules.kt",
+            "com/nourtube/app/feature/browse/SubscriptionsFeedCache.kt",
+            // The 38-channel kids allowlist and the filter over it. Shared rather than copied
+            // because a safety list that exists twice drifts, and the drift is silent: a channel
+            // switched off on the phone would stay watchable on the PC.
+            "com/nourtube/app/feature/browse/KidsChannels.kt",
+            "com/nourtube/app/feature/browse/KidsFeedFilter.kt",
+        )
+    }
+    from("../app/src/main/kotlin") {
+        include(
+            // Which destinations a child may reach. Default-closed: an unrecognised one is refused.
+            "com/nourtube/app/kids/KidsModeRules.kt",
+            // The queue itself — order, repeat, shuffle, history, retainOnlyChannels.
+            "com/nourtube/app/PlayQueue.kt",
+            // Football: pure parsers plus the match -> Live TV channel matcher, which is the half
+            // the owner called the real value and which the desktop's IptvChannel feeds directly.
+            "com/nourtube/app/football/FootballModels.kt",
+            "com/nourtube/app/football/ApiFootball.kt",
+            "com/nourtube/app/football/MatchChannelFinder.kt",
+            "com/nourtube/app/football/MatchDay.kt",
+            "com/nourtube/app/football/FootballFollowMatching.kt",
+            "com/nourtube/app/football/TeamForm.kt",
+            "com/nourtube/app/football/FootballLiveMerge.kt",
+            // How a saved queue is written down. Both platforms must encode it identically.
+            "com/nourtube/app/PlayQueueCodec.kt",
         )
     }
     into(layout.buildDirectory.dir("generated/sharedcore"))
 }
+
+/**
+ * Deliberately NOT shared: `SubscriptionsFeedRefresher.kt`.
+ *
+ * It is pure Kotlin, but it is written against `library-api`'s repository interfaces
+ * (`SubscriptionsRepository`, `SubscriptionsFeedStore`, `KidsModeSettings`) and `extractor-api`'s
+ * `ContentSource` — a dependency graph that exists to be satisfied by Hilt on Android. Dragging all
+ * of that in to reuse ~130 lines would import the phone's whole storage architecture into a desktop
+ * app that keeps its state in a JSON file. The desktop writes its own refresher over the shared
+ * *assembly* functions, which are where the actual feed rules live.
+ */
 
 /**
  * The Android modules' own tests for the files above, compiled and run against the DESKTOP build.
@@ -118,7 +185,7 @@ val sharedCoreSources by tasks.registering(Copy::class) {
  * rather than a comment. They are plain JUnit 4 with no Robolectric and no Android import, which is
  * why they run here at all.
  */
-val sharedCoreTestSources by tasks.registering(Copy::class) {
+val sharedCoreTestSources by tasks.registering(Sync::class) {
     from("../core-common/src/test/kotlin") {
         include("com/nourtube/app/core/common/NetworkFailureTest.kt")
     }
@@ -127,6 +194,25 @@ val sharedCoreTestSources by tasks.registering(Copy::class) {
             "com/nourtube/app/extractor/impl/ExtractionFailureClassificationTest.kt",
             "com/nourtube/app/extractor/impl/StreamSelectionTest.kt",
         )
+    }
+    from("../feature-browse/src/test/kotlin") {
+        include(
+            "com/nourtube/app/feature/browse/SubscriptionsFeedCacheTest.kt",
+            "com/nourtube/app/feature/browse/SubscriptionsFeedAssemblyTest.kt",
+            "com/nourtube/app/feature/browse/KidsFeedFilterTest.kt",
+            "com/nourtube/app/feature/browse/KidsChannelsTest.kt",
+        )
+    }
+    from("../app/src/test/kotlin") {
+        include(
+            "com/nourtube/app/kids/KidsModeRulesTest.kt",
+            "com/nourtube/app/PlayQueueTest.kt",
+            "com/nourtube/app/football/ApiFootballTest.kt",
+            "com/nourtube/app/football/ApiFootballDetailTest.kt",
+            "com/nourtube/app/football/FootballModelsTest.kt",
+            "com/nourtube/app/football/MatchChannelFinderTest.kt",
+            "com/nourtube/app/football/MatchDayTest.kt",
+            )
     }
     into(layout.buildDirectory.dir("generated/sharedcoretest"))
 }
@@ -188,6 +274,13 @@ dependencies {
     implementation("uk.co.caprica:vlcj:4.8.3")
     // Embedded Chromium browser (JCEF wrapper) — downloads the CEF native bundle on first run.
     implementation("dev.datlag:kcef:2024.04.20.4")
+    // Annotations only (2 KB). The shared PlayQueue and SubscriptionsFeedCache carry @Inject and
+    // @Singleton because Hilt constructs them on the phone; the desktop just constructs them itself,
+    // but the annotations still have to resolve at compile time.
+    implementation("javax.inject:javax.inject:1")
+    // The football parsers use kotlinx-serialization's JSON element API (no @Serializable classes,
+    // so the runtime alone is enough — no compiler plugin).
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     // QR transfer: ZXing is pure Java, so the exact same encoder the phone uses runs here too.
     implementation("com.google.zxing:core:3.5.3")
     // Webcam capture for RECEIVING on the PC. Pure Java with bundled native drivers, no OpenCV --

@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.nourtube.app.kids.hashKidsPin
+import com.nourtube.app.kids.verifyKidsPin
 
 /**
  * App-wide state held once at the top and shared by every screen: the IPTV session, what's playing,
@@ -26,6 +28,55 @@ class NourTubeState {
         private set
 
     val favorites = mutableStateListOf<FavoriteChannel>().apply { addAll(AppStore.load().favorites) }
+
+    // --- Kids mode ---------------------------------------------------------------------------
+    var kidsModeEnabled by mutableStateOf(AppStore.load().kidsModeEnabled)
+        private set
+    var kidsPinHash by mutableStateOf(AppStore.load().kidsPinHash)
+        private set
+    val kidsDisabledChannelIds = mutableStateListOf<String>().apply { addAll(AppStore.load().kidsDisabledChannelIds) }
+
+    /** The approved kids channels currently switched on. */
+    fun allowedKidsChannels(): Set<String> =
+        DesktopKidsMode.allowedChannelIds(kidsDisabledChannelIds.toSet())
+
+    /**
+     * Turns kids mode on, and clears anything already queued that a child may not watch.
+     *
+     * The queue is the one hole a filtered feed does not close on its own: whatever an adult lined
+     * up earlier would still play. [DesktopQueue.retainOnlyChannels] is the phone's own guard.
+     */
+    fun enableKidsMode(pin: String) {
+        kidsPinHash = hashKidsPin(pin)
+        kidsModeEnabled = true
+        DesktopQueue.retainOnlyChannels(allowedKidsChannels())
+        persist()
+    }
+
+    /** Leaves kids mode if [pin] matches. Returns whether it did. */
+    fun disableKidsMode(pin: String): Boolean {
+        if (!verifyKidsPin(pin, kidsPinHash)) return false
+        kidsModeEnabled = false
+        persist()
+        return true
+    }
+
+    fun setKidsChannelEnabled(channelId: String, enabled: Boolean) {
+        if (enabled) kidsDisabledChannelIds.remove(channelId) else if (channelId !in kidsDisabledChannelIds) {
+            kidsDisabledChannelIds.add(channelId)
+        }
+        if (kidsModeEnabled) DesktopQueue.retainOnlyChannels(allowedKidsChannels())
+        persist()
+    }
+
+    // --- Football ----------------------------------------------------------------------------
+    var apiFootballKey by mutableStateOf(AppStore.load().apiFootballKey)
+        private set
+
+    fun updateApiFootballKey(key: String?) {
+        apiFootballKey = key?.trim()?.ifBlank { null }
+        persist()
+    }
 
     fun onLoggedIn(c: IptvCredentials) {
         credentials = c
@@ -57,7 +108,16 @@ class NourTubeState {
     /** The current login + favourites as a persistable/exportable snapshot. */
     fun currentPersisted(): PersistedState {
         val c = credentials
-        return PersistedState(c?.serverUrl, c?.username, c?.password, favorites.toList())
+        return PersistedState(
+            server = c?.serverUrl,
+            username = c?.username,
+            password = c?.password,
+            favorites = favorites.toList(),
+            kidsModeEnabled = kidsModeEnabled,
+            kidsPinHash = kidsPinHash,
+            kidsDisabledChannelIds = kidsDisabledChannelIds.toSet(),
+            apiFootballKey = apiFootballKey,
+        )
     }
 
     /** Replace the session + favourites from an imported subscription file. */

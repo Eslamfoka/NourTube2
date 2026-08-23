@@ -48,6 +48,20 @@ class VlcController {
     var errorTick by mutableStateOf(0)
         internal set
 
+    /**
+     * Bumped when libVLC reaches the end of an item.
+     *
+     * This is what autoplay hangs off: the desktop had no play queue at all, so nothing ever asked
+     * what should come next. Like [errorTick] it is a counter rather than a flag, so finishing a
+     * second video is still observable as a change, and it is written from libVLC's callback thread
+     * with the screen reacting in a `LaunchedEffect`.
+     *
+     * Not fired while repeat-one is on: libVLC loops the item itself in that mode, and advancing
+     * the queue would be the opposite of what the button was pressed for.
+     */
+    var finishedTick by mutableStateOf(0)
+        internal set
+
     /** Save a PNG snapshot of the current frame to [file]. Returns false if nothing is playing. */
     fun snapshot(file: File): Boolean =
         runCatching { component?.mediaPlayer()?.snapshots()?.save(file, 0, 0) == true }.getOrDefault(false)
@@ -125,6 +139,10 @@ fun VlcVideo(
         val listener = object : MediaPlayerEventAdapter() {
             override fun error(mediaPlayer: MediaPlayer) {
                 controller?.let { it.errorTick = it.errorTick + 1 }
+            }
+
+            override fun finished(mediaPlayer: MediaPlayer) {
+                controller?.let { if (!it.repeatOne) it.finishedTick = it.finishedTick + 1 }
             }
         }
         component.mediaPlayer().events().addMediaPlayerEventListener(listener)

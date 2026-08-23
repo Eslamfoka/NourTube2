@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -27,6 +28,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,12 +41,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private enum class Dest(val label: String, val icon: ImageVector) {
+/**
+ * The app's destinations.
+ *
+ * Public because kids mode decides which of these a child may reach — see [DesktopKidsMode], which
+ * asks the phone's own route rules rather than keeping a second list.
+ */
+enum class Dest(val label: String, val icon: ImageVector) {
     LiveTv("Live TV", Icons.Filled.LiveTv),
     Movies("Movies", Icons.Filled.Movie),
     Series("Series", Icons.Filled.Tv),
     YouTube("YouTube", Icons.Filled.PlayCircle),
     TikTok("TikTok", Icons.Filled.MusicNote),
+    Football("Football", Icons.Filled.SportsSoccer),
     Downloads("Downloads", Icons.Filled.Download),
     Library("Library", Icons.Filled.VideoLibrary),
     Vpn("VPN", Icons.Filled.VpnKey),
@@ -63,10 +72,25 @@ fun NourTubeApp(vlcAvailable: Boolean) {
     MaterialTheme(colorScheme = NourColorScheme) {
         var dest by remember { mutableStateOf(Dest.LiveTv) }
         val fs = FullscreenController.active
+
+        // In kids mode the destinations a child may not reach are not merely hidden from the bar —
+        // the current one is moved as well, so enabling the mode while sitting on the browser does
+        // not leave the browser on screen.
+        val destinations = if (state.kidsModeEnabled) {
+            DesktopKidsMode.allowedDestinations(Dest.entries.toList())
+        } else {
+            Dest.entries.toList()
+        }
+        LaunchedEffect(state.kidsModeEnabled) {
+            if (dest !in destinations) dest = destinations.firstOrNull() ?: Dest.YouTube
+        }
+
         Scaffold(
             containerColor = NourColors.BgTop,
             topBar = { if (!fs) BrandHeader() },
-            bottomBar = { if (!fs) NourBottomBar(selected = dest, onSelect = { dest = it }) },
+            bottomBar = {
+                if (!fs) NourBottomBar(destinations = destinations, selected = dest, onSelect = { dest = it })
+            },
         ) { padding ->
             Box(
                 if (fs) Modifier.fillMaxSize().padding(padding)
@@ -76,8 +100,9 @@ fun NourTubeApp(vlcAvailable: Boolean) {
                     Dest.LiveTv -> LiveTvScreen(state = state, vlcAvailable = vlcAvailable)
                     Dest.Movies -> MoviesScreen(state = state, vlcAvailable = vlcAvailable)
                     Dest.Series -> SeriesScreen(state = state, vlcAvailable = vlcAvailable)
-                    Dest.YouTube -> YouTubeScreen(vlcAvailable = vlcAvailable)
+                    Dest.YouTube -> YouTubeScreen(vlcAvailable = vlcAvailable, state = state)
                     Dest.TikTok -> TikTokScreen(vlcAvailable = vlcAvailable)
+                    Dest.Football -> FootballScreen(state = state, onPlayChannel = { dest = Dest.LiveTv })
                     Dest.Downloads -> DownloadsScreen()
                     Dest.Library -> LibraryScreen(state = state, onOpenLiveTv = { dest = Dest.LiveTv })
                     Dest.Vpn -> VpnScreen()
@@ -108,9 +133,9 @@ private fun BrandHeader() {
 }
 
 @Composable
-private fun NourBottomBar(selected: Dest, onSelect: (Dest) -> Unit) {
+private fun NourBottomBar(destinations: List<Dest>, selected: Dest, onSelect: (Dest) -> Unit) {
     NavigationBar(containerColor = NourColors.Bar) {
-        Dest.entries.forEach { d ->
+        destinations.forEach { d ->
             NavigationBarItem(
                 selected = selected == d,
                 onClick = { onSelect(d) },

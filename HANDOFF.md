@@ -6,6 +6,76 @@ Round 6 era — not maintained). This file is the source of truth going forward.
 
 _Last updated: **2026-08-23** (desktop round; the phone is untouched). **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
 
+> ## 🖥️ SHIPPED 2026-08-23 — DESKTOP slice 2 of 3: feed, queue, kids mode, football
+>
+> Design: `docs/superpowers/specs/2026-08-23-desktop-parity-design.md` (slice 2 boundary section).
+> **Slice 3 (DLNA cast, Facebook/Instagram resolver) is not started.**
+>
+> ### 🔴 THE ANDROID APP WAS EDITED THIS ROUND — pure refactors only, but read this
+>
+> Slice 1 promised no Android module would be modified. Slice 2 could not keep that promise without
+> duplicating the logic that most needs a single definition, so **the owner was asked and chose to
+> split the Android files instead.** Seven pure halves were moved into their own files. Same package
+> every time, so **no call site changed**:
+>
+> | Phone file | Pure half extracted to | Why it mattered |
+> |---|---|---|
+> | `KidsChannels.kt` | labels → `KidsCategoryLabels.kt` | The 38-channel allowlist decides what a child may watch. A second copy would drift silently |
+> | `SubscriptionsFeedAssembly.kt` | `SubscriptionsFeedRules.kt` | What "last 24 hours" and "New" mean |
+> | `VideoCard.kt` | `FeedBadge.kt` | The badge enum; the card drags in Coil |
+> | `PlayQueuePersistence.kt` | `PlayQueueCodec.kt` | How a saved queue is written |
+> | `FootballFollowStore.kt` | `FootballFollowMatching.kt` | Competition list + the id-vs-name matching |
+> | `FootballRepository.kt` | `FootballLiveMerge.kt` | `mergeLive` |
+> | `FootballDetailViewModel.kt` | `TeamForm.kt` | `teamForm` |
+>
+> `KidsCategory` lost its `@StringRes` parameter — the label is now looked up by
+> `kidsCategoryLabelRes(category)`. The **only** call site was `KidsModeUi.kt:229`.
+>
+> **The phone was NOT released this round.** The refactor sits in the repo until the next phone
+> round. `gradlew test` (full Android suite) was run to prove it behaviour-preserving.
+>
+> ### What the desktop gained
+>
+> | Feature | Note |
+> |---|---|
+> | **24h subscriptions feed + New category** | Cached to `~/.nourtube-desktop/feed.json`, refreshed in the background, cache-first on launch. Opened videos leave the feed (`watched.txt`) |
+> | **Play queue + autoplay** | `PlayerControlBar.kt` has said *"desktop has no play queue yet"* since v1.9.5 with shuffle and next dimmed. **No longer true.** Autoplay hangs off a new libVLC `finished` event |
+> | **Kids mode, both flavours** | Allowlist + PIN + default-closed destination rule, all the phone's |
+> | **Football** | Fixtures + **the channel picker**, which works here because `findMatchChannels` takes plain candidates that the desktop's `IptvChannel` maps onto |
+>
+> ### Two decisions the owner made, worth not re-litigating
+>
+> - **The football key is NOT bundled on desktop.** The phone's key is 100 requests/day; two devices
+>   sharing it starve each other. Desktop defaults to TheSportsDB free and takes a key in Settings.
+> - **Kids mode ships in both desktop flavours**, not shared-only.
+>
+> ### Bounded concurrency is load-bearing, again
+>
+> The feed refresher fetches `FEED_FETCH_CONCURRENCY` (4) channels at a time — the phone's own
+> constant, **moved into the shared rules file this round** precisely so the desktop cannot pick a
+> different number. The desktop has 61 bundled subscriptions; an unbounded refresh would be a
+> 61-request burst, which is the pattern already recorded as having got the owner's IP throttled.
+>
+> ### Gates — 2026-08-23
+>
+> | Gate | Result |
+> |---|---|
+> | Desktop `gradlew test` | ✅ **272 tests / 0 failures** (212 inherited from Android **unchanged** + 60 desktop) |
+> | Android `gradlew test` (full suite) | ✅ `BUILD SUCCESSFUL` — the refactor is behaviour-preserving |
+> | Desktop `runSmokeTest` (live) | ✅ incl. feed: 16 videos from 3 channels, all dated, survives reload, 8 in the 24h window |
+> | `createDistributable -Pflavor=personal` | see the round's delivery note |
+>
+> ### ⚠️ A trap worth remembering: `Copy` vs `Sync`
+>
+> `sharedCoreSources` started as a `Copy`, and a file removed from the include list **kept compiling
+> from a stale snapshot in the generated tree**. Both shared-source tasks are now `Sync`. If a shared
+> file is ever dropped and the build still sees it, this is why.
+>
+> ### Still open from slice 1, still not caused by this work
+>
+> - **`TikTok.search("football")` returns 0** while trending returns 20+. `TikTok.kt` untouched again.
+> - **OpenVPN not installed on this PC** — environmental.
+
 > ## 🖥️ SHIPPED 2026-08-23 — DESKTOP v1.15.0 — slice 1 of 3: honest failures, and YouTube above 360p
 >
 > The owner asked for the desktop brought up to date with the phone ("at least personal version"),

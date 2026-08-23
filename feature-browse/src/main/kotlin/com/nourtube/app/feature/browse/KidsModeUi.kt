@@ -226,7 +226,7 @@ fun KidsChannelsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
             if (inCategory.isEmpty()) return@forEach
             item(key = "cat_${category.name}") {
                 Text(
-                    text = stringResource(category.labelRes),
+                    text = stringResource(kidsCategoryLabelRes(category)),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),

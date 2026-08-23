@@ -51,7 +51,7 @@ fun main() = runBlocking {
             line("YouTube search", search.value.isNotEmpty(), "${search.value.size} results")
             val first = search.value.firstOrNull()
             if (first != null) {
-                when (val resolved = YouTube.resolve(first.url)) {
+                when (val resolved = YouTube.resolve(first.id)) {
                     is AppResult.Failure -> line("YouTube resolve", false, resolved.error.message)
                     is AppResult.Success -> {
                         val opts = resolved.value
@@ -88,6 +88,36 @@ fun main() = runBlocking {
             bad.error.message.isNotBlank(),
             bad.error.headline?.let { "$it — ${bad.error.message}" } ?: bad.error.message,
         )
+    }
+
+    // 4c. The subscriptions feed — the machinery slice 2 added, end to end.
+    println("-- feed --")
+    run {
+        // Three channels, not all 61: this proves the fetch -> window -> order -> persist path
+        // without making the smoke test a five-minute, 61-request burst at YouTube.
+        val sample = Subscriptions.bundled.take(3)
+        val tmpFeed = File.createTempFile("nourtube-smoke-feed", ".json").also { it.deleteOnExit() }
+        val refresher = DesktopFeedRefresher(DesktopFeedStore(tmpFeed))
+        refresher.refresh(sample)
+        val videos = refresher.videos.value
+        line("feed refresh (${sample.size} channels)", videos.isNotEmpty(), "${videos.size} videos in the 48h window")
+
+        // The upload timestamp is what every feed window depends on; without it the 24h view is
+        // empty no matter how many videos were fetched.
+        val dated = videos.count { it.uploadedAtMillis != null }
+        line("  videos carry an upload time", dated > 0, "$dated of ${videos.size} dated")
+
+        val ids = videos.map { it.id }
+        line("  ids are bare video ids, not URLs", ids.none { it.startsWith("http") }, ids.firstOrNull() ?: "-")
+
+        // Persisted and read back — a restart must show the feed before any network call.
+        DesktopFeedStore(tmpFeed).let { store ->
+            val reloaded = store.load()
+            line("  feed survives a reload", reloaded.size == videos.size, "${reloaded.size} restored")
+        }
+
+        val within24h = com.nourtube.app.feature.browse.subscriptionsWindow(videos, System.currentTimeMillis())
+        line("  24h window is a subset of the cache", within24h.size <= videos.size, "${within24h.size} in last 24h")
     }
 
     // 5. Download engine — fetch a small real file through the same Downloader the queue uses.
