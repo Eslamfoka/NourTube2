@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-23** (desktop round; the phone is untouched). **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
+_Last updated: **2026-08-23**. **LIVE: v1.15.1 (85) forced on PERSONAL only** — the Live TV fullscreen fix; shared and plus stay at 84. Desktop slices 1 and 2 also shipped this day. **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
 
 > ## 📺 SHIPPED 2026-08-23 — v1.15.1 (85), PERSONAL ONLY — Live TV fullscreen
 >
@@ -63,6 +63,26 @@ _Last updated: **2026-08-23** (desktop round; the phone is untouched). **LIVE: v
 > verified from here; they need a real device against the portal. **Ask the owner for results
 > before treating this as confirmed.** The build and the option sets are proven; "the channel
 > actually plays fullscreen" is not.
+>
+> ### Verified LIVE from the server, not from local build output
+>
+> ```
+> raw update.json          -> 85   kill=false   NourTubeV1-arm64-v8a.apk
+> raw update-shared.json   -> 84   (untouched)
+> raw update-plus.json     -> 84   (untouched)
+> ```
+>
+> All three published assets were **re-downloaded** from `releases/latest/download/` and read with
+> `aapt2`:
+>
+> | Asset | Reads |
+> |---|---|
+> | `NourTubeV1-arm64-v8a.apk` | `versionCode='85' versionName='1.15.1'` |
+> | `NourTubeV1-Shared-arm64-v8a.apk` | `versionCode='84' versionName='1.15.0-shared'` |
+> | `NourTubeV1-Plus-arm64-v8a.apk` | `versionCode='84' versionName='1.15.0-plus'` |
+>
+> So shared and plus still resolve to **their own live 84 build** — nobody on those tracks is
+> prompted, and nobody is pushed backwards.
 >
 > ### Publishing note that MUST NOT be got wrong
 >
