@@ -4,7 +4,99 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-21**. **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
+_Last updated: **2026-08-23** (desktop round; the phone is untouched). **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
+
+> ## 🖥️ SHIPPED 2026-08-23 — DESKTOP v1.15.0 — slice 1 of 3: honest failures, and YouTube above 360p
+>
+> The owner asked for the desktop brought up to date with the phone ("at least personal version"),
+> and chose to commit to **all three slices in sequence**. Design:
+> `docs/superpowers/specs/2026-08-23-desktop-parity-design.md`. **Slices 2 and 3 are not started.**
+>
+> ### ⚠️ A correction to carry forward
+>
+> It is **not** true that the phone resolves adaptive video plus separate audio. `NewPipeStreamResolver`
+> uses `streamInfo.videoStreams` — the progressive-**muxed** list (`:158` and `:177`). The phone is
+> capped where YouTube stopped publishing muxed streams: usually 360p, sometimes 720p. Don't design
+> against the belief that the phone is already doing better.
+>
+> ### What was actually wrong on the desktop — two bugs the phone never had
+>
+> | Bug | Detail |
+> |---|---|
+> | Every YouTube failure swallowed | All four `YouTube.kt` functions ended `.getOrDefault(emptyList())`. A VPN-rejected exit address, a timeout and a private video all rendered as an empty list with no message — worse than the phone, which at least printed a wrong sentence |
+> | Player took the FIRST stream | `videoStreams.firstOrNull()`, not `bestVideoStream`. 360p in practice, and no quality selector |
+>
+> ### Measured live, not asserted
+>
+> ```
+> 13 qualities — "90's Chill Lofi ☕️ Study Music Lofi Rain"
+> best = 2160p, starts on 1080p
+> 12 adaptive of 13
+> ```
+>
+> **libVLC is why the desktop can beat the phone here.** `:input-slave=` joins a video-only track to
+> a separate audio track as one item; Media3 would need a different mechanism. Falls back to the best
+> muxed stream if no pair exists or VLC errors, so it can never be worse than before.
+>
+> Starts at **1080p, not the maximum**, on purpose — libVLC decodes in software on the owner's PC and
+> starting every video at 4K trades "it plays" for "it stutters". The quality selector reaches higher
+> and resumes at the current position (`:start-time=`) instead of restarting the video.
+>
+> ### 🔒 The new shared-source constraint — READ BEFORE EDITING core-common / core-model / extractor-impl
+>
+> `desktop/build.gradle.kts` gained **`sharedCoreSources`**, which compiles **eight pure-Kotlin files
+> straight out of the Android modules** (the same trick `qrCodecSources` already used for the QR
+> codec): `NetworkFailure.kt`, `VpnState.kt`, `AppResult.kt`, `AppError.kt`, `Stream.kt`,
+> `StreamOptions.kt`, `ExtractionFailureClassification.kt`, `StreamSelection.kt`.
+>
+> **An `android.*` import in any of those eight breaks the desktop build.** The failure shows up in
+> the desktop build, not in the module that caused it.
+>
+> `sharedCoreTestSources` additionally compiles the Android modules' own tests for those files and
+> runs them against the desktop **unchanged** — that is the anti-drift proof, not a nicety.
+>
+> ### Also in this round
+>
+> - **`StreamUrlCache` + `NetworkWatcher`** — the phone shipped `invalidate()` with **zero callers**
+>   and nothing watching the network. Here the watcher is wired in `Main.kt` and **polls adapters**,
+>   because a plain JVM app has no `ConnectivityManager`.
+> - **libVLC's error event is handled** — nothing handled it before, so the whole playback stage
+>   failed silently. Re-resolves **once** with `forceRefresh`.
+> - **Extractor timeouts 10s → 20s** — the same bare-OkHttp-defaults trap v1.15.0 fixed on the phone.
+> - **IPTV** — `get()` returned a bare `null` for everything, so a portal refusing the tunnel read as
+>   *"check the server, username and password"*. Now only a real credential rejection says that.
+> - **`VpnState` enum renamed `VpnConnectionState`** — the shared interface is also called `VpnState`
+>   and the two shadowed each other in one package.
+> - **`desktopWording()`** rewrites "Tap to try again" → "Click" at **display time**. Editing the
+>   shared file would change what the **phone** says.
+> - Desktop version **1.1.0 → 1.15.0**, tracking the phone.
+>
+> ### Gates — 2026-08-23
+>
+> | Gate | Result |
+> |---|---|
+> | `gradlew test` (NEW — desktop had no test source set at all) | ✅ **86 tests / 0 failures** (54 inherited from Android **unchanged** + 32 desktop) |
+> | `gradlew runSmokeTest` (live) | ✅ IPTV login, 66 categories, YouTube 2160p, bad-id classified failure, download queue serial |
+> | `createDistributable -Pflavor=personal` | ✅ 331 MB app image, libVLC bundled |
+> | App actually launches | ✅ window "NourTube — Personal", 215 MB resident |
+>
+> **Delivered:** `desktop/dist/NourTube-Personal-v1.15.0-windows.zip` (170.8 MB, portable, no install,
+> no Java, no VLC needed). Desktop is still **not** auto-updated and has **no `update.json`**.
+>
+> ### 🔴 Two pre-existing failures this run surfaced — NOT caused by this work, NOT fixed
+>
+> - **`TikTok.search("football")` returns 0 videos** while `TikTok.trending()` returns 21. `TikTok.kt`
+>   was not touched this round. Worth a look in slice 2.
+> - **OpenVPN not installed on this PC** — environmental; the smoke test already says so and the app
+>   tells the user to install it.
+>
+> ### Slices 2 and 3 — designed boundary, not started
+>
+> - **Slice 2 (catch up the phone):** play queue + autoplay (desktop has none — `PlayerControlBar.kt:69`),
+>   24h feed + New category, channel ordering, opened-videos-leave-feed, Kids Mode, football scores.
+> - **Slice 3 (never existed on desktop):** Cast to TV over DLNA, Facebook/Instagram resolver.
+> - **Not portable:** Chromecast (Android Cast SDK), voice search (no free bundled Windows recogniser),
+>   restart-after-update (desktop isn't auto-updated), WhatsApp saver (already dropped).
 
 > ## ✅ SHIPPED 2026-08-21 — v1.15.0 (84), PERSONAL ONLY — the device-level VPN round
 >
