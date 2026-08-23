@@ -348,6 +348,21 @@ _Last updated: **2026-08-23**. **LIVE: v1.15.1 (85) forced on PERSONAL only** �
 >
 > ## 🔴 START HERE — what is open right now
 >
+> **0. ⚠️ ASK THE OWNER FOR v1.15.1 (85) DEVICE RESULTS BEFORE ANYTHING ELSE.** Published and
+> verified live on **personal only** 2026-08-23 (shared and plus stay at 84). It fixes the Live TV
+> **fullscreen** bug: a channel played in the mini preview but span forever on a black screen in
+> fullscreen. **It is proven by tests and by build, NOT on hardware.** The four things to ask about:
+>
+> | Check | Why it matters |
+> |---|---|
+> | Arabic Sports → channel → **fullscreen** | The actual report. Should play, not spin |
+> | The **mini preview** still works | Its options are byte-identical, but now sourced from the shared function |
+> | **Multi-Screen**, 2–4 live cells | Same refactor touched it |
+> | **A movie or episode** survives a mid-film drop | The v1.11.6 behaviour deliberately KEPT. If the live/VOD split were backwards, films would break instead — this is the highest-value answer |
+>
+> Catch-up is deliberately treated as **VOD** (recorded, range-serving, progressive HTTP like a
+> film). If catch-up misbehaves, that is the line to revisit — not the live path.
+>
 > **1. v1.15.0 (84) is live, forced on all three tracks, and DEVICE-CONFIRMED (2026-08-21).** The
 > owner received the forced-update prompt, installed it, and reported the app running normally. With
 > their external VPN on, a failing YouTube video now shows **"Blocked because of your VPN — This VPN

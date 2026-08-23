@@ -7,39 +7,46 @@
 
 ---
 
-## Current state (2026-08-21) — where a new-features conversation starts
+## Current state (2026-08-23) — where a new-features conversation starts
 
-**Shipped: v1.15.0 / versionCode 84, forced on ALL THREE TRACKS** — `update.json`,
-`update-shared.json` and `update-plus.json` all read 84. Shared and plus were promoted the same day
-at the owner's explicit request, so they jumped **77 → 84** and their update also carries
-v1.12.0–v1.14.0. Full detail in HANDOFF.md's v1.15.0 block; the short version:
+**Phone: v1.15.1 / versionCode 85, forced on PERSONAL only.** `update.json` reads 85;
+`update-shared.json` and `update-plus.json` deliberately stay at **84**. Verified from the server,
+not from local build output: all three published assets were re-downloaded from
+`releases/latest/download/` and read with `aapt2` (personal 85/1.15.1, shared 84/1.15.0-shared,
+plus 84/1.15.0-plus), so shared and plus still resolve to their own live build.
 
-1. **Device-level VPN failures are reported honestly.** The owner reported that with an external VPN
-   app running, YouTube would not play in NourTube while the app — and YouTube in the app's own
-   browser tab — kept working. Measured on the device through the tunnel: YouTube answers **HTTP
-   200** with `"status": "LOGIN_REQUIRED"` and `"reason": "Sign in to confirm that you're not a
-   bot"`, because the tunnel's exit address is a datacenter range (Hetzner, Germany). **The app
-   cannot make that video play** without a login, which is out of scope — what was broken is that it
-   reported the wrong reason and advised a retry that could never succeed. DNS, TLS, ports,
-   redirects and User-Agent were all probed and ruled out. The browser tab works because it carries
-   Google's cookies, so the bot check never runs — which confirms the diagnosis rather than
-   contradicting it.
-2. **Stale stream URLs are dropped on a network change.** `googlevideo` URLs are signed against the
-   exit IP (`ip` sits inside the URL's own `sparams`, verified live), so the 10-minute `StreamInfo`
-   cache was serving dead links after a VPN transition — a video that silently never starts, with
-   nothing to retry into. A `NetworkChangeInvalidator` clears the cache on the default network
-   changing, and a refused link re-resolves itself once via `resolveOptions(forceRefresh = true)`.
-3. **The playback stage is no longer silent.** `onPlayerError` did not exist anywhere in the app
-   before this, so every failure *after* a successful extraction produced no message and no log.
-4. **IPTV reports network failures instead of blaming credentials.** `XtreamApi` returned a bare
-   `null` for every failure, so a portal refusing the VPN's address read as "check the server URL,
-   username and password" — three things that were all correct.
+**⚠️ v1.15.1 IS NOT DEVICE-CONFIRMED.** It is proven by tests and by build only. Ask the owner for
+results on: fullscreen live TV (the report), the mini preview, Multi-Screen, and one movie/episode.
+See HANDOFF.md's START HERE block for why the movie case is the highest-value answer.
 
-Gates: **5,960 tests / 0 failures / 0 errors** across every module and flavour; all three published
-APKs re-downloaded and SHA-256-matched against the gated builds. **Device-confirmed 2026-08-21** —
-the owner got the forced-update prompt, installed it, and with their external VPN on a failing
-YouTube video showed "Blocked because of your VPN — This VPN server is being rejected by YouTube.
-Try another VPN server/location, or turn off VPN."
+### What v1.15.1 fixed
+
+The owner reported: open Arabic Sports, the channel plays in the Live screen's **mini preview**, tap
+**fullscreen**, and it loads forever on a black screen — go back and it plays fine again.
+
+Cause: `:http-reconnect` and `:http-continuous`, added in **v1.11.6** to stop Xtream VOD ending
+mid-scene, were applied **unconditionally** — including to live streams. A live `.ts` stream has no
+end and no range support, so those options ask libVLC's HTTP module to resume the unresumable and
+the initial open never completes.
+
+The mini preview and Multi-Screen were never affected because they never had those options — which
+is what identified the cause, and what ruled out the obvious alternative (a one-connection account:
+Multi-Screen plays four live channels at once and works). All three players now share one
+`iptvMediaOptions(isLiveChannel)` definition. Catch-up counts as VOD on purpose.
+
+Also: a null `streamUrl` used to return *before* the stall watchdog was armed, leaving a permanent
+spinner with no timeout and no error — a second, independent route to the same screen. And the
+stall message now uses the app-wide `NetworkFailure` vocabulary instead of always guessing "the
+channel may be offline".
+
+Its 7 regression tests were run against a **deliberately restored pre-fix** implementation and 3
+failed, before the fix was put back. A regression test never seen red is not a regression test.
+
+**Desktop: v1.15.0 → slices 1 and 2 of 3 shipped the same day** (see below). Slice 3 (DLNA cast,
+Facebook/Instagram resolver) is **not started**.
+
+Gates this round: **6,354 Android tests / 0 failures** (24m 28s), **272 desktop tests / 0 failures**
+(212 of them the Android modules' own, compiled and run against the desktop **unchanged**).
 
 ---
 
@@ -1035,3 +1042,59 @@ plainly as a convenience lock, not security — clearing app data escapes it.
 A pre-existing test (`BottomBarTest`) failed on the new `SettingsSection` entries and was updated —
 it pins that every section has a card in the hub, so no section becomes a screen with no door.
 
+---
+
+## v1.15.1 (versionCode 85) — 2026-08-23 — PERSONAL only — Live TV fullscreen
+
+Fixed at the cause, not the symptom. Full write-up in the "Current state" block above and in
+HANDOFF.md. The short version: a VOD-only libVLC option pair was being applied to live streams.
+
+Three players, one identical Xtream URL, one failure:
+
+| Player | Options | Live |
+|---|---|---|
+| Mini preview | `network-caching`, `http-user-agent` | works |
+| Multi-Screen cell | `network-caching`, `http-user-agent` | works, 2–4 at once |
+| **Fullscreen** | same **+ `:http-reconnect` + `:http-continuous`** | endless buffer |
+
+`iptvMediaOptions(isLiveChannel)` now owns the split and is regression-tested; the two players that
+were always right call it too, so the decision stops existing in three places.
+
+**Not device-confirmed.** Tests and build only.
+
+---
+
+## Desktop v1.15.0 — 2026-08-23 — slices 1 and 2 of 3
+
+The desktop build was frozen at roughly the v1.10.x / v1.11.4 era while the phone shipped fifteen
+rounds. The owner asked for it brought up to date, personal first, and chose to commit to all three
+slices in sequence.
+
+**Slice 1 — honest failures, and YouTube above 360p.** Two defects that were *not* ports: every
+YouTube failure was swallowed into an empty list (`.getOrDefault(emptyList())` on all four calls),
+and the player took the **first** stream rather than the best. Fixed by compiling the phone's own
+failure vocabulary into the desktop build, and by resolving **adaptive** video + separate audio
+joined with libVLC's `:input-slave=` — measured live at **2160p, starting on 1080p**, up from a hard
+360p, with the best muxed stream as a fallback.
+
+A correction worth keeping: the phone does **not** resolve adaptive streams either
+(`NewPipeStreamResolver` uses the progressive-muxed list). Both platforms shared that ceiling; the
+desktop can now exceed it because libVLC can join two tracks and Media3 cannot.
+
+**Slice 2 — feed, queue, kids mode, football.** The 24-hour subscriptions feed and the New category
+over one cache, persisted and background-refreshed; a play queue with autoplay (`PlayerControlBar`
+had carried "desktop has no play queue yet" since v1.9.5, with shuffle and next dimmed); kids mode
+in both flavours; and football fixtures with the Live TV channel picker.
+
+**This slice edited the phone.** Seven Android files mixed pure logic with Android storage or
+resources, and the pure half was what the desktop needed. The owner chose splitting over
+duplicating — the kids allowlist decides what a child may watch, and a second copy that drifted
+would leave a channel switched off on the phone still watchable on the PC. Every split moved a pure
+half into its own file in the same package, so no call site changed, and the full Android suite
+proved it behaviour-preserving.
+
+**Delivered:** `desktop/dist/NourTube-Personal-v1.15.0-windows.zip` (170.8 MB, portable, no install,
+no Java, no VLC needed). Desktop is still not auto-updated and has no `update.json`.
+
+**Known, pre-existing, not caused by this work:** `TikTok.search("football")` returns 0 while
+trending returns 20+; `TikTok.kt` was never touched.
