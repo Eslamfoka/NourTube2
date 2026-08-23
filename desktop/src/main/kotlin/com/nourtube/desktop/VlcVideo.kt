@@ -9,6 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
+import uk.co.caprica.vlcj.player.base.MediaPlayer
+import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 import uk.co.caprica.vlcj.player.component.EmbeddedMediaPlayerComponent
 import java.io.File
 
@@ -20,8 +22,31 @@ class VlcController {
     internal var component: EmbeddedMediaPlayerComponent? = null
     internal var currentMrl: String? = null
 
+    /**
+     * The VLC media options the current item was opened with — today, the `:input-slave=` that
+     * attaches a separate audio track to an adaptive video stream.
+     *
+     * Held because [startRecording] and [stopRecording] re-open the stream, and re-opening an
+     * adaptive video without its slave would silently drop the sound.
+     */
+    internal var currentOptions: Array<String> = emptyArray()
+
     var recording by mutableStateOf(false)
         private set
+
+    /**
+     * Bumped every time libVLC reports a playback error.
+     *
+     * Before this, the desktop had no error handling on the playback stage at all — the same gap
+     * the phone had until `onPlayerError` was added in v1.15.0, where the whole stage failed
+     * silently. A counter rather than a boolean so a second failure after a recovery is still
+     * observable as a change.
+     *
+     * Written from libVLC's own native callback thread. Compose snapshot state tolerates that; the
+     * screen reacts in a `LaunchedEffect` rather than doing work on the VLC thread.
+     */
+    var errorTick by mutableStateOf(0)
+        internal set
 
     /** Save a PNG snapshot of the current frame to [file]. Returns false if nothing is playing. */
     fun snapshot(file: File): Boolean =
@@ -35,7 +60,8 @@ class VlcController {
     fun startRecording(file: File): Boolean {
         val mrl = currentMrl ?: return false
         val sout = ":sout=#duplicate{dst=display,dst=std{access=file,mux=ts,dst=\"${file.absolutePath}\"}}"
-        val ok = runCatching { component?.mediaPlayer()?.media()?.play(mrl, sout, ":sout-keep") == true }.getOrDefault(false)
+        val options = currentOptions + sout + ":sout-keep"
+        val ok = runCatching { component?.mediaPlayer()?.media()?.play(mrl, *options) == true }.getOrDefault(false)
         if (ok) recording = true
         return ok
     }
@@ -44,7 +70,7 @@ class VlcController {
     fun stopRecording() {
         recording = false
         val mrl = currentMrl ?: return
-        runCatching { component?.mediaPlayer()?.media()?.play(mrl) }
+        runCatching { component?.mediaPlayer()?.media()?.play(mrl, *currentOptions) }
     }
 
     // Playback controls — used by the Movies/Series player bar (seek only makes sense for VOD).
@@ -86,18 +112,41 @@ fun rememberVlcController(): VlcController = remember { VlcController() }
  * screenshots of what's playing.
  */
 @Composable
-fun VlcVideo(mrl: String, modifier: Modifier = Modifier, controller: VlcController? = null) {
+fun VlcVideo(
+    mrl: String,
+    modifier: Modifier = Modifier,
+    controller: VlcController? = null,
+    audioSlaveUrl: String? = null,
+    startAtMs: Long = 0L,
+) {
     val component = remember { EmbeddedMediaPlayerComponent() }
     DisposableEffect(component) {
         controller?.component = component
+        val listener = object : MediaPlayerEventAdapter() {
+            override fun error(mediaPlayer: MediaPlayer) {
+                controller?.let { it.errorTick = it.errorTick + 1 }
+            }
+        }
+        component.mediaPlayer().events().addMediaPlayerEventListener(listener)
         onDispose {
+            runCatching { component.mediaPlayer().events().removeMediaPlayerEventListener(listener) }
             controller?.component = null
             component.release()
         }
     }
-    LaunchedEffect(mrl) {
+    LaunchedEffect(mrl, audioSlaveUrl) {
         controller?.currentMrl = mrl
-        if (mrl.isNotBlank()) component.mediaPlayer().media().play(mrl)
+        // `:input-slave=` is how libVLC plays a video-only track and a separate audio track as one
+        // item — the mechanism that lets the desktop go above YouTube's muxed ceiling. VLC parses
+        // the value as a MRL, so the signed googlevideo URL goes through verbatim.
+        val slave = if (audioSlaveUrl.isNullOrBlank()) emptyArray() else arrayOf(":input-slave=$audioSlaveUrl")
+        // Resuming a quality switch where the last one left off. `:start-time` is applied by VLC as
+        // it opens the media, which is reliable in a way that seeking immediately after play() is
+        // not — a fresh player ignores a seek until it has started decoding.
+        val resume = if (startAtMs > 0L) arrayOf(":start-time=${startAtMs / 1000}") else emptyArray()
+        val options = slave + resume
+        controller?.currentOptions = options
+        if (mrl.isNotBlank()) component.mediaPlayer().media().play(mrl, *options)
     }
     SwingPanel(factory = { component }, modifier = modifier)
 }

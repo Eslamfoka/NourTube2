@@ -1,5 +1,12 @@
 package com.nourtube.desktop
 
+import com.nourtube.app.core.common.AppError
+import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.core.common.NetworkFailureKind
+import com.nourtube.app.core.common.classifyHttpStatus
+import com.nourtube.app.core.common.classifyTransportFailure
+import com.nourtube.app.core.common.networkFailureHeadline
+import com.nourtube.app.core.common.networkFailureMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -49,27 +56,46 @@ object XtreamClient {
     fun streamUrl(c: IptvCredentials, streamId: String, extension: String = "ts"): String =
         "${c.serverUrl}/live/${enc(c.username)}/${enc(c.password)}/$streamId.$extension"
 
-    /** True if the panel accepts the credentials and the account is active. */
-    suspend fun login(c: IptvCredentials): Boolean = withContext(Dispatchers.IO) {
-        val body = get(playerApi(c, null)) ?: return@withContext false
-        runCatching {
-            val info = JSONObject(body).optJSONObject("user_info") ?: return@runCatching false
-            info.optInt("auth", 0) == 1 && !info.optString("status").equals("Banned", ignoreCase = true)
-        }.getOrDefault(false)
+    /**
+     * Signs in, and on failure says which failure it was.
+     *
+     * This used to return a bare `Boolean`, so a portal refusing the VPN's exit address, a DNS
+     * failure, a timeout and genuinely wrong credentials were one single `false` — which the screen
+     * rendered as *"check the server, username and password"*. When the tunnel was the problem that
+     * sentence named three things that were all correct. It is the same defect v1.15.0 fixed in the
+     * phone's `XtreamApi`, and only the last branch below has any business printing it.
+     */
+    suspend fun login(c: IptvCredentials): AppResult<Unit> = withContext(Dispatchers.IO) {
+        when (val body = get(playerApi(c, null))) {
+            is AppResult.Failure -> body
+            is AppResult.Success -> {
+                val info = runCatching { JSONObject(body.value).optJSONObject("user_info") }.getOrNull()
+                when {
+                    info == null -> AppResult.Failure(
+                        AppError("That address answered, but not like a TV portal. Check the server address."),
+                    )
+                    info.optString("status").equals("Banned", ignoreCase = true) -> AppResult.Failure(
+                        AppError("This account is suspended on the server."),
+                    )
+                    info.optInt("auth", 0) != 1 -> AppResult.Failure(
+                        AppError("The server didn't accept these details. Check the username and password."),
+                    )
+                    else -> AppResult.Success(Unit)
+                }
+            }
+        }
     }
 
-    suspend fun liveCategories(c: IptvCredentials): List<IptvCategory> = withContext(Dispatchers.IO) {
-        val body = get(playerApi(c, "get_live_categories")) ?: return@withContext emptyList()
-        runCatching {
+    suspend fun liveCategories(c: IptvCredentials): AppResult<List<IptvCategory>> = withContext(Dispatchers.IO) {
+        get(playerApi(c, "get_live_categories")).parse { body ->
             JSONArray(body).mapObjects { IptvCategory(it.optString("category_id"), it.optString("category_name")) }
-        }.getOrDefault(emptyList())
+        }
     }
 
-    suspend fun liveChannels(c: IptvCredentials, categoryId: String): List<IptvChannel> =
+    suspend fun liveChannels(c: IptvCredentials, categoryId: String): AppResult<List<IptvChannel>> =
         withContext(Dispatchers.IO) {
             val url = playerApi(c, "get_live_streams", "&category_id=${enc(categoryId)}")
-            val body = get(url) ?: return@withContext emptyList()
-            runCatching {
+            get(url).parse { body ->
                 JSONArray(body).mapObjects {
                     IptvChannel(
                         streamId = it.opt("stream_id")?.toString().orEmpty(),
@@ -78,17 +104,16 @@ object XtreamClient {
                         categoryId = it.optString("category_id").takeIf { s -> s.isNotBlank() },
                     )
                 }.filter { it.streamId.isNotBlank() }
-            }.getOrDefault(emptyList())
+            }
         }
 
     // --- VOD (movies) ---
 
-    suspend fun vodCategories(c: IptvCredentials): List<IptvCategory> =
+    suspend fun vodCategories(c: IptvCredentials): AppResult<List<IptvCategory>> =
         fetchCategories(c, "get_vod_categories")
 
-    suspend fun vodStreams(c: IptvCredentials, categoryId: String): List<IptvMovie> = withContext(Dispatchers.IO) {
-        val body = get(playerApi(c, "get_vod_streams", "&category_id=${enc(categoryId)}")) ?: return@withContext emptyList()
-        runCatching {
+    suspend fun vodStreams(c: IptvCredentials, categoryId: String): AppResult<List<IptvMovie>> = withContext(Dispatchers.IO) {
+        get(playerApi(c, "get_vod_streams", "&category_id=${enc(categoryId)}")).parse { body ->
             JSONArray(body).mapObjects {
                 IptvMovie(
                     streamId = it.opt("stream_id")?.toString().orEmpty(),
@@ -97,7 +122,7 @@ object XtreamClient {
                     ext = it.optString("container_extension").ifBlank { "mp4" },
                 )
             }.filter { it.streamId.isNotBlank() }
-        }.getOrDefault(emptyList())
+        }
     }
 
     fun movieUrl(c: IptvCredentials, streamId: String, ext: String): String =
@@ -105,12 +130,11 @@ object XtreamClient {
 
     // --- Series ---
 
-    suspend fun seriesCategories(c: IptvCredentials): List<IptvCategory> =
+    suspend fun seriesCategories(c: IptvCredentials): AppResult<List<IptvCategory>> =
         fetchCategories(c, "get_series_categories")
 
-    suspend fun seriesList(c: IptvCredentials, categoryId: String): List<IptvSeries> = withContext(Dispatchers.IO) {
-        val body = get(playerApi(c, "get_series", "&category_id=${enc(categoryId)}")) ?: return@withContext emptyList()
-        runCatching {
+    suspend fun seriesList(c: IptvCredentials, categoryId: String): AppResult<List<IptvSeries>> = withContext(Dispatchers.IO) {
+        get(playerApi(c, "get_series", "&category_id=${enc(categoryId)}")).parse { body ->
             JSONArray(body).mapObjects {
                 IptvSeries(
                     seriesId = it.opt("series_id")?.toString().orEmpty(),
@@ -118,14 +142,13 @@ object XtreamClient {
                     cover = it.optString("cover").takeIf { s -> s.isNotBlank() },
                 )
             }.filter { it.seriesId.isNotBlank() }
-        }.getOrDefault(emptyList())
+        }
     }
 
     /** Flattened episodes for a series, in season then episode order. */
-    suspend fun seriesEpisodes(c: IptvCredentials, seriesId: String): List<IptvEpisode> = withContext(Dispatchers.IO) {
-        val body = get(playerApi(c, "get_series_info", "&series_id=${enc(seriesId)}")) ?: return@withContext emptyList()
-        runCatching {
-            val episodes = JSONObject(body).optJSONObject("episodes") ?: return@runCatching emptyList()
+    suspend fun seriesEpisodes(c: IptvCredentials, seriesId: String): AppResult<List<IptvEpisode>> = withContext(Dispatchers.IO) {
+        get(playerApi(c, "get_series_info", "&series_id=${enc(seriesId)}")).parse { body ->
+            val episodes = JSONObject(body).optJSONObject("episodes") ?: return@parse emptyList()
             val out = mutableListOf<IptvEpisode>()
             episodes.keys().forEach { season ->
                 val arr = episodes.optJSONArray(season) ?: return@forEach
@@ -142,17 +165,28 @@ object XtreamClient {
                 }
             }
             out
-        }.getOrDefault(emptyList())
+        }
     }
 
     fun episodeUrl(c: IptvCredentials, episodeId: String, ext: String): String =
         "${c.serverUrl}/series/${enc(c.username)}/${enc(c.password)}/$episodeId.$ext"
 
-    private suspend fun fetchCategories(c: IptvCredentials, action: String): List<IptvCategory> = withContext(Dispatchers.IO) {
-        val body = get(playerApi(c, action)) ?: return@withContext emptyList()
-        runCatching {
+    private suspend fun fetchCategories(c: IptvCredentials, action: String): AppResult<List<IptvCategory>> = withContext(Dispatchers.IO) {
+        get(playerApi(c, action)).parse { body ->
             JSONArray(body).mapObjects { IptvCategory(it.optString("category_id"), it.optString("category_name")) }
-        }.getOrDefault(emptyList())
+        }
+    }
+
+    /**
+     * Turns a fetched body into a parsed list, keeping a transport failure intact on the way past.
+     *
+     * A parse failure is deliberately NOT reported as a network failure: the bytes arrived, so
+     * blaming the connection would be the same category of lie this whole change removes.
+     */
+    private fun <T> AppResult<String>.parse(block: (String) -> T): AppResult<T> = when (this) {
+        is AppResult.Failure -> this
+        is AppResult.Success -> runCatching<AppResult<T>> { AppResult.Success(block(value)) }
+            .getOrElse { AppResult.Failure(AppError("The TV service sent something this app couldn't read.")) }
     }
 
     private fun playerApi(c: IptvCredentials, action: String?, extra: String = ""): String {
@@ -160,11 +194,47 @@ object XtreamClient {
         return if (action == null) base else "$base&action=$action$extra"
     }
 
-    private fun get(url: String): String? = runCatching {
+    /**
+     * One GET, with the reason it failed preserved.
+     *
+     * Both halves used to collapse to `null`: a thrown exception (DNS, TLS, timeout, no route) and
+     * an unsuccessful status code alike. Now the throw goes through [classifyTransportFailure],
+     * which walks the **cause chain** because okhttp wraps, and the status code through
+     * [classifyHttpStatus] — the same two functions the phone uses, compiled from the same source.
+     */
+    private fun get(url: String): AppResult<String> = try {
         http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-            if (!resp.isSuccessful) null else resp.body?.string()
+            val body = resp.body?.string()
+            when {
+                !resp.isSuccessful -> failure(classifyHttpStatus(resp.code) ?: NetworkFailureKind.UNKNOWN)
+                body == null -> failure(NetworkFailureKind.UNKNOWN)
+                else -> AppResult.Success(body)
+            }
         }
-    }.getOrNull()
+    } catch (e: Exception) {
+        failure(classifyTransportFailure(e) ?: NetworkFailureKind.UNKNOWN, e)
+    }
+
+    /**
+     * Wraps a [NetworkFailureKind] into something readable.
+     *
+     * [DesktopVpnState] is read at the moment of failure because it changes the advice: a portal
+     * refusing a datacenter exit address is worth saying so about, and only when a tunnel is
+     * actually up.
+     */
+    private fun failure(kind: NetworkFailureKind, cause: Throwable? = null): AppResult.Failure =
+        AppResult.Failure(
+            AppError(
+                message = desktopWording(
+                    networkFailureMessage(kind, DesktopVpnState.isActive(), service = SERVICE_NAME),
+                ),
+                cause = cause,
+                headline = networkFailureHeadline(kind),
+            ),
+        )
+
+    /** What the failure sentences call the far end. */
+    private const val SERVICE_NAME = "the TV service"
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 

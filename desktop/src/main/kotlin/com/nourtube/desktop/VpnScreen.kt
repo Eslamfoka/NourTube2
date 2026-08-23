@@ -65,7 +65,7 @@ fun VpnScreen() {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(statusText(), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                if (VpnController.state == VpnState.Connected || VpnController.state == VpnState.Connecting) {
+                if (VpnController.state == VpnConnectionState.Connected || VpnController.state == VpnConnectionState.Connecting) {
                     TextButton(onClick = { VpnController.disconnect() }) { Text("Disconnect") }
                 }
             }
@@ -103,10 +103,10 @@ fun VpnScreen() {
 
 @Composable
 private fun statusText(): String = when (VpnController.state) {
-    VpnState.Disconnected -> "Not connected"
-    VpnState.Connecting -> "Connecting to ${VpnController.serverLabel ?: "…"}…"
-    VpnState.Connected -> "Connected · ${VpnController.serverLabel ?: ""}"
-    VpnState.Failed -> "Connection failed"
+    VpnConnectionState.Disconnected -> "Not connected"
+    VpnConnectionState.Connecting -> "Connecting to ${VpnController.serverLabel ?: "…"}…"
+    VpnConnectionState.Connected -> "Connected · ${VpnController.serverLabel ?: ""}"
+    VpnConnectionState.Failed -> "Connection failed"
 }
 
 @Composable

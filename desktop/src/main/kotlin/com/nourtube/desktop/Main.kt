@@ -20,6 +20,13 @@ fun main() {
     val vlcAvailable = setUpBundledVlc() || runCatching { NativeDiscovery().discover() }.getOrDefault(false)
     application {
         val windowState = rememberWindowState(width = 1100.dp, height = 720.dp)
+        // Watch for the network changing under a running player. YouTube signs its stream URLs
+        // against the exit address that asked for them, so a VPN connecting or dropping kills every
+        // link already handed out; without this the ten-minute cache would keep serving them.
+        // Started once for the life of the app.
+        LaunchedEffect(Unit) {
+            NetworkWatcher.start(this) { YouTube.invalidateAll() }
+        }
         // Flip the whole window to OS fullscreen when a video requests it, and back on exit.
         LaunchedEffect(FullscreenController.active) {
             windowState.placement =

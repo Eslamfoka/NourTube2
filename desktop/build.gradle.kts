@@ -8,7 +8,9 @@ plugins {
 }
 
 group = "com.nourtube.desktop"
-version = "1.1.0"
+
+// Tracks the phone's versionName so "which desktop build is this?" maps onto a known phone round.
+version = "1.15.0"
 
 repositories {
     google()
@@ -62,10 +64,79 @@ val qrCodecSources by tasks.registering(Copy::class) {
     into(layout.buildDirectory.dir("generated/qrcodec/com/nourtube/app/qrtransfer"))
 }
 
+/**
+ * The failure vocabulary and stream-selection logic are compiled from the ANDROID modules' source,
+ * for the same reason as [qrCodecSources] above and with a different failure mode.
+ *
+ * These files decide *what the app tells the owner when something breaks* — which of ten kinds a
+ * failure is, and which sentence that kind earns. If the phone's copy and the desktop's copy ever
+ * drifted, one machine would explain a failure one way and the other machine another way, and the
+ * one that had gone wrong would not announce it. A duplicated copy drifts eventually; compiled from
+ * one source, the two cannot disagree by construction.
+ *
+ * Every file here is pure Kotlin — no Android import anywhere in the set (checked). **Keep it that
+ * way**: an `android.*` import in any of them breaks this build, and the failure will surface here
+ * rather than in the module that introduced it.
+ *
+ * `from(<module>/src/main/kotlin)` keeps each file's package directories, so what lands in the
+ * generated tree already matches its `package` line.
+ */
+val sharedCoreSources by tasks.registering(Copy::class) {
+    from("../core-common/src/main/kotlin") {
+        include(
+            // The 10-kind vocabulary, the cause-chain walk, and the wording for every kind.
+            "com/nourtube/app/core/common/NetworkFailure.kt",
+            // Read-only "should this message mention a VPN?" — its own doc names pure-JVM callers.
+            "com/nourtube/app/core/common/VpnState.kt",
+            "com/nourtube/app/core/common/AppResult.kt",
+            "com/nourtube/app/core/common/AppError.kt",
+        )
+    }
+    from("../core-model/src/main/kotlin") {
+        include(
+            "com/nourtube/app/core/model/Stream.kt",
+            "com/nourtube/app/core/model/StreamOptions.kt",
+        )
+    }
+    from("../extractor-impl/src/main/kotlin") {
+        include(
+            // NewPipe's exception vocabulary -> NetworkFailureKind, bot challenge included.
+            "com/nourtube/app/extractor/impl/ExtractionFailureClassification.kt",
+            // parseVideoResolution / bestVideoStream / bestAudioStream / toStreamVariants.
+            "com/nourtube/app/extractor/impl/StreamSelection.kt",
+        )
+    }
+    into(layout.buildDirectory.dir("generated/sharedcore"))
+}
+
+/**
+ * The Android modules' own tests for the files above, compiled and run against the DESKTOP build.
+ *
+ * This is what makes [sharedCoreSources] more than a convenience: 654 lines of already-passing
+ * tests must keep passing here, unchanged. The day the shared logic stops behaving identically on
+ * the two platforms, this goes red — which is the only way "the two cannot disagree" stays a fact
+ * rather than a comment. They are plain JUnit 4 with no Robolectric and no Android import, which is
+ * why they run here at all.
+ */
+val sharedCoreTestSources by tasks.registering(Copy::class) {
+    from("../core-common/src/test/kotlin") {
+        include("com/nourtube/app/core/common/NetworkFailureTest.kt")
+    }
+    from("../extractor-impl/src/test/kotlin") {
+        include(
+            "com/nourtube/app/extractor/impl/ExtractionFailureClassificationTest.kt",
+            "com/nourtube/app/extractor/impl/StreamSelectionTest.kt",
+        )
+    }
+    into(layout.buildDirectory.dir("generated/sharedcoretest"))
+}
+
 kotlin {
     jvmToolchain(17)
     sourceSets["main"].kotlin.srcDir(generateFlavor)
     sourceSets["main"].kotlin.srcDir(qrCodecSources)
+    sourceSets["main"].kotlin.srcDir(sharedCoreSources)
+    sourceSets["test"].kotlin.srcDir(sharedCoreTestSources)
 }
 
 // Headless smoke test of the non-GUI code paths (network, download, bundled data). See SmokeTest.kt.
@@ -122,6 +193,19 @@ dependencies {
     // Webcam capture for RECEIVING on the PC. Pure Java with bundled native drivers, no OpenCV --
     // JavaCV would have added ~100MB to a distributable that is already large.
     implementation("com.github.sarxos:webcam-capture:0.3.12")
+
+    // JUnit 4, not 5: the Android modules' inherited tests are written against org.junit.Test and
+    // org.junit.Assert, and the whole point of sharedCoreTestSources is that they compile UNCHANGED.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation(kotlin("test-junit"))
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
+}
+
+// Deterministic, offline verification of the logic. Kept separate from the live run*Test tasks
+// below, which hit the real network and therefore pass or fail on YouTube's mood that day.
+tasks.test {
+    useJUnit()
+    testLogging { events("passed", "skipped", "failed") }
 }
 
 compose.desktop {
@@ -141,7 +225,7 @@ compose.desktop {
             // Msi = installer; the portable no-install build is `createDistributable` (an app image).
             targetFormats(TargetFormat.Msi)
             packageName = if (flavor == "shared") "NourTube" else "NourTube Personal"
-            packageVersion = "1.1.0"
+            packageVersion = "1.15.0"
             description = "NourTube Desktop"
             vendor = "NourTube"
         }

@@ -49,6 +49,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import com.nourtube.app.core.common.AppError
+import com.nourtube.app.core.common.AppResult
 
 /**
  * Live TV (Nour TV / IPTV). Sign in to an Xtream account, browse live categories and channels, and
@@ -107,9 +109,14 @@ private fun LoginForm(vlcAvailable: Boolean, onLoggedIn: (IptvCredentials) -> Un
                 val c = IptvCredentials(XtreamClient.normalizeServer(server), user.trim(), pass.trim())
                 busy = true; error = null
                 scope.launch {
-                    val ok = XtreamClient.login(c)
+                    val result = XtreamClient.login(c)
                     busy = false
-                    if (ok) onLoggedIn(c) else error = "Couldn't sign in — check the server, username and password."
+                    // Only a genuine credential rejection now says so; a refused exit address, a
+                    // timeout or a dead host each say what they actually were.
+                    when (result) {
+                        is AppResult.Success -> onLoggedIn(c)
+                        is AppResult.Failure -> error = result.error.message
+                    }
                 }
             },
             enabled = !busy && server.isNotBlank() && user.isNotBlank() && pass.isNotBlank(),
@@ -131,17 +138,22 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
     var query by remember { mutableStateOf("") }
     val liveController = rememberVlcController()
     var liveMsg by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf<AppError?>(null) }
 
     LaunchedEffect(credentials) {
         loading = true
-        categories = XtreamClient.liveCategories(credentials)
+        val result = XtreamClient.liveCategories(credentials)
+        failure = result.errorOrNull()
+        categories = result.valueOrNull().orEmpty()
         selectedCat = categories.firstOrNull()
         loading = false
     }
     LaunchedEffect(selectedCat) {
         val cat = selectedCat ?: return@LaunchedEffect
         loading = true
-        channels = XtreamClient.liveChannels(credentials, cat.id)
+        val result = XtreamClient.liveChannels(credentials, cat.id)
+        failure = result.errorOrNull()
+        channels = result.valueOrNull().orEmpty()
         loading = false
     }
 
@@ -153,6 +165,7 @@ private fun ChannelBrowser(state: NourTubeState, vlcAvailable: Boolean) {
                 TextButton(onClick = state::logout) { Text("Sign out") }
             }
         }
+        failure?.let { FailureNote(it) }
         Row(Modifier.fillMaxSize()) {
             if (!FullscreenController.active) {
             Column(Modifier.width(340.dp).fillMaxHeight()) {

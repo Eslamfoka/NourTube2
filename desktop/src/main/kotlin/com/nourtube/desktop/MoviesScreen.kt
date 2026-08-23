@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.nourtube.app.core.common.AppError
 
 /** Movies (Xtream VOD): browse a category, search, and play a movie full-screen. */
 @Composable
@@ -39,23 +40,29 @@ fun MoviesScreen(state: NourTubeState, vlcAvailable: Boolean) {
     var loading by remember { mutableStateOf(true) }
     var query by remember { mutableStateOf("") }
     var playing by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var failure by remember { mutableStateOf<AppError?>(null) }
 
     LaunchedEffect(creds) {
         loading = true
-        categories = XtreamClient.vodCategories(creds)
+        val result = XtreamClient.vodCategories(creds)
+        failure = result.errorOrNull()
+        categories = result.valueOrNull().orEmpty()
         selectedCat = categories.firstOrNull()
         loading = false
     }
     LaunchedEffect(selectedCat) {
         val cat = selectedCat ?: return@LaunchedEffect
         loading = true
-        movies = XtreamClient.vodStreams(creds, cat.id)
+        val result = XtreamClient.vodStreams(creds, cat.id)
+        failure = result.errorOrNull()
+        movies = result.valueOrNull().orEmpty()
         loading = false
     }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Text("Movies", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 12.dp))
+            failure?.let { FailureNote(it) }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,

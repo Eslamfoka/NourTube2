@@ -25,8 +25,8 @@ fun main() = runBlocking {
     // Watch the state for up to 40s: Connecting -> Connected, or Failed with a reason.
     repeat(80) {
         when (VpnController.state) {
-            VpnState.Connected -> { println("RESULT: CONNECTED to ${VpnController.serverLabel}"); VpnController.disconnect(); return@runBlocking }
-            VpnState.Failed -> { println("RESULT: FAILED — ${VpnController.message}"); return@runBlocking }
+            VpnConnectionState.Connected -> { println("RESULT: CONNECTED to ${VpnController.serverLabel}"); VpnController.disconnect(); return@runBlocking }
+            VpnConnectionState.Failed -> { println("RESULT: FAILED — ${VpnController.message}"); return@runBlocking }
             else -> {}
         }
         delay(500)

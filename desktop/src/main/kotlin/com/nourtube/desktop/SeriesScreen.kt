@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nourtube.app.core.common.AppError
 
 /** Series (Xtream): browse → pick a series → pick an episode → play. */
 @Composable
@@ -56,28 +57,37 @@ fun SeriesScreen(state: NourTubeState, vlcAvailable: Boolean) {
     var loadingEpisodes by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf<Pair<String, String>?>(null) }
 
+    var failure by remember { mutableStateOf<AppError?>(null) }
+
     LaunchedEffect(creds) {
         loading = true
-        categories = XtreamClient.seriesCategories(creds)
+        val result = XtreamClient.seriesCategories(creds)
+        failure = result.errorOrNull()
+        categories = result.valueOrNull().orEmpty()
         selectedCat = categories.firstOrNull()
         loading = false
     }
     LaunchedEffect(selectedCat) {
         val cat = selectedCat ?: return@LaunchedEffect
         loading = true
-        seriesList = XtreamClient.seriesList(creds, cat.id)
+        val result = XtreamClient.seriesList(creds, cat.id)
+        failure = result.errorOrNull()
+        seriesList = result.valueOrNull().orEmpty()
         loading = false
     }
     LaunchedEffect(openSeries) {
         val s = openSeries ?: return@LaunchedEffect
         loadingEpisodes = true
-        episodes = XtreamClient.seriesEpisodes(creds, s.seriesId)
+        val result = XtreamClient.seriesEpisodes(creds, s.seriesId)
+        failure = result.errorOrNull()
+        episodes = result.valueOrNull().orEmpty()
         loadingEpisodes = false
     }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Text("Series", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 12.dp))
+            failure?.let { FailureNote(it) }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -2,6 +2,7 @@ package com.nourtube.desktop
 
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import com.nourtube.app.core.common.AppResult
 
 /**
  * Headless smoke test — exercises the real, non-GUI code paths (network + download + bundled data) so
@@ -16,25 +17,78 @@ fun main() = runBlocking {
     // 1. Bundled Nour TV account (shared build) decodes + actually logs in.
     val creds = bundledCredentials()
     println("bundled server: ${creds.serverUrl}  user: ${creds.username}")
-    val loggedIn = XtreamClient.login(creds)
-    line("IPTV bundled account login", loggedIn, if (loggedIn) "auth ok" else "server rejected / unreachable")
+    val login = XtreamClient.login(creds)
+    line(
+        "IPTV bundled account login",
+        login is AppResult.Success,
+        // A failure now carries the reason, so a smoke-test run through a bad network says so
+        // instead of blaming the account.
+        login.errorOrNull()?.message ?: "auth ok",
+    )
 
     // 2. Live categories fetch (proves the Nour TV browse path).
-    val cats = XtreamClient.liveCategories(creds)
+    val cats = XtreamClient.liveCategories(creds).valueOrNull().orEmpty()
     line("IPTV live categories", cats.isNotEmpty(), "${cats.size} categories")
     if (cats.isNotEmpty()) {
-        val chans = XtreamClient.liveChannels(creds, cats.first().id)
+        val chans = XtreamClient.liveChannels(creds, cats.first().id).valueOrNull().orEmpty()
         line("IPTV channels in '${cats.first().name}'", chans.isNotEmpty(), "${chans.size} channels")
         if (chans.isNotEmpty()) println("     sample stream URL: ${XtreamClient.streamUrl(creds, chans.first().streamId)}")
     }
 
     // 3. VOD categories (Movies).
-    val vod = XtreamClient.vodCategories(creds)
+    val vod = XtreamClient.vodCategories(creds).valueOrNull().orEmpty()
     line("IPTV movie categories", vod.isNotEmpty(), "${vod.size} categories")
 
     // 4. Bundled YouTube subscriptions.
     val subs = Subscriptions.bundled
     line("bundled subscriptions", subs.isNotEmpty(), "${subs.size} channels")
+
+    // 4b. YouTube resolution — the two claims Slice 1 makes, checked against the live service.
+    println("-- youtube --")
+    when (val search = YouTube.search("lofi")) {
+        is AppResult.Failure -> line("YouTube search", false, search.error.message)
+        is AppResult.Success -> {
+            line("YouTube search", search.value.isNotEmpty(), "${search.value.size} results")
+            val first = search.value.firstOrNull()
+            if (first != null) {
+                when (val resolved = YouTube.resolve(first.url)) {
+                    is AppResult.Failure -> line("YouTube resolve", false, resolved.error.message)
+                    is AppResult.Success -> {
+                        val opts = resolved.value
+                        val best = opts.playbacks.first()
+                        val chosen = opts.default
+                        opts.playbacks.take(6).forEach {
+                            println("     ${it.qualityLabel}${if (it.isAdaptive) "  (adaptive)" else "  (muxed)"}")
+                        }
+                        line("YouTube resolve", true, "${opts.playbacks.size} qualities — \"${opts.title.take(40)}\"")
+                        // THE claim of this slice: the muxed ceiling is lifted. Before, the player
+                        // took videoStreams.firstOrNull() and got 360p.
+                        line(
+                            "  best quality is above 360p",
+                            (best.heightPx ?: 0) > 360,
+                            "best = ${best.qualityLabel}, starts on ${chosen.qualityLabel}",
+                        )
+                        line(
+                            "  an adaptive pair was found",
+                            opts.playbacks.any { it.isAdaptive && it.audioUrl != null },
+                            "${opts.playbacks.count { it.isAdaptive }} adaptive of ${opts.playbacks.size}",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // A video id that cannot resolve must produce a CLASSIFIED failure with a readable sentence —
+    // not an empty list, which is what every failure used to look like.
+    when (val bad = YouTube.resolve("https://www.youtube.com/watch?v=aaaaaaaaaaa")) {
+        is AppResult.Success -> line("bad video id reports a reason", false, "unexpectedly resolved")
+        is AppResult.Failure -> line(
+            "bad video id reports a reason",
+            bad.error.message.isNotBlank(),
+            bad.error.headline?.let { "$it — ${bad.error.message}" } ?: bad.error.message,
+        )
+    }
 
     // 5. Download engine — fetch a small real file through the same Downloader the queue uses.
     val tmp = File.createTempFile("nourtube-smoke", ".bin")

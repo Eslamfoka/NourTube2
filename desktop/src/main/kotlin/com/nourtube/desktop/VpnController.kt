@@ -6,7 +6,14 @@ import androidx.compose.runtime.setValue
 import java.io.File
 import kotlin.concurrent.thread
 
-enum class VpnState { Disconnected, Connecting, Connected, Failed }
+/**
+ * NourTube's OWN VPN connection state (the app driving `openvpn.exe`).
+ *
+ * Named `VpnConnectionState`, not `VpnState`, because `com.nourtube.app.core.common.VpnState` is a
+ * different thing entirely — the shared read-only "is a tunnel up?" interface used to word failure
+ * messages. Two same-named types in one package shadowed each other in confusing ways.
+ */
+enum class VpnConnectionState { Disconnected, Connecting, Connected, Failed }
 
 /**
  * Drives a Windows OpenVPN client to bring up a tunnel — the desktop counterpart to the phone app's
@@ -19,7 +26,7 @@ enum class VpnState { Disconnected, Connecting, Connected, Failed }
  * singleton so the tunnel survives switching tabs.
  */
 object VpnController {
-    var state by mutableStateOf(VpnState.Disconnected)
+    var state by mutableStateOf(VpnConnectionState.Disconnected)
         private set
     var serverLabel by mutableStateOf<String?>(null)
         private set
@@ -48,7 +55,7 @@ object VpnController {
         disconnect()
         val exe = openvpnPath()
         if (exe == null) {
-            state = VpnState.Failed
+            state = VpnConnectionState.Failed
             message = "OpenVPN isn't installed. Install it free from openvpn.net, then restart NourTube."
             return
         }
@@ -56,18 +63,18 @@ object VpnController {
             File.createTempFile("nourtube-", ".ovpn").apply { writeText(ovpnConfig); deleteOnExit() }
         }.getOrNull()
         if (configFile == null) {
-            state = VpnState.Failed
+            state = VpnConnectionState.Failed
             message = "Couldn't write the VPN config."
             return
         }
-        state = VpnState.Connecting
+        state = VpnConnectionState.Connecting
         serverLabel = label
         message = null
         val proc = runCatching {
             ProcessBuilder(exe, "--config", configFile.absolutePath).redirectErrorStream(true).start()
         }.getOrNull()
         if (proc == null) {
-            state = VpnState.Failed
+            state = VpnConnectionState.Failed
             message = "Couldn't start OpenVPN. Try running NourTube as administrator."
             return
         }
@@ -76,7 +83,7 @@ object VpnController {
             runCatching {
                 proc.inputStream.bufferedReader().forEachLine { line ->
                     when {
-                        line.contains("Initialization Sequence Completed") -> state = VpnState.Connected
+                        line.contains("Initialization Sequence Completed") -> state = VpnConnectionState.Connected
                         line.contains("AUTH_FAILED", ignoreCase = true) -> message = "Authentication failed."
                         // No network adapter (driver not installed) — the most common real failure.
                         line.contains("tap-windows6 adapters", ignoreCase = true) ||
@@ -91,9 +98,9 @@ object VpnController {
             }
             // The reader ends when the process exits.
             when (state) {
-                VpnState.Connected -> state = VpnState.Disconnected
-                VpnState.Connecting -> {
-                    state = VpnState.Failed
+                VpnConnectionState.Connected -> state = VpnConnectionState.Disconnected
+                VpnConnectionState.Connecting -> {
+                    state = VpnConnectionState.Failed
                     if (message == null) message = "Connection failed. On Windows a VPN needs administrator rights — run NourTube as administrator."
                 }
                 else -> Unit
@@ -105,8 +112,8 @@ object VpnController {
     fun disconnect() {
         process?.destroy()
         process = null
-        if (state != VpnState.Failed) {
-            state = VpnState.Disconnected
+        if (state != VpnConnectionState.Failed) {
+            state = VpnConnectionState.Disconnected
         }
         serverLabel = null
     }
