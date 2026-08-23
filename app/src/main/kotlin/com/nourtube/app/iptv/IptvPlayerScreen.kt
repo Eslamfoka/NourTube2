@@ -225,6 +225,9 @@ fun IptvPlayerScreen(
     var showBackChoice by remember { mutableStateOf(false) }
 
     var status by remember { mutableStateOf(VlcStatus.Buffering) }
+    // What actually went wrong, in the app-wide vocabulary. Null until something does.
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorHeadline by remember { mutableStateOf<String?>(null) }
     // True while the user is dragging the seek bar: the 500ms position poll must not overwrite
     // the thumb mid-drag (review finding: scrubbing snapped back every half second).
     var isScrubbing by remember { mutableStateOf(false) }
@@ -576,24 +579,33 @@ fun IptvPlayerScreen(
     }
 
     LaunchedEffect(streamUrl, playToken) {
-        val url = streamUrl ?: return@LaunchedEffect
         hasStarted = false
         isPlaying = false
         controlsVisible = false
         status = VlcStatus.Buffering
+
+        val url = streamUrl
+        if (url == null) {
+            // This used to `return` here — BEFORE the watchdog below was armed — so a null URL left
+            // the spinner up with no timeout and no error, permanently. It is one of the two ways
+            // the owner's black-screen-forever report could happen. The effect re-runs the moment
+            // credentials arrive (streamUrl is a key), so this delay is simply cancelled then.
+            errorMessage = null
+            delay(STALL_TIMEOUT_MS)
+            if (!hasStarted && streamUrl == null) {
+                errorMessage = vm.missingCredentialsMessage()
+                status = VlcStatus.Error
+            }
+            return@LaunchedEffect
+        }
+
+        errorMessage = null
         val media = Media(libVLC, Uri.parse(url)).apply {
             setHWDecoderEnabled(true, false)
-            addOption(":network-caching=1500")
-            // Some portals gate playback on a media-player UA, mirroring XtreamApi's API header.
-            addOption(":http-user-agent=IPTVSmartersPro")
-            // THE cause of the owner's "video finished but it isn't finished" report. Xtream VOD is
-            // progressive HTTP, and libVLC's http access module treats a dropped transfer as a
-            // clean EOF -- ending the movie mid-scene. http-reconnect makes it re-issue a ranged
-            // request and carry on instead, so the common transient drop never reaches the UI at
-            // all; http-continuous keeps that behaviour across the whole file rather than a single
-            // retry. The guard above is what catches the drops these two can't paper over.
-            addOption(":http-reconnect")
-            addOption(":http-continuous")
+            // Live and VOD need DIFFERENT options, and getting that wrong is what made a live
+            // channel spin forever here while the mini preview played it fine. See
+            // iptvMediaOptions, which owns the distinction and is regression-tested.
+            iptvMediaOptions(isLiveChannel = vm.isLiveChannel).forEach { addOption(it) }
         }
         mediaPlayer.media = media
         media.release()
@@ -605,7 +617,11 @@ fun IptvPlayerScreen(
         // leaving an endless spinner on a black screen. If playback hasn't started within the timeout,
         // surface the error + Retry overlay instead.
         delay(STALL_TIMEOUT_MS)
-        if (!hasStarted) status = VlcStatus.Error
+        if (!hasStarted) {
+            errorMessage = vm.stallMessage()
+            errorHeadline = vm.stallHeadline()
+            status = VlcStatus.Error
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -699,14 +715,25 @@ fun IptvPlayerScreen(
                 color = IptvPalette.AccentRed,
             )
             VlcStatus.Error -> Column(
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                // "The channel may be offline" was printed over every failure, and was a guess.
+                // For the report that produced this fix it was simply false: the channel was fine.
                 Text(
-                    text = "Couldn't play \"${vm.title}\". The channel may be offline.",
+                    text = errorHeadline ?: "Couldn't play \"${vm.title}\".",
                     color = Color.White,
                     style = MaterialTheme.typography.bodyLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
+                errorMessage?.let {
+                    Text(
+                        text = it,
+                        color = Color.White.copy(alpha = 0.75f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
                 TextButton(onClick = { playToken++ }) { Text("Retry", color = IptvPalette.AccentRed) }
             }
             // The stream dropped mid-content and the silent reconnects were used up. This is NOT

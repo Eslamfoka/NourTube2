@@ -510,8 +510,10 @@ private fun CellPlayer(
         status = CellStatus.Buffering
         val media = Media(libVLC, Uri.parse(item.url)).apply {
             setHWDecoderEnabled(true, false)
-            addOption(":network-caching=1500")
-            addOption(":http-user-agent=IPTVSmartersPro")
+            // A cell carries only a URL, not a kind, so it has always opened everything with the
+            // live option set -- and that is exactly why Multi-Screen never suffered the fullscreen
+            // player's bug. Behaviour is unchanged here; it simply stops being a third copy.
+            iptvMediaOptions(isLiveChannel = true).forEach { addOption(it) }
         }
         mediaPlayer.media = media
         media.release()

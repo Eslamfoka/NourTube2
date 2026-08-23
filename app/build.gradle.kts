@@ -22,8 +22,8 @@ android {
          */
         resourceConfigurations += listOf("en", "ar")
 
-        versionCode = 84
-        versionName = "1.15.0"
+        versionCode = 85
+        versionName = "1.15.1"
     }
     buildFeatures { compose = true }
 

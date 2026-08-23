@@ -3,6 +3,11 @@ package com.nourtube.app.iptv
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.core.common.NetworkFailureKind
+import com.nourtube.app.core.common.NoVpnState
+import com.nourtube.app.core.common.VpnState
+import com.nourtube.app.core.common.networkFailureHeadline
+import com.nourtube.app.core.common.networkFailureMessage
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.library.api.WatchedVideosRepository
 import com.nourtube.app.player.isMeaningfullyWatched
@@ -43,7 +48,39 @@ class IptvPlayerViewModel @Inject constructor(
     private val downloadManager: IptvDownloadManager = InMemoryIptvDownloadManager(),
     private val catalogRepository: IptvCatalogRepository? = null,
     private val watchedVideosRepository: WatchedVideosRepository? = null,
+    private val vpnState: VpnState = NoVpnState,
 ) : ViewModel() {
+
+    /**
+     * What to say when playback never starts.
+     *
+     * Previously one sentence for every cause: *"Couldn't play … The channel may be offline."* —
+     * which is a guess, and was wrong for the report that produced this code path (the channel was
+     * fine; the player was opening a live stream with VOD options). These reuse the app-wide
+     * vocabulary so the player, the extractor and the portal client cannot drift.
+     *
+     * [vpnState] is read at the moment of failure because it changes the advice: with a tunnel up,
+     * "try another server" is a real remedy; without one, naming a VPN sends the viewer hunting for
+     * a setting that isn't on.
+     */
+    fun stallHeadline(): String = networkFailureHeadline(NetworkFailureKind.TIMED_OUT)
+
+    fun stallMessage(): String =
+        networkFailureMessage(NetworkFailureKind.TIMED_OUT, vpnState.isActive(), service = SERVICE_NAME)
+
+    /**
+     * The portal credentials never arrived.
+     *
+     * A separate case from a stall on purpose: nothing was ever attempted, so "the channel may be
+     * offline" would be doubly wrong. This is the state that used to leave an endless spinner — the
+     * play effect returned early on a null URL, before the stall watchdog was armed.
+     */
+    fun missingCredentialsMessage(): String =
+        if (kind == "direct") {
+            "This channel's address couldn't be read."
+        } else {
+            "Not signed in to the TV service yet. Open Live TV and sign in, then try again."
+        }
 
     /**
      * One of "live" | "movie" | "series" | "catchup" | "direct" -- see
@@ -290,3 +327,6 @@ fun encodeDirectStreamId(streamUrl: String): String =
 /** Counterpart to [encodeDirectStreamId]; null for an id that isn't valid Base64. */
 fun decodeDirectStreamId(encodedId: String): String? =
     runCatching { String(java.util.Base64.getUrlDecoder().decode(encodedId), Charsets.UTF_8) }.getOrNull()
+
+/** What the shared failure sentences call the far end for IPTV. */
+private const val SERVICE_NAME = "your IPTV portal"

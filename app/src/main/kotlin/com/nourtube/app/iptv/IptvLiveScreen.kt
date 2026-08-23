@@ -458,8 +458,10 @@ private fun LivePreviewPlayer(url: String) {
     LaunchedEffect(url) {
         val media = Media(libVLC, Uri.parse(url)).apply {
             setHWDecoderEnabled(true, false)
-            addOption(":network-caching=1500")
-            addOption(":http-user-agent=IPTVSmartersPro")
+            // The preview is always a live channel. Options come from the one definition all three
+            // players now share (see iptvMediaOptions) -- this preview is the player that was
+            // ALWAYS right, and the fullscreen one that drifted.
+            iptvMediaOptions(isLiveChannel = true).forEach { addOption(it) }
         }
         mediaPlayer.media = media
         media.release()

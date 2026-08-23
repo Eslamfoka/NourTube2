@@ -6,6 +6,71 @@ Round 6 era — not maintained). This file is the source of truth going forward.
 
 _Last updated: **2026-08-23** (desktop round; the phone is untouched). **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
 
+> ## 📺 SHIPPED 2026-08-23 — v1.15.1 (85), PERSONAL ONLY — Live TV fullscreen
+>
+> ### The owner's report
+>
+> Open Arabic Sports → the channel plays in the Live screen's **mini preview** → tap **fullscreen**
+> → black screen, spinner, forever → **back** → the channel plays fine in the mini preview again.
+>
+> ### The cause — a VOD fix applied to live streams
+>
+> Three players open the identical Xtream live URL. Only one failed:
+>
+> | Player | Options | Live |
+> |---|---|---|
+> | Mini preview | `network-caching`, `http-user-agent` | ✅ |
+> | Multi-Screen cell | `network-caching`, `http-user-agent` | ✅ (2–4 at once) |
+> | **Fullscreen** | same **+ `:http-reconnect` + `:http-continuous`** | ❌ endless buffer |
+>
+> Those two came from **v1.11.6 (70)**, commit `cef1672d39`, *"a dropped connection is not the end
+> of the film"* — a **VOD** fix. Xtream VOD is progressive HTTP and libVLC read a dropped transfer
+> as a clean EOF, ending films mid-scene; `http-continuous` makes it re-issue a **ranged** request.
+> **A live `.ts` stream has no end and no range support**, so on live those options ask the HTTP
+> module to resume the unresumable and the initial open never completes.
+>
+> **Multi-Screen is what killed the obvious alternative.** The first suspicion was two concurrent
+> connections (preview + fullscreen) against a one-connection account. Multi-Screen plays four live
+> channels at once and works, so the account permits concurrency. Don't re-investigate that.
+>
+> ### What changed
+>
+> | Area | Change |
+> |---|---|
+> | `IptvMediaOptions.kt` (new) | `iptvMediaOptions(isLiveChannel)` owns the live/VOD split. **Catch-up counts as VOD on purpose** — it is a recorded, range-serving window, exactly like a film |
+> | `IptvPlayerScreen` | Uses it, keyed on `vm.isLiveChannel` — which already existed and simply wasn't consulted |
+> | `IptvLiveScreen`, `IptvMultiScreen` | The two players that were always right now call the same function. **Byte-identical options to before**; they just stop being a third and fourth copy |
+> | Null `streamUrl` | Used to `return@LaunchedEffect` **before the stall watchdog was armed** — a second, independent route to a permanent spinner with no timeout and no error. Now it arms the watchdog and explains itself |
+> | Stall message | Uses the shared `NetworkFailure` vocabulary instead of always guessing *"the channel may be offline"* — which was false for this very report |
+>
+> ### The tests were proven to fail before the fix
+>
+> `IptvMediaOptionsTest` (7 tests) was run against a deliberately restored pre-fix
+> `iptvMediaOptions`, and **3 failed**, including *"a live channel does not get the VOD reconnect
+> options"*. The fix was then restored. A regression test that has never been seen red is not a
+> regression test.
+>
+> ### Gates — 2026-08-23
+>
+> | Gate | Result |
+> |---|---|
+> | `gradlew test` (full Android suite) | ✅ **6,354 tests / 0 failures** (24m 28s) |
+> | Regression tests fail on old behaviour | ✅ 3 of 7 red, then green after restoring the fix |
+>
+> ### ⚠️ DEVICE TESTING IS STILL OWED — this was NOT verified on hardware
+>
+> Playback in the mini preview, fullscreen, Multi-Screen and one movie/episode could not be
+> verified from here; they need a real device against the portal. **Ask the owner for results
+> before treating this as confirmed.** The build and the option sets are proven; "the channel
+> actually plays fullscreen" is not.
+>
+> ### Publishing note that MUST NOT be got wrong
+>
+> Shared and plus are **LIVE AT 84** (promoted 2026-08-21), so the assets kept aside for
+> re-attachment are the **84** binaries in `scratchpad/keep_v1150` — not the 77 ones the previous
+> round used. Every config points at `releases/latest/download/…`, so attaching 77 here would push
+> every shared/plus user **backwards** on their next update.
+
 > ## 🖥️ SHIPPED 2026-08-23 — DESKTOP slice 2 of 3: feed, queue, kids mode, football
 >
 > Design: `docs/superpowers/specs/2026-08-23-desktop-parity-design.md` (slice 2 boundary section).
