@@ -4,9 +4,33 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-23**. **LIVE: v1.15.1 (85) forced on PERSONAL only** — the Live TV fullscreen fix; shared and plus stay at 84. Desktop slices 1 and 2 also shipped this day. **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
+_Last updated: **2026-08-26**. **LIVE: v1.15.2 (86) forced on PERSONAL only** — the app no longer freezes and dies when a stalled IPTV stream is left playing (libVLC teardown moved off the main thread); shared and plus stay at 84. **NOT device-confirmed — ask the owner whether it still freezes.** Previously: **v1.15.1 (85) forced on PERSONAL only** — the Live TV fullscreen fix; shared and plus stay at 84. Desktop slices 1 and 2 also shipped this day. **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
 
-> ## 💥 BUILT 2026-08-26 — v1.15.2 (86) — the app dying while you watch
+> ## 💥 SHIPPED 2026-08-26 — v1.15.2 (86), PERSONAL ONLY — the app dying while you watch
+>
+> ### Gates
+>
+> | Gate | Result |
+> |---|---|
+> | `testPersonalDebugUnitTest` (the whole `:app` module — the only one touched) | ✅ **855 tests / 85 classes / 0 failures** |
+> | Regression tests red on the old behaviour | ✅ **5 of 8 failed**, then green after restoring the fix |
+> | `assemblePersonalRelease` | ✅ `BUILD SUCCESSFUL` (23m 15s, tests + R8 in one run) |
+>
+> ### Verified LIVE from the server, not from local build output
+>
+> ```
+> raw update.json          -> 86   kill=false   NourTubeV1-arm64-v8a.apk
+> raw update-shared.json   -> 84   (untouched)
+> raw update-plus.json     -> 84   (untouched)
+> ```
+>
+> All three `releases/latest/download/…` URLs return **HTTP 200**, and the **sha256 of the published
+> personal APK matches the local build** whose `output-metadata.json` reads `versionCode=86
+> versionName=1.15.2` — so what is live is provably the binary that passed the gates, not the stale
+> Aug-23 APK that was still sitting in the output folder when the build started.
+>
+> Commits `dd5ab3702e` (the fix) and `093b993e3b` (`update.json` → 86).
+
 >
 > ### The owner's report
 >
