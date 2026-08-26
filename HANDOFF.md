@@ -6,6 +6,83 @@ Round 6 era — not maintained). This file is the source of truth going forward.
 
 _Last updated: **2026-08-23**. **LIVE: v1.15.1 (85) forced on PERSONAL only** — the Live TV fullscreen fix; shared and plus stay at 84. Desktop slices 1 and 2 also shipped this day. **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
 
+> ## 💥 BUILT 2026-08-26 — v1.15.2 (86) — the app dying while you watch
+>
+> ### The owner's report
+>
+> *"the app auto stop and if i watch video appear like that"* — the screenshot is the player's own
+> **"The connection timed out — your IPTV portal took too long to answer"** overlay — *"and after
+> that see me app not response and aske me wait or stop app and then force stop"*, followed by the
+> crash the app records for itself on the next launch:
+>
+> ```
+> NourTube 1.15.1 (build 85) · 2026-08-25 15:27:28 · thread "main"
+> Android 12 · HONOR VNE-N41
+> android.app.ForegroundServiceDidNotStartInTimeException: Context.startForegroundService() did not
+>   then call Service.startForeground(): ServiceRecord{… com.nourtube.app/.iptv.IptvPlaybackService}
+> ```
+>
+> Not two bugs. **One blocked thread, reported twice** — once by Android's "isn't responding" dialog,
+> once by the crash that followed it.
+>
+> ### The cause — libVLC teardown on the main thread
+>
+> `MediaPlayer.stop()`, `setMedia()` and `release()` are **synchronous** in libVLC 3.x: each joins
+> the input/demux thread and hands the hardware decoder back before returning. On a portal that has
+> stopped answering — the exact state the overlay in the screenshot reports — that thread is sitting
+> in a network read `:http-reconnect`/`:http-continuous` keeps retrying, and HW decode teardown on
+> this class of device adds seconds more. **Every one of those calls ran on the main thread.**
+>
+> The fatal ordering was in `IptvPlayerScreen`'s `ON_STOP` — leaving the app while a stream plays:
+>
+> | | |
+> |---|---|
+> | 1 | `ContextCompat.startForegroundService(…)` — Android now gives the app **10 seconds** to answer with `startForeground()` |
+> | 2 | **the very next line**: `mediaPlayer.stop()` — main thread blocked |
+> | 3 | `IptvPlaybackService.onStartCommand`, the only place `startForeground()` is called, is dispatched **on that same thread** and never gets a turn |
+> | 4 | deadline expires → Android throws into the main looper → process killed |
+>
+> That is why the trace contains **no NourTube frames at all**. `onPlayInBackground` ("Keep playing")
+> is the second route to it: `startForegroundService` → `popBackStack()` → the screen's `onDispose`
+> → `stop()` + `release()`, same block, same thread.
+>
+> **What it is NOT.** Not the v1.11.4 `:player` fix — that one is Media3's, in a different service,
+> and its watchdog would not have helped here: a watchdog posted to a blocked main thread is blocked
+> too. Not a foreground-service-start restriction either; that throws a different exception.
+>
+> ### What changed
+>
+> | Area | Change |
+> |---|---|
+> | `VlcWorkQueue.kt` (new) | One serial off-main queue per MediaPlayer. Steps run one at a time, in order (libVLC needs stop → set-media → play); separate players never wait on each other. Logs any step that blocks ≥2s to `adb logcat -s IptvVlcWork` |
+> | `IptvPlayerScreen` | `open` / `handoff-stop` / `dispose` all queued. `detachViews` stays on main and stays first — it is a view call, and it must happen before Compose removes the layout or the framework's own surface teardown is what waits for libVLC |
+> | `IptvPlaybackService` | Same for its `teardown` and `open`. It already posted its notification before touching the player, so the service was never the offender — it just never got a turn |
+> | `IptvLiveScreen`, `IptvMultiScreen` | Same defect, same fix. Multi-Screen was the worst case: four cells, four blocking teardowns on main on the way out of the grid |
+> | Position reads | The 500ms poll, the 1s notification ticker, `refreshTracks`, and the audio-focus callbacks now **skip a tick while the queue is busy**. `time`/`length` take the same libVLC lock a `stop()` holds — polling them would have put the freeze straight back on main |
+> | Stall watchdog | The play effect uses `await`, not `post`, so its 15s starts when libVLC really begins opening. Otherwise returning from a background hand-off could count a *previous* stream's teardown against the new one and report a timeout that never happened |
+>
+> ### The tests were proven to fail before the fix
+>
+> `post()` was temporarily reverted to run its block **inline on the calling thread** — the exact
+> shape of the pre-fix code — and `VlcWorkQueueTest` re-run against it: **5 of 8 red**, including
+> *"a step that blocks does not block the caller"*, *"steps never run on the calling thread"* and
+> *"await does not block the calling thread while it waits"*. The real implementation was then
+> restored and the 8 go green. A regression test that has never been seen red is not a regression
+> test.
+>
+> ### Two things deliberately NOT done
+>
+> - **The `MediaSession` bug next door was left alone.** `start()` builds the session, then
+>   `playStream()` calls `teardown()`, which releases it — so the notification's seek bar and
+>   elapsed time have been dead since Round 15. Real, separate, and not what the owner reported.
+> - Notification pause/play/seek still call libVLC inline. They are user actions on a stream that is
+>   playing, and they have to take effect; the automatic, unattended calls were the problem.
+>
+> ### ⚠️ DEVICE TESTING IS OWED
+>
+> The reproduction needs a portal that stalls mid-stream, which cannot be staged from here. **Ask
+> the owner whether the app still freezes when leaving a stalled stream.**
+>
 > ## 📺 SHIPPED 2026-08-23 — v1.15.1 (85), PERSONAL ONLY — Live TV fullscreen
 >
 > ### The owner's report

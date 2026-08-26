@@ -430,13 +430,22 @@ private fun LivePreviewPlayer(url: String) {
     val libVLC = remember { SharedLibVlc.get(context) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }
+    // v1.15.2: same blocking-libVLC-on-main defect the fullscreen player had (see VlcWorkQueue).
+    // The preview is on the Live TV list, so a channel whose portal has gone quiet used to freeze
+    // the whole list on scroll-away rather than just fail to show a picture.
+    val vlcQueue = remember { VlcWorkQueue.forPlayer("LivePreviewPlayer") }
 
     DisposableEffect(Unit) {
         mediaPlayer.attachViews(videoLayout, null, false, true)
         onDispose {
-            mediaPlayer.stop()
-            mediaPlayer.detachViews()
-            mediaPlayer.release()
+            // detachViews first and on this thread: it is a view call, and it has to happen before
+            // Compose takes videoLayout away, or the framework's surface teardown is what ends up
+            // waiting for libVLC. stop/release then block off-thread instead of here.
+            runCatching { mediaPlayer.detachViews() }
+            vlcQueue.post("dispose") {
+                mediaPlayer.stop()
+                mediaPlayer.release()
+            }
         }
     }
     // Round 12 (performance): the preview stops while the app is backgrounded — a hidden live
@@ -445,9 +454,9 @@ private fun LivePreviewPlayer(url: String) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> runCatching { mediaPlayer.stop() }
-                Lifecycle.Event.ON_START -> {
-                    if (mediaPlayer.media != null) runCatching { mediaPlayer.play() }
+                Lifecycle.Event.ON_STOP -> vlcQueue.post("background-stop") { mediaPlayer.stop() }
+                Lifecycle.Event.ON_START -> vlcQueue.post("foreground-play") {
+                    if (mediaPlayer.media != null) mediaPlayer.play()
                 }
                 else -> Unit
             }
@@ -456,16 +465,20 @@ private fun LivePreviewPlayer(url: String) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(url) {
-        val media = Media(libVLC, Uri.parse(url)).apply {
-            setHWDecoderEnabled(true, false)
-            // The preview is always a live channel. Options come from the one definition all three
-            // players now share (see iptvMediaOptions) -- this preview is the player that was
-            // ALWAYS right, and the fullscreen one that drifted.
-            iptvMediaOptions(isLiveChannel = true).forEach { addOption(it) }
+        // Queued, like the teardown: assigning media tears the previous channel down first, so
+        // switching away from a stalled preview blocked the list's main thread.
+        vlcQueue.post("open") {
+            val media = Media(libVLC, Uri.parse(url)).apply {
+                setHWDecoderEnabled(true, false)
+                // The preview is always a live channel. Options come from the one definition all three
+                // players now share (see iptvMediaOptions) -- this preview is the player that was
+                // ALWAYS right, and the fullscreen one that drifted.
+                iptvMediaOptions(isLiveChannel = true).forEach { addOption(it) }
+            }
+            mediaPlayer.media = media
+            media.release()
+            mediaPlayer.play()
         }
-        mediaPlayer.media = media
-        media.release()
-        mediaPlayer.play()
     }
     androidx.compose.ui.viewinterop.AndroidView(factory = { videoLayout }, modifier = Modifier.fillMaxSize())
 }

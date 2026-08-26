@@ -219,6 +219,11 @@ fun IptvPlayerScreen(
     val libVLC = remember { SharedLibVlc.get(context) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }
+    // v1.15.2: open/stop/release go through here, never inline on the main thread. Each of those
+    // joins libVLC's demux thread, which a portal that has stopped answering leaves stuck in a
+    // network read for tens of seconds — that block is what produced the "isn't responding" dialog
+    // and the ForegroundServiceDidNotStartInTimeException crash. See VlcWorkQueue.
+    val vlcQueue = remember { VlcWorkQueue.forPlayer("IptvPlayerScreen") }
     // Round 15: libVLC doesn't participate in Android audio focus by itself — this does.
     val audioFocus = remember { VlcAudioFocus(context) }
     // Round 20: Back asks "keep playing in background or close" instead of silently closing.
@@ -284,6 +289,10 @@ fun IptvPlayerScreen(
     // (whenever the overlay is (re)shown) rather than once at composition, and refreshed again right
     // before a menu opens in case they changed since (e.g. after a Retry).
     fun refreshTracks() {
+        // Tapping the video is exactly what a viewer does while a stream is stalling, and these are
+        // main-thread reads of a player whose lock a queued stop/open may be holding. Keep the last
+        // known tracks for a moment rather than freeze the screen asking for fresh ones.
+        if (vlcQueue.isBusy) return
         audioTracks = mediaPlayer.audioTracks?.toList().orEmpty()
         currentAudioTrackId = mediaPlayer.audioTrack
         spuTracks = mediaPlayer.spuTracks?.toList().orEmpty()
@@ -358,11 +367,24 @@ fun IptvPlayerScreen(
         }
         onDispose {
             // Persist the leave-off point before tearing the player down (Continue Watching).
-            vm.onStopped(mediaPlayer.time, mediaPlayer.length)
+            // From the 500ms poll, not from the player: asking libVLC here would wait on the lock a
+            // stop/open already in flight is holding — and mid-teardown it reports 0 anyway, which
+            // is the same trap the EndReached branch above documents.
+            vm.onStopped(positionMs, durationMs)
             mediaPlayer.setEventListener(null)
-            mediaPlayer.stop()
-            mediaPlayer.detachViews()
-            mediaPlayer.release()
+            // detachViews stays on the main thread and stays FIRST: it is a view operation, and it
+            // must happen before Compose takes videoLayout out of the hierarchy — otherwise the
+            // framework's own surface teardown is what waits for libVLC, which would put the block
+            // straight back on main. Dropping the video output while the stream keeps running is a
+            // supported libVLC sequence (it is how VLC itself goes background-audio).
+            runCatching { mediaPlayer.detachViews() }
+            // stop() joins the demux thread; on a stalled stream that is the multi-second block.
+            // "Keep playing" reaches here through popBackStack() straight after
+            // startForegroundService(), so this is the second route to the crash, not a tidy-up.
+            vlcQueue.post("dispose") {
+                mediaPlayer.stop()
+                mediaPlayer.release()
+            }
             audioFocus.release()
         }
     }
@@ -374,7 +396,9 @@ fun IptvPlayerScreen(
         if (status == VlcStatus.Playing) {
             audioFocus.acquire(
                 onLoss = {
-                    if (mediaPlayer.isPlaying) {
+                    // Audio focus is delivered on the main thread; if a teardown/open is in flight
+                    // there is nothing to pause and asking would wait on libVLC's player lock.
+                    if (!vlcQueue.isBusy && mediaPlayer.isPlaying) {
                         runCatching { mediaPlayer.pause() }
                         true
                     } else {
@@ -414,7 +438,10 @@ fun IptvPlayerScreen(
     LaunchedEffect(status) {
         if (status == VlcStatus.Playing && vm.isSeekable) {
             while (true) {
-                if (!isScrubbing) {
+                // vlcQueue.isBusy: a stop/open in flight holds libVLC's player lock, and these two
+                // getters take the same one — reading them mid-teardown would move the block back
+                // onto the main thread. Skipping a tick costs nothing; nothing is advancing anyway.
+                if (!isScrubbing && !vlcQueue.isBusy) {
                     positionMs = mediaPlayer.time
                     durationMs = mediaPlayer.length
                     vm.onProgress(positionMs, durationMs)
@@ -507,7 +534,10 @@ fun IptvPlayerScreen(
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
                     if (status == VlcStatus.Playing) {
-                        val pos = if (vm.isSeekable) mediaPlayer.time else 0L
+                        // Polled position, not a fresh libVLC read: ON_STOP is the one place that
+                        // must not touch the player lock, because the very next thing it does is
+                        // promise Android a foreground service (see the stop below).
+                        val pos = if (vm.isSeekable) positionMs else 0L
                         if (onBackgroundedWhilePlaying(pos)) {
                             // Handed off to background AUDIO — remember where/when so returning can
                             // re-play the video (which we now stop, freezing its last frame) from
@@ -515,7 +545,13 @@ fun IptvPlayerScreen(
                             wasBackgrounded = true
                             bgHandoffMs = pos
                             bgHandoffWallClock = System.currentTimeMillis()
-                            runCatching { mediaPlayer.stop() }
+                            // THE crash line (v1.15.1): onBackgroundedWhilePlaying above has just
+                            // called startForegroundService, which gives the app ~10s to answer with
+                            // startForeground from IptvPlaybackService.onStartCommand — dispatched on
+                            // THIS thread. A stop() that joins a demux thread stuck on a dead portal
+                            // ran out that clock and Android killed the process. Queue it instead;
+                            // the handoff intent is then delivered in milliseconds.
+                            vlcQueue.post("handoff-stop") { mediaPlayer.stop() }
                         }
                     }
                 }
@@ -566,7 +602,7 @@ fun IptvPlayerScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showBackChoice = false
-                    streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title, if (vm.isSeekable) mediaPlayer.time else 0L) }
+                    streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title, if (vm.isSeekable) positionMs else 0L) }
                 }) { Text("Keep playing") }
             },
             dismissButton = {
@@ -600,19 +636,31 @@ fun IptvPlayerScreen(
         }
 
         errorMessage = null
-        val media = Media(libVLC, Uri.parse(url)).apply {
-            setHWDecoderEnabled(true, false)
-            // Live and VOD need DIFFERENT options, and getting that wrong is what made a live
-            // channel spin forever here while the mini preview played it fine. See
-            // iptvMediaOptions, which owns the distinction and is regression-tested.
-            iptvMediaOptions(isLiveChannel = vm.isLiveChannel).forEach { addOption(it) }
+        val isLive = vm.isLiveChannel
+        val rate = playbackRate
+        // Opening is queued for the same reason teardown is: `mediaPlayer.media = …` tears the
+        // previous stream down first, so Retry on a stalled channel — the overlay's own button —
+        // blocked the main thread for as long as the dead stream took to let go. Queued behind any
+        // pending stop, so the ordering libVLC needs (stop → set media → play) still holds.
+        //
+        // `await`, not `post`: the stall watchdog below has to start counting from when playback was
+        // really asked for. Returning from a background hand-off queues this behind that hand-off's
+        // stop, and 15s of *that* must not be reported as this stream failing to start.
+        vlcQueue.await("open") {
+            val media = Media(libVLC, Uri.parse(url)).apply {
+                setHWDecoderEnabled(true, false)
+                // Live and VOD need DIFFERENT options, and getting that wrong is what made a live
+                // channel spin forever here while the mini preview played it fine. See
+                // iptvMediaOptions, which owns the distinction and is regression-tested.
+                iptvMediaOptions(isLiveChannel = isLive).forEach { addOption(it) }
+            }
+            mediaPlayer.media = media
+            media.release()
+            mediaPlayer.play()
+            // Re-apply the user's chosen speed after any media rebuild (Retry/URL change) — libVLC
+            // resets the rate to 1x per media (review finding: label said 1.5x, playback ran 1x).
+            if (rate != 1f) mediaPlayer.rate = rate
         }
-        mediaPlayer.media = media
-        media.release()
-        mediaPlayer.play()
-        // Re-apply the user's chosen speed after any media rebuild (Retry/URL change) — libVLC
-        // resets the rate to 1x per media (review finding: label said 1.5x, playback ran 1x).
-        if (playbackRate != 1f) mediaPlayer.rate = playbackRate
         // Stall watchdog: a dead/offline channel can buffer forever without ever emitting an error,
         // leaving an endless spinner on a black screen. If playback hasn't started within the timeout,
         // surface the error + Retry overlay instead.
@@ -975,7 +1023,7 @@ fun IptvPlayerScreen(
                 }
                 IconButton(
                     onClick = {
-                        streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title, if (vm.isSeekable) mediaPlayer.time else 0L) }
+                        streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title, if (vm.isSeekable) positionMs else 0L) }
                     },
                 ) {
                     Icon(Icons.Filled.Headphones, "Play in background (audio only)", tint = Color.White)

@@ -75,6 +75,14 @@ class IptvPlaybackService : Service() {
     private var libVLC: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
 
+    /**
+     * v1.15.2: this service's own blocking libVLC calls, off the main thread (see [VlcWorkQueue]).
+     * Every callback below — onStartCommand, onDestroy, onTaskRemoved — runs on main, and a stop()
+     * that joins a demux thread stuck on a dead portal freezes the app from in here just as surely
+     * as it did from the player screen.
+     */
+    private val vlcQueue = VlcWorkQueue.forPlayer("IptvPlaybackService")
+
     // Kept so the notification's transport buttons can be rebuilt (pause/resume toggle) in place.
     private var currentTitle: String = "IPTV"
     private var currentReopenRoute: String? = null
@@ -172,24 +180,10 @@ class IptvPlaybackService : Service() {
         val player = MediaPlayer(vlc)
         mediaPlayer = player
 
-        val media = Media(vlc, Uri.parse(url)).apply {
-            setHWDecoderEnabled(true, false)
-            addOption(":network-caching=1500")
-            addOption(":http-user-agent=IPTVSmartersPro")
-            // Same drop-is-not-an-ending problem the in-app player has (see IptvEndOfStreamGuard):
-            // Xtream VOD is progressive HTTP and libVLC reads a dropped transfer as a clean EOF, so
-            // without this a movie handed off to background audio just goes quiet mid-film. There is
-            // no overlay out here to explain that, which makes reconnecting matter more, not less.
-            addOption(":http-reconnect")
-            addOption(":http-continuous")
-            // Audio-only: skipping video decoding entirely is a fraction of the battery/CPU.
-            addOption(":no-video")
-        }
-        player.media = media
-        media.release()
         // Round 26: VOD (movies/series) resume — seek to the position handed off from the in-app
         // player, exactly once on the first Playing event (libVLC can only seek a started stream).
-        // resumeMs is 0 for live channels, so this no-ops there.
+        // resumeMs is 0 for live channels, so this no-ops there. Set before the open below is
+        // queued, so it is always in place by the time the stream reaches Playing.
         if (resumeMs > 0) {
             var seeked = false
             player.setEventListener { event ->
@@ -199,10 +193,32 @@ class IptvPlaybackService : Service() {
                 }
             }
         }
-        player.play()
+        // Queued behind the teardown above: set-media tears the previous stream down before it
+        // opens the new one, so on a stalled hand-off this is a blocking call too — and this one
+        // runs inside onStartCommand, the very callback whose startForeground Android is timing.
+        vlcQueue.post("open") {
+            val media = Media(vlc, Uri.parse(url)).apply {
+                setHWDecoderEnabled(true, false)
+                addOption(":network-caching=1500")
+                addOption(":http-user-agent=IPTVSmartersPro")
+                // Same drop-is-not-an-ending problem the in-app player has (see IptvEndOfStreamGuard):
+                // Xtream VOD is progressive HTTP and libVLC reads a dropped transfer as a clean EOF, so
+                // without this a movie handed off to background audio just goes quiet mid-film. There is
+                // no overlay out here to explain that, which makes reconnecting matter more, not less.
+                addOption(":http-reconnect")
+                addOption(":http-continuous")
+                // Audio-only: skipping video decoding entirely is a fraction of the battery/CPU.
+                addOption(":no-video")
+            }
+            player.media = media
+            media.release()
+            player.play()
+        }
         audioFocus.acquire(
             onLoss = {
-                if (player.isPlaying) {
+                // Delivered on the main thread: while the queue is working, `isPlaying` would wait
+                // on the same libVLC lock the stop/open is holding, and there is nothing to pause.
+                if (!vlcQueue.isBusy && player.isPlaying) {
                     runCatching { player.pause() }
                     true
                 } else {
@@ -275,7 +291,7 @@ class IptvPlaybackService : Service() {
 
     /** Push the current title + duration into the session so the notification shows the track + times. */
     private fun updateMetadata() {
-        val len = runCatching { mediaPlayer?.length ?: 0L }.getOrDefault(0L)
+        val len = if (vlcQueue.isBusy) 0L else runCatching { mediaPlayer?.length ?: 0L }.getOrDefault(0L)
         mediaSession?.setMetadata(
             MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
@@ -289,6 +305,10 @@ class IptvPlaybackService : Service() {
     /** Update the session's position/state each tick so the notification seek bar + times advance. */
     private fun updatePlaybackState() {
         val player = mediaPlayer ?: return
+        // The 1s ticker runs on the main thread. While a stop/open is queued, libVLC's player lock
+        // is held by the worker for as long as that call takes, and `time`/`length` wait on it —
+        // which is how a blocked main thread got here in the first place. Skip the tick.
+        if (vlcQueue.isBusy) return
         val pos = runCatching { player.time }.getOrDefault(0L)
         val len = runCatching { player.length }.getOrDefault(0L)
         if (len > 0) updateMetadata() // refresh duration once it's known
@@ -396,8 +416,11 @@ class IptvPlaybackService : Service() {
         mediaSession = null
         mediaPlayer?.let { player ->
             runCatching { player.setEventListener(null) }
-            runCatching { player.stop() }
-            runCatching { player.release() }
+            // Queued together so the release can never overtake its own stop.
+            vlcQueue.post("teardown") {
+                player.stop()
+                player.release()
+            }
         }
         mediaPlayer = null
         // Shared engine (SharedLibVlc): deliberately NOT released — other players may be using it.

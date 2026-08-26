@@ -475,13 +475,20 @@ private fun CellPlayer(
     val libVLC = remember { SharedLibVlc.get(context) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
     val videoLayout = remember { VLCVideoLayout(context) }
+    // v1.15.2: blocking libVLC calls off the main thread (see VlcWorkQueue). Worst case in the app
+    // is right here — four cells, so one dead channel used to block main four times over on the way
+    // out of the grid. One queue per cell, so a stuck cell can't hold up its neighbours either.
+    val vlcQueue = remember { VlcWorkQueue.forPlayer("MultiScreenCell") }
     var status by remember { mutableStateOf(CellStatus.Buffering) }
     var retryToken by remember { mutableStateOf(0) }
 
     // Focus drives audio: only the focused cell is audible. Re-applied on every Playing event too,
     // because libVLC can reset the volume when new media opens.
     fun applyVolume() {
-        mediaPlayer.volume = if (isFocused) 100 else 0
+        // Queued: the volume setter takes the same libVLC player lock a stop/open holds, and this
+        // runs on the main thread every time the focused cell changes.
+        val target = if (isFocused) 100 else 0
+        vlcQueue.post("volume") { mediaPlayer.volume = target }
     }
 
     DisposableEffect(Unit) {
@@ -500,24 +507,30 @@ private fun CellPlayer(
         }
         onDispose {
             mediaPlayer.setEventListener(null)
-            mediaPlayer.stop()
-            mediaPlayer.detachViews()
-            mediaPlayer.release()
+            // View call, so it stays on this thread and stays first — before Compose removes
+            // videoLayout. The two calls that block on the network go to the queue.
+            runCatching { mediaPlayer.detachViews() }
+            vlcQueue.post("dispose") {
+                mediaPlayer.stop()
+                mediaPlayer.release()
+            }
         }
     }
 
     LaunchedEffect(item.url, retryToken) {
         status = CellStatus.Buffering
-        val media = Media(libVLC, Uri.parse(item.url)).apply {
-            setHWDecoderEnabled(true, false)
-            // A cell carries only a URL, not a kind, so it has always opened everything with the
-            // live option set -- and that is exactly why Multi-Screen never suffered the fullscreen
-            // player's bug. Behaviour is unchanged here; it simply stops being a third copy.
-            iptvMediaOptions(isLiveChannel = true).forEach { addOption(it) }
+        vlcQueue.post("open") {
+            val media = Media(libVLC, Uri.parse(item.url)).apply {
+                setHWDecoderEnabled(true, false)
+                // A cell carries only a URL, not a kind, so it has always opened everything with the
+                // live option set -- and that is exactly why Multi-Screen never suffered the fullscreen
+                // player's bug. Behaviour is unchanged here; it simply stops being a third copy.
+                iptvMediaOptions(isLiveChannel = true).forEach { addOption(it) }
+            }
+            mediaPlayer.media = media
+            media.release()
+            mediaPlayer.play()
         }
-        mediaPlayer.media = media
-        media.release()
-        mediaPlayer.play()
     }
 
     // Re-apply audio focus whenever it changes (not only on Playing).
