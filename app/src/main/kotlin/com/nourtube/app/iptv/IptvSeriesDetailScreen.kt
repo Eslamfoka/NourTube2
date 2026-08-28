@@ -54,6 +54,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nourtube.app.feature.downloads.DownloadStatus
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * Nova-style series detail (redesign T9, reference screenshots 1-3): hero (poster + stars +
@@ -109,7 +111,11 @@ fun IptvSeriesDetailScreen(
                                 val firstEpisode = episodes.minByOrNull { it.episodeNum }
                                 if (firstEpisode != null) {
                                     IptvPrimaryButton(
-                                        text = "Play - S$season:E${firstEpisode.episodeNum}",
+                                        text = stringResource(
+                                            R.string.iptv_detail_play_episode,
+                                            season.toString(),
+                                            firstEpisode.episodeNum.toString(),
+                                        ),
                                         onClick = {
                                             onPlayEpisode(
                                                 firstEpisode.id,
@@ -137,7 +143,12 @@ fun IptvSeriesDetailScreen(
                                             qed = true
                                         },
                                         enabled = !qed,
-                                    ) { Text(if (qed) "In queue" else "Add to queue", color = IptvPalette.TextPrimary) }
+                                    ) {
+                                        Text(
+                                            stringResource(if (qed) R.string.iptv_in_queue else R.string.iptv_add_to_queue),
+                                            color = IptvPalette.TextPrimary,
+                                        )
+                                    }
                                 }
                                 SeasonDropdown(
                                     seasons = info.seasons,
@@ -161,12 +172,22 @@ fun IptvSeriesDetailScreen(
                                 Tab(
                                     selected = selectedTab == 0,
                                     onClick = { selectedTab = 0 },
-                                    text = { Text("Episodes (${episodes.size})", color = IptvPalette.TextPrimary) },
+                                    text = {
+                                        Text(
+                                            stringResource(R.string.iptv_detail_episodes, episodes.size),
+                                            color = IptvPalette.TextPrimary,
+                                        )
+                                    },
                                 )
                                 Tab(
                                     selected = selectedTab == 1,
                                     onClick = { selectedTab = 1 },
-                                    text = { Text("Cast", color = IptvPalette.TextPrimary) },
+                                    text = {
+                                        Text(
+                                            stringResource(R.string.iptv_detail_cast),
+                                            color = IptvPalette.TextPrimary,
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -174,7 +195,10 @@ fun IptvSeriesDetailScreen(
                             if (episodes.isEmpty()) {
                                 item {
                                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                        Text("No episodes in this season.", color = IptvPalette.TextSecondary)
+                                        Text(
+                                            stringResource(R.string.iptv_detail_no_episodes),
+                                            color = IptvPalette.TextSecondary,
+                                        )
                                     }
                                 }
                             } else {
@@ -202,8 +226,8 @@ fun IptvSeriesDetailScreen(
                         } else {
                             item {
                                 Column(Modifier.padding(16.dp)) {
-                                    IptvMetadataRow("Cast", info.details?.cast)
-                                    IptvMetadataRow("Director", info.details?.director)
+                                    IptvMetadataRow(stringResource(R.string.iptv_detail_cast), info.details?.cast)
+                                    IptvMetadataRow(stringResource(R.string.iptv_detail_director), info.details?.director)
                                 }
                             }
                         }
@@ -231,7 +255,11 @@ internal fun IptvDetailHeader(title: String, onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                stringResource(R.string.action_back),
+                tint = IptvPalette.TextPrimary,
+            )
         }
         NourTubeLogo()
         Text(
@@ -275,15 +303,17 @@ internal fun IptvDetailHero(
             IptvStarRating(details?.rating5)
         }
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
-            IptvMetadataRow("Directed By", details?.director)
-            IptvMetadataRow("Release Date", details?.releaseDate)
-            IptvMetadataRow("Genre", details?.genre)
-            IptvMetadataRow("Plot", details?.plot, valueMaxLines = 4)
+            IptvMetadataRow(stringResource(R.string.iptv_detail_directed_by), details?.director)
+            IptvMetadataRow(stringResource(R.string.iptv_detail_release_date), details?.releaseDate)
+            IptvMetadataRow(stringResource(R.string.iptv_detail_genre), details?.genre)
+            IptvMetadataRow(stringResource(R.string.iptv_detail_plot), details?.plot, valueMaxLines = 4)
         }
         IconButton(onClick = onToggleFavorite) {
             Icon(
                 imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                contentDescription = stringResource(
+                    if (isFavorite) R.string.iptv_favorite_remove else R.string.iptv_favorite_add,
+                ),
                 tint = if (isFavorite) IptvPalette.AccentRed else IptvPalette.TextPrimary,
             )
         }
@@ -302,7 +332,7 @@ internal fun IptvMetadataRow(label: String, value: String?, valueMaxLines: Int =
             modifier = Modifier.width(110.dp),
         )
         Text(
-            text = value ?: "N/A",
+            text = value ?: stringResource(R.string.iptv_detail_not_available),
             color = IptvPalette.TextSecondary,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = valueMaxLines,
@@ -325,7 +355,7 @@ private fun SeasonDropdown(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Season - ${selectedSeasonNumber ?: "?"}",
+                    text = stringResource(R.string.iptv_detail_season, selectedSeasonNumber?.toString() ?: "?"),
                     color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
@@ -455,9 +485,19 @@ private fun EpisodeCard(
                     color = IptvPalette.AccentRed,
                 )
             downloadStatus == DownloadStatus.Succeeded ->
-                Icon(Icons.Filled.DownloadDone, "Downloaded", tint = IptvPalette.AccentRed)
+                Icon(
+                    Icons.Filled.DownloadDone,
+                    stringResource(R.string.iptv_detail_downloaded),
+                    tint = IptvPalette.AccentRed,
+                )
             else -> IptvPrimaryButton(
-                text = if (downloadStatus is DownloadStatus.Failed) "Retry" else "Download",
+                text = stringResource(
+                    if (downloadStatus is DownloadStatus.Failed) {
+                        R.string.action_retry
+                    } else {
+                        R.string.iptv_detail_download
+                    },
+                ),
                 onClick = onDownload,
             )
         }

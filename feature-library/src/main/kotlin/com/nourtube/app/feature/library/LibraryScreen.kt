@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.ui.components.formatVideoDuration
+import androidx.compose.ui.res.stringResource
 
 /** Width of each small card in the "Recent Videos" row. */
 private val RECENT_VIDEO_CARD_WIDTH = 140.dp
@@ -75,7 +76,7 @@ fun LibraryScreen(
         if (recentVideos.isNotEmpty()) {
             item {
                 Text(
-                    text = "Recent Videos",
+                    text = stringResource(R.string.lib_recent_videos),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(16.dp),
                 )
@@ -92,7 +93,7 @@ fun LibraryScreen(
         }
         item {
             ListItem(
-                headlineContent = { Text("History") },
+                headlineContent = { Text(stringResource(R.string.lib_history)) },
                 leadingContent = { Icon(Icons.Filled.History, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onHistoryClick),
             )
@@ -101,30 +102,30 @@ fun LibraryScreen(
             // v1.11.8: where a video goes when it leaves the 48-hour subscriptions feed. Sits next
             // to History deliberately -- History is "opened", this is "actually watched".
             ListItem(
-                headlineContent = { Text("Watched") },
-                supportingContent = { Text("Videos you've actually watched") },
+                headlineContent = { Text(stringResource(R.string.lib_watched)) },
+                supportingContent = { Text(stringResource(R.string.lib_watched_note)) },
                 leadingContent = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onWatchedClick),
             )
         }
         item {
             ListItem(
-                headlineContent = { Text("Watch later") },
+                headlineContent = { Text(stringResource(R.string.lib_watch_later)) },
                 leadingContent = { Icon(Icons.Filled.WatchLater, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onWatchLaterClick),
             )
         }
         item {
             ListItem(
-                headlineContent = { Text("Liked videos") },
-                supportingContent = { Text("$likedCount Videos") },
+                headlineContent = { Text(stringResource(R.string.lib_liked_videos)) },
+                supportingContent = { Text(stringResource(R.string.lib_video_count, likedCount)) },
                 leadingContent = { Icon(Icons.Filled.ThumbUp, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onLikedClick),
             )
         }
         item {
             ListItem(
-                headlineContent = { Text("Downloads") },
+                headlineContent = { Text(stringResource(R.string.lib_downloads)) },
                 leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onDownloadsClick),
             )
@@ -139,9 +140,9 @@ fun LibraryScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(text = "Playlists", style = MaterialTheme.typography.titleMedium)
+                Text(text = stringResource(R.string.lib_playlists), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "See all",
+                    text = stringResource(R.string.lib_see_all),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -157,9 +158,9 @@ fun LibraryScreen(
 
     if (showNewPlaylistDialog) {
         PlaylistNameDialog(
-            title = "New playlist",
+            title = stringResource(R.string.lib_new_playlist),
             initialName = "",
-            confirmLabel = "Create",
+            confirmLabel = stringResource(R.string.lib_create),
             onConfirm = { name ->
                 viewModel.createPlaylist(name)
                 showNewPlaylistDialog = false

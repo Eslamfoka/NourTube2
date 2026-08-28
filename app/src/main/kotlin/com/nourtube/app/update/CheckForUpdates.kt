@@ -61,12 +61,14 @@ fun CheckForUpdates(content: @Composable (onClick: () -> Unit) -> Unit) {
     }
 
     when (val s = state) {
-        is CheckState.Checking -> InfoDialog("Checking for updates…", showSpinner = true) {}
-        is CheckState.UpToDate -> InfoDialog("You're on the latest version.", onDismiss = { state = CheckState.Idle })
-        is CheckState.Failed -> InfoDialog("Couldn't check right now. Try again later.", onDismiss = { state = CheckState.Idle })
+        is CheckState.Checking -> InfoDialog(stringResource(R.string.upd_checking), showSpinner = true) {}
+        is CheckState.UpToDate ->
+            InfoDialog(stringResource(R.string.upd_up_to_date), onDismiss = { state = CheckState.Idle })
+        is CheckState.Failed ->
+            InfoDialog(stringResource(R.string.upd_check_failed), onDismiss = { state = CheckState.Idle })
         is CheckState.Available -> AlertDialog(
             onDismissRequest = { state = CheckState.Idle },
-            title = { Text("Update available") },
+            title = { Text(stringResource(R.string.upd_available)) },
             text = {
                 Column(Modifier.fillMaxWidth()) {
                     Text(s.config.message)
@@ -94,17 +96,19 @@ fun CheckForUpdates(content: @Composable (onClick: () -> Unit) -> Unit) {
                         state = if (apk != null && ApkUpdateInstaller.install(context, apk)) CheckState.Idle
                         else CheckState.Failed
                     }
-                }) { Text("Update now") }
+                }) { Text(stringResource(R.string.upd_update_now)) }
             },
-            dismissButton = { TextButton(onClick = { state = CheckState.Idle }) { Text("Later") } },
+            dismissButton = {
+                TextButton(onClick = { state = CheckState.Idle }) { Text(stringResource(R.string.upd_later)) }
+            },
         )
         is CheckState.Downloading -> AlertDialog(
             onDismissRequest = {},
-            title = { Text("Downloading update…") },
+            title = { Text(stringResource(R.string.upd_downloading)) },
             text = {
                 Column(Modifier.fillMaxWidth()) {
                     LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
-                    Text("${(s.progress * 100).toInt()}%")
+                    Text(stringResource(R.string.upd_percent, (s.progress * 100).toInt()))
                 }
             },
             confirmButton = {},
@@ -123,6 +127,6 @@ private fun InfoDialog(text: String, showSpinner: Boolean = false, onDismiss: ()
                 Text(text)
             }
         },
-        confirmButton = { if (!showSpinner) TextButton(onClick = onDismiss) { Text("OK") } },
+        confirmButton = { if (!showSpinner) TextButton(onClick = onDismiss) { Text(stringResource(R.string.upd_ok)) } },
     )
 }

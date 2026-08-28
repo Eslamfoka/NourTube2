@@ -66,6 +66,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
+import com.nourtube.app.core.ui.text.asString
 
 /**
  * The TikTok tab (Round 10): a full-screen vertical swipe feed. Only the on-screen page plays; the
@@ -109,11 +112,11 @@ fun TikTokScreen(
             )
             // Round 12 polish: empty/error read as a designed state, not a bare wall of text.
             is TikTokUiState.Empty -> TikTokMessageCard(
-                state.message,
+                state.message.asString(),
                 Modifier.align(Alignment.Center),
             )
             is TikTokUiState.Error -> TikTokMessageCard(
-                state.message,
+                state.message.asString(),
                 Modifier.align(Alignment.Center),
             )
             is TikTokUiState.Content -> TikTokPager(
@@ -141,12 +144,12 @@ fun TikTokScreen(
                     Tab(
                         selected = feedKind != TikTokFeedKind.Favorites && feedKind != TikTokFeedKind.Imported,
                         onClick = { viewModel.loadTrending() },
-                        text = { Text("For you", color = Color.White) },
+                        text = { Text(stringResource(R.string.tiktok_for_you), color = Color.White) },
                     )
                     Tab(
                         selected = feedKind == TikTokFeedKind.Favorites,
                         onClick = { viewModel.showFavorites() },
-                        text = { Text("Favorites", color = Color.White) },
+                        text = { Text(stringResource(R.string.tiktok_favorites), color = Color.White) },
                     )
                     // v1.11.8: "Links" opens the full Links & Shared section, where pasted and
                     // shared links live as a proper list -- thumbnail, source, duration, watched
@@ -154,18 +157,18 @@ fun TikTokScreen(
                     Tab(
                         selected = feedKind == TikTokFeedKind.Imported,
                         onClick = onOpenLinksAndShared,
-                        text = { Text("Links", color = Color.White) },
+                        text = { Text(stringResource(R.string.tiktok_links), color = Color.White) },
                     )
                 }
                 IconButton(onClick = onOpenWhatsAppSaver) {
                     Icon(
                         Icons.Filled.Bookmark,
-                        contentDescription = "WhatsApp saver",
+                        contentDescription = stringResource(R.string.tiktok_whatsapp_saver),
                         tint = androidx.compose.ui.graphics.Color(0xFF25D366),
                     )
                 }
                 IconButton(onClick = { showSearch = !showSearch }) {
-                    Icon(Icons.Filled.Search, "Search", tint = Color.White)
+                    Icon(Icons.Filled.Search, stringResource(R.string.tiktok_search), tint = Color.White)
                 }
                 com.nourtube.app.core.ui.components.NourLockButton(onClick = { isLocked = true })
             }
@@ -188,7 +191,7 @@ fun TikTokScreen(
                     onValueChange = { query = it },
                     placeholder = {
                         Text(
-                            "Search TikTok, or paste any video link",
+                            stringResource(R.string.tiktok_search_placeholder),
                             color = Color.White.copy(alpha = 0.6f),
                         )
                     },
@@ -205,15 +208,14 @@ fun TikTokScreen(
                                 tint = Color.White,
                             )
                             IconButton(onClick = { runQuery() }) {
-                                Icon(Icons.Filled.Search, "Go", tint = Color.White)
+                                Icon(Icons.Filled.Search, stringResource(R.string.tiktok_go), tint = Color.White)
                             }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "Keyword / @user / #hashtag search TikTok. Links from TikTok, Facebook, X or " +
-                        "any public site play + download here.",
+                    stringResource(R.string.tiktok_note),
                     color = Color.White.copy(alpha = 0.6f),
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 4.dp),
@@ -316,7 +318,7 @@ private fun TikTokPager(
                 ) {
                     Icon(
                         Icons.Filled.PlayArrow,
-                        contentDescription = "Play",
+                        contentDescription = stringResource(R.string.tiktok_play),
                         tint = Color.White,
                         modifier = Modifier.size(44.dp),
                     )
@@ -369,7 +371,9 @@ private fun TikTokPager(
                 RailButton(onClick = { userPaused = !userPaused }) {
                     Icon(
                         if (userPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                        contentDescription = if (userPaused) "Play" else "Pause",
+                        contentDescription = stringResource(
+                            if (userPaused) R.string.tiktok_play else R.string.tiktok_pause,
+                        ),
                         tint = Color.White,
                         modifier = Modifier.size(26.dp),
                     )
@@ -378,13 +382,18 @@ private fun TikTokPager(
                 RailButton(onClick = { onToggleFavorite(video) }) {
                     Icon(
                         if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = "Favorite",
+                        contentDescription = stringResource(R.string.tiktok_favorite),
                         tint = if (isFav) Color(0xFFE53935) else Color.White,
                         modifier = Modifier.size(26.dp),
                     )
                 }
                 RailButton(onClick = { onDownload(video) }) {
-                    Icon(Icons.Filled.Download, "Download", tint = Color.White, modifier = Modifier.size(26.dp))
+                    Icon(
+                        Icons.Filled.Download,
+                        stringResource(R.string.tiktok_download),
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
                 }
                 val context = LocalContext.current
                 RailButton(onClick = {
@@ -394,7 +403,12 @@ private fun TikTokPager(
                     }
                     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }) {
-                    Icon(Icons.Filled.Share, "Share", tint = Color.White, modifier = Modifier.size(26.dp))
+                    Icon(
+                        Icons.Filled.Share,
+                        stringResource(R.string.tiktok_share),
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
                 }
             }
         }

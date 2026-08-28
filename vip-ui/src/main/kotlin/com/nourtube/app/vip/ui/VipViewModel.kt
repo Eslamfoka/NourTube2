@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.nourtube.app.vip.ui.R
 
 @HiltViewModel
 class VipViewModel @Inject constructor(
@@ -30,9 +31,11 @@ class VipViewModel @Inject constructor(
     fun redeemPromoCode(code: String) {
         viewModelScope.launch {
             when (val result = purchaseProvider.redeemPromoCode(code)) {
-                is PurchaseResult.Success -> _events.emit(VipUiEvent.Message("VIP unlocked until ${result.entitlement.expiresAt}"))
-                is PurchaseResult.Failed -> _events.emit(VipUiEvent.Message("Failed: ${result.reason}"))
-                PurchaseResult.Cancelled -> _events.emit(VipUiEvent.Message("Cancelled"))
+                is PurchaseResult.Success -> _events.emit(
+                    VipUiEvent.Message(R.string.vip_msg_unlocked, result.entitlement.expiresAt.toString()),
+                )
+                is PurchaseResult.Failed -> _events.emit(VipUiEvent.Message(R.string.vip_msg_failed, result.reason))
+                PurchaseResult.Cancelled -> _events.emit(VipUiEvent.Message(R.string.vip_msg_cancelled))
             }
         }
     }

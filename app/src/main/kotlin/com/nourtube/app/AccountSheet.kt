@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nourtube.app.library.api.UserProfile
+import androidx.compose.ui.res.stringResource
 
 /**
  * The account bottom sheet opened from [com.nourtube.app.core.ui.components.NourTubeTopBar]'s
@@ -34,7 +35,10 @@ fun AccountSheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(text = profile?.displayName ?: "Guest", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = profile?.displayName ?: stringResource(R.string.account_guest),
+                    style = MaterialTheme.typography.titleMedium,
+                )
                 val email = profile?.email
                 if (email != null) {
                     Text(
@@ -46,21 +50,21 @@ fun AccountSheet(
             }
             HorizontalDivider()
             ListItem(
-                headlineContent = { Text("VIP settings") },
+                headlineContent = { Text(stringResource(R.string.account_vip_settings)) },
                 modifier = Modifier.clickable(onClick = onVipSettingsClick),
             )
             ListItem(
-                headlineContent = { Text("Downloads") },
+                headlineContent = { Text(stringResource(R.string.account_downloads)) },
                 modifier = Modifier.clickable(onClick = onDownloadsClick),
             )
             ListItem(
-                headlineContent = { Text("Backup my data") },
-                supportingContent = { Text("Saves subscriptions, history, IPTV login and favorites to Downloads") },
+                headlineContent = { Text(stringResource(R.string.account_backup)) },
+                supportingContent = { Text(stringResource(R.string.account_backup_note)) },
                 modifier = Modifier.clickable(onClick = onBackupClick),
             )
             ListItem(
-                headlineContent = { Text("Restore from backup") },
-                supportingContent = { Text("Pick a NourTube backup file — the app restarts after restoring") },
+                headlineContent = { Text(stringResource(R.string.account_restore)) },
+                supportingContent = { Text(stringResource(R.string.account_restore_note)) },
                 modifier = Modifier.clickable(onClick = onRestoreClick),
             )
         }

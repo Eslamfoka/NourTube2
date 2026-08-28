@@ -21,6 +21,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.vip.ui.LockedFeatureGate
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun DownloadsScreen(
@@ -38,9 +39,9 @@ fun DownloadsScreen(
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Downloads", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.dl_downloads), style = MaterialTheme.typography.titleLarge)
             // Round 21: jump to the unified Download Manager (all downloads + status + cancel/remove).
-            TextButton(onClick = onOpenManager) { Text("Manage") }
+            TextButton(onClick = onOpenManager) { Text(stringResource(R.string.dl_manage)) }
         }
         LockedFeatureGate(unlocked = unlocked, onLockedClick = onUpgradeClick) {
             LazyColumn {
@@ -71,9 +72,17 @@ private fun DownloadListItem(
         supportingContent = { Text(video.channelName) },
         trailingContent = {
             Row {
-                DownloadActionButton(label = "Video", status = videoStatus, onClick = onDownloadVideo)
+                DownloadActionButton(
+                    label = stringResource(R.string.dl_kind_video),
+                    status = videoStatus,
+                    onClick = onDownloadVideo,
+                )
                 Spacer(modifier = Modifier.width(8.dp))
-                DownloadActionButton(label = "Audio", status = audioStatus, onClick = onDownloadAudio)
+                DownloadActionButton(
+                    label = stringResource(R.string.dl_kind_audio),
+                    status = audioStatus,
+                    onClick = onDownloadAudio,
+                )
             }
         },
     )
@@ -83,12 +92,15 @@ private fun DownloadListItem(
 private fun DownloadActionButton(label: String, status: DownloadStatus?, onClick: () -> Unit) {
     when (status) {
         null -> TextButton(onClick = onClick) { Text(label) }
-        is DownloadStatus.Queued -> TextButton(onClick = {}, enabled = false) { Text("Queued") }
+        is DownloadStatus.Queued ->
+            TextButton(onClick = {}, enabled = false) { Text(stringResource(R.string.dl_status_queued)) }
         is DownloadStatus.Running -> TextButton(onClick = {}, enabled = false) {
-            val percentText = status.fractionComplete?.let { "${(it * 100).toInt()}%" } ?: "Downloading…"
+            val percentText = status.fractionComplete
+                ?.let { stringResource(R.string.dl_status_downloading_pct, (it * 100).toInt()) }
+                ?: stringResource(R.string.dl_status_downloading)
             Text(percentText)
         }
-        is DownloadStatus.Succeeded -> TextButton(onClick = onClick) { Text("Saved") }
-        is DownloadStatus.Failed -> TextButton(onClick = onClick) { Text("Retry") }
+        is DownloadStatus.Succeeded -> TextButton(onClick = onClick) { Text(stringResource(R.string.dl_status_saved)) }
+        is DownloadStatus.Failed -> TextButton(onClick = onClick) { Text(stringResource(R.string.dl_retry)) }
     }
 }

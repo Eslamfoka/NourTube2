@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.nourtube.app.core.ui.text.UiText
+import com.nourtube.app.R
 
 /** Which feed the TikTok tab is showing. */
 enum class TikTokFeedKind { Trending, User, Hashtag, Search, Favorites, Imported }
@@ -26,8 +28,16 @@ enum class TikTokFeedKind { Trending, User, Hashtag, Search, Favorites, Imported
 sealed interface TikTokUiState {
     data object Loading : TikTokUiState
     data class Content(val videos: List<TikTokVideo>) : TikTokUiState
-    data class Empty(val message: String) : TikTokUiState
-    data class Error(val message: String) : TikTokUiState
+    /**
+     * [message] is a [UiText], not a finished sentence: a `ViewModel` has no `Context` and so
+     * cannot resolve the user's chosen language. The screen resolves it when it draws it.
+     *
+     * The resolver-failure cases below arrive as [UiText.Raw] — the diagnostic vocabulary in
+     * `TikTokLookupPlan` / `ResolveOutcome` is pure Kotlin with its own unit tests and stays
+     * English for now; see `docs/LOCALIZATION.md` for what remains.
+     */
+    data class Empty(val message: UiText) : TikTokUiState
+    data class Error(val message: UiText) : TikTokUiState
 }
 
 /**
@@ -58,9 +68,7 @@ class TikTokViewModel @Inject constructor(
         // open — instead prompt the reliable path: paste a link. The "For you" tab still tries
         // trending best-effort if the user taps it.
         _uiState.value = TikTokUiState.Empty(
-            "Search TikTok by keyword, @user or #hashtag — or paste a video link from TikTok, " +
-                "Facebook, X or any public site to play + download it.\n\nTikTok downloads come " +
-                "without the watermark. Tap For You for a trending feed.",
+            UiText.res(R.string.tiktok_empty_search),
         )
     }
 
@@ -102,7 +110,7 @@ class TikTokViewModel @Inject constructor(
                     TikTokUiState.Content(listOf(outcome.video))
                 }
                 is ResolveOutcome.Failed -> TikTokUiState.Empty(
-                    resolveFailureMessageWithInstanceHint(outcome.reason, mediaSourceFor(url).label),
+                    UiText.Raw(resolveFailureMessageWithInstanceHint(outcome.reason, mediaSourceFor(url).label)),
                 )
             }
         }
@@ -113,7 +121,7 @@ class TikTokViewModel @Inject constructor(
         viewModelScope.launch {
             val favs = favoritesStore.favorites.first()
             _uiState.value = if (favs.isEmpty()) {
-                TikTokUiState.Empty("No favorites yet — tap the heart on a video to save it.")
+                TikTokUiState.Empty(UiText.res(R.string.tiktok_empty_favorites))
             } else {
                 TikTokUiState.Content(favs)
             }
@@ -127,9 +135,7 @@ class TikTokViewModel @Inject constructor(
             val videos = importedStore.imported.first()
             _uiState.value = if (videos.isEmpty()) {
                 TikTokUiState.Empty(
-                    "No external Reels yet.\n\nShare a video from Facebook, Instagram, TikTok, X or " +
-                        "any public site to NourTube — or paste its link above — and it plays here and " +
-                        "stays saved for playback + download.",
+                    UiText.res(R.string.tiktok_empty_links),
                 )
             } else {
                 TikTokUiState.Content(videos)
@@ -149,10 +155,9 @@ class TikTokViewModel @Inject constructor(
                 // instead of a silent empty feed — that silence was the "search not working" report.
                 // Round 23: the reason is now translated into something actionable rather than one
                 // fixed sentence that blamed the user's network for the resolver's bot protection.
-                result.failure != null -> TikTokUiState.Error(tikTokFailureMessage(result.failure))
+                result.failure != null -> TikTokUiState.Error(UiText.Raw(tikTokFailureMessage(result.failure)))
                 else -> TikTokUiState.Empty(
-                    "No results found — try different words, a @user, a #hashtag, or paste a " +
-                        "video link to play + download it without a watermark.",
+                    UiText.res(R.string.tiktok_empty_no_results),
                 )
             }
         }

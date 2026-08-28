@@ -31,6 +31,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.ui.components.VideoCard
+import androidx.compose.ui.res.stringResource
 
 /**
  * Playlist detail: a header (back arrow, the playlist's name, rename + delete actions) followed
@@ -61,7 +62,7 @@ fun PlaylistDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.lib_back))
                 }
                 Text(
                     text = playlist?.name.orEmpty(),
@@ -71,10 +72,10 @@ fun PlaylistDetailScreen(
                     modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
                 IconButton(onClick = { showRenameDialog = true }) {
-                    Icon(Icons.Filled.Edit, contentDescription = "Rename playlist")
+                    Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.lib_rename_playlist))
                 }
                 IconButton(onClick = { showDeleteDialog = true }) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Delete playlist")
+                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.lib_delete_playlist))
                 }
             }
         }
@@ -82,7 +83,7 @@ fun PlaylistDetailScreen(
         if (videos.isEmpty()) {
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    Text("No videos in this playlist yet")
+                    Text(stringResource(R.string.lib_no_videos_in_playlist))
                 }
             }
         } else {
@@ -96,7 +97,7 @@ fun PlaylistDetailScreen(
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = { viewModel.removeVideo(video.id) }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Remove from playlist")
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.lib_remove_from_playlist))
                     }
                 }
             }
@@ -105,9 +106,9 @@ fun PlaylistDetailScreen(
 
     if (showRenameDialog) {
         PlaylistNameDialog(
-            title = "Rename playlist",
+            title = stringResource(R.string.lib_rename_playlist),
             initialName = playlist?.name.orEmpty(),
-            confirmLabel = "Rename",
+            confirmLabel = stringResource(R.string.lib_rename),
             onConfirm = { name ->
                 viewModel.rename(name)
                 showRenameDialog = false
@@ -119,17 +120,17 @@ fun PlaylistDetailScreen(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete playlist?") },
-            text = { Text("This can't be undone.") },
+            title = { Text(stringResource(R.string.lib_delete_playlist_title)) },
+            text = { Text(stringResource(R.string.lib_cant_be_undone)) },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.delete()
                     showDeleteDialog = false
                     onBack()
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.lib_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showDeleteDialog = false }) { Text(stringResource(R.string.lib_cancel)) }
             },
         )
     }

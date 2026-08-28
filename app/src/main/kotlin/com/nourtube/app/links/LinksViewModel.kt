@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import dagger.hilt.android.qualifiers.ApplicationContext
 
 /** One row in the Links & Shared list. */
 data class SharedMediaRow(
@@ -55,6 +56,9 @@ sealed interface LinkImportResult {
  */
 @HiltViewModel
 class LinksViewModel @Inject constructor(
+    // The Application context, wrapped in the user's chosen language by AppLocale: this ViewModel
+    // produces sentences the user reads, and has no other way to reach a translated one.
+    @ApplicationContext private val context: android.content.Context,
     private val importedStore: TikTokImportedStore,
     private val resolver: ResolverEngine,
     private val registry: ExternalVideoRegistry,
@@ -264,7 +268,7 @@ class LinksViewModel @Inject constructor(
             )
         ) {
             _importResult.value = LinkImportResult.Failed(
-                "Waiting for Wi-Fi: downloads on mobile data are turned off in Services ▸ Data saver.",
+                context.getString(com.nourtube.app.R.string.links_waiting_for_wifi),
             )
             return
         }

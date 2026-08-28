@@ -47,6 +47,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * Backs the Catch Up screen (redesign T16): the live catalog filtered to channels advertising
@@ -63,8 +65,13 @@ class IptvCatchUpViewModel @Inject constructor(
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    /**
+     * Whether the last load failed, NOT the sentence shown for it. A `ViewModel` has no `Context`
+     * and so cannot resolve the user's chosen language; the screen turns this flag into
+     * `R.string.iptv_catchup_load_failed`, which does follow the language.
+     */
+    private val _loadFailed = MutableStateFlow(false)
+    val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
@@ -82,7 +89,7 @@ class IptvCatchUpViewModel @Inject constructor(
             runCatching { repository.liveCatalog(force = true) }.fold(
                 onSuccess = { catalog ->
                     _archiveChannels.value = catalog.channels.filter { it.tvArchive && it.tvArchiveDurationDays > 0 }
-                    _error.value = null
+                    _loadFailed.value = false
                 },
                 onFailure = { /* keep current list on a refresh failure */ },
             )
@@ -93,13 +100,13 @@ class IptvCatchUpViewModel @Inject constructor(
     private fun load() {
         viewModelScope.launch {
             _isLoading.value = true
-            _error.value = null
+            _loadFailed.value = false
             runCatching { repository.liveCatalog() }.fold(
                 onSuccess = { catalog ->
                     _archiveChannels.value =
                         catalog.channels.filter { it.tvArchive && it.tvArchiveDurationDays > 0 }
                 },
-                onFailure = { _error.value = "Couldn't load channels. Tap to retry." },
+                onFailure = { _loadFailed.value = true },
             )
             _isLoading.value = false
         }
@@ -117,7 +124,7 @@ fun IptvCatchUpScreen(
     val channels by vm.archiveChannels.collectAsStateWithLifecycle()
     val isLoading by vm.isLoading.collectAsStateWithLifecycle()
     val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
-    val error by vm.error.collectAsStateWithLifecycle()
+    val loadFailed by vm.loadFailed.collectAsStateWithLifecycle()
 
     IptvGradientBackground {
         Column(Modifier.fillMaxSize()) {
@@ -126,12 +133,16 @@ fun IptvCatchUpScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        stringResource(R.string.action_back),
+                        tint = IptvPalette.TextPrimary,
+                    )
                 }
                 NourTubeLogo()
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Catch Up",
+                    stringResource(R.string.iptv_catchup_title),
                     color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
@@ -142,28 +153,31 @@ fun IptvCatchUpScreen(
                 isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = IptvPalette.AccentRed)
                 }
-                error != null -> Column(
+                loadFailed -> Column(
                     Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
                 ) {
-                    Text(error.orEmpty(), color = IptvPalette.TextPrimary)
+                    Text(stringResource(R.string.iptv_catchup_load_failed), color = IptvPalette.TextPrimary)
                     Spacer(Modifier.height(12.dp))
-                    IptvPrimaryButton("Retry", onClick = vm::retry)
+                    IptvPrimaryButton(stringResource(R.string.action_retry), onClick = vm::retry)
                 }
                 channels.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "Your portal doesn't advertise catch-up on any channel.",
+                        stringResource(R.string.iptv_catchup_none),
                         color = IptvPalette.TextSecondary,
                     )
                 }
                 else -> PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = vm::refresh) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         items(channels, key = { it.streamId }) { channel ->
+                            // The channel name is the portal's; only the "(catch-up)" wrapper is ours.
+                            val catchupTitle =
+                                stringResource(R.string.iptv_catchup_suffix, channel.name)
                             CatchUpChannelRow(
                                 channel = channel,
                                 onPick = { start, duration ->
-                                    onPlayCatchup(channel.streamId, start, duration, "${channel.name} (catch-up)")
+                                    onPlayCatchup(channel.streamId, start, duration, catchupTitle)
                                 },
                             )
                         }
@@ -212,7 +226,7 @@ private fun CatchUpChannelRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${channel.tvArchiveDurationDays} days available",
+                    text = stringResource(R.string.iptv_catchup_days_available, channel.tvArchiveDurationDays),
                     color = IptvPalette.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
                 )

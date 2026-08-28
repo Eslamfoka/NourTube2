@@ -50,7 +50,11 @@ class IptvAlertNotifier @Inject constructor(
 ) {
 
     fun notifyNewEpisodes(alert: NewEpisodeAlert) {
-        val title = if (alert.newEpisodeCount == 1) "New episode" else "${alert.newEpisodeCount} new episodes"
+        val title = if (alert.newEpisodeCount == 1) {
+            context.getString(R.string.iptv_notif_new_episode)
+        } else {
+            context.getString(R.string.iptv_notif_new_episodes, alert.newEpisodeCount)
+        }
         val body = buildString {
             append(alert.seriesName)
             if (alert.latestLabel.isNotBlank()) append(" · ${alert.latestLabel}")
@@ -68,7 +72,7 @@ class IptvAlertNotifier @Inject constructor(
         post(
             channelId = IPTV_CONTENT_CHANNEL_ID,
             notificationId = ("movie" + movie.streamId).hashCode(),
-            title = "New movie",
+            title = context.getString(R.string.iptv_notif_new_movie),
             body = movie.name,
             route = movieRoute(movie),
         )
@@ -140,16 +144,16 @@ fun createIptvAlertChannels(context: Context) {
         manager.createNotificationChannel(
             NotificationChannel(
                 IPTV_CONTENT_CHANNEL_ID,
-                "New episodes & movies",
+                context.getString(R.string.iptv_notif_channel_content),
                 NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply { description = "New episodes of series you're watching, and newly added movies." },
+            ).apply { description = context.getString(R.string.iptv_notif_channel_content_desc) },
         )
         manager.createNotificationChannel(
             NotificationChannel(
                 IPTV_MATCH_CHANNEL_ID,
-                "Football matches",
+                context.getString(R.string.iptv_notif_channel_matches),
                 NotificationManager.IMPORTANCE_HIGH,
-            ).apply { description = "When a match is about to start on a channel you watch." },
+            ).apply { description = context.getString(R.string.iptv_notif_channel_matches_desc) },
         )
     }
 }

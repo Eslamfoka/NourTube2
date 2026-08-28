@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.nourtube.app.core.model.Video
 import java.util.concurrent.TimeUnit
+import com.nourtube.app.R
 
 /**
  * Pure selection used by [NewVideoNotificationWorker]: from [uploads], keep only those uploaded at
@@ -54,9 +55,9 @@ fun createNewVideosNotificationChannel(context: Context) {
     manager.createNotificationChannel(
         NotificationChannel(
             NEW_VIDEOS_CHANNEL_ID,
-            "New videos",
+            context.getString(R.string.notif_channel_new_videos),
             NotificationManager.IMPORTANCE_DEFAULT,
-        ).apply { description = "New uploads from channels you subscribe to" },
+        ).apply { description = context.getString(R.string.notif_channel_new_videos_desc) },
     )
 }
 

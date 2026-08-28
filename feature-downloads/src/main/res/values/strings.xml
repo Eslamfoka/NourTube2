@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Downloads: the per-video panel and the Download Manager screen. -->
+    <string name="dl_back">Back</string>
+    <string name="dl_manager_title">Download Manager</string>
+    <string name="dl_whatsapp_saver">WhatsApp saver</string>
+    <string name="dl_none_yet">No downloads yet.\nDownloads you start (videos, IPTV, external links) appear here.</string>
+    <string name="dl_kind_and_status">%1$s · %2$s</string>
+    <string name="dl_cancel">Cancel</string>
+    <string name="dl_remove">Remove</string>
+    <string name="dl_kind_video">Video</string>
+    <string name="dl_kind_audio">Audio</string>
+    <string name="dl_kind_stream">IPTV</string>
+    <string name="dl_kind_file">External</string>
+    <string name="dl_status_queued">Queued</string>
+    <string name="dl_status_downloading_pct">Downloading %1$d%%</string>
+    <string name="dl_status_downloading">Downloading…</string>
+    <string name="dl_status_saved">Saved</string>
+    <string name="dl_status_cancelled">Cancelled</string>
+    <string name="dl_status_failed">Failed</string>
+    <string name="dl_downloads">Downloads</string>
+    <string name="dl_manage">Manage</string>
+    <string name="dl_retry">Retry</string>
+</resources>

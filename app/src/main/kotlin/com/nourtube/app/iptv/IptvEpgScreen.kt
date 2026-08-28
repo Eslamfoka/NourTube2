@@ -50,6 +50,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /** Per-channel EPG entry state for the Live-with-EPG list (redesign T14). */
 sealed interface EpgEntryState {
@@ -151,12 +153,16 @@ fun IptvEpgScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        stringResource(R.string.action_back),
+                        tint = IptvPalette.TextPrimary,
+                    )
                 }
                 NourTubeLogo()
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Live with EPG",
+                    stringResource(R.string.iptv_epg_title),
                     color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
@@ -168,7 +174,7 @@ fun IptvEpgScreen(
                     CircularProgressIndicator(color = IptvPalette.AccentRed)
                 }
                 channels.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No live channels available.", color = IptvPalette.TextSecondary)
+                    Text(stringResource(R.string.iptv_epg_no_channels), color = IptvPalette.TextSecondary)
                 }
                 else -> PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = vm::refresh) {
                     LazyColumn(Modifier.fillMaxSize()) {
@@ -227,7 +233,7 @@ private fun EpgChannelRow(
             when (entry) {
                 EpgEntryState.NotLoaded, EpgEntryState.Loading ->
                     Text(
-                        "Loading program…",
+                        stringResource(R.string.iptv_epg_loading),
                         color = IptvPalette.TextSecondary,
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -235,10 +241,14 @@ private fun EpgChannelRow(
                     // Round 21 Now/Next: current programme in accent, the following one dimmer below.
                     val now = entry.nowPlaying
                     if (now == null) {
-                        Text("No program info", color = IptvPalette.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            stringResource(R.string.iptv_epg_no_info),
+                            color = IptvPalette.TextSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                     } else {
-                        EpgProgramLine("NOW", now, IptvPalette.AccentRed)
-                        entry.nextUp?.let { EpgProgramLine("NEXT", it, IptvPalette.TextSecondary) }
+                        EpgProgramLine(stringResource(R.string.iptv_epg_now), now, IptvPalette.AccentRed)
+                        entry.nextUp?.let { EpgProgramLine(stringResource(R.string.iptv_epg_next), it, IptvPalette.TextSecondary) }
                     }
                 }
             }

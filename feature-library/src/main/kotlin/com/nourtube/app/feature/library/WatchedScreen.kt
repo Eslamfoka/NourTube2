@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nourtube.app.core.model.Video
+import androidx.compose.ui.res.stringResource
 
 /**
  * Library ▸ Watched (v1.11.8): [VideoListScreen] backed by [WatchedViewModel].
@@ -45,11 +46,11 @@ fun WatchedScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = viewModel::dismissNotice) { Text("OK") }
+                TextButton(onClick = viewModel::dismissNotice) { Text(stringResource(R.string.lib_ok)) }
             }
         }
         VideoListScreen(
-            title = "Watched",
+            title = stringResource(R.string.lib_watched),
             videos = videos,
             onVideoClick = onVideoClick,
             onVideoOptions = onVideoOptions,

@@ -8,7 +8,16 @@ package com.nourtube.app.iptv
  * projection of a section's already-fetched full catalog (see IptvCatalogRepository); no I/O.
  */
 
-/** One sidebar row. Special buckets use the SPECIAL_* ids; portal categories use their own id. */
+/**
+ * One sidebar row. Special buckets use the SPECIAL_* ids; portal categories use their own id.
+ *
+ * **[name] is the portal's own category name for a portal row, and an English fallback for one of
+ * ours.** The UI does not render [name] for our buckets: `IptvLabels.iptvSidebarRowLabel` maps a
+ * SPECIAL_* id to a translated string resource and only falls through to [name] for a row that came
+ * off the wire. That split is what keeps this file pure Kotlin — no `R` reference — which its own
+ * unit tests and the ordering logic here depend on, and it is what stops a provider category like
+ * "Arabic Movies 2026" from being "translated" into something the provider never sent.
+ */
 data class IptvSidebarRow(val id: String, val name: String, val count: Int)
 
 const val SPECIAL_ALL = "__all__"
@@ -150,7 +159,13 @@ fun pickNextUp(programs: List<IptvEpgProgram>, nowUnixSeconds: Long): IptvEpgPro
     programs.filter { (it.startUnixSeconds ?: Long.MIN_VALUE) > nowUnixSeconds }
         .minByOrNull { it.startUnixSeconds ?: Long.MAX_VALUE }
 
-/** "Last updated: X" home-card label: "never" / "just now" / "N min ago" / "N h ago" / "N day(s) ago". */
+/**
+ * "Last updated: X" freshness label in ENGLISH.
+ *
+ * The phone renders `IptvLabels.iptvFreshnessLabel` instead, which is the same rule against
+ * translated resources. This one is kept because it is pure — no Android, no resources — so the
+ * rule itself stays unit-testable, and it is the wording the desktop build would use.
+ */
 fun formatAgo(thenMs: Long?, nowMs: Long): String {
     if (thenMs == null) return "never"
     val minutes = (nowMs - thenMs) / 60_000

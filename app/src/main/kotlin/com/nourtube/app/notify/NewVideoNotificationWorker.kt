@@ -125,12 +125,15 @@ class NewVideoNotificationWorker @AssistedInject constructor(
             .build()
 
     private fun buildSummaryNotification(videos: List<Video>): Notification {
-        val inbox = NotificationCompat.InboxStyle().setSummaryText("New from your subscriptions")
-        videos.forEach { inbox.addLine("${it.channelName} — ${it.title}") }
+        val inbox = NotificationCompat.InboxStyle().setSummaryText(applicationContext.getString(R.string.notif_new_videos_summary))
+        // Channel names and video titles are YouTube's; only the separator is ours.
+        videos.forEach {
+            inbox.addLine(applicationContext.getString(R.string.notif_new_videos_line, it.channelName, it.title))
+        }
         return NotificationCompat.Builder(applicationContext, NEW_VIDEOS_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("${videos.size} new videos")
-            .setContentText("From channels you subscribe to")
+            .setContentTitle(applicationContext.getString(R.string.notif_new_videos_title, videos.size))
+            .setContentText(applicationContext.getString(R.string.notif_new_videos_text))
             .setStyle(inbox)
             .setGroup(GROUP_KEY)
             .setGroupSummary(true)

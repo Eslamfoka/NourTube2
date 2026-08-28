@@ -205,11 +205,14 @@ private fun ServiceCard(
     subtitle: String,
     onClick: () -> Unit,
 ) {
+    // TalkBack reads the card as one thing: its name, then the sentence under it. Both halves are
+    // already translated by the caller, so the joining format is all this needs.
+    val cardDescription = stringResource(R.string.services_card_cd, title, subtitle)
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .semantics { contentDescription = "$title. $subtitle" },
+            .semantics { contentDescription = cardDescription },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Row(

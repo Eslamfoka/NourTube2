@@ -6,8 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.NetworkFailureKind
 import com.nourtube.app.core.common.NoVpnState
 import com.nourtube.app.core.common.VpnState
-import com.nourtube.app.core.common.networkFailureHeadline
-import com.nourtube.app.core.common.networkFailureMessage
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.library.api.WatchedVideosRepository
 import com.nourtube.app.player.isMeaningfullyWatched
@@ -21,6 +19,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.nourtube.app.core.ui.text.UiText
+import com.nourtube.app.R
+import com.nourtube.app.core.ui.failure.networkFailureHeadlineRes
 
 /**
  * The playing episode's place within its season (redesign T11): drives the player's Episodes
@@ -63,10 +64,10 @@ class IptvPlayerViewModel @Inject constructor(
      * "try another server" is a real remedy; without one, naming a VPN sends the viewer hunting for
      * a setting that isn't on.
      */
-    fun stallHeadline(): String = networkFailureHeadline(NetworkFailureKind.TIMED_OUT)
+    fun stallHeadline(): UiText = UiText.res(networkFailureHeadlineRes(NetworkFailureKind.TIMED_OUT))
 
-    fun stallMessage(): String =
-        networkFailureMessage(NetworkFailureKind.TIMED_OUT, vpnState.isActive(), service = SERVICE_NAME)
+    fun stallMessage(): UiText =
+        UiText.Failure(NetworkFailureKind.TIMED_OUT, vpnState.isActive(), R.string.iptv_portal_service_name)
 
     /**
      * The portal credentials never arrived.
@@ -75,12 +76,13 @@ class IptvPlayerViewModel @Inject constructor(
      * offline" would be doubly wrong. This is the state that used to leave an endless spinner — the
      * play effect returned early on a null URL, before the stall watchdog was armed.
      */
-    fun missingCredentialsMessage(): String =
+    fun missingCredentialsMessage(): UiText = UiText.res(
         if (kind == "direct") {
-            "This channel's address couldn't be read."
+            R.string.iptv_player_stream_unreadable
         } else {
-            "Not signed in to the TV service yet. Open Live TV and sign in, then try again."
-        }
+            R.string.iptv_player_not_signed_in
+        },
+    )
 
     /**
      * One of "live" | "movie" | "series" | "catchup" | "direct" -- see
@@ -328,5 +330,5 @@ fun encodeDirectStreamId(streamUrl: String): String =
 fun decodeDirectStreamId(encodedId: String): String? =
     runCatching { String(java.util.Base64.getUrlDecoder().decode(encodedId), Charsets.UTF_8) }.getOrNull()
 
-/** What the shared failure sentences call the far end for IPTV. */
-private const val SERVICE_NAME = "your IPTV portal"
+// What the shared failure sentences call the far end for IPTV is now a string resource,
+// R.string.iptv_portal_service_name, so it is translated like the sentence around it.

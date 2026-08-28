@@ -109,6 +109,11 @@ private const val POPUP_WIDTH_DP = 240
 @AndroidEntryPoint
 class PopupPlayerService : Service() {
 
+    /** See [IptvPlaybackService.attachBaseContext]: a Service must re-apply the app language itself. */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(com.nourtube.app.core.ui.locale.AppLocaleWrapper.wrap(base))
+    }
+
     @Inject
     lateinit var playerConnection: PlayerConnection
 
@@ -177,7 +182,7 @@ class PopupPlayerService : Service() {
             NotificationChannel(NOTIFICATION_CHANNEL_ID, "Popup player", NotificationManager.IMPORTANCE_LOW),
         )
         val notification: Notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setContentTitle("Playing in a popup")
+            .setContentTitle(getString(R.string.notif_playing_in_popup))
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
             .build()

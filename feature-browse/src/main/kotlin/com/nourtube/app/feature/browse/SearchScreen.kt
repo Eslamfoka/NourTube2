@@ -33,6 +33,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.ui.components.VideoCard
+import androidx.compose.ui.res.stringResource
 
 /**
  * TopAppBar-less search screen: a back arrow + query [TextField] row, then the results below.
@@ -59,7 +60,7 @@ fun SearchScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBackClick) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.browse_back))
             }
             TextField(
                 value = query,
@@ -67,7 +68,7 @@ fun SearchScreen(
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 4.dp),
-                placeholder = { Text("Search") },
+                placeholder = { Text(stringResource(R.string.browse_search)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(
@@ -121,12 +122,12 @@ fun SearchScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Recent searches",
+                        text = stringResource(R.string.browse_recent_searches),
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall,
                     )
                     TextButton(onClick = viewModel::clearHistory) {
-                        Text("Clear all")
+                        Text(stringResource(R.string.browse_clear_all))
                     }
                 }
                 history.forEach { pastQuery ->

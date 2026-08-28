@@ -112,6 +112,15 @@ private const val STRANDED_START_NOTIFICATION_ID = 4502
 @AndroidEntryPoint
 class PlaybackService : MediaSessionService() {
 
+    /**
+     * The media notification is drawn by this service, and a Service does not inherit the
+     * Application's locale-wrapped context — so the app language is re-applied here, or an Arabic
+     * app still shows an English media notification.
+     */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(com.nourtube.app.core.ui.locale.AppLocaleWrapper.wrap(base))
+    }
+
     private var mediaSession: MediaSession? = null
 
     /** The pending [FOREGROUND_DEADLINE_MS] check armed by the most recent [onStartCommand]. */
@@ -461,24 +470,24 @@ class PlaybackService : MediaSessionService() {
                 CommandButton.ICON_REPEAT_OFF
             },
         )
-            .setDisplayName("Repeat")
+            .setDisplayName(getString(R.string.player_notif_repeat))
             .setSessionCommand(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
             .build(),
         CommandButton.Builder(
             if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF,
         )
-            .setDisplayName("Shuffle")
+            .setDisplayName(getString(R.string.player_notif_shuffle))
             .setSessionCommand(SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY))
             .build(),
         CommandButton.Builder(CommandButton.ICON_NEXT)
-            .setDisplayName("Next")
+            .setDisplayName(getString(R.string.player_notif_next))
             .setSessionCommand(SessionCommand(ACTION_NEXT, Bundle.EMPTY))
             .build(),
         // "Close" stops background playback from the notification bar without opening the app. It
         // holds the fifth and last slot the media template has — the owner picked it over shuffle
         // (v1.9.3), after v1.9.2 spent all five on controls and left them asking where Close went.
         CommandButton.Builder(CommandButton.ICON_STOP)
-            .setDisplayName("Close")
+            .setDisplayName(getString(R.string.player_notif_close))
             .setSessionCommand(SessionCommand(ACTION_CLOSE, Bundle.EMPTY))
             .build(),
     )

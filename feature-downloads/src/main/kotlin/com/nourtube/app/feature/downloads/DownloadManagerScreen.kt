@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.util.UUID
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
 
 /** A registry entry paired with its LIVE WorkManager status (Round 21 Download Manager). */
 data class DownloadManagerItem(val entry: DownloadEntry, val status: DownloadStatus)
@@ -131,10 +132,10 @@ fun DownloadManagerScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.dl_back))
             }
             Text(
-                "Download Manager",
+                stringResource(R.string.dl_manager_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
@@ -144,7 +145,7 @@ fun DownloadManagerScreen(
             IconButton(onClick = onOpenWhatsAppSaver) {
                 Icon(
                     Icons.Filled.Bookmark,
-                    contentDescription = "WhatsApp saver",
+                    contentDescription = stringResource(R.string.dl_whatsapp_saver),
                     tint = androidx.compose.ui.graphics.Color(0xFF25D366),
                 )
             }
@@ -153,7 +154,7 @@ fun DownloadManagerScreen(
         if (items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    "No downloads yet.\nDownloads you start (videos, IPTV, external links) appear here.",
+                    stringResource(R.string.dl_none_yet),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -193,16 +194,16 @@ private fun DownloadManagerRow(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "${kindLabel(item.entry.kind)} · ${statusLabel(status)}",
+                text = stringResource(R.string.dl_kind_and_status, kindLabel(item.entry.kind), statusLabel(status)),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             // In-flight jobs offer Cancel; terminal ones offer Remove.
             when (status) {
                 is DownloadStatus.Queued, is DownloadStatus.Running ->
-                    TextButton(onClick = onCancel) { Text("Cancel") }
+                    TextButton(onClick = onCancel) { Text(stringResource(R.string.dl_cancel)) }
                 else ->
-                    TextButton(onClick = onRemove) { Text("Remove") }
+                    TextButton(onClick = onRemove) { Text(stringResource(R.string.dl_remove)) }
             }
         }
         val running = status as? DownloadStatus.Running
@@ -217,18 +218,23 @@ private fun DownloadManagerRow(
     }
 }
 
+/** `@Composable` because these four labels are translated string resources now. */
+@Composable
 private fun kindLabel(kind: DownloadKind): String = when (kind) {
-    DownloadKind.VIDEO -> "Video"
-    DownloadKind.AUDIO -> "Audio"
-    DownloadKind.STREAM -> "IPTV"
-    DownloadKind.FILE -> "External"
+    DownloadKind.VIDEO -> stringResource(R.string.dl_kind_video)
+    DownloadKind.AUDIO -> stringResource(R.string.dl_kind_audio)
+    DownloadKind.STREAM -> stringResource(R.string.dl_kind_stream)
+    DownloadKind.FILE -> stringResource(R.string.dl_kind_file)
 }
 
+/** `@Composable` for the same reason as [kindLabel]. */
+@Composable
 private fun statusLabel(status: DownloadStatus): String = when (status) {
-    is DownloadStatus.Queued -> "Queued"
+    is DownloadStatus.Queued -> stringResource(R.string.dl_status_queued)
     is DownloadStatus.Running -> status.fractionComplete
-        ?.let { "Downloading ${(it * 100).toInt()}%" }
-        ?: "Downloading…"
-    is DownloadStatus.Succeeded -> "Saved"
-    is DownloadStatus.Failed -> if (status.cancelled) "Cancelled" else "Failed"
+        ?.let { stringResource(R.string.dl_status_downloading_pct, (it * 100).toInt()) }
+        ?: stringResource(R.string.dl_status_downloading)
+    is DownloadStatus.Succeeded -> stringResource(R.string.dl_status_saved)
+    is DownloadStatus.Failed ->
+        stringResource(if (status.cancelled) R.string.dl_status_cancelled else R.string.dl_status_failed)
 }

@@ -5,12 +5,14 @@ import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.flow.stateIn
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.nourtube.app.core.ui.locale.AppLocaleWrapper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
+import androidx.annotation.StringRes
 
 /** Round 23: app theme mode. Default DARK preserves the pre-R23 pinned-dark identity. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -18,10 +20,18 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** Round 23: app language. Default ENGLISH so the forced 0.17.0 looks unchanged until the user opts into Arabic. */
 enum class AppLanguage(val tag: String) { SYSTEM("system"), ENGLISH("en"), ARABIC("ar") }
 
-/** SharedPreferences file/keys — read both from the Hilt store AND synchronously in [AppLocale] (before Hilt exists). */
-const val SETTINGS_PREFS = "nourtube_settings"
+/**
+ * SharedPreferences file/keys — read both from the Hilt store AND synchronously in [AppLocale]
+ * (before Hilt exists).
+ *
+ * The file name and the language key are aliases of [AppLocaleWrapper]'s constants rather than
+ * separate literals: `:player`'s notification service also has to read the chosen language, and it
+ * cannot see this module. Two spellings of the same key would drift silently — the service would
+ * simply keep showing English.
+ */
+const val SETTINGS_PREFS = AppLocaleWrapper.PREFS
 const val KEY_THEME = "theme_mode"
-const val KEY_LANGUAGE = "language"
+const val KEY_LANGUAGE = AppLocaleWrapper.KEY_LANGUAGE
 // Bumped whenever the welcome tour is rewritten, so everyone sees the new one once. v3 (v1.9.5):
 // the owner asked for the SHARED build's welcome to read as a complete first-version tour of the
 // whole app rather than the earlier summary -- existing installs have the v2 flag set, so without a
@@ -41,12 +51,12 @@ const val KEY_KIDS_PIN = "kids_mode_pin_hash"
  * (and the YouTube player where plumbed). Differ by accent colour and control-scrim style — a visible
  * skin choice without changing the control layout the player depends on.
  */
-enum class PlayerSkin(val label: String) {
-    CLASSIC("Classic"),
-    NEON("Neon"),
-    GLASS("Glass"),
-    SUNSET("Sunset"),
-    MUSIC("Music"),
+enum class PlayerSkin(@StringRes val labelRes: Int) {
+    CLASSIC(R.string.player_skin_classic),
+    NEON(R.string.player_skin_neon),
+    GLASS(R.string.player_skin_glass),
+    SUNSET(R.string.player_skin_sunset),
+    MUSIC(R.string.player_skin_music),
 }
 
 /**

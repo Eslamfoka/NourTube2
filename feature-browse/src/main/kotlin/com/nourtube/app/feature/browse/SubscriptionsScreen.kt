@@ -131,9 +131,10 @@ fun SubscriptionsScreen(
     LaunchedEffect(exportResult) {
         val result = exportResult ?: return@LaunchedEffect
         val message = when (result) {
-            is SubscriptionsExportResult.Exported -> "Exported ${result.count} channels"
-            SubscriptionsExportResult.NothingToExport -> "You're not subscribed to anything yet"
-            SubscriptionsExportResult.Failed -> "Couldn't write the export file"
+            is SubscriptionsExportResult.Exported ->
+                context.getString(R.string.browse_exported, result.count)
+            SubscriptionsExportResult.NothingToExport -> context.getString(R.string.browse_nothing_to_export)
+            SubscriptionsExportResult.Failed -> context.getString(R.string.browse_export_failed)
         }
         coroutineScope.launch { snackbarHostState.showSnackbar(message) }
         viewModel.exportResultShown()
@@ -142,8 +143,9 @@ fun SubscriptionsScreen(
     LaunchedEffect(importResult) {
         val result = importResult ?: return@LaunchedEffect
         val message = when (result) {
-            is SubscriptionsImportResult.Imported -> "Imported ${result.newCount} channels"
-            SubscriptionsImportResult.NoneFound -> "No subscriptions found in this file"
+            is SubscriptionsImportResult.Imported ->
+                context.getString(R.string.browse_imported, result.newCount)
+            SubscriptionsImportResult.NoneFound -> context.getString(R.string.browse_import_none_found)
         }
         coroutineScope.launch { snackbarHostState.showSnackbar(message) }
         viewModel.importResultShown()
@@ -191,9 +193,9 @@ fun SubscriptionsScreen(
             )
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Subscribe to channels to see their videos here")
+                    Text(stringResource(R.string.browse_subs_empty))
                     Text(
-                        text = "Import your YouTube subscriptions (Google Takeout)",
+                        text = stringResource(R.string.browse_subs_import_prompt),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 8.dp),
                     )
@@ -206,7 +208,7 @@ fun SubscriptionsScreen(
                         enabled = !isImporting,
                         modifier = Modifier.padding(top = 8.dp),
                     ) {
-                        Text(if (isImporting) "Importing…" else "Import")
+                        Text(stringResource(if (isImporting) R.string.browse_importing else R.string.browse_import))
                     }
                 }
             }
@@ -241,15 +243,17 @@ fun SubscriptionsScreen(
                     SubscribedChannelRow(channels = channels, onChannelClick = onChannelClick)
                     if (channels.size > 1) {
                         TextButton(onClick = onReorderChannels, modifier = Modifier.padding(horizontal = 8.dp)) {
-                            Text("Reorder channels")
+                            Text(stringResource(R.string.browse_reorder_channels))
                         }
                     }
                 }
                 FeedTabRow(selected = selectedTab, onSelect = viewModel::selectTab, newCount = newVideos.size)
-                val windowLabel = when (selectedTab) {
-                    SubscriptionsTab.Recent -> "the last 24 hours"
-                    SubscriptionsTab.New -> "the last 48 hours"
-                }
+                val windowLabel = stringResource(
+                    when (selectedTab) {
+                        SubscriptionsTab.Recent -> R.string.browse_window_24h
+                        SubscriptionsTab.New -> R.string.browse_window_48h
+                    },
+                )
                 Text(
                     text = when {
                         // In Kids Mode an empty feed usually means the catalogue is switched off,
@@ -260,8 +264,9 @@ fun SubscriptionsScreen(
                         kidsMode && feedVideos.isEmpty() ->
                             stringResource(R.string.kids_mode_empty_feed)
                         feedVideos.isEmpty() ->
-                            "Nothing unwatched from $windowLabel. Watched videos are in Library ▸ Watched."
-                        else -> "${feedVideos.size} unwatched from $windowLabel"
+                            stringResource(R.string.browse_nothing_unwatched, windowLabel)
+                        else ->
+                            stringResource(R.string.browse_unwatched_count, feedVideos.size, windowLabel)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -303,9 +308,9 @@ private fun FeedTabRow(
                 text = {
                     Text(
                         text = if (tab == SubscriptionsTab.New && newCount > 0) {
-                            "${tab.label} ($newCount)"
+                            stringResource(R.string.browse_tab_with_count, stringResource(tab.labelRes), newCount)
                         } else {
-                            tab.label
+                            stringResource(tab.labelRes)
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -332,10 +337,14 @@ private fun ImportHeader(
         // imports straight back — on this phone, on another one, or into a future build's bundled
         // starter list.
         TextButton(onClick = onExportClick, enabled = !isExporting) {
-            Text(if (isExporting) "Exporting…" else "Export")
+            Text(stringResource(if (isExporting) R.string.browse_exporting else R.string.browse_export))
         }
         TextButton(onClick = onImportClick, enabled = !isImporting) {
-            Text(if (isImporting) "Importing…" else "Import subscriptions")
+            Text(
+                stringResource(
+                    if (isImporting) R.string.browse_importing else R.string.browse_import_subscriptions,
+                ),
+            )
         }
     }
 }

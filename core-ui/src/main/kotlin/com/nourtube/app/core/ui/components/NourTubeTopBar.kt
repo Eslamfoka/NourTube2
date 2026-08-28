@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.core.ui.R
 
 /**
  * The top bar shown on every screen: the "Nour" + "Tube" wordmark with a small "VIP" badge on
@@ -59,7 +61,7 @@ fun NourTubeTopBar(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box {
                 IconButton(onClick = onNotificationsClick) {
-                    Icon(Icons.Filled.Notifications, contentDescription = "Notifications")
+                    Icon(Icons.Filled.Notifications, contentDescription = stringResource(R.string.cui_notifications))
                 }
                 if (showUnseenDot) {
                     Box(
@@ -73,7 +75,7 @@ fun NourTubeTopBar(
                 }
             }
             IconButton(onClick = onSearchClick) {
-                Icon(Icons.Filled.Search, contentDescription = "Search")
+                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.cui_search))
             }
             Box(
                 modifier = Modifier

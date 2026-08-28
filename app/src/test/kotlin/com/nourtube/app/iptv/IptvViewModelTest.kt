@@ -16,6 +16,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import com.nourtube.app.R
+import com.nourtube.app.core.ui.text.UiText
 
 /**
  * Login + parental-lock coverage for the slimmed IptvViewModel (Round 7 review pass: the legacy
@@ -64,7 +66,7 @@ class IptvViewModelTest {
     fun `login rejects blank input without hitting the source`() = runTest {
         val vm = IptvViewModel(FakeFactory(FakeSource()), FakeStore())
         vm.login(server = "  ", username = "", password = "")
-        assertEquals("Enter your server URL, username and password.", vm.loginError.value)
+        assertEquals(UiText.res(R.string.iptv_login_missing_fields), vm.loginError.value)
         assertNull(vm.credentials.value)
     }
 
@@ -72,7 +74,7 @@ class IptvViewModelTest {
     fun `login with a blank password is rejected client-side`() = runTest {
         val vm = IptvViewModel(FakeFactory(FakeSource()), FakeStore())
         vm.login(server = "host:8080", username = "user", password = "")
-        assertEquals("Enter your server URL, username and password.", vm.loginError.value)
+        assertEquals(UiText.res(R.string.iptv_login_missing_fields), vm.loginError.value)
         assertNull(vm.credentials.value)
     }
 
@@ -98,7 +100,7 @@ class IptvViewModelTest {
     fun `failed login surfaces an error and saves nothing`() = runTest {
         val vm = IptvViewModel(FakeFactory(FakeSource(loginResult = false)), FakeStore())
         vm.login(server = "host", username = "user", password = "bad")
-        assertEquals("Login failed — check the server URL, username and password.", vm.loginError.value)
+        assertEquals(UiText.res(R.string.iptv_login_failed), vm.loginError.value)
         assertNull(vm.credentials.value)
     }
 
@@ -160,7 +162,7 @@ class IptvViewModelTest {
         vm.setParentalPin("4321")
 
         vm.unlockAdultContent("0000")
-        assertEquals("Incorrect PIN", vm.parentalError.value)
+        assertEquals(UiText.res(R.string.iptv_parental_wrong_pin), vm.parentalError.value)
         assertFalse(session.adultUnlocked.value)
 
         vm.unlockAdultContent("4321")

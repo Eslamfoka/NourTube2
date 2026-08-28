@@ -10,8 +10,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -65,10 +65,10 @@ class IptvCatchUpViewModelTest {
     fun `failure surfaces an error and retry recovers`() = runTest {
         val source = FakeSource(fail = true)
         val viewModel = vm(source)
-        assertNotNull(viewModel.error.value)
+        assertTrue(viewModel.loadFailed.value)
         source.fail = false
         viewModel.retry()
-        assertNull(viewModel.error.value)
+        assertFalse(viewModel.loadFailed.value)
         assertEquals(1, viewModel.archiveChannels.value.size)
     }
 }

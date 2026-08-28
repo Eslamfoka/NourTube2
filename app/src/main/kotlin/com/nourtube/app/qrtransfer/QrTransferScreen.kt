@@ -36,6 +36,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 private enum class Side { Send, Receive }
 
@@ -75,7 +77,7 @@ fun QrTransferScreen(
 
     Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
         SegmentRow(
-            options = listOf("Send", "Receive"),
+            options = listOf(stringResource(R.string.qr_send), stringResource(R.string.qr_receive)),
             selectedIndex = if (side == Side.Send) 0 else 1,
             onSelect = {
                 side = if (it == 0) Side.Send else Side.Receive
@@ -134,11 +136,11 @@ fun QrTransferScreen(
                         onClick = { vm.stopWifiShare(); vm.clearOutgoing() },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Send something else")
+                        Text(stringResource(R.string.qr_send_something_else))
                     }
                 } else {
                     SegmentRow(
-                        options = listOf("My setup", "Any file"),
+                        options = listOf(stringResource(R.string.qr_my_setup), stringResource(R.string.qr_any_file)),
                         selectedIndex = if (mode == TransferMode.Setup) 0 else 1,
                         onSelect = { mode = if (it == 0) TransferMode.Setup else TransferMode.File },
                     )
@@ -246,10 +248,14 @@ private fun WifiSendPane(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Fast transfer over Wi-Fi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            stringResource(R.string.qr_fast_transfer),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
         Spacer(Modifier.height(4.dp))
         Text(
-            "$name · ${formatSize(totalBytes)}",
+            stringResource(R.string.qr_name_and_size, name, formatSize(totalBytes)),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -265,7 +271,7 @@ private fun WifiSendPane(
             bitmap?.let {
                 androidx.compose.foundation.Image(
                     bitmap = it.asImageBitmap(),
-                    contentDescription = "Transfer code",
+                    contentDescription = stringResource(R.string.qr_transfer_code),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -276,13 +282,17 @@ private fun WifiSendPane(
             // an end -- someone else can still walk up and scan.
             done -> {
                 Text(
-                    if (downloads <= 1) "Sent ✔" else "Sent to $downloads people ✔",
+                    if (downloads <= 1) {
+                        stringResource(R.string.qr_sent)
+                    } else {
+                        stringResource(R.string.qr_sent_to, downloads)
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "The code still works — anyone else can scan it too. Leave this screen to stop.",
+                    stringResource(R.string.qr_code_still_works),
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -295,14 +305,13 @@ private fun WifiSendPane(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "${formatSize(sentBytes.toInt())} of ${formatSize(totalBytes)}",
+                    stringResource(R.string.qr_progress_of, formatSize(sentBytes.toInt()), formatSize(totalBytes)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             else -> Text(
-                "Scan this once with the other phone — then you can put both phones down. " +
-                    "Anyone on the same Wi-Fi can scan it, so several people can take it at once.",
+                stringResource(R.string.qr_scan_once),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -319,10 +328,14 @@ private fun WifiReceivePane(progress: Pair<Long, Long>?) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Downloading over Wi-Fi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            stringResource(R.string.qr_downloading_wifi),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
         Spacer(Modifier.height(6.dp))
         Text(
-            "You can put both phones down now.",
+            stringResource(R.string.qr_put_phones_down),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -335,7 +348,7 @@ private fun WifiReceivePane(progress: Pair<Long, Long>?) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "${formatSize(read.toInt())} of ${formatSize(total.toInt())}",
+                stringResource(R.string.qr_progress_of, formatSize(read.toInt()), formatSize(total.toInt())),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

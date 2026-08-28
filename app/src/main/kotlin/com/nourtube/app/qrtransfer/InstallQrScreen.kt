@@ -41,6 +41,8 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * The **permanent** install codes: scan one, the app downloads.
@@ -70,12 +72,14 @@ fun InstallQrScreen() {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Share NourTube", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(
+            stringResource(R.string.qr_install_title),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+        )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Point any phone's camera at one of these and it downloads the app straight away. " +
-                "The codes keep working forever — they always give the newest version, so you never " +
-                "need a new one.",
+            stringResource(R.string.qr_install_note),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -87,8 +91,7 @@ fun InstallQrScreen() {
 
         Spacer(Modifier.height(24.dp))
         Text(
-            "The phone will ask permission to install from this source — that's normal for an app " +
-                "that isn't on Play Store, and only has to be allowed once.",
+            stringResource(R.string.qr_install_permission_note),
             style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -130,7 +133,7 @@ private fun EditionCard(edition: Edition) {
             code?.let {
                 Image(
                     bitmap = it.asImageBitmap(),
-                    contentDescription = "QR code to install ${edition.label}",
+                    contentDescription = stringResource(R.string.qr_install_code_cd, edition.label),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -145,20 +148,31 @@ private fun EditionCard(edition: Edition) {
                     val bitmap = code ?: return@Button
                     val uri = saveQrForSharing(context, bitmap, edition)
                     if (uri == null) {
-                        shareError = "Couldn't prepare the image."
+                        shareError = context.getString(R.string.qr_share_failed)
                         return@Button
                     }
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "image/png"
                         putExtra(Intent.EXTRA_STREAM, uri)
-                        putExtra(Intent.EXTRA_TEXT, "Scan this to install ${edition.label}")
+                        // edition.label is a build name ("Personal"/"Shared"/"Plus") and is not translated.
+                        putExtra(
+                            Intent.EXTRA_TEXT,
+                            context.getString(R.string.qr_install_share_text, edition.label),
+                        )
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    runCatching { context.startActivity(Intent.createChooser(send, "Share ${edition.label}")) }
-                        .onFailure { shareError = "No app to share with." }
+                    runCatching {
+                        context.startActivity(
+                            Intent.createChooser(
+                                send,
+                                context.getString(R.string.qr_install_share_title, edition.label),
+                            ),
+                        )
+                    }
+                        .onFailure { shareError = context.getString(R.string.qr_install_no_share_app) }
                 },
                 modifier = Modifier.weight(1f),
-            ) { Text("Send code") }
+            ) { Text(stringResource(R.string.qr_install_send_code)) }
 
             OutlinedButton(
                 onClick = {
@@ -167,10 +181,10 @@ private fun EditionCard(edition: Edition) {
                         putExtra(Intent.EXTRA_TEXT, edition.url)
                     }
                     runCatching { context.startActivity(Intent.createChooser(send, "Send link")) }
-                        .onFailure { shareError = "No app to share with." }
+                        .onFailure { shareError = context.getString(R.string.qr_install_no_share_app) }
                 },
                 modifier = Modifier.weight(1f),
-            ) { Text("Send link") }
+            ) { Text(stringResource(R.string.qr_install_send_link)) }
         }
         shareError?.let {
             Spacer(Modifier.height(6.dp))

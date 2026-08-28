@@ -41,8 +41,11 @@ fun createGoalsNotificationChannel(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     manager.createNotificationChannel(
-        NotificationChannel(GOALS_CHANNEL_ID, "Goals", NotificationManager.IMPORTANCE_HIGH)
-            .apply { description = "Goals in matches involving teams you follow" },
+        NotificationChannel(
+            GOALS_CHANNEL_ID,
+            context.getString(R.string.fb_goals_channel),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply { description = context.getString(R.string.fb_goals_channel_desc) },
     )
 }
 
@@ -133,8 +136,16 @@ class GoalNotificationWorker @AssistedInject constructor(
         val minute = match.minute?.let { " $it'" }.orEmpty()
         val notification = NotificationCompat.Builder(context, GOALS_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("⚽ GOAL$minute")
-            .setContentText("${match.homeTeam} ${match.homeScore} - ${match.awayScore} ${match.awayTeam}")
+            .setContentTitle(context.getString(R.string.fb_goal_title, minute))
+            .setContentText(
+                context.getString(
+                    R.string.fb_goal_body,
+                    match.homeTeam,
+                    match.homeScore.toString(),
+                    match.awayScore.toString(),
+                    match.awayTeam,
+                ),
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openAppIntent(match.id.hashCode()))

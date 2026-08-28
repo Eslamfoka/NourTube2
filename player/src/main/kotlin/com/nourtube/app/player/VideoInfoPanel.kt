@@ -61,6 +61,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import com.nourtube.app.core.ui.components.formatVideoDuration
 import com.nourtube.app.core.ui.components.formatViewCount
 import com.nourtube.app.vip.ui.LockedFeatureGate
+import androidx.compose.ui.res.stringResource
 
 /** GreenTuber green used for the channel row's "Subscribe"/"Subscribed" button -- distinct from the app's red brand color ([com.nourtube.app.core.ui.theme]), matching the reference UI's own accent for this one control. */
 private val SubscribeGreen = Color(0xFF2BA640)
@@ -198,7 +199,9 @@ private fun TitleAndMetaSection(videoDetails: VideoDetails, modifier: Modifier =
             )
             Icon(
                 imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                contentDescription = if (expanded) "Show less" else "Show more",
+                contentDescription = stringResource(
+                if (expanded) R.string.player_show_less else R.string.player_show_more,
+            ),
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
@@ -221,10 +224,16 @@ private fun TitleAndMetaSection(videoDetails: VideoDetails, modifier: Modifier =
     }
 }
 
-/** Builds "N views • age", omitting whichever half is unavailable, matching [com.nourtube.app.core.ui.components.VideoCard]'s subtitle convention. */
+/**
+ * Builds "N views • age", omitting whichever half is unavailable, matching
+ * [com.nourtube.app.core.ui.components.VideoCard]'s subtitle convention.
+ *
+ * `@Composable` because "views" is a translated string resource now, not an English suffix.
+ */
+@Composable
 private fun viewsAndAgeText(videoDetails: VideoDetails): String {
     val parts = mutableListOf<String>()
-    videoDetails.video.viewCount?.let { parts += "${formatViewCount(it)} views" }
+    videoDetails.video.viewCount?.let { parts += stringResource(R.string.player_views, formatViewCount(it)) }
     videoDetails.video.uploadedText?.let { parts += it }
     return parts.joinToString(" • ")
 }
@@ -256,14 +265,14 @@ private fun ActionRow(
         IconButton(onClick = onToggleLike) {
             Icon(
                 if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
-                contentDescription = if (isLiked) "Unlike" else "Like",
+                contentDescription = stringResource(if (isLiked) R.string.player_unlike else R.string.player_like),
             )
         }
         if (likeCount != null) {
             Text(text = formatViewCount(likeCount), style = MaterialTheme.typography.labelLarge)
         }
         Spacer(modifier = Modifier.width(16.dp))
-        Icon(Icons.Outlined.ThumbDown, contentDescription = "Dislike")
+        Icon(Icons.Outlined.ThumbDown, contentDescription = stringResource(R.string.player_dislike))
         Spacer(modifier = Modifier.width(16.dp))
         LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
             // Round 6 Task 3: onDownloadFullVideo, despite its name (kept as-is -- see this
@@ -274,12 +283,12 @@ private fun ActionRow(
                 if (isDownloadingFullVideo) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Filled.Download, contentDescription = "Download")
+                    Icon(Icons.Filled.Download, contentDescription = stringResource(R.string.player_download))
                 }
             }
         }
         IconButton(onClick = onShare) {
-            Icon(Icons.Filled.Share, contentDescription = "Share")
+            Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.player_share))
         }
     }
 }
@@ -315,18 +324,28 @@ private fun SecondaryActionRow(
     ) {
         PanelActionButton(
             icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-            label = "Add to",
+            label = stringResource(R.string.player_add_to),
             onClick = onAddToPlaylist,
         )
         LockedFeatureGate(unlocked = isBackgroundPlaybackUnlocked, onLockedClick = onUpgradeClick) {
-            PanelActionButton(icon = Icons.Filled.Headphones, label = "Background", onClick = onBackground)
+            PanelActionButton(
+                icon = Icons.Filled.Headphones,
+                label = stringResource(R.string.player_background),
+                onClick = onBackground,
+            )
         }
         LockedFeatureGate(unlocked = isPopupPlayerUnlocked, onLockedClick = onUpgradeClick) {
-            PanelActionButton(icon = Icons.Filled.PictureInPicture, label = "Popup", onClick = onPopup)
+            PanelActionButton(
+                icon = Icons.Filled.PictureInPicture,
+                label = stringResource(R.string.player_popup),
+                onClick = onPopup,
+            )
         }
         PanelActionButton(
             icon = if (isMusicPlayerMode) Icons.Filled.MusicOff else Icons.Filled.MusicNote,
-            label = if (isMusicPlayerMode) "Video player" else "Music player",
+            label = stringResource(
+                if (isMusicPlayerMode) R.string.player_video_player else R.string.player_music_player,
+            ),
             onClick = onToggleMusicPlayerMode,
         )
     }
@@ -390,7 +409,7 @@ private fun ChannelRow(
                 val subscriberCount = details.channelSubscriberCount
                 if (subscriberCount != null) {
                     Text(
-                        text = "${formatViewCount(subscriberCount)} subscribers",
+                        text = stringResource(R.string.player_subscribers, formatViewCount(subscriberCount)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -400,14 +419,14 @@ private fun ChannelRow(
         Spacer(modifier = Modifier.width(12.dp))
         if (isSubscribed) {
             OutlinedButton(onClick = onToggleSubscribe) {
-                Text("Subscribed")
+                Text(stringResource(R.string.player_subscribed))
             }
         } else {
             Button(
                 onClick = onToggleSubscribe,
                 colors = ButtonDefaults.buttonColors(containerColor = SubscribeGreen, contentColor = Color.White),
             ) {
-                Text("Subscribe")
+                Text(stringResource(R.string.player_subscribe))
             }
         }
     }
@@ -429,13 +448,15 @@ private fun CommentsSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Show Comments",
+                text = stringResource(R.string.player_show_comments),
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
             )
             Icon(
                 imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                contentDescription = if (isExpanded) "Hide comments" else "Show comments",
+                contentDescription = stringResource(
+                    if (isExpanded) R.string.player_hide_comments else R.string.player_comments_show_cd,
+                ),
             )
         }
         if (isExpanded) {
@@ -445,7 +466,7 @@ private fun CommentsSection(
                     CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                 }
                 errorMessage != null -> Text(
-                    text = "Comments unavailable",
+                    text = stringResource(R.string.player_comments_unavailable),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -530,11 +551,11 @@ fun RelatedVideosSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Related videos",
+                text = stringResource(R.string.player_related_videos),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
-            Text(text = "Auto-queue", style = MaterialTheme.typography.labelLarge)
+            Text(text = stringResource(R.string.player_auto_queue), style = MaterialTheme.typography.labelLarge)
             Spacer(modifier = Modifier.width(8.dp))
             Switch(checked = autoQueueEnabled, onCheckedChange = { onToggleAutoQueue() })
         }
@@ -605,15 +626,19 @@ private fun RelatedVideoRow(
             )
         }
         IconButton(onClick = onOptionsClick) {
-            Icon(Icons.Filled.MoreVert, contentDescription = "Video options")
+            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.player_video_options))
         }
     }
 }
 
-/** Builds "channelName • N views • age" for [RelatedVideoRow], omitting whichever optional parts are unavailable. */
+/**
+ * Builds "channelName • N views • age" for [RelatedVideoRow], omitting whichever optional parts are
+ * unavailable. `@Composable` for the same reason as [viewsAndAgeText].
+ */
+@Composable
 private fun relatedVideoSubtitle(video: Video): String {
     val parts = mutableListOf(video.channelName)
-    video.viewCount?.let { parts += "${formatViewCount(it)} views" }
+    video.viewCount?.let { parts += stringResource(R.string.player_views, formatViewCount(it)) }
     video.uploadedText?.let { parts += it }
     return parts.joinToString(" • ")
 }

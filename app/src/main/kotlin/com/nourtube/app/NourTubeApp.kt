@@ -490,7 +490,7 @@ private fun NourTubeScaffold(
                 onGranted()
             } else {
                 scaffoldCoroutineScope.launch {
-                    snackbarHostState.showSnackbar("Popup player needs the \"draw over other apps\" permission")
+                    snackbarHostState.showSnackbar(scaffoldContext.getString(R.string.app_popup_needs_overlay))
                 }
             }
         }
@@ -506,7 +506,7 @@ private fun NourTubeScaffold(
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${scaffoldContext.packageName}")),
                 )
                 scaffoldCoroutineScope.launch {
-                    snackbarHostState.showSnackbar("Allow NourTube to draw over other apps, then try Popup again")
+                    snackbarHostState.showSnackbar(scaffoldContext.getString(R.string.app_popup_allow_overlay))
                 }
             }
             // A request is already in flight from an earlier tap -- ignore this repeat tap rather
@@ -926,7 +926,9 @@ private fun NourTubeScaffold(
                         ContextCompat.startForegroundService(context, startIntent)
                     } else {
                         iptvCoroutineScope.launch {
-                            snackbarHostState.showSnackbar("Screen recording permission denied")
+                            snackbarHostState.showSnackbar(
+                                scaffoldContext.getString(R.string.app_screen_record_denied),
+                            )
                         }
                     }
                 }
@@ -1345,7 +1347,9 @@ private fun NourTubeScaffold(
                         ContextCompat.startForegroundService(context, startIntent)
                     } else {
                         playerCoroutineScope.launch {
-                            snackbarHostState.showSnackbar("Screen recording permission denied")
+                            snackbarHostState.showSnackbar(
+                                scaffoldContext.getString(R.string.app_screen_record_denied),
+                            )
                         }
                     }
                 }
@@ -1535,12 +1539,16 @@ private fun NourTubeScaffold(
                 val result = withContext(Dispatchers.IO) { AppBackup.restore(scaffoldContext, pickedUri) }
                 result.fold(
                     onSuccess = {
-                        snackbarHostState.showSnackbar("Restored — restarting NourTube…")
+                        snackbarHostState.showSnackbar(
+                            scaffoldContext.getString(R.string.app_restored_restarting),
+                        )
                         delay(1_200)
                         exitProcess(0)
                     },
                     onFailure = { error ->
-                        snackbarHostState.showSnackbar(error.message ?: "Restore failed")
+                        snackbarHostState.showSnackbar(
+                            error.message ?: scaffoldContext.getString(R.string.app_restore_failed),
+                        )
                     },
                 )
             }
@@ -1564,8 +1572,12 @@ private fun NourTubeScaffold(
                     val result = withContext(Dispatchers.IO) { AppBackup.backup(scaffoldContext) }
                     snackbarHostState.showSnackbar(
                         result.fold(
-                            onSuccess = { name -> "Backup saved to Downloads as $name" },
-                            onFailure = { error -> error.message ?: "Backup failed" },
+                            onSuccess = { name ->
+                                scaffoldContext.getString(R.string.app_backup_saved, name)
+                            },
+                            onFailure = { error ->
+                                error.message ?: scaffoldContext.getString(R.string.app_backup_failed)
+                            },
                         ),
                     )
                 }
@@ -1592,13 +1604,13 @@ private fun NourTubeScaffold(
         val nowPlayingTitle = miniPlayerState?.title.orEmpty()
         AlertDialog(
             onDismissRequest = { pendingOpenVideoId = null },
-            title = { Text("Something's already playing") },
+            title = { Text(stringResource(R.string.app_already_playing_title)) },
             text = {
                 Text(
                     if (nowPlayingTitle.isBlank()) {
-                        "A video is playing. What would you like to do?"
+                        stringResource(R.string.app_already_playing_body)
                     } else {
-                        "“$nowPlayingTitle” is playing. What would you like to do?"
+                        stringResource(R.string.app_already_playing_named, nowPlayingTitle)
                     },
                 )
             },
@@ -1606,19 +1618,21 @@ private fun NourTubeScaffold(
                 TextButton(onClick = {
                     pendingOpenVideoId = null
                     goToPlayer(targetVideoId)
-                }) { Text("Play now") }
+                }) { Text(stringResource(R.string.app_play_now)) }
             },
             dismissButton = {
                 Row {
                     // Keep browsing is deliberately first: it's the reason this dialog exists, and
                     // it's the safest option — nothing changes, the video keeps playing.
-                    TextButton(onClick = { pendingOpenVideoId = null }) { Text("Keep watching") }
+                    TextButton(onClick = { pendingOpenVideoId = null }) {
+                        Text(stringResource(R.string.app_keep_watching))
+                    }
                     TextButton(onClick = {
                         pendingOpenVideoId = null
                         miniPlayerViewModel.enqueueById(targetVideoId) { message ->
                             appScope.launch { snackbarHostState.showSnackbar(message) }
                         }
-                    }) { Text("Add to queue") }
+                    }) { Text(stringResource(R.string.app_add_to_queue)) }
                 }
             },
         )

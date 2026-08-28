@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /** One feature block on the welcome screen: an emoji + title line and a short description. */
 private data class WelcomeFeature(val emoji: String, val title: String, val body: String)
@@ -107,13 +109,12 @@ private val FEATURES_AR = listOf(
 @Composable
 fun WelcomeScreen(isArabic: Boolean, onStart: () -> Unit) {
     val features = if (isArabic) FEATURES_AR else FEATURES_EN
-    val title = if (isArabic) "أهلًا بك في NourTube" else "Welcome to NourTube"
-    val subtitle = if (isArabic) {
-        "كل ما تشاهده في تطبيق واحد — بدون إعلانات، بدون حسابات."
-    } else {
-        "Everything you watch, in one app — no ads, no accounts."
-    }
-    val cta = if (isArabic) "ابدأ" else "Get started"
+    val title = stringResource(R.string.welcome_title)
+    // The heading, subtitle and button are resources now — one wording per language, chosen by the
+    // app's locale. The FEATURE LIST below stays an explicit bilingual pair: it is long-form copy
+    // kept in step with docs/welcome_message.md, and [isArabic] still selects it.
+    val subtitle = stringResource(R.string.welcome_subtitle)
+    val cta = stringResource(R.string.welcome_cta)
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize()) {

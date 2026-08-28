@@ -46,6 +46,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nourtube.app.iptv.IptvFrostedCard
 import com.nourtube.app.iptv.IptvPalette
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
+import com.nourtube.app.core.ui.text.asString
 
 /**
  * The FotMob-style date strip (v1.11.11): a week back, a fortnight forward, Yesterday/Today/Tomorrow
@@ -214,7 +217,7 @@ fun FootballMatchesScreen(
         // user is. Only surfaced when it starts to matter, so it isn't permanent clutter.
         quotaRemaining?.takeIf { it in 1..15 }?.let { left ->
             Text(
-                "$left API requests left today (resets midnight UTC)",
+                stringResource(R.string.fb_requests_left, left),
                 style = MaterialTheme.typography.labelSmall,
                 color = IptvPalette.AccentGold,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
@@ -225,7 +228,7 @@ fun FootballMatchesScreen(
             is FootballUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 CircularProgressIndicator(color = IptvPalette.AccentRed)
             }
-            is FootballUiState.Empty -> EmptyState(state.reason, onRefresh = vm::refresh)
+            is FootballUiState.Empty -> EmptyState(state.reason.asString(), onRefresh = vm::refresh)
             // v1.11.11: grouped by league, FotMob-style, with followed competitions first. Tapping
             // a match now opens the detail pane (which carries the channel picker inside it) rather
             // than jumping straight to a channel sheet.
@@ -295,7 +298,7 @@ private fun FilterRow(
             CircularProgressIndicator(Modifier.size(20.dp), color = IptvPalette.AccentRed, strokeWidth = 2.dp)
         } else {
             IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Filled.Refresh, "Refresh", tint = IptvPalette.TextSecondary)
+                Icon(Icons.Filled.Refresh, stringResource(R.string.fb_refresh), tint = IptvPalette.TextSecondary)
             }
         }
     }
@@ -327,7 +330,7 @@ private fun CompetitionChips(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 Text(
-                    "Show all",
+                    stringResource(R.string.fb_show_all),
                     color = if (showAll) Color.White else IptvPalette.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (showAll) FontWeight.Bold else FontWeight.Normal,
@@ -366,7 +369,7 @@ private fun EmptyState(reason: String, onRefresh: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         Text(reason, color = IptvPalette.TextSecondary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
-        com.nourtube.app.iptv.IptvPrimaryButton("Refresh", onClick = onRefresh)
+        com.nourtube.app.iptv.IptvPrimaryButton(stringResource(R.string.fb_refresh), onClick = onRefresh)
     }
 }
 
@@ -425,9 +428,10 @@ private fun CentrePanel(match: FootballMatch) {
         ) {
             Text(
                 text = when {
-                    match.hasScore -> "${match.homeScore} - ${match.awayScore}"
+                    match.hasScore ->
+                        stringResource(R.string.fb_score, match.homeScore.toString(), match.awayScore.toString())
                     match.kickoffLabel().isNotBlank() -> match.kickoffLabel()
-                    else -> "vs"
+                    else -> stringResource(R.string.fb_vs)
                 },
                 color = if (match.hasScore) Color.White else IptvPalette.AccentGold,
                 style = MaterialTheme.typography.titleSmall,
@@ -435,10 +439,12 @@ private fun CentrePanel(match: FootballMatch) {
             )
         }
         val badge = when (match.status) {
-            MatchStatus.Live -> match.minute?.let { "LIVE $it'" } ?: "LIVE"
-            MatchStatus.HalfTime -> "HALF TIME"
-            MatchStatus.Finished -> "FULL TIME"
-            MatchStatus.Postponed -> "POSTPONED"
+            MatchStatus.Live -> match.minute
+                ?.let { stringResource(R.string.fb_live_minute, it.toString()) }
+                ?: stringResource(R.string.fb_live)
+            MatchStatus.HalfTime -> stringResource(R.string.fb_half_time)
+            MatchStatus.Finished -> stringResource(R.string.fb_full_time)
+            MatchStatus.Postponed -> stringResource(R.string.fb_postponed)
             MatchStatus.Scheduled -> null
         }
         if (badge != null) {
@@ -485,17 +491,16 @@ private fun ChannelPickerSheet(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
         Text(
-            "${picker.match.homeTeam} vs ${picker.match.awayTeam}",
+            stringResource(R.string.fb_match_title, picker.match.homeTeam, picker.match.awayTeam),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(4.dp))
         Text(
             if (picker.suggestions.isEmpty()) {
-                "None of your channels obviously carries this match. Browse your Sports channels, " +
-                    "or import an IPTV subscription that includes it."
+                stringResource(R.string.fb_no_channel_match)
             } else {
-                "Most likely on:"
+                stringResource(R.string.fb_most_likely_on)
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -515,6 +520,9 @@ private fun ChannelPickerSheet(
             }
         }
         Spacer(Modifier.height(8.dp))
-        com.nourtube.app.iptv.IptvPrimaryButton("Browse Sports channels", onClick = onBrowseSports)
+        com.nourtube.app.iptv.IptvPrimaryButton(
+            stringResource(R.string.fb_browse_sports),
+            onClick = onBrowseSports,
+        )
     }
 }

@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.core.ui.R
 
 /** off / all / one — the repeat cycle shared by every player. */
 enum class NourRepeat { OFF, ALL, ONE }
@@ -123,9 +125,9 @@ fun NourPlayerControls(
                     Icon(
                         if (repeat == NourRepeat.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                         contentDescription = when (repeat) {
-                            NourRepeat.OFF -> "Repeat off"
-                            NourRepeat.ALL -> "Repeat all"
-                            NourRepeat.ONE -> "Repeat one"
+                            NourRepeat.OFF -> stringResource(R.string.cui_repeat_off)
+                            NourRepeat.ALL -> stringResource(R.string.cui_repeat_all)
+                            NourRepeat.ONE -> stringResource(R.string.cui_repeat_one)
                         },
                         tint = if (repeat == NourRepeat.OFF) dim else accent,
                         modifier = Modifier.size(19.dp),
@@ -134,7 +136,7 @@ fun NourPlayerControls(
                 IconButton(onClick = onSkipPrevious, enabled = hasPrevious, modifier = Modifier.size(40.dp)) {
                     Icon(
                         Icons.Filled.SkipPrevious,
-                        "Previous",
+                        stringResource(R.string.cui_previous),
                         tint = if (hasPrevious) Color.White else disabled,
                         modifier = Modifier.size(24.dp),
                     )
@@ -142,7 +144,7 @@ fun NourPlayerControls(
                 IconButton(onClick = onPlayPause, modifier = Modifier.size(44.dp)) {
                     Icon(
                         if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        if (isPlaying) "Pause" else "Play",
+                        stringResource(if (isPlaying) R.string.cui_pause else R.string.cui_play),
                         tint = accent,
                         modifier = Modifier.size(30.dp),
                     )
@@ -150,7 +152,7 @@ fun NourPlayerControls(
                 IconButton(onClick = onSkipNext, enabled = hasNext, modifier = Modifier.size(40.dp)) {
                     Icon(
                         Icons.Filled.SkipNext,
-                        "Next",
+                        stringResource(R.string.cui_next),
                         tint = if (hasNext) Color.White else disabled,
                         modifier = Modifier.size(24.dp),
                     )
@@ -158,7 +160,7 @@ fun NourPlayerControls(
                 IconButton(onClick = onToggleShuffle, modifier = Modifier.size(36.dp)) {
                     Icon(
                         Icons.Filled.Shuffle,
-                        if (shuffleOn) "Shuffle on" else "Shuffle off",
+                        stringResource(if (shuffleOn) R.string.cui_shuffle_on else R.string.cui_shuffle_off),
                         tint = if (shuffleOn) accent else dim,
                         modifier = Modifier.size(19.dp),
                     )

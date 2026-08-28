@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.nourtube.app.R
 
 /** A pending share: the copied, shareable URI and the MIME type to advertise. */
 data class WhatsAppShareRequest(val uri: Uri, val mimeType: String)
@@ -137,14 +138,14 @@ class WhatsAppStatusViewModel @Inject constructor(
         viewModelScope.launch {
             val granted = repository.rememberGrant(treeUri)
             if (granted == null) {
-                _message.value = "That folder can't be read. Pick the folder inside internal storage."
+                _message.value = context.getString(R.string.wa_folder_unreadable)
                 return@launch
             }
             val wanted = folderToGrant()
             if (!grantCovers(granted, wanted)) {
                 // Better to say which folder is needed than to show an empty grid and let the user
                 // conclude they have no statuses.
-                _message.value = "Granted $granted, but this needs $wanted (or a folder above it)."
+                _message.value = context.getString(R.string.wa_wrong_folder, granted, wanted)
             }
             refresh()
         }
@@ -155,7 +156,7 @@ class WhatsAppStatusViewModel @Inject constructor(
         viewModelScope.launch {
             _saving.value = _saving.value + item.uri
             _message.value = when (val outcome = repository.save(item)) {
-                is SaveOutcome.Saved -> "Saved to your gallery"
+                is SaveOutcome.Saved -> context.getString(R.string.wa_saved_to_gallery)
                 is SaveOutcome.Failed -> outcome.reason
             }
             _saving.value = _saving.value - item.uri
@@ -178,8 +179,8 @@ class WhatsAppStatusViewModel @Inject constructor(
                 _saving.value = _saving.value - item.uri
             }
             _message.value = buildString {
-                append("Saved $saved to your gallery")
-                if (failed > 0) append(" · $failed couldn't be saved")
+                append(context.getString(R.string.wa_saved_count, saved))
+                if (failed > 0) append(context.getString(R.string.wa_saved_failed_suffix, failed))
             }
         }
     }
@@ -201,7 +202,7 @@ class WhatsAppStatusViewModel @Inject constructor(
         viewModelScope.launch {
             val uri = repository.shareUri(item)
             if (uri == null) {
-                _message.value = "Couldn't prepare that to share. The status may have expired."
+                _message.value = context.getString(R.string.wa_share_failed)
             } else {
                 _shareRequest.value = WhatsAppShareRequest(uri, repository.shareMimeType(item))
             }

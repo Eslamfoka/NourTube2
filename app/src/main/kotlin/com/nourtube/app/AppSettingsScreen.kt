@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.ViewCarousel
+import androidx.annotation.StringRes
 
 /**
  * One group of settings, so the Services hub can open a single group instead of the whole list.
@@ -50,13 +51,13 @@ import androidx.compose.material.icons.filled.ViewCarousel
  * store write and side effect below is the one that was already here, which is what keeps
  * "organize the settings" from turning into "have two settings screens that drift apart".
  */
-enum class SettingsSection(val label: String) {
-    Appearance("Appearance"),
-    Notifications("Notifications"),
-    Resolver("Link resolver"),
-    LiveScores("Live scores"),
-    DataSaver("Data saver"),
-    Kids("Kids mode"),
+enum class SettingsSection(@StringRes val labelRes: Int) {
+    Appearance(R.string.settings_section_appearance),
+    Notifications(R.string.settings_section_notifications),
+    Resolver(R.string.settings_section_resolver),
+    LiveScores(R.string.settings_section_live_scores),
+    DataSaver(R.string.settings_section_data_saver),
+    Kids(R.string.settings_section_kids),
 }
 
 /**
@@ -90,7 +91,7 @@ fun AppSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            section?.label ?: stringResource(R.string.settings_title),
+            section?.labelRes?.let { stringResource(it) } ?: stringResource(R.string.settings_title),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
@@ -102,26 +103,26 @@ fun AppSettingsScreen(
         // Plus has no bundled account either, and must never see the owner's dashboard.
         if (showAll && com.nourtube.app.BuildAudience.isOwnerBuild) {
             androidx.compose.material3.TextButton(onClick = onOpenDashboard) {
-                Text("Open shared-app dashboard")
+                Text(stringResource(R.string.settings_open_dashboard))
             }
         }
         if (showAll) {
             // Both builds: a way for users to report an issue with a screenshot, straight to the owner.
             androidx.compose.material3.TextButton(onClick = onReportProblem) {
-                Text("Report a problem")
+                Text(stringResource(R.string.settings_report_problem))
             }
             // Screen-to-camera transfer: share subscriptions (or any file) with no internet at all.
             androidx.compose.material3.TextButton(onClick = onOpenQrTransfer) {
-                Text("Share by QR (no internet)")
+                Text(stringResource(R.string.settings_share_qr))
             }
             // The permanent install code: one fixed QR anyone can scan to get the app.
             androidx.compose.material3.TextButton(onClick = onOpenInstallQr) {
-                Text("Share NourTube (install QR)")
+                Text(stringResource(R.string.settings_share_install_qr))
             }
             // Manual update check — for anyone who never got the automatic prompt.
             com.nourtube.app.update.CheckForUpdates { onClick ->
                 androidx.compose.material3.TextButton(onClick = onClick) {
-                    Text("Check for updates")
+                    Text(stringResource(R.string.settings_check_updates))
                 }
             }
         }
@@ -154,7 +155,7 @@ fun AppSettingsScreen(
 
         SettingSectionHeader(Icons.Filled.ViewCarousel, stringResource(R.string.settings_nav_style))
         NavStyle.entries.forEach { style ->
-            RadioRow(style.label, navStyle == style) { vm.store.setNavStyle(style) }
+            RadioRow(stringResource(style.labelRes), navStyle == style) { vm.store.setNavStyle(style) }
         }
         Text(
             stringResource(R.string.settings_nav_style_note),
@@ -162,13 +163,12 @@ fun AppSettingsScreen(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
 
-        SettingSectionHeader(Icons.Filled.Slideshow, "Player design")
+        SettingSectionHeader(Icons.Filled.Slideshow, stringResource(R.string.settings_player_design))
         PlayerSkin.entries.forEach { skin ->
-            RadioRow(skin.label, playerSkin == skin) { vm.store.setPlayerSkin(skin) }
+            RadioRow(stringResource(skin.labelRes), playerSkin == skin) { vm.store.setPlayerSkin(skin) }
         }
         Text(
-            "Every player uses NourTube's control layout (repeat · previous · play · next · shuffle). " +
-                "This picks its colour, in Live TV, movies, series and YouTube alike.",
+            stringResource(R.string.settings_player_design_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
@@ -177,7 +177,7 @@ fun AppSettingsScreen(
         if (showAll || section == SettingsSection.LiveScores) {
         // Live scores need a TheSportsDB Patreon key. It lives in settings, not in the source, so
         // the owner can add it without a rebuild — and so it never ends up in a public APK or repo.
-        SettingSectionHeader(Icons.Filled.SportsSoccer, "Live scores")
+        SettingSectionHeader(Icons.Filled.SportsSoccer, stringResource(R.string.settings_section_live_scores))
         FootballKeyRow()
         }
 
@@ -205,14 +205,20 @@ fun AppSettingsScreen(
                 Text(
                     text = lastAlertRun?.let { run ->
                         val minutesAgo = ((System.currentTimeMillis() - run.atMillis) / 60_000).coerceAtLeast(0)
-                        val whenText = if (minutesAgo < 1) "just now" else "$minutesAgo min ago"
-                        "Last checked $whenText — ${run.summary}"
-                    } ?: "Not checked yet — tap Check now",
+                        val whenText = if (minutesAgo < 1) {
+                            stringResource(R.string.settings_alerts_just_now)
+                        } else {
+                            stringResource(R.string.settings_alerts_minutes_ago, minutesAgo.toInt())
+                        }
+                        stringResource(R.string.settings_alerts_last_checked, whenText, run.summary)
+                    } ?: stringResource(R.string.settings_alerts_not_checked),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { runIptvAlertCheckNow(context) }) { Text("Check now") }
+                TextButton(onClick = { runIptvAlertCheckNow(context) }) {
+                    Text(stringResource(R.string.settings_check_now))
+                }
             }
         }
         Text(
@@ -231,7 +237,7 @@ fun AppSettingsScreen(
             value = instances,
             onValueChange = { instances = it; vm.resolverSettings.instancesRaw = it },
             label = { Text(stringResource(R.string.settings_resolver_instances)) },
-            placeholder = { Text("https://your-cobalt-instance.example") },
+            placeholder = { Text(stringResource(R.string.settings_resolver_placeholder)) },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2,
         )
@@ -275,7 +281,7 @@ fun AppSettingsScreen(
                 fontWeight = FontWeight.SemiBold,
             )
             com.nourtube.app.datasaver.MobileQuality.entries.forEach { quality ->
-                RadioRow(quality.label, mobileQuality == quality) { vm.store.setMobileQuality(quality) }
+                RadioRow(stringResource(quality.labelRes), mobileQuality == quality) { vm.store.setMobileQuality(quality) }
             }
             Text(
                 stringResource(R.string.settings_data_saver_note),
@@ -320,8 +326,8 @@ private fun FootballKeyRow() {
                 store.apiFootballKey = apiFootballKey
             },
             singleLine = true,
-            label = { Text("API-Football key (api-sports.io)") },
-            placeholder = { Text("Recommended — free tier covers Egypt") },
+            label = { Text(stringResource(R.string.settings_football_key_label)) },
+            placeholder = { Text(stringResource(R.string.settings_football_key_placeholder)) },
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
@@ -331,22 +337,19 @@ private fun FootballKeyRow() {
                 store.key = key
             },
             singleLine = true,
-            label = { Text("TheSportsDB Patreon key") },
-            placeholder = { Text("Alternative provider") },
+            label = { Text(stringResource(R.string.settings_sportsdb_key_label)) },
+            placeholder = { Text(stringResource(R.string.settings_sportsdb_key_placeholder)) },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
         Text(
             modifier = Modifier.padding(top = 4.dp),
             text = when {
                 apiFootballKey.isNotBlank() ->
-                    "Using API-Football. Live scores are on. Its free plan allows 100 requests a " +
-                        "day shared by everyone using this build, so the schedule is cached."
+                    stringResource(R.string.settings_scores_api_football)
                 key.isNotBlank() ->
-                    "Using TheSportsDB. Live scores are on."
+                    stringResource(R.string.settings_scores_sportsdb)
                 else ->
-                    "No key yet, so the schedule is TheSportsDB's free tier — which returns only a " +
-                        "couple of matches a day worldwide. A free api-sports.io key fixes that and " +
-                        "covers the Egyptian league. Either key also turns on live scores."
+                    stringResource(R.string.settings_scores_no_key)
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
@@ -355,7 +358,7 @@ private fun FootballKeyRow() {
     // Offered even without a key so the preference is discoverable, but it can only ever fire once
     // live scores exist — the worker exits immediately when there's no key.
     SwitchRow(
-        label = "Goal alerts for teams I follow",
+        label = stringResource(R.string.settings_goal_alerts),
         checked = goalAlerts,
         onCheckedChange = {
             goalAlerts = it
@@ -364,8 +367,7 @@ private fun FootballKeyRow() {
         },
     )
     Text(
-        "Only your followed TEAMS, not whole competitions — a goal alert for every Champions League " +
-            "match would be spam. Checks run only while one of your matches is being played.",
+        stringResource(R.string.settings_goal_alerts_note),
         modifier = Modifier.padding(horizontal = 16.dp),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
@@ -438,6 +440,9 @@ private fun KidsModeRow(vm: AppSettingsViewModel) {
     error?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
+    // The PIN errors are set from a click handler, which is not composable — so the strings are
+    // resolved from this (locale-wrapped) Activity context rather than with stringResource.
+    val pinContext = LocalContext.current
     TextButton(
         onClick = {
             if (kidsMode) {
@@ -445,14 +450,14 @@ private fun KidsModeRow(vm: AppSettingsViewModel) {
                     vm.store.disableKidsMode()
                     pin = ""
                 } else {
-                    error = "Wrong PIN"
+                    error = pinContext.getString(R.string.settings_wrong_pin)
                 }
             } else {
                 if (com.nourtube.app.kids.isValidKidsPin(pin)) {
                     vm.store.enableKidsMode(com.nourtube.app.kids.hashKidsPin(pin))
                     pin = ""
                 } else {
-                    error = "Use 4 to 8 digits"
+                    error = pinContext.getString(R.string.settings_pin_length)
                 }
             }
         },

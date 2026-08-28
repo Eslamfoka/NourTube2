@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nourtube.app.core.model.Video
+import androidx.compose.ui.res.stringResource
 
 /** Liked Videos screen: [VideoListScreen] backed by [LikedViewModel], with per-item remove. */
 @Composable
@@ -17,7 +18,7 @@ fun LikedScreen(
     val videos by viewModel.videos.collectAsStateWithLifecycle()
 
     VideoListScreen(
-        title = "Liked videos",
+        title = stringResource(R.string.lib_liked_videos),
         videos = videos,
         onVideoClick = onVideoClick,
         onVideoOptions = onVideoOptions,

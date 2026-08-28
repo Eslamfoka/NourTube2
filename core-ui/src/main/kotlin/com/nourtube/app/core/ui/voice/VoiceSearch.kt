@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.core.ui.R
 
 /**
  * Voice search — a mic button for any search field in the app.
@@ -72,10 +74,13 @@ fun voiceSearchLanguageTag(uiLanguage: String): String? = when (uiLanguage.lower
 fun bestVoiceResult(results: List<String>?): String? =
     results?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
 
-/** Shown when the device has no recognizer at all. Names the thing that still works there. */
-const val VOICE_SEARCH_UNAVAILABLE_HINT: String =
-    "This phone has no voice search app installed. You can still dictate: tap the search box, then " +
-        "press the mic on your keyboard."
+/**
+ * Shown when the device has no recognizer at all. Names the thing that still works there.
+ *
+ * A string resource id rather than a finished sentence, so the hint follows the app language the
+ * same way the button beside it does.
+ */
+val VOICE_SEARCH_UNAVAILABLE_HINT: Int = R.string.cui_voice_unavailable
 
 /** Whether anything on this device can handle a speech-recognition request. */
 fun isVoiceSearchAvailable(context: Context): Boolean = runCatching {
@@ -117,7 +122,7 @@ fun VoiceSearchButton(
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 voiceSearchLanguageTag(uiLanguage)?.let { putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, context.getString(R.string.cui_voice_prompt))
             }
             // Even with the availability check, a recognizer can be uninstalled between the check
             // and the tap. Swallowing that is better than crashing a search screen.
@@ -127,7 +132,7 @@ fun VoiceSearchButton(
     ) {
         Icon(
             Icons.Filled.Mic,
-            contentDescription = "Voice search",
+            contentDescription = stringResource(R.string.cui_voice_search),
             tint = tint ?: MaterialTheme.colorScheme.onSurface,
         )
     }
@@ -135,9 +140,11 @@ fun VoiceSearchButton(
     if (showUnavailable) {
         AlertDialog(
             onDismissRequest = { showUnavailable = false },
-            title = { Text("Voice search") },
-            text = { Text(VOICE_SEARCH_UNAVAILABLE_HINT) },
-            confirmButton = { TextButton(onClick = { showUnavailable = false }) { Text("OK") } },
+            title = { Text(stringResource(R.string.cui_voice_search)) },
+            text = { Text(stringResource(VOICE_SEARCH_UNAVAILABLE_HINT)) },
+            confirmButton = {
+                TextButton(onClick = { showUnavailable = false }) { Text(stringResource(R.string.cui_ok)) }
+            },
         )
     }
 }

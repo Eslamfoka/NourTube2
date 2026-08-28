@@ -85,10 +85,16 @@ fun BrowseScreen(
                     }
                 }
                 if (subscriptionsVideos.isNotEmpty()) {
-                    item { SectionHeader("From your subscriptions") }
+                    item { SectionHeader(stringResource(R.string.browse_from_your_subscriptions)) }
                     items(subscriptionsVideos) { video -> HomeVideoCard(video, onVideoClick, onVideoOptions) }
                 }
-                item { SectionHeader(if (isTrendingPersonalized) "For you" else "Trending") }
+                item {
+                    SectionHeader(
+                        stringResource(
+                            if (isTrendingPersonalized) R.string.browse_for_you else R.string.browse_trending,
+                        ),
+                    )
+                }
                 items(trendingVideos) { video -> HomeVideoCard(video, onVideoClick, onVideoOptions) }
             } else {
                 if (isFilterLoading) {
@@ -98,7 +104,7 @@ fun BrowseScreen(
                 } else if (filterVideos.isEmpty()) {
                     item {
                         Text(
-                            text = "Nothing found for this section.",
+                            text = stringResource(R.string.browse_nothing_found),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp),
                         )
@@ -127,28 +133,31 @@ private fun FilterChipRow(
         // not offered. BrowseViewModel.selectFilter refuses them anyway -- this is the visible half,
         // so a child is not shown controls that would do nothing, and the view model is the half
         // that a restored state or a future caller cannot get around.
+        // Resource IDS, not resolved strings: this lambda is a LazyListScope, which is not
+        // composable, so stringResource cannot be called here. The label is resolved inside the
+        // `items` block below, which is.
         val chips = if (kidsMode) {
             listOf(
-                HomeFilter.ALL to "All",
-                HomeFilter.CONTINUE to "Continue",
-                HomeFilter.NEW to "New",
+                HomeFilter.ALL to R.string.browse_filter_all,
+                HomeFilter.CONTINUE to R.string.browse_filter_continue,
+                HomeFilter.NEW to R.string.browse_filter_new,
             )
         } else {
             listOf(
-                HomeFilter.ALL to "All",
-                HomeFilter.CONTINUE to "Continue",
-                HomeFilter.NEW to "New",
-                HomeFilter.LIVE to "Live",
-                HomeFilter.PODCASTS to "Podcasts",
-                HomeFilter.FOOTBALL to "Football",
-                HomeFilter.RELIGIOUS to "Religious",
+                HomeFilter.ALL to R.string.browse_filter_all,
+                HomeFilter.CONTINUE to R.string.browse_filter_continue,
+                HomeFilter.NEW to R.string.browse_filter_new,
+                HomeFilter.LIVE to R.string.browse_filter_live,
+                HomeFilter.PODCASTS to R.string.browse_filter_podcasts,
+                HomeFilter.FOOTBALL to R.string.browse_filter_football,
+                HomeFilter.RELIGIOUS to R.string.browse_filter_religious,
             )
         }
-        items(chips) { (filter, label) ->
+        items(chips) { (filter, labelRes) ->
             FilterChip(
                 selected = selected == filter,
                 onClick = { onSelect(filter) },
-                label = { Text(label) },
+                label = { Text(stringResource(labelRes)) },
             )
         }
         // Downloads is hidden in Kids Mode: it NAVIGATES rather than filtering, so it never
@@ -159,7 +168,7 @@ private fun FilterChipRow(
             FilterChip(
                 selected = false,
                 onClick = onOpenDownloads,
-                label = { Text("Downloads") },
+                label = { Text(stringResource(R.string.browse_downloads)) },
             )
         }
     }

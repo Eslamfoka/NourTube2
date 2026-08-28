@@ -91,13 +91,24 @@ class DashboardSeenState(context: Context) {
 class DashboardNotifier(private val context: Context) {
 
     fun notifyNewUser(name: String) {
-        post(("newuser" + name).hashCode(), "New user on the shared app",
-            if (name.isBlank()) "Someone opened NourTube Shared" else "$name opened NourTube Shared")
+        post(
+            ("newuser" + name).hashCode(),
+            context.getString(R.string.dash_notif_new_user),
+            if (name.isBlank()) {
+                context.getString(R.string.dash_notif_someone_opened)
+            } else {
+                context.getString(R.string.dash_notif_name_opened, name)
+            },
+        )
     }
 
     fun notifyTrending(entry: PopularityEntry) {
-        post(("trend" + entry.name).hashCode(), "Channel trending",
-            "${entry.name} is popular — ${entry.count} users. Worth bundling?")
+        post(
+            ("trend" + entry.name).hashCode(),
+            context.getString(R.string.dash_notif_trending),
+            // entry.name is the CHANNEL's own name and is never translated.
+            context.getString(R.string.dash_notif_trending_body, entry.name, entry.count.toInt()),
+        )
     }
 
     fun notifyFeedback(fb: FeedbackEntry) {
@@ -125,8 +136,11 @@ fun createDashboardChannel(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     runCatching {
         manager.createNotificationChannel(
-            NotificationChannel(DASHBOARD_CHANNEL_ID, "Shared app dashboard", NotificationManager.IMPORTANCE_DEFAULT)
-                .apply { description = "New users and trending channels on the shared app." },
+            NotificationChannel(
+                DASHBOARD_CHANNEL_ID,
+                context.getString(R.string.dash_notif_channel),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = context.getString(R.string.dash_notif_channel_desc) },
         )
     }
 }

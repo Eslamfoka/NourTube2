@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.core.ui.R
 
 /** How long the unlock button stays on screen after a tap before hiding again. */
 private const val UNLOCK_VISIBLE_MS = 3_000L
@@ -92,7 +94,7 @@ fun NourScreenLock(
             ) {
                 Icon(
                     Icons.Filled.LockOpen,
-                    contentDescription = "Unlock screen",
+                    contentDescription = stringResource(R.string.cui_unlock_screen),
                     tint = Color.White,
                     modifier = Modifier.size(28.dp),
                 )
@@ -109,6 +111,6 @@ fun NourLockButton(
     tint: Color = Color.White,
 ) {
     IconButton(onClick = onClick, modifier = modifier) {
-        Icon(Icons.Filled.Lock, contentDescription = "Lock screen", tint = tint)
+        Icon(Icons.Filled.Lock, contentDescription = stringResource(R.string.cui_lock_screen), tint = tint)
     }
 }

@@ -32,4 +32,54 @@
     <string name="kids_cat_learning">Learning</string>
     <string name="kids_cat_stories">Stories</string>
     <string name="kids_cat_religion">Quran &amp; Islamic learning</string>
+    <!-- Home feed, search, channel, subscriptions, notifications. -->
+    <string name="browse_from_your_subscriptions">From your subscriptions</string>
+    <string name="browse_for_you">For you</string>
+    <string name="browse_trending">Trending</string>
+    <string name="browse_nothing_found">Nothing found for this section.</string>
+    <string name="browse_filter_all">All</string>
+    <string name="browse_filter_continue">Continue</string>
+    <string name="browse_filter_new">New</string>
+    <string name="browse_filter_live">Live</string>
+    <string name="browse_filter_podcasts">Podcasts</string>
+    <string name="browse_filter_football">Football</string>
+    <string name="browse_filter_religious">Religious</string>
+    <string name="browse_downloads">Downloads</string>
+    <string name="browse_music">Music</string>
+
+    <string name="browse_back">Back</string>
+    <string name="browse_search">Search</string>
+    <string name="browse_subscribe">Subscribe</string>
+    <string name="browse_unsubscribe">Unsubscribe</string>
+    <string name="browse_recent_searches">Recent searches</string>
+    <string name="browse_clear_all">Clear all</string>
+
+    <string name="browse_notifications">Notifications</string>
+    <string name="browse_no_notifications">No notifications yet</string>
+
+    <string name="browse_reorder_channels">Reorder channels</string>
+    <string name="browse_reorder_note">Hold and drag a channel, or use the arrows. Your order is used on Home and in Subscriptions, and is saved automatically.</string>
+    <string name="browse_no_subscriptions">No subscriptions yet.</string>
+    <string name="browse_move_up">Move up</string>
+    <string name="browse_move_down">Move down</string>
+
+    <string name="browse_subs_empty">Subscribe to channels to see their videos here</string>
+    <string name="browse_subs_import_prompt">Import your YouTube subscriptions (Google Takeout)</string>
+    <string name="browse_importing">Importing…</string>
+    <string name="browse_import">Import</string>
+    <string name="browse_import_subscriptions">Import subscriptions</string>
+    <string name="browse_exporting">Exporting…</string>
+    <string name="browse_export">Export</string>
+    <string name="browse_exported">Exported %1$d channels</string>
+    <string name="browse_nothing_to_export">You’re not subscribed to anything yet</string>
+    <string name="browse_export_failed">Couldn’t write the export file</string>
+    <string name="browse_imported">Imported %1$d channels</string>
+    <string name="browse_import_none_found">No subscriptions found in this file</string>
+    <string name="browse_window_24h">the last 24 hours</string>
+    <string name="browse_window_48h">the last 48 hours</string>
+    <string name="browse_nothing_unwatched">Nothing unwatched from %1$s. Watched videos are in Library ▸ Watched.</string>
+    <string name="browse_unwatched_count">%1$d unwatched from %2$s</string>
+    <string name="browse_tab_with_count">%1$s (%2$d)</string>
+    <string name="browse_tab_recent">Last 24 hours</string>
+    <string name="browse_tab_new">New · 48h</string>
 </resources>

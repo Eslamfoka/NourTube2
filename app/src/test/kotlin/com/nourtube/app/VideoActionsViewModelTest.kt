@@ -397,11 +397,11 @@ class VideoActionsViewModelTest {
         val target = video(id = "v1")
         val viewModel = newViewModel()
         viewModel.open(target)
-        assertEquals("Add to Watch Later", viewModel.options.value.first { it.key == "watch_later" }.label)
+        assertEquals(R.string.vopt_watch_later_add, viewModel.options.value.first { it.key == "watch_later" }.labelRes)
 
         watchLaterRepository.add(target)
 
-        assertEquals("Remove from Watch Later", viewModel.options.value.first { it.key == "watch_later" }.label)
+        assertEquals(R.string.vopt_watch_later_remove, viewModel.options.value.first { it.key == "watch_later" }.labelRes)
     }
 
     @Test
@@ -409,11 +409,11 @@ class VideoActionsViewModelTest {
         val target = video(id = "v1")
         val viewModel = newViewModel()
         viewModel.open(target)
-        assertEquals("Like", viewModel.options.value.first { it.key == "like" }.label)
+        assertEquals(R.string.vopt_like, viewModel.options.value.first { it.key == "like" }.labelRes)
 
         likedVideosRepository.add(target)
 
-        assertEquals("Unlike", viewModel.options.value.first { it.key == "like" }.label)
+        assertEquals(R.string.vopt_unlike, viewModel.options.value.first { it.key == "like" }.labelRes)
     }
 
     // ---- play ----
@@ -485,8 +485,8 @@ class VideoActionsViewModelTest {
 
         assertTrue(viewModel.options.value.any { it.key == "background" })
         assertEquals(
-            "Start playing in the background",
-            viewModel.options.value.first { it.key == "background" }.label,
+            R.string.vopt_background,
+            viewModel.options.value.first { it.key == "background" }.labelRes,
         )
     }
 
@@ -499,7 +499,7 @@ class VideoActionsViewModelTest {
 
         viewModel.events.test {
             viewModel.onOption("background")
-            assertEquals(VideoActionEvent.ShowSnackbar("Playing in background"), awaitItem())
+            assertEquals(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_playing_background), awaitItem())
         }
         assertEquals(listOf(target), watchHistoryRepository.recordCalls.map { it.first })
         assertEquals(1, playerConnection.connectCallCount)
@@ -533,7 +533,7 @@ class VideoActionsViewModelTest {
 
         viewModel.events.test {
             viewModel.onOption("background")
-            assertEquals(VideoActionEvent.ShowSnackbar("Playing in background"), awaitItem())
+            assertEquals(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_playing_background), awaitItem())
         }
         assertEquals(90_000L, playerConnection.playedStartPositionMs)
     }
@@ -549,7 +549,7 @@ class VideoActionsViewModelTest {
 
         viewModel.events.test {
             viewModel.onOption("background")
-            assertEquals(VideoActionEvent.ShowSnackbar("Playing in background"), awaitItem())
+            assertEquals(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_playing_background), awaitItem())
         }
         assertEquals(0L, playerConnection.playedStartPositionMs)
     }
@@ -585,7 +585,7 @@ class VideoActionsViewModelTest {
 
         viewModel.events.test {
             viewModel.onOption("background")
-            assertEquals(VideoActionEvent.ShowSnackbar("Couldn't start playback"), awaitItem())
+            assertEquals(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_playback_failed), awaitItem())
         }
         assertNull(playerConnection.playedUrl)
         // The history record still happens -- mirrors recordAndPlay recording before the
@@ -614,7 +614,7 @@ class VideoActionsViewModelTest {
 
         viewModel.events.test {
             viewModel.onOption("background")
-            assertEquals(VideoActionEvent.ShowSnackbar("Playing in background"), awaitItem())
+            assertEquals(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_playing_background), awaitItem())
         }
         assertNull(playerConnection.playedUrl)
         assertEquals(1, playerConnection.playCallCount)
@@ -683,8 +683,8 @@ class VideoActionsViewModelTest {
 
         assertTrue(viewModel.options.value.any { it.key == "play_popup" })
         assertEquals(
-            "Start playing in a popup",
-            viewModel.options.value.first { it.key == "play_popup" }.label,
+            R.string.vopt_popup,
+            viewModel.options.value.first { it.key == "play_popup" }.labelRes,
         )
     }
 
@@ -766,7 +766,7 @@ class VideoActionsViewModelTest {
 
         viewModel.events.test {
             viewModel.startPopupPlayback(target) { onReadyCallCount++ }
-            assertEquals(VideoActionEvent.ShowSnackbar("Couldn't start playback"), awaitItem())
+            assertEquals(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_playback_failed), awaitItem())
         }
         assertNull(playerConnection.playedUrl)
         assertEquals(0, onReadyCallCount)
@@ -830,7 +830,7 @@ class VideoActionsViewModelTest {
         viewModel.open(video())
 
         assertTrue(viewModel.options.value.any { it.key == "enqueue" })
-        assertEquals("Enqueue", viewModel.options.value.first { it.key == "enqueue" }.label)
+        assertEquals(R.string.vopt_enqueue, viewModel.options.value.first { it.key == "enqueue" }.labelRes)
     }
 
     @Test
@@ -841,7 +841,7 @@ class VideoActionsViewModelTest {
 
         viewModel.events.test {
             viewModel.onOption("enqueue")
-            assertEquals(VideoActionEvent.ShowSnackbar("Added to queue"), awaitItem())
+            assertEquals(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_added_to_queue), awaitItem())
         }
         assertEquals(listOf("v20"), playQueue.items.value.map { it.id })
         assertNull(viewModel.activeVideo.value)
@@ -856,7 +856,7 @@ class VideoActionsViewModelTest {
 
         viewModel.events.test {
             viewModel.onOption("enqueue")
-            assertEquals(VideoActionEvent.ShowSnackbar("Already in queue"), awaitItem())
+            assertEquals(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_already_queued), awaitItem())
         }
         assertEquals(listOf("v21"), playQueue.items.value.map { it.id })
     }
@@ -920,7 +920,7 @@ class VideoActionsViewModelTest {
 
         viewModel.events.test {
             viewModel.onOption("not_interested")
-            assertEquals(VideoActionEvent.ShowSnackbar("We won't recommend this video"), awaitItem())
+            assertEquals(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_not_interested), awaitItem())
         }
         assertEquals(listOf("v8"), hiddenContentRepository.hideVideoCalls)
     }

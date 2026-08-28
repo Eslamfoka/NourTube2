@@ -1,5 +1,8 @@
 package com.nourtube.app.player
 
+import androidx.annotation.StringRes
+import com.nourtube.app.core.common.NetworkFailureKind
+
 sealed interface PlayerUiState {
     data object Loading : PlayerUiState
     data object Ready : PlayerUiState
@@ -17,5 +20,18 @@ sealed interface PlayerUiState {
     data class Error(
         val message: String,
         val headline: String = "This video can't be played",
+        /**
+         * The failure's classification when it is known — which is every network failure.
+         *
+         * [message]/[headline] are the English sentences `:core-common` produced (that module is
+         * compiled into the desktop build and has no resources). With the kind in hand,
+         * `PlayerScreen` looks the same failure up in `:core-ui`'s translated strings instead, so
+         * an Arabic app reads Arabic. Null falls back to [message]/[headline] unchanged.
+         */
+        val failureKind: NetworkFailureKind? = null,
+        /** Whether a tunnel was up when this failed — the wording differs, so the screen needs it. */
+        val vpnActive: Boolean = false,
+        /** A fixed app string with no failure kind behind it (e.g. "couldn't connect"). */
+        @StringRes val messageRes: Int? = null,
     ) : PlayerUiState
 }

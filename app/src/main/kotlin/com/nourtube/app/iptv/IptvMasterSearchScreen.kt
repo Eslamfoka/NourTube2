@@ -49,6 +49,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /** Grouped results of one Master Search query (redesign T13). */
 data class MasterSearchResults(
@@ -151,12 +153,16 @@ fun IptvMasterSearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        stringResource(R.string.action_back),
+                        tint = IptvPalette.TextPrimary,
+                    )
                 }
                 NourTubeLogo()
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Master Search",
+                    stringResource(R.string.iptv_master_search),
                     color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
@@ -166,7 +172,9 @@ fun IptvMasterSearchScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = vm::setQuery,
-                placeholder = { Text("Search channels, movies, series…", color = IptvPalette.TextSecondary) },
+                placeholder = {
+                    Text(stringResource(R.string.iptv_search_placeholder), color = IptvPalette.TextSecondary)
+                },
                 leadingIcon = { Icon(Icons.Filled.Search, null, tint = IptvPalette.TextSecondary) },
                 // Speak a channel, film or series name -- quicker than typing on a TV-sized list.
                 trailingIcon = {
@@ -195,11 +203,11 @@ fun IptvMasterSearchScreen(
                     Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("No results", color = IptvPalette.TextSecondary)
+                    Text(stringResource(R.string.iptv_no_results), color = IptvPalette.TextSecondary)
                 }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     if (results.channels.isNotEmpty()) {
-                        item { SearchSectionHeader("Live channels") }
+                        item { SearchSectionHeader(stringResource(R.string.iptv_section_live_channels)) }
                         items(results.channels, key = { "ch-${it.streamId}" }) { channel ->
                             SearchResultRow(
                                 imageUrl = channel.iconUrl,
@@ -209,7 +217,7 @@ fun IptvMasterSearchScreen(
                         }
                     }
                     if (results.movies.isNotEmpty()) {
-                        item { SearchSectionHeader("Movies") }
+                        item { SearchSectionHeader(stringResource(R.string.iptv_search_movies)) }
                         items(results.movies, key = { "mv-${it.streamId}" }) { movie ->
                             SearchResultRow(
                                 imageUrl = movie.iconUrl,
@@ -219,7 +227,7 @@ fun IptvMasterSearchScreen(
                         }
                     }
                     if (results.series.isNotEmpty()) {
-                        item { SearchSectionHeader("Series") }
+                        item { SearchSectionHeader(stringResource(R.string.iptv_search_series)) }
                         items(results.series, key = { "sr-${it.seriesId}" }) { series ->
                             SearchResultRow(
                                 imageUrl = series.coverUrl,

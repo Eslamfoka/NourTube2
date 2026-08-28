@@ -1,5 +1,6 @@
 package com.nourtube.app.core.ui.voice
 
+import com.nourtube.app.core.ui.StringsXml
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -94,7 +95,10 @@ class VoiceSearchTest {
      */
     @Test
     fun `the unavailable message points at the keyboard mic`() {
-        val message = VOICE_SEARCH_UNAVAILABLE_HINT.lowercase()
+        // The hint is a string resource now (it has to follow the app language), so this reads the
+        // English value out of values/strings.xml rather than out of a Kotlin constant. The
+        // guarantee is unchanged: whatever that text says, it must point at the keyboard mic.
+        val message = StringsXml.english("cui_voice_unavailable").lowercase()
         assertTrue(message, message.contains("keyboard"))
         assertTrue(message, message.contains("mic"))
     }

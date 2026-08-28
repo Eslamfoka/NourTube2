@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * The IPTV play queue — the list the user built with "Add to queue" across movies, series and live.
@@ -53,10 +55,13 @@ fun IptvQueueScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Play queue") },
+                title = { Text(stringResource(R.string.iptv_queue_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
                     }
                 },
                 actions = {
@@ -64,8 +69,8 @@ fun IptvQueueScreen(
                         TextButton(onClick = {
                             QueuePlaybackController.start(items, 0)
                             onPlay(items.first())
-                        }) { Text("Play all") }
-                        TextButton(onClick = { store.clear() }) { Text("Clear") }
+                        }) { Text(stringResource(R.string.iptv_queue_play_all)) }
+                        TextButton(onClick = { store.clear() }) { Text(stringResource(R.string.iptv_queue_clear)) }
                     }
                 },
             )
@@ -74,7 +79,7 @@ fun IptvQueueScreen(
         if (items.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
                 Text(
-                    "Your queue is empty. Use “Add to queue” on a movie, series or channel.",
+                    stringResource(R.string.iptv_queue_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(24.dp),
@@ -94,10 +99,18 @@ fun IptvQueueScreen(
                         Icon(iconFor(item.kind), contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f)) {
                             Text(item.title.ifBlank { item.id }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                            Text(labelFor(item.kind), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                labelFor(item.kind),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         IconButton(onClick = { store.remove(item) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Remove", modifier = Modifier.size(20.dp))
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = stringResource(R.string.action_remove),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }
@@ -112,10 +125,13 @@ private fun iconFor(kind: String): ImageVector = when (kind) {
     else -> Icons.Filled.LiveTv
 }
 
+/**
+ * The kind line under a queue entry. Composable because the label is a string resource: the four
+ * kinds are ours to name, so they follow the app language (see IptvLabels).
+ */
+@Composable
 private fun labelFor(kind: String): String = when (kind) {
-    "movie" -> "Movie"
-    "series" -> "Series"
-    "live" -> "Live channel"
-    "catchup" -> "Catch-up"
+    "movie", "series", "live", "catchup" -> stringResource(iptvQueueKindLabelRes(kind))
+    // An unknown kind is data, not a label of ours -- show it as-is rather than invent a translation.
     else -> kind
 }

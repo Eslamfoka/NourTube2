@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import androidx.annotation.StringRes
 
 /**
  * The two partitions of the Subscriptions page (v1.11.9).
@@ -32,9 +33,13 @@ import javax.inject.Inject
  * that have just dropped out of the main feed. Both read the same cache; switching tabs never
  * fetches.
  */
-enum class SubscriptionsTab(val label: String) {
-    Recent("Last 24 hours"),
-    New("New · 48h"),
+/**
+ * [labelRes] is a string resource, not a finished label: the tab row is drawn from these entries
+ * and must follow the app's language, and a `ViewModel`-side enum has no `Context` to resolve one.
+ */
+enum class SubscriptionsTab(@StringRes val labelRes: Int) {
+    Recent(R.string.browse_tab_recent),
+    New(R.string.browse_tab_new),
 }
 
 /** Result of a completed Takeout/NewPipe subscriptions import -- see [SubscriptionsViewModel.importFromTakeout]. */

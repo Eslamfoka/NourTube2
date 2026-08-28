@@ -77,6 +77,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * The WhatsApp saver: statuses you've viewed and media received in chats, with one tap to keep a
@@ -125,7 +127,7 @@ fun WhatsAppStatusScreen(
                 putExtra(Intent.EXTRA_STREAM, req.uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            runCatching { context.startActivity(Intent.createChooser(send, "Share via")) }
+            runCatching { context.startActivity(Intent.createChooser(send, context.getString(R.string.wa_share_via))) }
             viewModel.shareHandled()
         }
     }
@@ -150,19 +152,19 @@ fun WhatsAppStatusScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("WhatsApp saver") },
+                title = { Text(stringResource(R.string.wa_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.wa_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.refresh() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
+                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.wa_refresh))
                     }
                     if (hasAccess && items.isNotEmpty()) {
                         IconButton(onClick = { viewModel.saveAll() }) {
-                            Icon(Icons.Filled.Download, contentDescription = "Save all")
+                            Icon(Icons.Filled.Download, contentDescription = stringResource(R.string.wa_save_all))
                         }
                     }
                 },
@@ -178,9 +180,9 @@ fun WhatsAppStatusScreen(
                 )
                 SegmentedRow(
                     options = listOf(
-                        WhatsAppFolderKind.Statuses to "Status",
-                        WhatsAppFolderKind.ChatMedia to "From chats",
-                        WhatsAppFolderKind.Text to "Text",
+                        WhatsAppFolderKind.Statuses to stringResource(R.string.wa_tab_statuses),
+                        WhatsAppFolderKind.ChatMedia to stringResource(R.string.wa_tab_chats),
+                        WhatsAppFolderKind.Text to stringResource(R.string.wa_tab_text),
                     ),
                     selected = folderKind,
                     onSelect = viewModel::selectFolder,
@@ -194,14 +196,14 @@ fun WhatsAppStatusScreen(
                         onEnable = { accessibilityLauncher.launch(viewModel.accessibilitySettingsIntent()) },
                         onCopy = {
                             clipboard.setText(AnnotatedString(it.text))
-                            viewModel.notify("Copied to clipboard")
+                            viewModel.notify(context.getString(R.string.wa_copied))
                         },
                         onShareText = { ct ->
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, ct.text)
                             }
-                            runCatching { context.startActivity(Intent.createChooser(send, "Share via")) }
+                            runCatching { context.startActivity(Intent.createChooser(send, context.getString(R.string.wa_share_via))) }
                         },
                         onDelete = { viewModel.deleteText(it.id) },
                         onClearAll = { viewModel.clearTexts() },
@@ -313,24 +315,22 @@ private fun GrantPrompt(sourceLabel: String, onGrantAllFiles: () -> Unit, onPick
         )
         Spacer(Modifier.height(16.dp))
         Text(
-            "Let NourTube find $sourceLabel's saved media",
+            stringResource(R.string.wa_find_media, sourceLabel),
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "Turn on “Allow access to manage all files”, and NourTube finds the status and chat " +
-                "folders for you — no folder to hunt for. On the next screen, flip the toggle on, " +
-                "then come back.",
+            stringResource(R.string.wa_all_files_note),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onGrantAllFiles) { Text("Allow access") }
+        Button(onClick = onGrantAllFiles) { Text(stringResource(R.string.wa_allow_access)) }
         Spacer(Modifier.height(6.dp))
         androidx.compose.material3.TextButton(onClick = onPickFolder) {
-            Text("Or pick the folder manually", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.wa_pick_folder), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -346,11 +346,9 @@ private fun EmptyState(folderKind: WhatsAppFolderKind, sourceLabel: String) {
             when (folderKind) {
                 // Saying *why* it's empty beats "nothing found" — statuses genuinely do disappear.
                 WhatsAppFolderKind.Statuses ->
-                    "No statuses right now. Open $sourceLabel and view a few — they appear here once " +
-                        "you've seen them, and $sourceLabel deletes them again after about a day."
+                    stringResource(R.string.wa_no_statuses, sourceLabel)
                 WhatsAppFolderKind.ChatMedia ->
-                    "No photos or videos from $sourceLabel chats yet. Anything you receive and " +
-                        "$sourceLabel saves to your phone shows up here."
+                    stringResource(R.string.wa_no_chat_media, sourceLabel)
                 // Text has its own tab UI and never falls through to here.
                 WhatsAppFolderKind.Text -> ""
             },
@@ -381,7 +379,7 @@ private fun MediaTile(item: WhatsAppMediaItem, isSaving: Boolean, onOpen: () -> 
         if (item.isVideo) {
             Icon(
                 Icons.Filled.PlayCircle,
-                contentDescription = "Video",
+                contentDescription = stringResource(R.string.wa_video),
                 tint = Color.White.copy(alpha = 0.9f),
                 modifier = Modifier.align(Alignment.Center).size(34.dp),
             )
@@ -401,7 +399,7 @@ private fun MediaTile(item: WhatsAppMediaItem, isSaving: Boolean, onOpen: () -> 
             } else {
                 Icon(
                     Icons.Filled.Download,
-                    contentDescription = "Save ${item.name}",
+                    contentDescription = stringResource(R.string.wa_save_item, item.name),
                     tint = Color.White,
                     modifier = Modifier.size(17.dp),
                 )
@@ -463,7 +461,7 @@ private fun FullScreenPreview(
                     if (item.isVideo) {
                         Icon(
                             Icons.Filled.PlayCircle,
-                            contentDescription = "Video",
+                            contentDescription = stringResource(R.string.wa_video),
                             tint = Color.White.copy(alpha = 0.9f),
                             modifier = Modifier.size(56.dp),
                         )
@@ -478,10 +476,10 @@ private fun FullScreenPreview(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             IconButton(onClick = onClose) {
-                Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.wa_close), tint = Color.White)
             }
             Text(
-                "${pagerState.currentPage + 1} / ${items.size}",
+                stringResource(R.string.wa_page_of, pagerState.currentPage + 1, items.size),
                 color = Color.White,
                 style = MaterialTheme.typography.labelLarge,
             )
@@ -501,12 +499,12 @@ private fun FullScreenPreview(
             ) {
                 Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(6.dp))
-                Text(if (current.uri in saving) "Saving…" else "Download")
+                Text(stringResource(if (current.uri in saving) R.string.wa_saving else R.string.wa_download))
             }
             OutlinedButton(onClick = { onShare(current) }, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
                 Spacer(Modifier.size(6.dp))
-                Text("Share", color = Color.White)
+                Text(stringResource(R.string.wa_share), color = Color.White)
             }
             // Extract text (OCR) — photos only. Reads Arabic + English off the image so it can be copied.
             if (!current.isVideo) {
@@ -528,7 +526,7 @@ private fun FullScreenPreview(
                 ) {
                     Icon(Icons.Filled.TextFields, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
                     Spacer(Modifier.size(6.dp))
-                    Text("Extract text", color = Color.White)
+                    Text(stringResource(R.string.wa_extract_text), color = Color.White)
                 }
             }
         }
@@ -536,15 +534,15 @@ private fun FullScreenPreview(
         if (ocrShow) {
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { ocrShow = false },
-                title = { Text("Text from photo") },
+                title = { Text(stringResource(R.string.wa_text_from_photo)) },
                 text = {
                     when {
                         ocrRunning -> Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.size(10.dp))
-                            Text("Reading the text…")
+                            Text(stringResource(R.string.wa_reading_text))
                         }
-                        ocrResult.isNullOrBlank() -> Text("Couldn't find any readable text in this photo.")
+                        ocrResult.isNullOrBlank() -> Text(stringResource(R.string.wa_no_text_found))
                         else -> androidx.compose.foundation.text.selection.SelectionContainer {
                             Text(ocrResult.orEmpty())
                         }
@@ -555,14 +553,18 @@ private fun FullScreenPreview(
                         androidx.compose.material3.TextButton(onClick = {
                             ocrClipboard.setText(androidx.compose.ui.text.AnnotatedString(ocrResult.orEmpty()))
                             ocrShow = false
-                        }) { Text("Copy") }
+                        }) { Text(stringResource(R.string.wa_copy)) }
                     } else {
-                        androidx.compose.material3.TextButton(onClick = { ocrShow = false }) { Text("OK") }
+                        androidx.compose.material3.TextButton(onClick = { ocrShow = false }) {
+                            Text(stringResource(R.string.wa_ok))
+                        }
                     }
                 },
                 dismissButton = {
                     if (!ocrResult.isNullOrBlank()) {
-                        androidx.compose.material3.TextButton(onClick = { ocrShow = false }) { Text("Close") }
+                        androidx.compose.material3.TextButton(onClick = { ocrShow = false }) {
+                            Text(stringResource(R.string.wa_close))
+                        }
                     }
                 },
             )
@@ -621,9 +623,7 @@ private fun TextTab(
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                "Text capture is on. Open a text status in WhatsApp and read it — it'll appear here to " +
-                    "copy or share. WhatsApp doesn't store text statuses as files, so this reads them off " +
-                    "the screen and can occasionally miss one or catch other text.",
+                stringResource(R.string.wa_text_capture_on),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -636,7 +636,7 @@ private fun TextTab(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onClearAll) { Text("Clear all") }
+            TextButton(onClick = onClearAll) { Text(stringResource(R.string.wa_clear_all)) }
         }
         texts.forEach { ct ->
             CapturedTextCard(
@@ -678,13 +678,25 @@ private fun CapturedTextCard(
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onCopy) {
-                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Filled.ContentCopy,
+                    contentDescription = stringResource(R.string.wa_copy),
+                    modifier = Modifier.size(20.dp),
+                )
             }
             IconButton(onClick = onShare) {
-                Icon(Icons.Filled.Share, contentDescription = "Share", modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Filled.Share,
+                    contentDescription = stringResource(R.string.wa_share),
+                    modifier = Modifier.size(20.dp),
+                )
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, contentDescription = "Delete", modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = stringResource(R.string.wa_delete),
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
@@ -704,18 +716,20 @@ private fun EnableCapturePrompt(onEnable: () -> Unit) {
             tint = MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.height(16.dp))
-        Text("Save WhatsApp text statuses", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(
+            stringResource(R.string.wa_enable_title),
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(10.dp))
         Text(
-            "WhatsApp never saves text statuses as files, so NourTube can only read them off the screen " +
-                "while you view them. Turn on the “NourTube — WhatsApp text status saver” accessibility " +
-                "service, then open a text status in WhatsApp. Nothing is uploaded; turn it off any time.",
+            stringResource(R.string.wa_enable_note),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onEnable) { Text("Turn on text capture") }
+        Button(onClick = onEnable) { Text(stringResource(R.string.wa_enable_button)) }
     }
 }
 

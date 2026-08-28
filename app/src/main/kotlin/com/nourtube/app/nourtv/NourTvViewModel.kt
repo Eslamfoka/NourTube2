@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.nourtube.app.R
 
 /** Which top-level Nour TV tab is showing (Yacine's LIVE TV / LIVE EVENT). */
 enum class NourTvTab { LiveTv, LiveEvent }
@@ -37,6 +40,10 @@ const val NOUR_TV_RECENTS_ID = "__recents__"
  */
 @HiltViewModel
 class NourTvViewModel @Inject constructor(
+    // The Application context, wrapped in the user's chosen language by AppLocale — this ViewModel
+    // produces user-visible text (the two local section names, the load-failure messages, the
+    // import toast), and a ViewModel has no other way to reach a translated string.
+    @ApplicationContext private val context: Context,
     private val repository: NourTvRepository,
     private val store: NourTvStore,
     private val customStore: NourTvCustomStore,
@@ -126,8 +133,8 @@ class NourTvViewModel @Inject constructor(
     }
 
     fun sectionName(sectionId: String): String = when (sectionId) {
-        NOUR_TV_FAVORITES_ID -> "Favorites"
-        NOUR_TV_RECENTS_ID -> "Recently watched"
+        NOUR_TV_FAVORITES_ID -> context.getString(R.string.nourtv_favorites)
+        NOUR_TV_RECENTS_ID -> context.getString(R.string.nourtv_recently_watched)
         else -> (builtInSections + customSections.value).firstOrNull { it.id == sectionId }?.name.orEmpty()
     }
 
@@ -149,7 +156,8 @@ class NourTvViewModel @Inject constructor(
             val url = urlForSection(sectionId)
             if (url == null) {
                 _isRefreshing.value = false
-                _channelsState.value = NourTvChannelsState.Error("This list is no longer available.")
+                _channelsState.value =
+                    NourTvChannelsState.Error(context.getString(R.string.nourtv_list_gone))
                 return@launch
             }
             if (!force) _channelsState.value = NourTvChannelsState.Loading
@@ -157,8 +165,7 @@ class NourTvViewModel @Inject constructor(
             _isRefreshing.value = false
             _channelsState.value = if (channels.isEmpty()) {
                 NourTvChannelsState.Error(
-                    "Couldn't load this list. Free public playlists come and go — check your " +
-                        "connection and try again, or add your own working playlist from the list screen.",
+                    context.getString(R.string.nourtv_load_failed),
                 )
             } else {
                 NourTvChannelsState.Content(channels)
@@ -180,10 +187,11 @@ class NourTvViewModel @Inject constructor(
         viewModelScope.launch {
             val creds = credentialStore.credentials.first()
             if (creds == null) {
-                _toast.value = "Sign in to your IPTV portal on the Live TV tab first, then import."
+                _toast.value = context.getString(R.string.nourtv_sign_in_first)
                 return@launch
             }
-            val label = "My subscription — ${creds.username}"
+            val // The portal USERNAME is the provider's; only the words around it are ours.
+                label = context.getString(R.string.nourtv_my_subscription, creds.username)
             customStore.add(label, xtreamM3uUrl(creds))
             selectTab(NourTvTab.LiveTv)
             _toast.value = "Imported your subscription. Open \"$label\" to watch your channels."

@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.NetworkFailureKind
 import com.nourtube.app.core.common.NoVpnState
 import com.nourtube.app.core.common.VpnState
-import com.nourtube.app.core.common.networkFailureMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +15,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.nourtube.app.core.ui.text.UiText
+import com.nourtube.app.R
 
 /**
  * App-scoped parental-unlock session (Round 7 review fix): "adult content revealed for this
@@ -76,14 +77,21 @@ class IptvViewModel @Inject constructor(
     private val _isLoggingIn = MutableStateFlow(false)
     val isLoggingIn: StateFlow<Boolean> = _isLoggingIn.asStateFlow()
 
-    private val _loginError = MutableStateFlow<String?>(null)
-    val loginError: StateFlow<String?> = _loginError.asStateFlow()
+    /**
+     * Why the last login attempt failed, as a [UiText] rather than a finished sentence.
+     *
+     * A `ViewModel` has no `Context` and so cannot see the language the user chose — building the
+     * English sentence here is what left this screen in English on an Arabic phone. The screen
+     * resolves it when it draws it, against the Activity's locale-wrapped resources.
+     */
+    private val _loginError = MutableStateFlow<UiText?>(null)
+    val loginError: StateFlow<UiText?> = _loginError.asStateFlow()
 
     fun login(server: String, username: String, password: String) {
         if (_isLoggingIn.value) return
         val normalizedServer = normalizeIptvServerUrl(server)
         if (normalizedServer.isBlank() || username.isBlank() || password.isBlank()) {
-            _loginError.value = "Enter your server URL, username and password."
+            _loginError.value = UiText.res(R.string.iptv_login_missing_fields)
             return
         }
         val creds = IptvCredentials(normalizedServer, username.trim(), password)
@@ -144,10 +152,10 @@ class IptvViewModel @Inject constructor(
      * sent them to re-check three things that were all correct. A network-level reason is reported
      * as what it is; only a genuine rejection by a reachable portal still blames the credentials.
      */
-    private fun loginFailureMessage(): String = when (val kind = lastLoginFailure) {
+    private fun loginFailureMessage(): UiText = when (val kind = lastLoginFailure) {
         // The portal answered, and said no. Credentials really are the likely problem.
-        null -> "Login failed — check the server URL, username and password."
-        else -> networkFailureMessage(kind, vpnState.isActive(), service = "your IPTV portal")
+        null -> UiText.res(R.string.iptv_login_failed)
+        else -> UiText.Failure(kind, vpnState.isActive(), R.string.iptv_portal_service_name)
     }
 
     fun logout() {
@@ -170,8 +178,9 @@ class IptvViewModel @Inject constructor(
     val isAdultContentUnlocked: StateFlow<Boolean> = parentalSession.adultUnlocked
 
     /** Set by a failed [unlockAdultContent] attempt, for the PIN dialog to surface; cleared on success. */
-    private val _parentalError = MutableStateFlow<String?>(null)
-    val parentalError: StateFlow<String?> = _parentalError.asStateFlow()
+    /** The PIN error, as a [UiText] — see [loginError] for why it is not a finished string. */
+    private val _parentalError = MutableStateFlow<UiText?>(null)
+    val parentalError: StateFlow<UiText?> = _parentalError.asStateFlow()
 
     /** Configures (or replaces) the device's parental-lock PIN. */
     fun setParentalPin(pin: String) {
@@ -193,7 +202,7 @@ class IptvViewModel @Inject constructor(
                 parentalSession.setUnlocked(true)
                 _parentalError.value = null
             } else {
-                _parentalError.value = "Incorrect PIN"
+                _parentalError.value = UiText.res(R.string.iptv_parental_wrong_pin)
             }
         }
     }

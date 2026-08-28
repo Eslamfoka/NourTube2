@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import com.nourtube.app.player.R
 
 private const val NAV_ARG_VIDEO_ID = "videoId"
 
@@ -221,6 +222,8 @@ class PlayerViewModel @Inject constructor(
                     _uiState.value = PlayerUiState.Error(
                         networkFailureMessage(kind, vpnState.isActive()),
                         networkFailureHeadline(kind),
+                        failureKind = kind,
+                        vpnActive = vpnState.isActive(),
                     )
                 }
             }
@@ -259,7 +262,10 @@ class PlayerViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _uiState.value = PlayerUiState.Error("Couldn't connect to the player")
+            _uiState.value = PlayerUiState.Error(
+                "Couldn't connect to the player",
+                messageRes = R.string.player_couldnt_connect,
+            )
             return
         }
         loadOptions(forceRefresh)
@@ -350,8 +356,19 @@ class PlayerViewModel @Inject constructor(
                     // Carry the resolver's headline when it supplied one -- a VPN rejection must
                     // not be titled "This video can't be played". Absent, the default stands.
                     _uiState.value = result.error.headline
-                        ?.let { PlayerUiState.Error(result.error.message, it) }
-                        ?: PlayerUiState.Error(result.error.message)
+                        ?.let {
+                            PlayerUiState.Error(
+                                result.error.message,
+                                it,
+                                failureKind = result.error.failureKind,
+                                vpnActive = vpnState.isActive(),
+                            )
+                        }
+                        ?: PlayerUiState.Error(
+                            result.error.message,
+                            failureKind = result.error.failureKind,
+                            vpnActive = vpnState.isActive(),
+                        )
                 }
             }
     }
@@ -583,7 +600,7 @@ class PlayerViewModel @Inject constructor(
      */
     fun onScreenshotSurfaceNotReady() {
         viewModelScope.launch {
-            _events.emit(PlayerUiEvent.Message("Screenshot not available yet"))
+            _events.emit(PlayerUiEvent.Message(R.string.player_msg_screenshot_not_ready))
         }
     }
 
@@ -617,13 +634,13 @@ class PlayerViewModel @Inject constructor(
                     // letting it fall through to the generic "Failed to save screenshot" text,
                     // which would be indistinguishable from a real I/O bug on this project's own
                     // minSdk 26 floor.
-                    _events.emit(PlayerUiEvent.Message("Screenshots require Android 10 or newer"))
+                    _events.emit(PlayerUiEvent.Message(R.string.player_msg_screenshot_needs_q))
                     return@launch
                 }
 
                 val bitmap = frameCapture.captureFrame(surfaceView, width, height)
                 if (bitmap == null) {
-                    _events.emit(PlayerUiEvent.Message("Couldn't capture screenshot"))
+                    _events.emit(PlayerUiEvent.Message(R.string.player_msg_screenshot_failed))
                     return@launch
                 }
                 // `videoId` (e.g. "big-buck-bunny") is passed as the filename "title" here as a
@@ -634,9 +651,9 @@ class PlayerViewModel @Inject constructor(
                 val uri = screenshotSaver.save(bitmap, videoId)
                 _events.emit(
                     if (uri != null) {
-                        PlayerUiEvent.Message("Screenshot saved to Pictures/NourTube")
+                        PlayerUiEvent.Message(R.string.player_msg_screenshot_saved)
                     } else {
-                        PlayerUiEvent.Message("Failed to save screenshot")
+                        PlayerUiEvent.Message(R.string.player_msg_screenshot_save_failed)
                     },
                 )
             } finally {
@@ -663,7 +680,7 @@ class PlayerViewModel @Inject constructor(
     fun downloadSegment(clipExporter: ClipExporter, startMs: Long, endMs: Long) {
         val streamUrl = currentStreamUrl
         if (streamUrl == null || startMs < 0 || endMs <= startMs) {
-            viewModelScope.launch { _events.emit(PlayerUiEvent.Message("Select a valid clip range first")) }
+            viewModelScope.launch { _events.emit(PlayerUiEvent.Message(R.string.player_msg_clip_range)) }
             return
         }
         if (_isExportingClip.value) return
@@ -678,16 +695,16 @@ class PlayerViewModel @Inject constructor(
                     // letting it fall through to the generic "Failed to save clip" text, which
                     // would be indistinguishable from a real export failure on this project's own
                     // minSdk 26 floor.
-                    _events.emit(PlayerUiEvent.Message("Clips require Android 10 or newer"))
+                    _events.emit(PlayerUiEvent.Message(R.string.player_msg_clip_needs_q))
                     return@launch
                 }
 
                 val uri = clipExporter.exportClip(streamUrl, videoId, startMs, endMs)
                 _events.emit(
                     if (uri != null) {
-                        PlayerUiEvent.Message("Clip saved to Movies/NourTubeClips")
+                        PlayerUiEvent.Message(R.string.player_msg_clip_saved)
                     } else {
-                        PlayerUiEvent.Message("Failed to save clip")
+                        PlayerUiEvent.Message(R.string.player_msg_clip_save_failed)
                     },
                 )
             } finally {

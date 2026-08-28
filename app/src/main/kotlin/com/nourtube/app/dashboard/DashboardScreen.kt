@@ -46,6 +46,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /** UI state for the dashboard: loading, then either the snapshot or a "couldn't load" message. */
 sealed interface DashboardUiState {
@@ -88,15 +90,15 @@ fun DashboardScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Shared app dashboard") },
+                title = { Text(stringResource(R.string.dash_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.dash_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.refresh() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
+                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.dash_refresh))
                     }
                 },
             )
@@ -108,7 +110,7 @@ fun DashboardScreen(
             }
             DashboardUiState.Error -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
                 Text(
-                    "Couldn't load the dashboard. Check your connection and pull refresh.",
+                    stringResource(R.string.dash_load_failed),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(24.dp),
                 )
@@ -127,14 +129,14 @@ private fun DashboardContent(snapshot: DashboardSnapshot, modifier: Modifier = M
         item {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                StatTile("Installs", snapshot.installCount.toString(), Modifier.weight(1f))
-                StatTile("Active now", snapshot.activeUserCount.toString(), Modifier.weight(1f))
+                StatTile(stringResource(R.string.dash_installs), snapshot.installCount.toString(), Modifier.weight(1f))
+                StatTile(stringResource(R.string.dash_active_now), snapshot.activeUserCount.toString(), Modifier.weight(1f))
             }
         }
 
-        item { SectionLabel("Users") }
+        item { SectionLabel(stringResource(R.string.dash_users)) }
         if (snapshot.installs.isEmpty()) {
-            item { EmptyLine("No one has opened the shared app yet.") }
+            item { EmptyLine(stringResource(R.string.dash_no_users)) }
         }
         items(snapshot.installs, key = { it.installId }) { user ->
             Row(
@@ -142,7 +144,7 @@ private fun DashboardContent(snapshot: DashboardSnapshot, modifier: Modifier = M
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    user.name.ifBlank { "(no name)" },
+                    user.name.ifBlank { stringResource(R.string.dash_no_name) },
                     style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -156,19 +158,19 @@ private fun DashboardContent(snapshot: DashboardSnapshot, modifier: Modifier = M
             }
         }
 
-        item { SectionLabel("Top channels") }
+        item { SectionLabel(stringResource(R.string.dash_top_channels)) }
         if (snapshot.topChannels.isEmpty()) {
-            item { EmptyLine("No channels favourited yet.") }
+            item { EmptyLine(stringResource(R.string.dash_no_channels)) }
         }
         items(snapshot.topChannels, key = { "ch-" + it.name }) { entry -> PopularityRow(entry) }
 
         if (snapshot.topTopics.isNotEmpty()) {
-            item { SectionLabel("Trending topics") }
+            item { SectionLabel(stringResource(R.string.dash_trending_topics)) }
             items(snapshot.topTopics, key = { "tp-" + it.name }) { entry -> PopularityRow(entry) }
         }
 
         if (snapshot.feedback.isNotEmpty()) {
-            item { SectionLabel("Problem reports (${snapshot.feedback.size})") }
+            item { SectionLabel(stringResource(R.string.dash_reports, snapshot.feedback.size)) }
             items(snapshot.feedback, key = { "fb-" + it.id }) { fb -> FeedbackCard(fb) }
         }
         item { Spacer(Modifier.height(20.dp)) }
@@ -196,7 +198,11 @@ private fun PopularityRow(entry: PopularityEntry) {
     ) {
         Text(entry.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(
-            if (entry.count == 1L) "1 user" else "${entry.count} users",
+            if (entry.count == 1L) {
+                stringResource(R.string.dash_one_user)
+            } else {
+                stringResource(R.string.dash_users_count, entry.count.toInt())
+            },
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
@@ -226,7 +232,7 @@ private fun FeedbackCard(fb: FeedbackEntry) {
             Spacer(Modifier.height(8.dp))
             androidx.compose.foundation.Image(
                 bitmap = bmp,
-                contentDescription = "Screenshot",
+                contentDescription = stringResource(R.string.dash_screenshot),
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)),
                 contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
             )
@@ -258,14 +264,16 @@ private fun EmptyLine(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
 }
 
+/** `@Composable` because the "x min ago" wording is a translated resource now. */
+@Composable
 private fun relativeTime(ms: Long): String {
     if (ms <= 0) return "—"
     val diff = System.currentTimeMillis() - ms
     return when {
-        diff < 60_000 -> "just now"
-        diff < 3_600_000 -> "${diff / 60_000} min ago"
-        diff < 86_400_000 -> "${diff / 3_600_000} h ago"
-        diff < 7 * 86_400_000L -> "${diff / 86_400_000} d ago"
+        diff < 60_000 -> stringResource(R.string.dash_just_now)
+        diff < 3_600_000 -> stringResource(R.string.dash_minutes_ago, (diff / 60_000).toInt())
+        diff < 86_400_000 -> stringResource(R.string.dash_hours_ago, (diff / 3_600_000).toInt())
+        diff < 7 * 86_400_000L -> stringResource(R.string.dash_days_ago, (diff / 86_400_000).toInt())
         else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(ms))
     }
 }

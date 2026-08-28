@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nourtube.app.library.api.Playlist
+import androidx.compose.ui.res.stringResource
 
 /**
  * One playlist row, shared by [LibraryScreen]'s inline "Playlists" section and the standalone
@@ -34,7 +35,7 @@ internal fun PlaylistRow(playlist: Playlist, onClick: () -> Unit) {
     val thumbnailUrl = playlist.videos.firstOrNull()?.thumbnailUrl
     ListItem(
         headlineContent = { Text(playlist.name) },
-        supportingContent = { Text("${playlist.videos.size} videos") },
+        supportingContent = { Text(stringResource(R.string.lib_playlist_video_count, playlist.videos.size)) },
         leadingContent = {
             if (!thumbnailUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -57,7 +58,7 @@ internal fun PlaylistRow(playlist: Playlist, onClick: () -> Unit) {
 @Composable
 internal fun NewPlaylistRow(onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text("New playlist") },
+        headlineContent = { Text(stringResource(R.string.lib_new_playlist)) },
         leadingContent = { Icon(Icons.Filled.Add, contentDescription = null) },
         modifier = Modifier.clickable(onClick = onClick),
     )
@@ -87,7 +88,7 @@ internal fun PlaylistNameDialog(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                label = { Text("Name") },
+                label = { Text(stringResource(R.string.lib_name)) },
             )
         },
         confirmButton = {
@@ -97,7 +98,7 @@ internal fun PlaylistNameDialog(
             ) { Text(confirmLabel) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.lib_cancel)) }
         },
     )
 }

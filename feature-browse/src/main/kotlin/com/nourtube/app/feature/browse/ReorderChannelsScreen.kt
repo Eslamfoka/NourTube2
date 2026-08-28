@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nourtube.app.core.ui.components.DragReorderList
+import androidx.compose.ui.res.stringResource
 
 /**
  * Lets the owner put their subscribed channels in the order they want (v1.11.8). That order then
@@ -59,10 +60,10 @@ fun ReorderChannelsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Reorder channels") },
+                title = { Text(stringResource(R.string.browse_reorder_channels)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.browse_back))
                     }
                 },
             )
@@ -70,8 +71,7 @@ fun ReorderChannelsScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Text(
-                text = "Hold and drag a channel, or use the arrows. Your order is used on Home and " +
-                    "in Subscriptions, and is saved automatically.",
+                text = stringResource(R.string.browse_reorder_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -79,7 +79,7 @@ fun ReorderChannelsScreen(
             if (channels.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "No subscriptions yet.",
+                        stringResource(R.string.browse_no_subscriptions),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -127,13 +127,13 @@ fun ReorderChannelsScreen(
                             onClick = { viewModel.moveChannel(index, index - 1) },
                             enabled = index > 0,
                         ) {
-                            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up")
+                            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.browse_move_up))
                         }
                         IconButton(
                             onClick = { viewModel.moveChannel(index, index + 1) },
                             enabled = index < channels.lastIndex,
                         ) {
-                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down")
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.browse_move_down))
                         }
                     }
                 }

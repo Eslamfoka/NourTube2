@@ -6,6 +6,49 @@ Round 6 era — not maintained). This file is the source of truth going forward.
 
 _Last updated: **2026-08-26**. **LIVE: v1.15.2 (86) forced on PERSONAL only** — the app no longer freezes and dies when a stalled IPTV stream is left playing (libVLC teardown moved off the main thread); shared and plus stay at 84. **NOT device-confirmed — ask the owner whether it still freezes.** Previously: **v1.15.1 (85) forced on PERSONAL only** — the Live TV fullscreen fix; shared and plus stay at 84. Desktop slices 1 and 2 also shipped this day. **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
 
+> ## 🌍 IN PROGRESS 2026-08-28 — v1.15.3 — "the app is Arabic but the menus are English"
+>
+> **Not shipped yet: the gates below must pass and the owner must see it on a real Arabic phone.**
+>
+> ### The report
+>
+> Two screenshots from a phone set to Arabic: the **YouTube per-video action menu** entirely in
+> English (Play · Download · Go to channel · Start playing in the background · Start playing in a
+> popup · Add to playlist · Enqueue · Add to Watch Later · Like · Not interested · Don't recommend
+> channel), and the **Live TV / category screen** mixed — "Search in categories", "Continue
+> Watching", "Recently Added", "Categories", and the whole bottom bar. Then: *"i need to make arabic
+> for any think not only this list"*.
+>
+> ### It was never a missing translation — it was three faults
+>
+> | # | Fault | Why it looked like a translation bug |
+> |---|---|---|
+> | 1 | **Hard-coded English literals in Kotlin.** | Nothing to translate: `VideoOption("play", "Play", …)` cannot be reached by any `values-ar/` entry. |
+> | 2 | **`ViewModel`s building finished sentences.** A ViewModel has no `Context` and so cannot see the chosen language. | The login errors, the player's failure text, the TikTok and football empty states were frozen in English. |
+> | 3 | **Only `MainActivity` was locale-wrapped.** Services and the Application build their own contexts. | Every notification stayed in the phone's language — not yet reported, but next. |
+>
+> ### What changed
+>
+> | Area | Change |
+> |---|---|
+> | Strings | **965 strings across 7 modules**, each with an Arabic entry (`app` 713, `player` 68, `feature-browse` 67, `core-ui` 53, `feature-library` 30, `feature-downloads` 20, `vip-ui` 14) |
+> | Locale | `AppLocaleWrapper` (`:core-ui`, so `:player` can reach it) now wraps the **Application** and all four text-showing Services, not just the Activity; `setLocales` + `setLayoutDirection` for RTL |
+> | ViewModels | resource ids in state (`VideoOption.labelRes`, `ShowSnackbar(messageRes)`, `PlayerUiEvent.Message(textRes)`, `NavStyle`/`PlayerSkin`/`SubscriptionsTab`/`MobileQuality`/`SettingsSection`/`SendSpeed` label ids) and the new **`UiText`** for anything richer |
+> | Failures | `:core-common` keeps its English wording (**the desktop build compiles it**); `:core-ui`'s `NetworkFailureStrings` holds the translated version, and `AppError`/`PlayerUiState.Error` now carry the `NetworkFailureKind` so a screen can pick it |
+> | Provider data | **IPTV category names are never translated** — `IptvLabels` is the seam: a resource id for our five buckets, `null` (and the portal's own name) for everything else |
+>
+> ### Guards added
+>
+> - `StringResourcesTest` — en/ar parity in every module, no stranded or duplicate keys, **format
+>   specifiers must match** (a mismatch crashes only in Arabic, only on that screen), and no Arabic
+>   value left as English.
+> - `LocalizedScreensTest` — **repo-wide**: zero user-facing English literals in any UI module,
+>   outside a named allowlist (the NourTube wordmark, the three build-edition names). Also pins the
+>   provider-data rule and every Service's `attachBaseContext`.
+> - `AppLocaleTest` — Arabic is RTL, and `:app`/`:core-ui` agree on where the setting is stored.
+>
+> Full write-up, including **what is deliberately still English**: **`docs/LOCALIZATION.md`**.
+
 > ## 💥 SHIPPED 2026-08-26 — v1.15.2 (86), PERSONAL ONLY — the app dying while you watch
 >
 > ### Gates

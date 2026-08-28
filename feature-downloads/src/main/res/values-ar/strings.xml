@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Downloads: the per-video panel and the Download Manager screen. -->
+    <string name="dl_back">رجوع</string>
+    <string name="dl_manager_title">مدير التنزيلات</string>
+    <string name="dl_whatsapp_saver">حافظ حالات واتساب</string>
+    <string name="dl_none_yet">لا توجد تنزيلات بعد.\nستظهر هنا التنزيلات التي تبدأها (فيديوهات، IPTV، روابط خارجية).</string>
+    <string name="dl_kind_and_status">%1$s · %2$s</string>
+    <string name="dl_cancel">إلغاء</string>
+    <string name="dl_remove">إزالة</string>
+    <string name="dl_kind_video">فيديو</string>
+    <string name="dl_kind_audio">صوت</string>
+    <string name="dl_kind_stream">IPTV</string>
+    <string name="dl_kind_file">خارجي</string>
+    <string name="dl_status_queued">في الانتظار</string>
+    <string name="dl_status_downloading_pct">جارٍ التنزيل %1$d%%</string>
+    <string name="dl_status_downloading">جارٍ التنزيل…</string>
+    <string name="dl_status_saved">تم الحفظ</string>
+    <string name="dl_status_cancelled">أُلغي</string>
+    <string name="dl_status_failed">فشل</string>
+    <string name="dl_downloads">التنزيلات</string>
+    <string name="dl_manage">إدارة</string>
+    <string name="dl_retry">إعادة المحاولة</string>
+</resources>

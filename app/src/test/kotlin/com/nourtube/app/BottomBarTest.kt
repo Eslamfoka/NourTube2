@@ -73,8 +73,14 @@ class BottomBarTest {
      * nothing on it.
      */
     @Test
-    fun `every settings section has a label`() {
-        SettingsSection.entries.forEach { assertTrue(it.name, it.label.isNotBlank()) }
+    fun `every settings section has its own label resource`() {
+        // The label is a string RESOURCE now, so the section title follows the app language. A plain
+        // JVM test has no `Resources` to resolve one against, so what is checked here is the half
+        // that can go wrong silently: a missing id, or two sections sharing one by copy-paste.
+        // That every id has BOTH an English and an Arabic value is `StringResourcesTest`'s job.
+        SettingsSection.entries.forEach { assertTrue(it.name, it.labelRes != 0) }
+        val ids = SettingsSection.entries.map { it.labelRes }
+        assertEquals("two sections share a label resource", ids.size, ids.distinct().size)
     }
 
     /**

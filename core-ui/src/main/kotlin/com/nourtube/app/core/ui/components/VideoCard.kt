@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nourtube.app.core.model.Video
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.core.ui.R
 
 /**
  * Applies [VideoCard]'s tap (open video) and long-press (open options sheet) gestures.
@@ -144,7 +146,7 @@ fun VideoCard(
                 )
             }
             IconButton(onClick = onOptionsClick) {
-                Icon(Icons.Filled.MoreVert, contentDescription = "Video options")
+                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.cui_video_options))
             }
         }
     }
@@ -153,10 +155,13 @@ fun VideoCard(
 /**
  * Builds the "channelName • {views} views • uploadedText" subtitle line, omitting whichever
  * parts are `null` (view count and upload text are both optional -- "unknown", not "zero"/"").
+ *
+ * `@Composable` because "views" is a translated string resource now, not an English suffix.
  */
+@Composable
 private fun videoCardSubtitle(video: Video): String {
     val parts = mutableListOf(video.channelName)
-    video.viewCount?.let { parts += "${formatViewCount(it)} views" }
+    video.viewCount?.let { parts += stringResource(R.string.cui_views, formatViewCount(it)) }
     video.uploadedText?.let { parts += it }
     return parts.joinToString(" • ")
 }

@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.annotation.StringRes
 
 /**
  * Round 26 — the NOUR bottom bar, now with SIX switchable "light" styles (owner picks one in
@@ -56,13 +57,13 @@ import androidx.compose.ui.unit.sp
  * the selected route, the persisted [NavStyle]) stays in `NourTubeApp`, which hands this the resolved
  * [tabs] + [currentRoute] + [style].
  */
-enum class NavStyle(val label: String) {
-    AURORA("Aurora Horizon — sunrise behind the tab"),
-    LIGHTBOX("Lightbox Letters — N O U R light up"),
-    THREAD("Nour Thread — نور glows, light pools"),
-    MARQUEE("Marquee NOUR — cinema letter rail"),
-    EMBER("Ember Underline — the letter slides"),
-    FILAMENT("Filament Bulbs — letters heat up"),
+enum class NavStyle(@StringRes val labelRes: Int) {
+    AURORA(R.string.nav_style_aurora),
+    LIGHTBOX(R.string.nav_style_lightbox),
+    THREAD(R.string.nav_style_thread),
+    MARQUEE(R.string.nav_style_marquee),
+    EMBER(R.string.nav_style_ember),
+    FILAMENT(R.string.nav_style_filament),
 }
 
 /** One tab's data. [label]/[contentDescription] are resolved by the caller (it has the resources). */

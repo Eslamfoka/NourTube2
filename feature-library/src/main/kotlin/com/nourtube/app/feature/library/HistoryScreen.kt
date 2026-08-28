@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nourtube.app.core.model.Video
+import androidx.compose.ui.res.stringResource
 
 /**
  * History screen: [VideoListScreen] with no per-item remove (see [HistoryViewModel]'s KDoc for
@@ -27,7 +28,7 @@ fun HistoryScreen(
     var showClearDialog by remember { mutableStateOf(false) }
 
     VideoListScreen(
-        title = "History",
+        title = stringResource(R.string.lib_history),
         videos = videos,
         onVideoClick = onVideoClick,
         onVideoOptions = onVideoOptions,
@@ -35,7 +36,7 @@ fun HistoryScreen(
         onBack = onBack,
         topBarAction = {
             if (videos.isNotEmpty()) {
-                TextButton(onClick = { showClearDialog = true }) { Text("Clear") }
+                TextButton(onClick = { showClearDialog = true }) { Text(stringResource(R.string.lib_clear)) }
             }
         },
     )
@@ -43,16 +44,16 @@ fun HistoryScreen(
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
-            title = { Text("Clear watch history?") },
-            text = { Text("This can't be undone.") },
+            title = { Text(stringResource(R.string.lib_clear_history_title)) },
+            text = { Text(stringResource(R.string.lib_cant_be_undone)) },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.clearHistory()
                     showClearDialog = false
-                }) { Text("Clear") }
+                }) { Text(stringResource(R.string.lib_clear)) }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showClearDialog = false }) { Text(stringResource(R.string.lib_cancel)) }
             },
         )
     }

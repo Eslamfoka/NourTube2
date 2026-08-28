@@ -51,6 +51,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
+import androidx.compose.ui.platform.LocalContext
 
 @HiltViewModel
 class FeedbackViewModel @Inject constructor(
@@ -92,6 +95,8 @@ fun FeedbackScreen(
     val submitting by viewModel.submitting.collectAsStateWithLifecycle()
     val result by viewModel.result.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    // Snackbar text is resolved from the Activity context, already wrapped in the app's language.
+    val context = LocalContext.current
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) imageUri = uri
@@ -100,12 +105,12 @@ fun FeedbackScreen(
     LaunchedEffect(result) {
         when (result) {
             true -> {
-                snackbarHostState.showSnackbar("Thanks — your report was sent")
+                snackbarHostState.showSnackbar(context.getString(R.string.feedback_sent))
                 viewModel.resultShown()
                 onBack()
             }
             false -> {
-                snackbarHostState.showSnackbar("Couldn't send — check your connection and try again")
+                snackbarHostState.showSnackbar(context.getString(R.string.feedback_failed))
                 viewModel.resultShown()
             }
             null -> Unit
@@ -116,10 +121,10 @@ fun FeedbackScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Report a problem") },
+                title = { Text(stringResource(R.string.feedback_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.feedback_back))
                     }
                 },
             )
@@ -138,12 +143,12 @@ fun FeedbackScreen(
                 value = text,
                 onValueChange = { text = it },
                 modifier = Modifier.fillMaxWidth().height(160.dp),
-                placeholder = { Text("Describe the problem…") },
+                placeholder = { Text(stringResource(R.string.feedback_describe)) },
             )
             if (imageUri != null) {
                 AsyncImage(
                     model = imageUri,
-                    contentDescription = "Attached screenshot",
+                    contentDescription = stringResource(R.string.feedback_attached),
                     modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(12.dp)),
                     contentScale = ContentScale.Crop,
                 )

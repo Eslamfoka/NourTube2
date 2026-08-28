@@ -44,6 +44,18 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
      */
     override fun getMainClass(): Class<*> = MainActivity::class.java
 
+    /**
+     * The app language applies to the APPLICATION context too, not only to `MainActivity`.
+     *
+     * Notifications, WorkManager workers and anything a `ViewModel` resolves through
+     * `@ApplicationContext` all read their strings from here. Without this, an Arabic app still
+     * showed English media notifications, English Live TV alerts and English update notices,
+     * because those never touch the Activity. See [AppLocale].
+     */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(AppLocale.wrap(base))
+    }
+
     @Inject lateinit var workerFactory: HiltWorkerFactory
 
     @Inject lateinit var playQueuePersistence: PlayQueuePersistence

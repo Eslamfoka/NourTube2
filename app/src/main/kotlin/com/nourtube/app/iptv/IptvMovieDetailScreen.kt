@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * Backs the Nova movie detail page (redesign T9): loads `get_vod_info` metadata once credentials
@@ -125,7 +127,7 @@ fun IptvMovieDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 IptvPrimaryButton(
-                    text = "Play",
+                    text = stringResource(R.string.iptv_detail_play),
                     onClick = { onPlayMovie(vm.streamId, vm.ext, vm.name) },
                 )
                 val queueContext = androidx.compose.ui.platform.LocalContext.current
@@ -137,7 +139,7 @@ fun IptvMovieDetailScreen(
                         queued = true
                     },
                     enabled = !queued,
-                ) { Text(if (queued) "In queue" else "Add to queue") }
+                ) { Text(stringResource(if (queued) R.string.iptv_in_queue else R.string.iptv_add_to_queue)) }
                 when (val status = downloadStatus) {
                     is DownloadStatus.Running -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         CircularProgressIndicator(
@@ -161,9 +163,19 @@ fun IptvMovieDetailScreen(
                         color = IptvPalette.AccentRed,
                     )
                     DownloadStatus.Succeeded ->
-                        Icon(Icons.Filled.DownloadDone, "Downloaded", tint = IptvPalette.AccentRed)
+                        Icon(
+                            Icons.Filled.DownloadDone,
+                            stringResource(R.string.iptv_detail_downloaded),
+                            tint = IptvPalette.AccentRed,
+                        )
                     else -> IptvPrimaryButton(
-                        text = if (downloadStatus is DownloadStatus.Failed) "Retry download" else "Download",
+                        text = stringResource(
+                            if (downloadStatus is DownloadStatus.Failed) {
+                                R.string.iptv_detail_retry_download
+                            } else {
+                                R.string.iptv_detail_download
+                            },
+                        ),
                         onClick = { showDownloadSheet = true },
                     )
                 }

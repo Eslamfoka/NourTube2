@@ -69,6 +69,8 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * One multi-screen cell's content (Round 8: no longer live-only — a cell can play a live channel,
@@ -231,12 +233,16 @@ fun IptvMultiScreen(onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        stringResource(R.string.action_back),
+                        tint = IptvPalette.TextPrimary,
+                    )
                 }
                 NourTubeLogo()
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Multi-Screen",
+                    stringResource(R.string.iptv_multi_title),
                     color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
@@ -371,7 +377,7 @@ private fun MultiScreenPickerSheet(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Search") },
+            placeholder = { Text(stringResource(R.string.action_search)) },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -441,7 +447,7 @@ private fun MultiScreenCell(
         if (item == null) {
             Icon(
                 Icons.Filled.Add,
-                contentDescription = "Add content",
+                contentDescription = stringResource(R.string.iptv_multi_add_content),
                 tint = IptvPalette.TextSecondary,
                 modifier = Modifier.align(Alignment.Center).size(36.dp),
             )
@@ -551,7 +557,7 @@ private fun CellPlayer(
                 onClick = { retryToken++ },
                 modifier = Modifier.align(Alignment.Center),
             ) {
-                Icon(Icons.Filled.Refresh, "Retry", tint = IptvPalette.AccentRed)
+                Icon(Icons.Filled.Refresh, stringResource(R.string.action_retry), tint = IptvPalette.AccentRed)
             }
             CellStatus.Playing -> Unit
         }

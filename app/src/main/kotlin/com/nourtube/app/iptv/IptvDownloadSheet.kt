@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /** The Nova download chooser (redesign T12): Full / First 10 min / Last 10 min / Custom range. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -49,7 +51,7 @@ fun IptvDownloadSheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
             Text(
-                text = "Download \"$title\"",
+                text = stringResource(R.string.iptv_download_title, title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -57,13 +59,13 @@ fun IptvDownloadSheet(
             )
             Spacer(Modifier.height(8.dp))
 
-            SheetOption("Full video") { pick(0, 0) }
-            SheetOption("First 10 minutes") { pick(0, TEN_MINUTES_MS) }
+            SheetOption(stringResource(R.string.iptv_download_full)) { pick(0, 0) }
+            SheetOption(stringResource(R.string.iptv_download_first_10)) { pick(0, TEN_MINUTES_MS) }
             if (durationMs > 0) {
-                SheetOption("Last 10 minutes") {
+                SheetOption(stringResource(R.string.iptv_download_last_10)) {
                     pick((durationMs - TEN_MINUTES_MS).coerceAtLeast(0), durationMs)
                 }
-                SheetOption("Custom range", icon = Icons.Filled.ContentCut) {
+                SheetOption(stringResource(R.string.iptv_download_custom), icon = Icons.Filled.ContentCut) {
                     showCustomRange = !showCustomRange
                 }
                 if (showCustomRange) {
@@ -84,7 +86,7 @@ fun IptvDownloadSheet(
                             modifier = Modifier.weight(1f),
                         )
                         IptvPrimaryButton(
-                            text = "Download part",
+                            text = stringResource(R.string.iptv_download_part),
                             onClick = {
                                 if (endMs > startMs) pick(startMs, endMs)
                             },
@@ -93,7 +95,7 @@ fun IptvDownloadSheet(
                 }
             } else {
                 Text(
-                    text = "Video length is unknown here — the custom range picker is available while the video is playing.",
+                    text = stringResource(R.string.iptv_download_unknown_length),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

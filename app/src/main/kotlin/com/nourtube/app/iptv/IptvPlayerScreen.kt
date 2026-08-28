@@ -74,6 +74,11 @@ import kotlinx.coroutines.flow.first
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
+import androidx.annotation.StringRes
+import com.nourtube.app.core.ui.text.asString
+import com.nourtube.app.core.ui.text.UiText
 
 /**
  * UI-side playback status for the overlays (buffering spinner / error + retry / finished /
@@ -135,10 +140,10 @@ private const val AUTO_NEXT_SECONDS = 5
 private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
 /** Aspect-ratio/zoom cycle for the video surface. Each mode maps directly to a libVLC call pair. */
-private enum class AspectMode(val label: String) {
-    Fit("Fit"),
-    Ratio16x9("16:9"),
-    Ratio4x3("4:3"),
+private enum class AspectMode(@StringRes val labelRes: Int) {
+    Fit(R.string.iptv_player_scale_fit),
+    Ratio16x9(R.string.iptv_player_scale_16_9),
+    Ratio4x3(R.string.iptv_player_scale_4_3),
 }
 
 private fun AspectMode.next(): AspectMode {
@@ -231,8 +236,10 @@ fun IptvPlayerScreen(
 
     var status by remember { mutableStateOf(VlcStatus.Buffering) }
     // What actually went wrong, in the app-wide vocabulary. Null until something does.
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var errorHeadline by remember { mutableStateOf<String?>(null) }
+    // UiText, not String: the ViewModel names the message and this screen resolves it, so the
+    // sentence follows the app language rather than the language in force when it was produced.
+    var errorMessage by remember { mutableStateOf<UiText?>(null) }
+    var errorHeadline by remember { mutableStateOf<UiText?>(null) }
     // True while the user is dragging the seek bar: the 500ms position poll must not overwrite
     // the thumb mid-drag (review finding: scrubbing snapped back every half second).
     var isScrubbing by remember { mutableStateOf(false) }
@@ -597,19 +604,19 @@ fun IptvPlayerScreen(
     if (showBackChoice) {
         AlertDialog(
             onDismissRequest = { showBackChoice = false },
-            title = { Text("Leave the player?") },
-            text = { Text("Keep playing in the background as audio, or close it?") },
+            title = { Text(stringResource(R.string.iptv_player_leave_title)) },
+            text = { Text(stringResource(R.string.iptv_player_leave_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     showBackChoice = false
                     streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title, if (vm.isSeekable) positionMs else 0L) }
-                }) { Text("Keep playing") }
+                }) { Text(stringResource(R.string.iptv_player_keep_playing)) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     showBackChoice = false
                     onBack()
-                }) { Text("Close") }
+                }) { Text(stringResource(R.string.action_close)) }
             },
         )
     }
@@ -769,20 +776,23 @@ fun IptvPlayerScreen(
                 // "The channel may be offline" was printed over every failure, and was a guess.
                 // For the report that produced this fix it was simply false: the channel was fine.
                 Text(
-                    text = errorHeadline ?: "Couldn't play \"${vm.title}\".",
+                    text = errorHeadline?.asString()
+                        ?: stringResource(R.string.iptv_player_cant_play, vm.title),
                     color = Color.White,
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
                 errorMessage?.let {
                     Text(
-                        text = it,
+                        text = it.asString(),
                         color = Color.White.copy(alpha = 0.75f),
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
-                TextButton(onClick = { playToken++ }) { Text("Retry", color = IptvPalette.AccentRed) }
+                TextButton(onClick = { playToken++ }) {
+                    Text(stringResource(R.string.action_retry), color = IptvPalette.AccentRed)
+                }
             }
             // The stream dropped mid-content and the silent reconnects were used up. This is NOT
             // "finished" and NOT "can't be played": the film is fine, and the exact spot it stopped
@@ -793,8 +803,7 @@ fun IptvPlayerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Connection lost at ${formatMs(interruptedAtMs)}.\n" +
-                        "The video didn't finish — your place is saved.",
+                    text = stringResource(R.string.iptv_player_connection_lost, formatMs(interruptedAtMs)),
                     color = Color.White,
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -806,8 +815,8 @@ fun IptvPlayerScreen(
                     pendingResumeSeekMs = interruptedAtMs
                     resumeApplied = true
                     playToken++
-                }) { Text("Resume", color = IptvPalette.AccentRed) }
-                TextButton(onClick = onBack) { Text("Back", color = Color.White) }
+                }) { Text(stringResource(R.string.action_resume), color = IptvPalette.AccentRed) }
+                TextButton(onClick = onBack) { Text(stringResource(R.string.action_back), color = Color.White) }
             }
             VlcStatus.Finished -> Column(
                 modifier = Modifier.align(Alignment.Center),
@@ -816,9 +825,9 @@ fun IptvPlayerScreen(
                 val next = episodeContext?.next
                 Text(
                     text = if (next != null) {
-                        "Next episode in ${autoNextSeconds}s\n\"${next.title}\""
+                        stringResource(R.string.iptv_player_next_episode_in, autoNextSeconds, next.title)
                     } else {
-                        "Finished playing \"${vm.title}\"."
+                        stringResource(R.string.iptv_player_finished, vm.title)
                     },
                     color = Color.White,
                     style = MaterialTheme.typography.bodyLarge,
@@ -829,10 +838,13 @@ fun IptvPlayerScreen(
                     // auto-advance (leaving the screen disposes the countdown LaunchedEffect).
                     TextButton(
                         onClick = { onOpenEpisode(next.id, next.containerExtension, next.title, vm.seriesId, vm.seasonNumber) },
-                    ) { Text("Play now", color = IptvPalette.AccentRed) }
+                    ) { Text(stringResource(R.string.iptv_player_play_now), color = IptvPalette.AccentRed) }
                 }
                 TextButton(onClick = onBack) {
-                    Text(if (next != null) "Cancel" else "Back", color = Color.White)
+                    Text(
+                        stringResource(if (next != null) R.string.action_cancel else R.string.action_back),
+                        color = Color.White,
+                    )
                 }
             }
             VlcStatus.Playing -> Unit
@@ -843,7 +855,11 @@ fun IptvPlayerScreen(
         // Deliberately hidden in locked mode: lock means no accidental touches, incl. Back.
         if (!isLocked && !(status == VlcStatus.Playing && controlsVisible)) {
             IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.action_back),
+                    tint = Color.White,
+                )
             }
         }
 
@@ -858,7 +874,7 @@ fun IptvPlayerScreen(
                 },
                 modifier = Modifier.align(Alignment.Center),
             ) {
-                Icon(Icons.Filled.LockOpen, "Unlock controls", tint = Color.White)
+                Icon(Icons.Filled.LockOpen, stringResource(R.string.iptv_player_unlock_controls), tint = Color.White)
             }
         }
 
@@ -899,7 +915,7 @@ fun IptvPlayerScreen(
                 IptvSecondaryActions(
                     hasEpisodes = episodes != null,
                     onOpenEpisodes = { showEpisodesSheet = true; interactionTick++ },
-                    aspectLabel = aspectMode.label,
+                    aspectLabel = stringResource(aspectMode.labelRes),
                     onCycleAspect = {
                         aspectMode = aspectMode.next()
                         mediaPlayer.applyAspectMode(aspectMode)
@@ -976,7 +992,11 @@ fun IptvPlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        stringResource(R.string.action_back),
+                        tint = Color.White,
+                    )
                 }
                 Text(
                     text = vm.title,
@@ -995,7 +1015,9 @@ fun IptvPlayerScreen(
                 ) {
                     Icon(
                         Icons.Filled.FiberManualRecord,
-                        contentDescription = if (isRecording) "Stop recording" else "Record screen",
+                        contentDescription = stringResource(
+                            if (isRecording) R.string.iptv_player_stop_recording else R.string.iptv_player_record_screen,
+                        ),
                         tint = if (isRecording) Color.Red else Color.White,
                     )
                 }
@@ -1006,7 +1028,7 @@ fun IptvPlayerScreen(
                             interactionTick++
                         },
                     ) {
-                        Icon(Icons.Filled.Download, "Download", tint = Color.White)
+                        Icon(Icons.Filled.Download, stringResource(R.string.iptv_detail_download), tint = Color.White)
                     }
                 }
                 IconButton(
@@ -1017,7 +1039,9 @@ fun IptvPlayerScreen(
                 ) {
                     Icon(
                         if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                        contentDescription = if (isFullscreen) "Exit fullscreen" else "Fullscreen",
+                        contentDescription = stringResource(
+                            if (isFullscreen) R.string.iptv_exit_fullscreen else R.string.iptv_fullscreen,
+                        ),
                         tint = Color.White,
                     )
                 }
@@ -1026,7 +1050,11 @@ fun IptvPlayerScreen(
                         streamUrl?.let { onPlayInBackground(it, vm.kind, vm.id, vm.ext, vm.title, if (vm.isSeekable) positionMs else 0L) }
                     },
                 ) {
-                    Icon(Icons.Filled.Headphones, "Play in background (audio only)", tint = Color.White)
+                    Icon(
+                        Icons.Filled.Headphones,
+                        stringResource(R.string.iptv_player_background_audio),
+                        tint = Color.White,
+                    )
                 }
                 if (audioTracks.size >= 2) {
                     Box {
@@ -1037,7 +1065,11 @@ fun IptvPlayerScreen(
                                 interactionTick++
                             },
                         ) {
-                            Icon(Icons.Filled.Audiotrack, contentDescription = "Audio track", tint = Color.White)
+                            Icon(
+                                Icons.Filled.Audiotrack,
+                                contentDescription = stringResource(R.string.iptv_player_audio_track),
+                                tint = Color.White,
+                            )
                         }
                         DropdownMenu(
                             expanded = audioMenuExpanded,
@@ -1069,7 +1101,7 @@ fun IptvPlayerScreen(
                         interactionTick++
                     },
                 ) {
-                    Icon(Icons.Filled.Lock, "Lock controls", tint = Color.White)
+                    Icon(Icons.Filled.Lock, stringResource(R.string.iptv_player_lock_controls), tint = Color.White)
                 }
             }
 
@@ -1088,7 +1120,12 @@ fun IptvPlayerScreen(
                         interactionTick++
                     },
                 ) {
-                    Icon(Icons.Filled.Replay10, "Back 10 seconds", tint = Color.White, modifier = Modifier.size(40.dp))
+                    Icon(
+                        Icons.Filled.Replay10,
+                        stringResource(R.string.iptv_player_back_10),
+                        tint = Color.White,
+                        modifier = Modifier.size(40.dp),
+                    )
                 }
                 IconButton(
                     onClick = {
@@ -1097,7 +1134,12 @@ fun IptvPlayerScreen(
                         interactionTick++
                     },
                 ) {
-                    Icon(Icons.Filled.Forward10, "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(40.dp))
+                    Icon(
+                        Icons.Filled.Forward10,
+                        stringResource(R.string.iptv_player_forward_10),
+                        tint = Color.White,
+                        modifier = Modifier.size(40.dp),
+                    )
                 }
             }
         }
@@ -1192,12 +1234,20 @@ private fun IptvSecondaryActions(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (hasEpisodes) {
-            PlayerBottomAction(Icons.Filled.VideoLibrary, "Episodes", onOpenEpisodes)
+            PlayerBottomAction(
+                Icons.Filled.VideoLibrary,
+                stringResource(R.string.iptv_detail_tab_episodes),
+                onOpenEpisodes,
+            )
         }
         PlayerBottomAction(Icons.Filled.AspectRatio, aspectLabel, onCycleAspect)
         if (isSeekable) {
             Box {
-                PlayerBottomAction(Icons.Filled.Speed, "Speed ($speedLabel)", onOpenSpeedMenu)
+                PlayerBottomAction(
+                    Icons.Filled.Speed,
+                    stringResource(R.string.iptv_player_speed, speedLabel),
+                    onOpenSpeedMenu,
+                )
                 DropdownMenu(expanded = speedMenuExpanded, onDismissRequest = onDismissSpeedMenu) {
                     SPEED_OPTIONS.forEach { speed ->
                         DropdownMenuItem(
@@ -1211,10 +1261,14 @@ private fun IptvSecondaryActions(
         }
         if (spuTracks.isNotEmpty()) {
             Box {
-                PlayerBottomAction(Icons.Filled.Subtitles, "Subtitles", onOpenSpuMenu)
+                PlayerBottomAction(
+                    Icons.Filled.Subtitles,
+                    stringResource(R.string.iptv_player_subtitles),
+                    onOpenSpuMenu,
+                )
                 DropdownMenu(expanded = spuMenuExpanded, onDismissRequest = onDismissSpuMenu) {
                     DropdownMenuItem(
-                        text = { Text("Off") },
+                        text = { Text(stringResource(R.string.action_off)) },
                         leadingIcon = { if (currentSpuTrackId == -1) Icon(Icons.Filled.Check, null) },
                         onClick = { onSelectSpuTrack(-1) },
                     )

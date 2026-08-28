@@ -32,6 +32,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
+import com.nourtube.app.core.ui.text.UiText
+import com.nourtube.app.core.ui.text.asString
 
 /**
  * The IPTV login form (Nova redesign T10 re-skin) + the parental-lock button/dialog. The old
@@ -62,17 +66,17 @@ fun IptvLoginForm(vm: IptvViewModel) {
             NourTubeLogo()
             Spacer(Modifier.height(6.dp))
             Text(
-                "Sign in to your IPTV portal",
+                stringResource(R.string.iptv_sign_in_title),
                 color = IptvPalette.TextSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(20.dp))
-            IptvLoginField(server, { server = it }, "Server URL (e.g. http://host:8080)")
+            IptvLoginField(server, { server = it }, stringResource(R.string.iptv_field_server))
             Spacer(Modifier.height(8.dp))
-            IptvLoginField(username, { username = it }, "Username")
+            IptvLoginField(username, { username = it }, stringResource(R.string.iptv_field_username))
             Spacer(Modifier.height(8.dp))
             IptvLoginField(
-                password, { password = it }, "Password",
+                password, { password = it }, stringResource(R.string.iptv_field_password),
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
@@ -81,14 +85,14 @@ fun IptvLoginForm(vm: IptvViewModel) {
                 CircularProgressIndicator(Modifier.size(28.dp), color = IptvPalette.AccentRed)
             } else {
                 IptvPrimaryButton(
-                    text = "Log in",
+                    text = stringResource(R.string.iptv_login),
                     onClick = { vm.login(server, username, password) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             loginError?.let {
                 Spacer(Modifier.height(8.dp))
-                Text(it, color = MaterialTheme.colorScheme.error)
+                Text(it.asString(), color = MaterialTheme.colorScheme.error)
             }
                 }
             }
@@ -142,9 +146,9 @@ internal fun ParentalLockButton(vm: IptvViewModel) {
         Icon(
             if (pin != null && unlocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
             contentDescription = when {
-                pin == null -> "Set up parental lock"
-                unlocked -> "Lock adult content"
-                else -> "Unlock adult content"
+                pin == null -> stringResource(R.string.iptv_parental_setup)
+                unlocked -> stringResource(R.string.iptv_parental_lock_adult)
+                else -> stringResource(R.string.iptv_parental_unlock_adult)
             },
             tint = IptvPalette.TextPrimary,
         )
@@ -169,27 +173,33 @@ private fun ParentalPinDialog(vm: IptvViewModel, isSettingUp: Boolean, onDismiss
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isSettingUp) "Set a parental-lock PIN" else "Enter parental-lock PIN") },
+        title = {
+            Text(
+                stringResource(
+                    if (isSettingUp) R.string.iptv_parental_set_pin_title else R.string.iptv_parental_enter_pin_title,
+                ),
+            )
+        },
         text = {
             Column {
                 Text(
                     if (isSettingUp) {
-                        "Movies/series marked adult-only will be hidden until this PIN is entered."
+                        stringResource(R.string.iptv_parental_set_pin_body)
                     } else {
-                        "Enter the PIN to reveal adult-only content for this session."
+                        stringResource(R.string.iptv_parental_enter_pin_body)
                     },
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = pinInput,
                     onValueChange = { pinInput = it.filter(Char::isDigit).take(8) },
-                    label = { Text("PIN") },
+                    label = { Text(stringResource(R.string.iptv_parental_pin_label)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     isError = !isSettingUp && error != null,
                     supportingText = if (!isSettingUp && error != null) {
-                        { Text(error ?: "") }
+                        { Text(error?.asString().orEmpty()) }
                     } else {
                         null
                     },
@@ -208,8 +218,10 @@ private fun ParentalPinDialog(vm: IptvViewModel, isSettingUp: Boolean, onDismiss
                     }
                 },
                 enabled = pinInput.length >= 4,
-            ) { Text(if (isSettingUp) "Set PIN" else "Unlock") }
+            ) {
+                Text(stringResource(if (isSettingUp) R.string.iptv_parental_set_pin else R.string.iptv_parental_unlock))
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

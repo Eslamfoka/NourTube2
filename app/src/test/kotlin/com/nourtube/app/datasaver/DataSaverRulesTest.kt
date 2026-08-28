@@ -97,7 +97,12 @@ class DataSaverRulesTest {
     // --- labels -------------------------------------------------------------------------------------
 
     @Test
-    fun `every mobile quality has a label`() {
-        MobileQuality.entries.forEach { assertTrue(it.name, it.label.isNotBlank()) }
+    fun `every mobile quality has its own label resource`() {
+        // A string resource now, so the picker follows the app language. Same split as
+        // `BottomBarTest.every settings section has its own label resource`: the id and its
+        // uniqueness here, the translations in `StringResourcesTest`.
+        MobileQuality.entries.forEach { assertTrue(it.name, it.labelRes != 0) }
+        val ids = MobileQuality.entries.map { it.labelRes }
+        assertEquals("two qualities share a label resource", ids.size, ids.distinct().size)
     }
 }

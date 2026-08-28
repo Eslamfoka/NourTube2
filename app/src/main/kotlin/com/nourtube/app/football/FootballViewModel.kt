@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import javax.inject.Inject
+import com.nourtube.app.core.ui.text.UiText
+import com.nourtube.app.R
 
 /** Which slice of the schedule is showing. */
 enum class MatchFilter { Live, Today, Upcoming }
@@ -21,7 +23,8 @@ sealed interface FootballUiState {
     data object Loading : FootballUiState
 
     /** [reason] is shown to the user — an empty screen with no explanation reads as broken. */
-    data class Empty(val reason: String) : FootballUiState
+    /** [reason] is a [UiText] so the empty screen follows the app language — see `UiText`. */
+    data class Empty(val reason: UiText) : FootballUiState
 
     /**
      * [sections] is the FotMob-style per-league grouping (v1.11.11); [matches] is the same fixtures
@@ -247,7 +250,7 @@ class FootballViewModel @Inject constructor(
      * them to fiddle with a setting that was never the problem. The free key returns roughly three
      * events a DAY worldwide; on it, an empty screen is the normal case, not a misconfiguration.
      */
-    private fun emptyReason(filter: MatchFilter): String {
+    private fun emptyReason(filter: MatchFilter): UiText {
         val starved = feedTotal <= FREE_TIER_SUSPICIOUS_TOTAL && !repository.hasLiveScoreKey()
         val quota = _quotaRemaining.value
         return when {
@@ -255,19 +258,15 @@ class FootballViewModel @Inject constructor(
             // 100-a-day ceiling, and it recovers by itself at midnight UTC. Saying so beats letting
             // the user conclude the feature is broken.
             quota != null && quota <= 0 ->
-                "Today's free API allowance (100 requests) is used up. It resets at midnight UTC — " +
-                    "the days you already opened still work, because they're cached."
+                UiText.res(R.string.fb_quota_used)
             starved ->
-                "The free TheSportsDB key returns only a couple of matches a day worldwide — that's " +
-                    "a limit of the data source, not your follow list. Add a free api-sports.io key " +
-                    "in Settings ▸ Live scores for the full schedule."
+                UiText.res(R.string.fb_sportsdb_limited)
             filter == MatchFilter.Live && !repository.hasLiveScoreKey() ->
-                "Live in-play scores need an api-sports.io key. Add it in Settings ▸ Live scores."
-            filter == MatchFilter.Live -> "No matches being played right now."
-            _showAll.value -> "No matches listed on this day."
+                UiText.res(R.string.fb_live_needs_key)
+            filter == MatchFilter.Live -> UiText.res(R.string.fb_no_live_now)
+            _showAll.value -> UiText.res(R.string.fb_no_matches_day)
             else ->
-                "No matches on this day for what you follow. Tap \"Show all\" to see everything the " +
-                    "schedule has."
+                UiText.res(R.string.fb_no_followed_matches)
         }
     }
 

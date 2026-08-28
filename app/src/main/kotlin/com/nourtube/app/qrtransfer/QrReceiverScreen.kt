@@ -45,6 +45,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.nourtube.app.KeepScreenOn
 import java.util.concurrent.Executors
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /** What the receiver is doing right now. */
 sealed interface ReceiveState {
@@ -195,7 +197,12 @@ fun QrReceiverScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "${current.recovered} / ${current.total} blocks · ${current.framesRead} frames read · " +
+                    stringResource(
+                        R.string.qr_blocks_progress,
+                        current.recovered,
+                        current.total,
+                        current.framesRead,
+                    ) +
                         formatSize(current.totalBytes),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -203,20 +210,22 @@ fun QrReceiverScreen(
                 if (current.framesRead < 3) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Barely reading the screen — move closer until the code fills most of the " +
-                            "preview, and set the sender to Steady.",
+                        stringResource(R.string.qr_barely_reading),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
             is ReceiveState.Done -> {
-                Text("Received ${current.name}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.qr_received, current.name),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
                 LaunchedEffect(current) { onComplete(current.name, current.kind, current.payload) }
             }
             else -> Text(
-                "Point this camera at the other phone's QR screen. Keep both still — propping " +
-                    "them against something works far better than holding them.",
+                stringResource(R.string.qr_point_this_camera),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -314,13 +323,12 @@ private fun PermissionPrompt(onGrant: () -> Unit) {
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
     ) {
         Text(
-            "Receiving needs the camera — it's how the file arrives. Nothing is uploaded and no " +
-                "network is used.",
+            stringResource(R.string.qr_camera_needed),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
-        Button(onClick = onGrant) { Text("Allow camera") }
+        Button(onClick = onGrant) { Text(stringResource(R.string.qr_allow_camera)) }
     }
 }

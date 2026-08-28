@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nourtube.app.core.ui.components.formatVideoDuration
 import com.nourtube.app.tiktok.TikTokVideo
+import androidx.compose.ui.platform.LocalContext
 
 /**
  * **Links & Shared** (v1.11.8): TikTok, Facebook, Instagram, X and other public links pasted or
@@ -76,6 +77,9 @@ fun LinksScreen(
     val importResult by viewModel.importResult.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
+    // The Activity context, already wrapped in the app's language — snackbar text is resolved from
+    // it because it is raised inside a LaunchedEffect, which is not a composable scope.
+    val context = LocalContext.current
     var pasted by remember { mutableStateOf("") }
 
     // A URL arriving from the Android share sheet resolves straight away -- the user already chose
@@ -102,7 +106,7 @@ fun LinksScreen(
         val result = importResult ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(
             when (result) {
-                is LinkImportResult.Imported -> "Added: ${result.title}"
+                is LinkImportResult.Imported -> context.getString(R.string.links_added, result.title)
                 is LinkImportResult.Failed -> result.message
             },
         )
@@ -115,8 +119,8 @@ fun LinksScreen(
                 OutlinedTextField(
                     value = pasted,
                     onValueChange = { pasted = it },
-                    label = { Text("Paste a video link") },
-                    placeholder = { Text("TikTok, Facebook, Instagram, X, or any public page") },
+                    label = { Text(stringResource(R.string.links_paste_label)) },
+                    placeholder = { Text(stringResource(R.string.links_paste_placeholder)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -125,7 +129,7 @@ fun LinksScreen(
                         onClick = {
                             clipboard.getText()?.text?.let { pasted = it }
                         },
-                    ) { Text("Paste from clipboard") }
+                    ) { Text(stringResource(R.string.links_paste_from_clipboard)) }
                     Spacer(Modifier.width(4.dp))
                     TextButton(
                         onClick = {
@@ -133,15 +137,14 @@ fun LinksScreen(
                             pasted = ""
                         },
                         enabled = pasted.isNotBlank() && !isResolving,
-                    ) { Text("Add") }
+                    ) { Text(stringResource(R.string.links_add)) }
                     if (isResolving) {
                         Spacer(Modifier.width(8.dp))
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     }
                 }
                 Text(
-                    text = "Everything here plays in the normal NourTube player, and can be queued " +
-                        "alongside YouTube and IPTV.",
+                    text = stringResource(R.string.links_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -151,8 +154,7 @@ fun LinksScreen(
         if (rows.isEmpty()) {
             item {
                 Text(
-                    text = "Nothing shared yet. Paste a link above, or tap Share in another app and " +
-                        "pick NourTube.",
+                    text = stringResource(R.string.links_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
@@ -179,12 +181,12 @@ fun LinksScreen(
         if (statusMedia.isNotEmpty()) {
             item {
                 Text(
-                    text = "WhatsApp Status on this device",
+                    text = stringResource(R.string.links_whatsapp_status),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
                 )
                 Text(
-                    text = "Only files already saved on your phone, from the folders you've allowed.",
+                    text = stringResource(R.string.links_whatsapp_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
@@ -220,6 +222,8 @@ private fun SharedMediaRowItem(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var pendingMessage by remember { mutableStateOf<String?>(null) }
+    // Same reason as in LinksScreen: this row's messages are set from click handlers.
+    val context = LocalContext.current
     // Cast to TV: the picker for THIS row, so the device list appears where it was asked for.
     var showCastSheet by remember { mutableStateOf(false) }
     if (showCastSheet) {
@@ -266,7 +270,11 @@ private fun SharedMediaRowItem(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = row.item.description.ifBlank { "${row.source.label} video" },
+                text = row.item.description.ifBlank {
+                    // The SOURCE name is a brand ("TikTok", "Facebook") and stays as it is; only
+                    // the word around it is ours to translate.
+                    stringResource(R.string.links_source_video, row.source.label)
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -279,13 +287,13 @@ private fun SharedMediaRowItem(
                 )
                 // Same badge vocabulary as the subscriptions feed, so the two read consistently.
                 when {
-                    row.isWatched -> Badge("WATCHED", Color(0xFF616161))
-                    row.isNew -> Badge("NEW", Color(0xFFD32F2F))
-                    else -> Badge("UNWATCHED", Color(0xFF1565C0))
+                    row.isWatched -> Badge(stringResource(R.string.links_badge_watched), Color(0xFF616161))
+                    row.isNew -> Badge(stringResource(R.string.links_badge_new), Color(0xFFD32F2F))
+                    else -> Badge(stringResource(R.string.links_badge_unwatched), Color(0xFF1565C0))
                 }
                 if (row.isDownloading) {
                     Text(
-                        text = "downloading…",
+                        text = stringResource(R.string.links_downloading),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -293,16 +301,26 @@ private fun SharedMediaRowItem(
             }
         }
         IconButton(onClick = onQueue) {
-            Icon(Icons.Filled.PlaylistAdd, contentDescription = "Add to queue")
+            Icon(Icons.Filled.PlaylistAdd, contentDescription = stringResource(R.string.links_add_to_queue))
         }
         Box {
             IconButton(onClick = { menuOpen = true }) {
-                Icon(Icons.Filled.Download, contentDescription = "More")
+                Icon(Icons.Filled.Download, contentDescription = stringResource(R.string.links_more))
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 if (onDownload != null) {
                     DropdownMenuItem(
-                        text = { Text(if (row.isDownloading) "Already downloading" else "Download") },
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (row.isDownloading) {
+                                        R.string.links_already_downloading
+                                    } else {
+                                        R.string.links_download
+                                    },
+                                ),
+                            )
+                        },
                         enabled = !row.isDownloading,
                         onClick = {
                             onDownload()
@@ -310,14 +328,14 @@ private fun SharedMediaRowItem(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Download part…") },
+                        text = { Text(stringResource(R.string.links_download_part)) },
                         onClick = {
                             menuOpen = false
                             // Explains itself rather than sitting greyed out with no reason -- the
                             // owner asked for partial download to say clearly when it can't work.
                             pendingMessage = when (val support = partialSupport()) {
                                 is PartialSupport.Supported ->
-                                    "Open the video and use the player's clip tool to pick a start and end."
+                                    context.getString(R.string.links_download_part_hint)
                                 is PartialSupport.Unsupported -> support.reason
                             }
                         },
@@ -336,7 +354,7 @@ private fun SharedMediaRowItem(
                 )
                 if (row.isWatched) {
                     DropdownMenuItem(
-                        text = { Text("Mark as unwatched") },
+                        text = { Text(stringResource(R.string.links_mark_unwatched)) },
                         onClick = {
                             onMarkUnwatched()
                             menuOpen = false
@@ -345,7 +363,7 @@ private fun SharedMediaRowItem(
                 }
                 if (onRemove != null) {
                     DropdownMenuItem(
-                        text = { Text("Remove from list") },
+                        text = { Text(stringResource(R.string.links_remove)) },
                         leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
                         onClick = {
                             onRemove()

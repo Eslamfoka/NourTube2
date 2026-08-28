@@ -39,9 +39,9 @@ fun createUpdatesNotificationChannel(context: Context) {
     manager.createNotificationChannel(
         NotificationChannel(
             UPDATES_CHANNEL_ID,
-            "App updates",
+            context.getString(R.string.notif_channel_updates),
             NotificationManager.IMPORTANCE_DEFAULT,
-        ).apply { description = "Tells you when a new version of NourTube is ready" },
+        ).apply { description = context.getString(R.string.notif_channel_updates_desc) },
     )
 }
 
@@ -114,8 +114,13 @@ class UpdateNotificationWorker @AssistedInject constructor(
     private fun buildNotification(message: String) =
         NotificationCompat.Builder(applicationContext, UPDATES_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("NourTube update available")
-            .setContentText(message.lineSequence().firstOrNull { it.isNotBlank() } ?: "Open NourTube to update.")
+            .setContentTitle(applicationContext.getString(R.string.notif_update_title))
+            .setContentText(
+                // The release notes are the owner's own text, shown as written; only the fallback
+                // sentence, when there are none, is ours.
+                message.lineSequence().firstOrNull { it.isNotBlank() }
+                    ?: applicationContext.getString(R.string.notif_update_fallback),
+            )
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setAutoCancel(true)
             .setContentIntent(openAppIntent())

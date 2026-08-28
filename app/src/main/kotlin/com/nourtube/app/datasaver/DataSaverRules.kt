@@ -1,5 +1,8 @@
 package com.nourtube.app.datasaver
 
+import androidx.annotation.StringRes
+import com.nourtube.app.R
+
 /**
  * Data saver — what the app may do on a metered connection.
  *
@@ -18,11 +21,11 @@ package com.nourtube.app.datasaver
  */
 
 /** The ceiling to apply to video on mobile data. */
-enum class MobileQuality(val label: String, val maxHeight: Int?) {
-    LOW_360("Low — 360p (least data)", 360),
-    SD_480("Standard — 480p", 480),
-    HD_720("HD — 720p", 720),
-    UNLIMITED("No limit (use full quality)", null),
+enum class MobileQuality(@StringRes val labelRes: Int, val maxHeight: Int?) {
+    LOW_360(R.string.quality_low_360, 360),
+    SD_480(R.string.quality_sd_480, 480),
+    HD_720(R.string.quality_hd_720, 720),
+    UNLIMITED(R.string.quality_unlimited, null),
 }
 
 /**

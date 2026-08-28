@@ -61,6 +61,8 @@ import coil3.compose.AsyncImage
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * Nova-style Live TV layout (Round 11/12, reference screenshots): a category selector with < >
@@ -98,14 +100,23 @@ fun IptvLiveScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        stringResource(R.string.action_back),
+                        tint = IptvPalette.TextPrimary,
+                    )
                 }
                 NourTubeLogo()
                 Spacer(Modifier.width(8.dp))
-                Text("Live", color = IptvPalette.TextPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.iptv_live),
+                    color = IptvPalette.TextPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onSearch) {
-                    Icon(Icons.Filled.Search, "Search", tint = IptvPalette.TextPrimary)
+                    Icon(Icons.Filled.Search, stringResource(R.string.action_search), tint = IptvPalette.TextPrimary)
                 }
             }
 
@@ -163,7 +174,7 @@ fun IptvLiveScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                    "Previous category",
+                                    stringResource(R.string.iptv_previous_category),
                                     tint = if (selectedIndex > 0) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
                                 )
                             }
@@ -185,7 +196,7 @@ fun IptvLiveScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    "Next category",
+                                    stringResource(R.string.iptv_next_category),
                                     tint = if (selectedIndex < categoryRows.lastIndex) IptvPalette.TextPrimary else IptvPalette.TextSecondary,
                                 )
                             }
@@ -226,7 +237,7 @@ fun IptvLiveScreen(
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        "LIVE TV",
+                                        stringResource(R.string.iptv_section_live_tv),
                                         color = IptvPalette.AccentRed,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
@@ -259,7 +270,7 @@ fun IptvLiveScreen(
                                             )
                                             Spacer(Modifier.width(6.dp))
                                             Text(
-                                                "No TV guide info for this channel",
+                                                stringResource(R.string.iptv_no_epg_for_channel),
                                                 color = IptvPalette.TextSecondary,
                                                 style = MaterialTheme.typography.labelMedium,
                                             )
@@ -331,7 +342,7 @@ private fun LiveChannelRow(
             // The reference screenshots literally show "No Program Found" for every channel (this
             // portal has no EPG provisioned) — a faithful, honest placeholder.
             Text(
-                text = "No Program Found",
+                text = stringResource(R.string.iptv_no_program_found),
                 color = if (isSelected) IptvPalette.TextPrimary.copy(alpha = 0.8f) else IptvPalette.TextSecondary,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
@@ -350,7 +361,7 @@ private fun LiveChannelRow(
         ) {
             androidx.compose.material3.Icon(
                 if (qed) Icons.Filled.Check else Icons.Filled.Add,
-                contentDescription = if (qed) "In queue" else "Add to queue",
+                contentDescription = stringResource(if (qed) R.string.iptv_in_queue else R.string.iptv_add_to_queue),
                 tint = if (qed) IptvPalette.AccentRed else IptvPalette.TextSecondary,
                 modifier = Modifier.size(20.dp),
             )
@@ -397,7 +408,7 @@ private fun LivePreview(channel: IptvChannel, onFullscreen: () -> Unit) {
             Box(Modifier.size(6.dp).clip(CircleShape).background(IptvPalette.AccentRed))
             Spacer(Modifier.width(4.dp))
             Text(
-                "LIVE",
+                stringResource(R.string.iptv_badge_live),
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
@@ -415,7 +426,7 @@ private fun LivePreview(channel: IptvChannel, onFullscreen: () -> Unit) {
         ) {
             Icon(
                 Icons.Filled.Fullscreen,
-                contentDescription = "Fullscreen",
+                contentDescription = stringResource(R.string.iptv_fullscreen),
                 tint = Color.White,
                 modifier = Modifier.size(20.dp),
             )

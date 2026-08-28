@@ -132,6 +132,8 @@ import com.nourtube.app.vpn.VpnConnectionState
 import com.nourtube.app.vpn.VpnCountry
 import com.nourtube.app.vpn.VpnServerConfig
 import kotlinx.coroutines.delay
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /** The NOUR "light" gradient — gold → ember → red. The browser's one piece of brand colour. */
 private val NourGold = Color(0xFFFFC46B)
@@ -271,7 +273,7 @@ fun BrowserScreen(
         if (result.resultCode == Activity.RESULT_OK) {
             pendingVpnConfig?.let { viewModel.connectVpn(it) }
         } else {
-            Toast.makeText(context, "VPN permission denied", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.br_vpn_denied), Toast.LENGTH_SHORT).show()
         }
     }
     fun requestVpnConnect(config: VpnServerConfig) {
@@ -287,9 +289,9 @@ fun BrowserScreen(
                 context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             }.getOrNull()
             if (!config.isNullOrBlank()) {
-                requestVpnConnect(VpnServerConfig("Imported config", config, "manual"))
+                requestVpnConnect(VpnServerConfig(context.getString(R.string.br_imported_config), config, "manual"))
             } else {
-                Toast.makeText(context, "Couldn't read that .ovpn file", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.getString(R.string.br_ovpn_read_failed), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -320,7 +322,7 @@ fun BrowserScreen(
             } else {
                 Toast.makeText(
                     context,
-                    "No pullable video on this page — use Screen record for this site",
+                    context.getString(R.string.br_no_pullable_video),
                     Toast.LENGTH_LONG,
                 ).show()
             }
@@ -331,19 +333,23 @@ fun BrowserScreen(
         val webView = activeTab?.webView
         val pageUrl = webView?.url ?: currentUrl
         if (youtubeVideoIdOrNull(pageUrl) != null) {
-            Toast.makeText(context, "For YouTube, open it in the player and use its Download button", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                context,
+                context.getString(R.string.br_youtube_use_player),
+                Toast.LENGTH_LONG,
+            ).show()
             return
         }
         webView?.evaluateJavascript(GRAB_VIDEO_JS) { result ->
             val src = parseEvaluatedJsString(result)
             val url = src.takeIf { isPullableVideoSrc(it) } ?: capturedMediaUrl
             if (url != null) {
-                viewModel.downloadDetectedVideo(url, webView.title ?: "NourTube Download")
-                Toast.makeText(context, "Downloading… it'll appear in your gallery", Toast.LENGTH_SHORT).show()
+                viewModel.downloadDetectedVideo(url, webView.title ?: context.getString(R.string.br_default_download_title))
+                Toast.makeText(context, context.getString(R.string.br_downloading), Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(
                     context,
-                    "Couldn't find the video's media URL yet — let it play a moment, then try again (or use Screen record)",
+                    context.getString(R.string.br_no_media_url),
                     Toast.LENGTH_LONG,
                 ).show()
             }
@@ -356,7 +362,7 @@ fun BrowserScreen(
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, url)
         }
-        context.startActivity(Intent.createChooser(send, "Share link"))
+        context.startActivity(Intent.createChooser(send, context.getString(R.string.br_share_link)))
     }
 
     // v1.9.2: the first time the browser is opened after an app launch, start over on one fresh
@@ -517,14 +523,29 @@ private fun BrowserToolbar(
         ) {
             when {
                 isNewTab -> Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                isPrivate -> Icon(Icons.Filled.Lock, contentDescription = "Private tab", modifier = Modifier.size(16.dp), tint = NourGold)
-                isSecure -> Icon(Icons.Filled.Lock, contentDescription = "Secure", modifier = Modifier.size(16.dp), tint = SecureGreen)
-                else -> Icon(Icons.Filled.Warning, contentDescription = "Not secure", modifier = Modifier.size(16.dp), tint = NourEmber)
+                isPrivate -> Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = stringResource(R.string.br_private_tab),
+                    modifier = Modifier.size(16.dp),
+                    tint = NourGold,
+                )
+                isSecure -> Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = stringResource(R.string.br_secure),
+                    modifier = Modifier.size(16.dp),
+                    tint = SecureGreen,
+                )
+                else -> Icon(
+                    Icons.Filled.Warning,
+                    contentDescription = stringResource(R.string.br_not_secure),
+                    modifier = Modifier.size(16.dp),
+                    tint = NourEmber,
+                )
             }
             Text(
                 // Idle shows the site, not the full URL — the host is what identifies a page, and
                 // a query string pushes it off the end of a phone-width field.
-                text = if (isNewTab) "Search or type a link" else hostOf(url),
+                text = if (isNewTab) stringResource(R.string.br_search_or_type) else hostOf(url),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -534,7 +555,9 @@ private fun BrowserToolbar(
             if (!isNewTab) {
                 Icon(
                     imageVector = if (isLoading) Icons.Filled.Close else Icons.Filled.Refresh,
-                    contentDescription = if (isLoading) "Stop loading" else "Reload",
+                    contentDescription = stringResource(
+                        if (isLoading) R.string.br_stop_loading else R.string.br_reload,
+                    ),
                     modifier = Modifier.size(17.dp).clickable { onReload() },
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -542,7 +565,7 @@ private fun BrowserToolbar(
         }
         TabCounter(count = tabCount, isPrivate = isPrivate, onClick = onShowTabs)
         IconButton(onClick = onShowMenu) {
-            Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
+            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.br_menu))
         }
     }
 }
@@ -605,14 +628,17 @@ private fun OmniboxBar(viewModel: BrowserViewModel) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { focusManager.clearFocus(); viewModel.dismissOmnibox() }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close address bar")
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.br_close_address_bar),
+            )
         }
         TextField(
             value = text,
             onValueChange = viewModel::onOmniboxTextChanged,
             singleLine = true,
             modifier = Modifier.weight(1f),
-            placeholder = { Text("Search or type a link") },
+            placeholder = { Text(stringResource(R.string.br_search_or_type)) },
             colors = TextFieldDefaults.colors(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
@@ -620,7 +646,7 @@ private fun OmniboxBar(viewModel: BrowserViewModel) {
             trailingIcon = {
                 if (text.isNotEmpty()) {
                     IconButton(onClick = { viewModel.onOmniboxTextChanged("") }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Clear")
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.br_clear))
                     }
                 }
             },
@@ -806,7 +832,7 @@ private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
         ) {
             Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                "Search or type a link",
+                stringResource(R.string.br_search_or_type),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -815,8 +841,7 @@ private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
         if (isPrivate) {
             Spacer(Modifier.height(14.dp))
             Text(
-                "Private tab — this page isn't saved to history, and cookies from it are cleared " +
-                    "when you close the last private tab.",
+                stringResource(R.string.br_private_tab_note),
                 style = MaterialTheme.typography.labelSmall,
                 color = NourGold,
                 textAlign = TextAlign.Center,
@@ -824,7 +849,7 @@ private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
         }
 
         Spacer(Modifier.height(26.dp))
-        SectionLabel("Top sites")
+        SectionLabel(stringResource(R.string.br_top_sites))
         Spacer(Modifier.height(10.dp))
 
         LazyVerticalGrid(
@@ -848,7 +873,9 @@ private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
                 ) {
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
-                            text = { Text(if (site.isPinned) "Unpin" else "Pin to first slot") },
+                            text = {
+                                Text(stringResource(if (site.isPinned) R.string.br_unpin else R.string.br_pin_first))
+                            },
                             onClick = {
                                 menuOpen = false
                                 if (site.isPinned) viewModel.unpinTopSite(site.url)
@@ -856,7 +883,7 @@ private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Remove") },
+                            text = { Text(stringResource(R.string.br_remove)) },
                             onClick = {
                                 menuOpen = false
                                 viewModel.hideTopSite(site.url)
@@ -898,10 +925,18 @@ private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Add a site", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.br_add_a_site),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("Add", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.br_add),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -909,7 +944,7 @@ private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
         val resume = history.firstOrNull()
         if (resume != null && !isPrivate) {
             Spacer(Modifier.height(24.dp))
-            SectionLabel("Pick up where you left")
+            SectionLabel(stringResource(R.string.br_pick_up_where))
             Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier
@@ -975,7 +1010,7 @@ private fun TabSwitcher(viewModel: BrowserViewModel) {
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            listOf(false to "Tabs", true to "Private").forEach { (private, label) ->
+            listOf(false to R.string.br_tabs, true to R.string.br_private).forEach { (private, labelRes) ->
                 val selected = showPrivate == private
                 val count = tabs.count { it.isPrivate == private }
                 Box(
@@ -991,7 +1026,7 @@ private fun TabSwitcher(viewModel: BrowserViewModel) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "$label · $count",
+                        text = stringResource(R.string.br_tab_count, stringResource(labelRes), count),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -1025,7 +1060,11 @@ private fun TabSwitcher(viewModel: BrowserViewModel) {
                         .clickable { viewModel.newTab(isPrivate = showPrivate) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = "New tab", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.br_new_tab),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -1061,7 +1100,9 @@ private fun TabCard(tab: BrowserTab, isActive: Boolean, onSelect: () -> Unit, on
                 AsyncImage(model = faviconUrl(url), contentDescription = null, modifier = Modifier.size(14.dp))
             }
             Text(
-                text = title.ifBlank { if (isNewTabUrl(url)) "New tab" else hostOf(url) },
+                text = title.ifBlank {
+                    if (isNewTabUrl(url)) stringResource(R.string.br_new_tab) else hostOf(url)
+                },
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1069,7 +1110,7 @@ private fun TabCard(tab: BrowserTab, isActive: Boolean, onSelect: () -> Unit, on
             )
             Icon(
                 Icons.Filled.Close,
-                contentDescription = "Close tab",
+                contentDescription = stringResource(R.string.br_close_tab),
                 modifier = Modifier.size(15.dp).clickable { onClose() },
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1125,19 +1166,29 @@ private fun BrowserBottomBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (mode == BrowserMode.TABS) {
-            IconButton(onClick = onNewTab) { Icon(Icons.Filled.Add, contentDescription = "New tab") }
-            IconButton(onClick = onCloseAll) { Icon(Icons.Filled.DeleteSweep, contentDescription = "Close all tabs") }
-            IconButton(onClick = onShowPage) { Icon(Icons.Filled.Close, contentDescription = "Back to page") }
+            IconButton(onClick = onNewTab) {
+                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.br_new_tab))
+            }
+            IconButton(onClick = onCloseAll) {
+                Icon(Icons.Filled.DeleteSweep, contentDescription = stringResource(R.string.br_close_all_tabs))
+            }
+            IconButton(onClick = onShowPage) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.br_back_to_page))
+            }
         } else {
             IconButton(onClick = onBack, enabled = canGoBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.br_back))
             }
             IconButton(onClick = onForward, enabled = canGoForward) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = stringResource(R.string.br_forward))
             }
             // Home = the owner's site; "+" = a blank New Tab page to browse anywhere else.
-            IconButton(onClick = onHome) { Icon(Icons.Filled.Home, contentDescription = "Home page") }
-            IconButton(onClick = onNewTab) { Icon(Icons.Filled.Add, contentDescription = "New tab") }
+            IconButton(onClick = onHome) {
+                Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.br_home_page))
+            }
+            IconButton(onClick = onNewTab) {
+                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.br_new_tab))
+            }
             IconButton(onClick = onShowTabs) {
                 TabCounter(count = tabCount, isPrivate = isPrivate, onClick = onShowTabs)
             }
@@ -1160,25 +1211,25 @@ private fun FindBar(viewModel: BrowserViewModel, query: String) {
             onValueChange = viewModel::onFindQueryChanged,
             singleLine = true,
             modifier = Modifier.weight(1f),
-            placeholder = { Text("Find in page") },
+            placeholder = { Text(stringResource(R.string.br_find_in_page)) },
             colors = TextFieldDefaults.colors(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
             ),
         )
         Text(
-            text = if (total == 0) "0/0" else "$current/$total",
+            text = stringResource(R.string.br_find_counter, current, total),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         IconButton(onClick = { viewModel.findNext(false) }, enabled = total > 0) {
-            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Previous match")
+            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.br_previous_match))
         }
         IconButton(onClick = { viewModel.findNext(true) }, enabled = total > 0) {
-            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Next match")
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.br_next_match))
         }
         IconButton(onClick = { viewModel.closeFindInPage() }) {
-            Icon(Icons.Filled.Close, contentDescription = "Close find")
+            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.br_close_find))
         }
     }
 }
@@ -1240,9 +1291,9 @@ private fun VideoPill(
         Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp), tint = NourEmber)
         Text(
             text = when {
-                canPlay -> "Video on this page"
-                unsupportedSite != null -> "$unsupportedSite — record it"
-                else -> "Media found"
+                canPlay -> stringResource(R.string.br_video_on_page)
+                unsupportedSite != null -> stringResource(R.string.br_record_site, unsupportedSite)
+                else -> stringResource(R.string.br_media_found)
             },
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
@@ -1255,16 +1306,30 @@ private fun VideoPill(
                     .clickable { onPlay() }
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
-                Text("Play", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text(
+                    stringResource(R.string.br_play),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         } else {
             IconButton(onClick = onRecord, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Filled.FiberManualRecord, contentDescription = "Screen record", tint = NourRed, modifier = Modifier.size(18.dp))
+                Icon(
+                    Icons.Filled.FiberManualRecord,
+                    contentDescription = stringResource(R.string.br_screen_record),
+                    tint = NourRed,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
         if (canDownload) {
             IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Filled.Download, contentDescription = "Download this video", modifier = Modifier.size(18.dp))
+                Icon(
+                    Icons.Filled.Download,
+                    contentDescription = stringResource(R.string.br_download_this_video),
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
@@ -1314,50 +1379,61 @@ private fun BrowserMenuSheet(
             ) {
                 QuickAction(
                     icon = if (isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                    label = if (isBookmarked) "Saved" else "Save",
+                    label = stringResource(if (isBookmarked) R.string.br_saved else R.string.br_save),
                     highlighted = isBookmarked,
                 ) { close { viewModel.toggleBookmark() } }
-                QuickAction(Icons.Filled.Share, "Share") { close(onShare) }
-                QuickAction(Icons.Filled.PlayCircle, "Play here", highlighted = canPlay) { close(onPlay) }
-                QuickAction(Icons.Filled.Download, "Download", highlighted = canDownload) { close(onDownload) }
+                QuickAction(Icons.Filled.Share, stringResource(R.string.br_share)) { close(onShare) }
+                QuickAction(
+                    Icons.Filled.PlayCircle,
+                    stringResource(R.string.br_play_here),
+                    highlighted = canPlay,
+                ) { close(onPlay) }
+                QuickAction(
+                    Icons.Filled.Download,
+                    stringResource(R.string.br_download),
+                    highlighted = canDownload,
+                ) { close(onDownload) }
                 QuickAction(
                     icon = Icons.Filled.FiberManualRecord,
-                    label = if (isScreenRecording) "Stop" else "Record",
+                    label = stringResource(if (isScreenRecording) R.string.br_stop else R.string.br_record),
                     highlighted = isScreenRecording,
                 ) { close(onRecord) }
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-            MenuRow(Icons.Filled.Add, "New tab") { close { viewModel.newTab() } }
-            MenuRow(Icons.Filled.Lock, "New private tab") { close { viewModel.newTab(isPrivate = true) } }
-            MenuRow(Icons.Filled.Search, "Find in page") { close { viewModel.openFindInPage() } }
-            MenuRow(Icons.Filled.Lock, "Lock screen") { close { onLockScreen() } }
+            MenuRow(Icons.Filled.Add, stringResource(R.string.br_new_tab)) { close { viewModel.newTab() } }
+            MenuRow(Icons.Filled.Lock, stringResource(R.string.br_new_private_tab)) {
+                close { viewModel.newTab(isPrivate = true) }
+            }
+            MenuRow(Icons.Filled.Search, stringResource(R.string.br_find_in_page)) {
+                close { viewModel.openFindInPage() }
+            }
+            MenuRow(Icons.Filled.Lock, stringResource(R.string.br_lock_screen)) { close { onLockScreen() } }
             MenuRow(
                 icon = if (isDesktop) Icons.Filled.DesktopWindows else Icons.Filled.Public,
-                label = "Desktop site",
+                label = stringResource(R.string.br_desktop_site),
                 trailing = { Switch(checked = isDesktop, onCheckedChange = { close { viewModel.toggleDesktopMode() } }) },
             ) { close { viewModel.toggleDesktopMode() } }
             MenuRow(
                 icon = Icons.Filled.VpnKey,
-                label = "VPN",
+                label = stringResource(R.string.br_vpn),
                 subtitle = when (vpnState) {
-                    VpnConnectionState.Connected -> vpnServer?.serverName ?: "Connected"
-                    VpnConnectionState.Connecting -> "Connecting…"
-                    else -> "Not connected"
+                    VpnConnectionState.Connected ->
+                        vpnServer?.serverName ?: stringResource(R.string.br_vpn_connected)
+                    VpnConnectionState.Connecting -> stringResource(R.string.br_vpn_connecting)
+                    else -> stringResource(R.string.br_vpn_not_connected)
                 },
                 tint = if (vpnState == VpnConnectionState.Connected) SecureGreen else null,
             ) { close(onOpenVpn) }
-            MenuRow(Icons.Filled.History, "Bookmarks & history") { close(onOpenBookmarks) }
+            MenuRow(Icons.Filled.History, stringResource(R.string.br_bookmarks_history)) { close(onOpenBookmarks) }
             MenuRow(
                 icon = Icons.Filled.DeleteSweep,
-                label = "Clear browsing data",
-                subtitle = "History, tiles, cookies and cache",
+                label = stringResource(R.string.br_clear_data),
+                subtitle = stringResource(R.string.br_clear_data_note),
             ) { close { viewModel.clearBrowsingData() } }
             if (isPrivate) {
                 Text(
-                    "Private tabs aren't saved to history. Cookies they set are cleared when the last " +
-                        "private tab closes — Android's WebView can't give them a separate cookie jar " +
-                        "on this phone's version.",
+                    stringResource(R.string.br_private_cookie_note),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
@@ -1441,12 +1517,16 @@ private fun BookmarksAndHistorySheet(viewModel: BrowserViewModel, onDismiss: () 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 16.dp)) {
             item {
-                Text("Bookmarks", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                Text(
+                    stringResource(R.string.br_bookmarks),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
             }
             if (bookmarks.isEmpty()) {
                 item {
                     Text(
-                        "Nothing saved yet — tap Save in the menu on any page.",
+                        stringResource(R.string.br_no_bookmarks),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp),
@@ -1469,7 +1549,7 @@ private fun BookmarksAndHistorySheet(viewModel: BrowserViewModel, onDismiss: () 
                     }
                     Icon(
                         Icons.Filled.Close,
-                        contentDescription = "Remove bookmark",
+                        contentDescription = stringResource(R.string.br_remove_bookmark),
                         modifier = Modifier.size(16.dp).clickable { viewModel.removeBookmark(bookmark.url) },
                     )
                 }
@@ -1477,9 +1557,13 @@ private fun BookmarksAndHistorySheet(viewModel: BrowserViewModel, onDismiss: () 
             item {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("History", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Text(
-                        "Clear",
+                        stringResource(R.string.br_history),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        stringResource(R.string.br_clear),
                         style = MaterialTheme.typography.labelMedium,
                         color = NourRed,
                         modifier = Modifier.clickable { viewModel.clearHistory() },
@@ -1538,6 +1622,8 @@ private fun VpnSheet(
     LaunchedEffect(Unit) { viewModel.loadVpnServers() }
     var expandedCountry by remember { mutableStateOf<String?>(null) }
     var pastedConfig by remember { mutableStateOf("") }
+    // The name shown for a hand-pasted config; a label, so it follows the app language.
+    val pastedConfigName = stringResource(R.string.br_pasted_config)
     var showImport by remember { mutableStateOf(false) }
 
     val statusColor = when (state) {
@@ -1547,9 +1633,9 @@ private fun VpnSheet(
         VpnConnectionState.Disconnected -> Color.Gray
     }
     val statusLabel = when (state) {
-        VpnConnectionState.Connected -> "Connected"
-        VpnConnectionState.Connecting -> "Connecting…"
-        else -> "Not connected"
+        VpnConnectionState.Connected -> stringResource(R.string.br_vpn_connected)
+        VpnConnectionState.Connecting -> stringResource(R.string.br_vpn_connecting)
+        else -> stringResource(R.string.br_vpn_not_connected)
     }
 
     // One LazyColumn for the whole sheet. 0.20.0 nested a LazyColumn inside the sheet's own Column,
@@ -1562,7 +1648,7 @@ private fun VpnSheet(
             contentPadding = PaddingValues(bottom = 28.dp),
         ) {
             item {
-                Text("VPN", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.br_vpn), style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(statusColor))
@@ -1582,7 +1668,9 @@ private fun VpnSheet(
                 }
                 if (state == VpnConnectionState.Connecting || state == VpnConnectionState.Connected) {
                     Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(onClick = { viewModel.disconnectVpn() }) { Text("Disconnect") }
+                    FilledTonalButton(onClick = { viewModel.disconnectVpn() }) {
+                        Text(stringResource(R.string.br_disconnect))
+                    }
                 }
                 // 0.20.4: OpenVPN's own log, in the app. The tunnel not coming up is invisible
                 // otherwise — the status line can say "Connecting…" forever without saying why.
@@ -1591,13 +1679,13 @@ private fun VpnSheet(
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "Connection log",
+                            stringResource(R.string.br_connection_log),
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = {
                             clipboard.setText(AnnotatedString(connectionLog.joinToString(separator = "\n")))
-                        }) { Text("Copy") }
+                        }) { Text(stringResource(R.string.br_copy)) }
                     }
                     Column(
                         modifier = Modifier
@@ -1618,7 +1706,7 @@ private fun VpnSheet(
                         }
                     }
                     Text(
-                        "If it won't connect, copy this and send it — it says exactly what failed.",
+                        stringResource(R.string.br_log_note),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
@@ -1627,11 +1715,7 @@ private fun VpnSheet(
 
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Free servers come from VPN Gate, a public relay list run by the University of " +
-                        "Tsukuba. It's volunteer-run, and the volunteers are almost all in East Asia " +
-                        "— so the list is mostly Japan and Korea, and there is no Egypt or Arab " +
-                        "country on it at all. For an Egyptian exit you need a paid provider; use " +
-                        "\"Import .ovpn config\" below with the file they give you.",
+                    stringResource(R.string.br_vpn_gate_note),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1641,31 +1725,39 @@ private fun VpnSheet(
                     modifier = Modifier.fillMaxWidth().clickable { showImport = !showImport }.padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Import .ovpn config", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        stringResource(R.string.br_import_ovpn),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                     Icon(if (showImport) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
                 }
                 if (showImport) {
                     Text(
-                        "Any working OpenVPN config — exported from another VPN app, or from a provider you pay for.",
+                        stringResource(R.string.br_import_ovpn_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(onClick = onImportConfigFile) { Text("Pick .ovpn file") }
+                    FilledTonalButton(onClick = onImportConfigFile) { Text(stringResource(R.string.br_pick_ovpn)) }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = pastedConfig,
                         onValueChange = { pastedConfig = it },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 200.dp),
-                        placeholder = { Text("Paste .ovpn config here…") },
+                        placeholder = { Text(stringResource(R.string.br_paste_ovpn)) },
                         textStyle = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(8.dp))
                     Button(
-                        onClick = { onConnect(VpnServerConfig("Pasted config", pastedConfig, "manual")) },
+                        onClick = {
+                            onConnect(
+                                VpnServerConfig(pastedConfigName, pastedConfig, "manual"),
+                            )
+                        },
                         enabled = pastedConfig.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Connect with pasted config") }
+                    ) { Text(stringResource(R.string.br_connect_pasted)) }
                 }
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider()
@@ -1681,17 +1773,21 @@ private fun VpnSheet(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(22.dp))
                         Text(
-                            "Fetching the server list… it's a big file, so the first load takes a few " +
-                                "seconds. After that it's instant for 15 minutes.",
+                            stringResource(R.string.br_fetching_servers),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
                 countries.isEmpty() -> item {
-                    Text(loadError ?: "Couldn't load the server list.", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        loadError ?: stringResource(R.string.br_servers_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                     Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(onClick = { viewModel.loadVpnServers(forceRefresh = true) }) { Text("Retry") }
+                    FilledTonalButton(onClick = { viewModel.loadVpnServers(forceRefresh = true) }) {
+                        Text(stringResource(R.string.br_retry))
+                    }
                 }
                 else -> {
                     items(countries, key = { it.country }) { country ->

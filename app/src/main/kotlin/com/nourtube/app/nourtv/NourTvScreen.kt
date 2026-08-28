@@ -78,6 +78,8 @@ import com.nourtube.app.iptv.IptvMarqueeHeader
 import com.nourtube.app.iptv.IptvPalette
 import com.nourtube.app.iptv.IptvPrimaryButton
 import com.nourtube.app.iptv.categoryVisual
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * Round 17: Nour TV in Yacine's shape — a flat bold category list under LIVE TV / LIVE EVENT tabs,
@@ -151,20 +153,23 @@ fun NourTvScreen(
 @Composable
 private fun NourTvTopBar(tab: NourTvTab, onSelectTab: (NourTvTab) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        IptvMarqueeHeader("Nour TV", modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
+        IptvMarqueeHeader(
+            stringResource(R.string.nourtv_title),
+            modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
+        )
         Row(
             Modifier.fillMaxWidth().padding(bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             NourTvTabChip(
-                label = "LIVE TV",
+                label = stringResource(R.string.nourtv_live_tv),
                 icon = Icons.Filled.LiveTv,
                 selected = tab == NourTvTab.LiveTv,
                 onClick = { onSelectTab(NourTvTab.LiveTv) },
                 modifier = Modifier.weight(1f),
             )
             NourTvTabChip(
-                label = "LIVE EVENT",
+                label = stringResource(R.string.nourtv_live_event),
                 icon = Icons.Filled.SportsSoccer,
                 selected = tab == NourTvTab.LiveEvent,
                 onClick = { onSelectTab(NourTvTab.LiveEvent) },
@@ -234,8 +239,7 @@ private fun LiveTvList(
     ) {
         item(key = "note") {
             Text(
-                "Free & open live TV — no account. For your paid channels (beIN, sports…), import " +
-                    "your own IPTV subscription below — no typing.",
+                stringResource(R.string.nourtv_note),
                 color = IptvPalette.TextSecondary,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(bottom = 4.dp),
@@ -246,7 +250,7 @@ private fun LiveTvList(
         }
         item(key = NOUR_TV_FAVORITES_ID) {
             CategoryRow(
-                name = "Favorites",
+                name = stringResource(R.string.nourtv_favorites),
                 visual = CategoryVisual(Icons.Filled.Star, IptvPalette.AccentGold),
                 trailing = favorites.size.toString(),
                 onClick = { vm.openSection(NOUR_TV_FAVORITES_ID) },
@@ -254,7 +258,7 @@ private fun LiveTvList(
         }
         item(key = NOUR_TV_RECENTS_ID) {
             CategoryRow(
-                name = "Recently watched",
+                name = stringResource(R.string.nourtv_recently_watched),
                 visual = CategoryVisual(Icons.Filled.History, Color(0xFF29B6F6)),
                 trailing = recents.size.toString(),
                 onClick = { vm.openSection(NOUR_TV_RECENTS_ID) },
@@ -262,7 +266,10 @@ private fun LiveTvList(
         }
         if (customSections.isNotEmpty()) {
             item(key = "my_header") {
-                IptvMarqueeHeader("My playlists", modifier = Modifier.padding(vertical = 6.dp))
+                IptvMarqueeHeader(
+                    stringResource(R.string.nourtv_my_playlists),
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
             }
             items(customSections, key = { it.id }) { section ->
                 CategoryRow(
@@ -277,7 +284,10 @@ private fun LiveTvList(
             AddPlaylistRow(onClick = onAddPlaylist)
         }
         item(key = "channels_header") {
-            IptvMarqueeHeader("Channels", modifier = Modifier.padding(vertical = 6.dp))
+            IptvMarqueeHeader(
+                stringResource(R.string.nourtv_channels),
+                modifier = Modifier.padding(vertical = 6.dp),
+            )
         }
         items(vm.builtInSections, key = { it.id }) { section ->
             CategoryRow(
@@ -337,7 +347,7 @@ private fun CategoryRow(
                 IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                     Icon(
                         Icons.Filled.Delete,
-                        contentDescription = "Remove playlist",
+                        contentDescription = stringResource(R.string.nourtv_remove_playlist),
                         tint = IptvPalette.TextSecondary,
                         modifier = Modifier.size(18.dp),
                     )
@@ -373,13 +383,13 @@ private fun ImportSubscriptionRow(onClick: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "Import my channels from my subscription",
+                    text = stringResource(R.string.nourtv_import_title),
                     color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "Uses your saved IPTV login — one tap, no URL",
+                    text = stringResource(R.string.nourtv_import_note),
                     color = IptvPalette.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -406,7 +416,7 @@ private fun AddPlaylistRow(onClick: () -> Unit) {
             }
             Spacer(Modifier.width(14.dp))
             Text(
-                text = "Add your own playlist (M3U URL)",
+                text = stringResource(R.string.nourtv_add_playlist_title),
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
@@ -422,19 +432,18 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (name: String, url: 
     var url by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add playlist") },
+        title = { Text(stringResource(R.string.nourtv_add_playlist)) },
         text = {
             Column {
                 Text(
-                    "Paste any M3U/M3U8 playlist URL you're entitled to — a free-to-air provider, " +
-                        "or an M3U export from your own IPTV subscription.",
+                    stringResource(R.string.nourtv_add_playlist_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Name (optional)") },
+                    label = { Text(stringResource(R.string.nourtv_name_optional)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -442,16 +451,18 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (name: String, url: 
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("Playlist URL") },
+                    label = { Text(stringResource(R.string.nourtv_playlist_url)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onAdd(name, url) }, enabled = url.isNotBlank()) { Text("Add") }
+            TextButton(onClick = { onAdd(name, url) }, enabled = url.isNotBlank()) {
+                Text(stringResource(R.string.nourtv_add))
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.nourtv_cancel)) } },
     )
 }
 
@@ -476,14 +487,18 @@ private fun OpenSectionPane(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = vm::closeSection) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    stringResource(R.string.action_back),
+                    tint = IptvPalette.TextPrimary,
+                )
             }
             IptvMarqueeHeader(vm.sectionName(sectionId), modifier = Modifier.weight(1f).padding(end = 48.dp))
         }
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Search channels", color = IptvPalette.TextSecondary) },
+            placeholder = { Text(stringResource(R.string.nourtv_search_channels), color = IptvPalette.TextSecondary) },
             leadingIcon = { Icon(Icons.Filled.Search, null, tint = IptvPalette.TextSecondary) },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
@@ -507,7 +522,7 @@ private fun OpenSectionPane(
             ) {
                 Text(state.message, color = IptvPalette.TextPrimary, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
-                IptvPrimaryButton("Retry", onClick = vm::retry)
+                IptvPrimaryButton(stringResource(R.string.action_retry), onClick = vm::retry)
             }
             is NourTvChannelsState.Content -> {
                 val visible = state.channels.filter {
@@ -516,7 +531,11 @@ private fun OpenSectionPane(
                 if (visible.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            if (query.isBlank()) "Nothing here yet" else "No channels match \"$query\"",
+                            if (query.isBlank()) {
+                                stringResource(R.string.iptv_nothing_here_yet)
+                            } else {
+                                stringResource(R.string.nourtv_no_channels_match, query)
+                            },
                             color = IptvPalette.TextSecondary,
                         )
                     }
@@ -575,7 +594,7 @@ private fun NourTvChannelTile(
             Box(Modifier.size(6.dp).clip(CircleShape).background(IptvPalette.AccentRed))
             Spacer(Modifier.width(4.dp))
             Text(
-                "LIVE",
+                stringResource(R.string.iptv_badge_live),
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
@@ -593,7 +612,9 @@ private fun NourTvChannelTile(
             IconButton(onClick = onToggleFavorite, modifier = Modifier.size(28.dp)) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                    contentDescription = stringResource(
+                        if (isFavorite) R.string.iptv_favorite_remove else R.string.iptv_favorite_add,
+                    ),
                     tint = if (isFavorite) IptvPalette.AccentRed else IptvPalette.TextPrimary,
                     modifier = Modifier.size(16.dp),
                 )

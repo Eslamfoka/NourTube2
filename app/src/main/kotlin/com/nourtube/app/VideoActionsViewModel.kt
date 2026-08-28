@@ -1,5 +1,6 @@
 package com.nourtube.app
 
+import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.AccountCircle
@@ -57,7 +58,12 @@ sealed class VideoActionEvent {
 
     /** Round 24: open the uploader's channel instead of playing the video. */
     data class NavigateToChannel(val channelId: String) : VideoActionEvent()
-    data class ShowSnackbar(val message: String) : VideoActionEvent()
+    /**
+     * [messageRes] is a string resource id for the same reason [VideoOption.labelRes] is: this
+     * `ViewModel` has no `Context`, so `VideoOptionsHost` resolves it against the locale-wrapped
+     * Activity resources when it shows the snackbar.
+     */
+    data class ShowSnackbar(@StringRes val messageRes: Int) : VideoActionEvent()
     data class ShowPlaylistPicker(val video: Video) : VideoActionEvent()
     data object RequirePaywall : VideoActionEvent()
 
@@ -258,7 +264,7 @@ class VideoActionsViewModel @Inject constructor(
         viewModelScope.launch {
             watchHistoryRepository.record(video, System.currentTimeMillis())
             if (startPlaybackViaConnection(video)) {
-                _events.emit(VideoActionEvent.ShowSnackbar("Playing in background"))
+                _events.emit(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_playing_background))
             }
         }
     }
@@ -335,7 +341,7 @@ class VideoActionsViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _events.emit(VideoActionEvent.ShowSnackbar("Couldn't start playback"))
+            _events.emit(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_playback_failed))
             return false
         }
         if (playerConnection.currentMediaId() == video.id && !playerConnection.isIdleOrEnded()) {
@@ -361,7 +367,7 @@ class VideoActionsViewModel @Inject constructor(
                 true
             }
             is AppResult.Failure -> {
-                _events.emit(VideoActionEvent.ShowSnackbar("Couldn't start playback"))
+                _events.emit(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_playback_failed))
                 false
             }
         }
@@ -398,7 +404,11 @@ class VideoActionsViewModel @Inject constructor(
     private fun enqueue(video: Video) {
         val alreadyQueued = playQueue.items.value.any { it.id == video.id }
         playQueue.add(video)
-        emitEvent(VideoActionEvent.ShowSnackbar(if (alreadyQueued) "Already in queue" else "Added to queue"))
+        emitEvent(
+            VideoActionEvent.ShowSnackbar(
+                if (alreadyQueued) R.string.vopt_snack_already_queued else R.string.vopt_snack_added_to_queue,
+            ),
+        )
     }
 
     private fun toggleWatchLater(video: Video) {
@@ -420,13 +430,13 @@ class VideoActionsViewModel @Inject constructor(
 
     private fun notInterested(video: Video) {
         viewModelScope.launch { hiddenContentRepository.hideVideo(video.id) }
-        emitEvent(VideoActionEvent.ShowSnackbar("We won't recommend this video"))
+        emitEvent(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_not_interested))
     }
 
     private fun dontRecommendChannel(video: Video) {
         val channelId = video.channelId ?: return
         viewModelScope.launch { hiddenContentRepository.hideChannel(channelId) }
-        emitEvent(VideoActionEvent.ShowSnackbar("You won't see videos from this channel"))
+        emitEvent(VideoActionEvent.ShowSnackbar(R.string.vopt_snack_dont_recommend))
     }
 
     private fun subscribeToChannel(video: Video) {
@@ -452,39 +462,46 @@ class VideoActionsViewModel @Inject constructor(
         viewModelScope.launch { _events.emit(event) }
     }
 
+    /**
+     * Every label here is a **string resource id**, resolved by [VideoOptionsSheet] rather than
+     * here. A `ViewModel` has no `Context`, so it cannot see the language the user picked in
+     * Settings; building finished English strings here is exactly why this menu stayed English on
+     * an Arabic phone. The sheet resolves each id against the Activity's (locale-wrapped)
+     * resources, so the menu follows the app language with no further plumbing.
+     */
     private fun buildOptions(video: Video, inWatchLater: Boolean, liked: Boolean, subscribed: Boolean): List<VideoOption> {
         val options = mutableListOf(
-            VideoOption("play", "Play", Icons.Filled.PlayArrow),
-            VideoOption("download", "Download", Icons.Filled.Download),
+            VideoOption("play", R.string.vopt_play, Icons.Filled.PlayArrow),
+            VideoOption("download", R.string.vopt_download, Icons.Filled.Download),
         )
         // Round 24: "Go to channel" — open the uploader's channel instead of playing (only when we
         // know the channel id).
         if (!video.channelId.isNullOrBlank()) {
-            options += VideoOption("go_to_channel", "Go to channel", Icons.Filled.AccountCircle)
+            options += VideoOption("go_to_channel", R.string.vopt_go_to_channel, Icons.Filled.AccountCircle)
         }
         options += listOf(
-            VideoOption("background", "Start playing in the background", Icons.Filled.Headphones),
-            VideoOption("play_popup", "Start playing in a popup", Icons.Filled.PictureInPicture),
-            VideoOption("add_playlist", "Add to playlist", Icons.AutoMirrored.Filled.PlaylistAdd),
-            VideoOption("enqueue", "Enqueue", Icons.Filled.AddToQueue),
+            VideoOption("background", R.string.vopt_background, Icons.Filled.Headphones),
+            VideoOption("play_popup", R.string.vopt_popup, Icons.Filled.PictureInPicture),
+            VideoOption("add_playlist", R.string.vopt_add_playlist, Icons.AutoMirrored.Filled.PlaylistAdd),
+            VideoOption("enqueue", R.string.vopt_enqueue, Icons.Filled.AddToQueue),
             VideoOption(
                 key = "watch_later",
-                label = if (inWatchLater) "Remove from Watch Later" else "Add to Watch Later",
+                labelRes = if (inWatchLater) R.string.vopt_watch_later_remove else R.string.vopt_watch_later_add,
                 icon = Icons.Filled.WatchLater,
             ),
             VideoOption(
                 key = "like",
-                label = if (liked) "Unlike" else "Like",
+                labelRes = if (liked) R.string.vopt_unlike else R.string.vopt_like,
                 icon = Icons.Filled.ThumbUp,
             ),
-            VideoOption("not_interested", "Not interested", Icons.Filled.NotInterested),
+            VideoOption("not_interested", R.string.vopt_not_interested, Icons.Filled.NotInterested),
         )
         if (video.channelId != null) {
-            options += VideoOption("dont_recommend", "Don't recommend channel", Icons.Filled.VisibilityOff)
+            options += VideoOption("dont_recommend", R.string.vopt_dont_recommend, Icons.Filled.VisibilityOff)
             options += if (subscribed) {
-                VideoOption("unsubscribe", "Unsubscribe", Icons.Filled.Unsubscribe)
+                VideoOption("unsubscribe", R.string.vopt_unsubscribe, Icons.Filled.Unsubscribe)
             } else {
-                VideoOption("subscribe", "Subscribe", Icons.Filled.Subscriptions)
+                VideoOption("subscribe", R.string.vopt_subscribe, Icons.Filled.Subscriptions)
             }
         }
         return options

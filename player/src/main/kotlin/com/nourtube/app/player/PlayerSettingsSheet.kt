@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.nourtube.app.core.model.SubtitleTrack
+import androidx.compose.ui.res.stringResource
 
 /**
  * GreenTuber-style player settings sheet (Round 5 Task 8), opened from [PlayerControlsTopBar]'s
@@ -76,7 +77,7 @@ fun PlayerSettingsSheet(
     ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState, modifier = modifier) {
         Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
             Text(
-                text = "Player settings",
+                text = stringResource(R.string.player_settings_title),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -85,7 +86,7 @@ fun PlayerSettingsSheet(
             // selectable row below, this one has no menu of its own.
             SettingsListItem(
                 icon = Icons.Filled.AspectRatio,
-                label = "Screen",
+                label = stringResource(R.string.player_settings_screen),
                 onClick = { onSelectResizeMode(resizeMode.next()) },
                 trailingText = resizeMode.label(),
             )
@@ -98,7 +99,7 @@ fun PlayerSettingsSheet(
 
             SettingsSwitchRow(
                 icon = Icons.Filled.Repeat,
-                label = "Repeat",
+                label = stringResource(R.string.player_settings_repeat),
                 checked = repeatEnabled,
                 onToggle = onToggleRepeat,
             )
@@ -107,21 +108,21 @@ fun PlayerSettingsSheet(
 
             SettingsSwitchRow(
                 icon = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                label = "Sound",
+                label = stringResource(R.string.player_settings_sound),
                 checked = !isMuted,
                 onToggle = onToggleMute,
             )
 
             SettingsSwitchRow(
                 icon = Icons.Filled.BrightnessMedium,
-                label = "Brightness gesture",
+                label = stringResource(R.string.player_settings_brightness_gesture),
                 checked = brightnessGestureEnabled,
                 onToggle = onToggleBrightnessGesture,
             )
 
             SettingsSwitchRow(
                 icon = Icons.Filled.ZoomIn,
-                label = "Zoom gesture",
+                label = stringResource(R.string.player_settings_zoom_gesture),
                 checked = zoomGestureEnabled,
                 onToggle = onToggleZoomGesture,
             )
@@ -180,10 +181,13 @@ private fun CaptionsSettingsRow(
     var expanded by remember { mutableStateOf(false) }
     SettingsListItem(
         icon = Icons.Filled.ClosedCaption,
-        label = "Captions",
+        label = stringResource(R.string.player_settings_captions),
         onClick = { expanded = true },
         trailingContent = {
-            Text(selected?.languageName ?: "Off", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                selected?.languageName ?: stringResource(R.string.player_off),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 SubtitleMenuItems(subtitles = subtitles, selected = selected, onSelect = onSelect) { expanded = false }
             }
@@ -198,7 +202,7 @@ private fun SleepTimerSettingsRow(selectedMinutes: Int?, onSelect: (Int?) -> Uni
     val selectedOption = sleepTimerOptionForMinutes(selectedMinutes)
     SettingsListItem(
         icon = Icons.Filled.Timer,
-        label = "Timer",
+        label = stringResource(R.string.player_settings_timer),
         onClick = { expanded = true },
         trailingContent = {
             Text(selectedOption.label(), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -228,7 +232,7 @@ private fun HoldSpeedSettingsRow(selected: HoldSpeedOption, onSelect: (HoldSpeed
     var expanded by remember { mutableStateOf(false) }
     SettingsListItem(
         icon = Icons.Filled.FastForward,
-        label = "Speed when holding",
+        label = stringResource(R.string.player_settings_hold_speed),
         onClick = { expanded = true },
         trailingContent = {
             Text(selected.label(), color = MaterialTheme.colorScheme.onSurfaceVariant)

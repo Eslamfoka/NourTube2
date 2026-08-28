@@ -120,12 +120,12 @@ fun RemoteUpdateGate() {
 
     AlertDialog(
         onDismissRequest = { /* non-dismissable: this is a hard gate */ },
-        title = { Text("Update required") },
+        title = { Text(stringResource(R.string.upd_required)) },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 Text(
                     when (state) {
-                        is UpdateUi.Failed -> "Download failed. Check your connection and try again."
+                        is UpdateUi.Failed -> stringResource(R.string.upd_download_failed)
                         else -> config.message
                     },
                 )
@@ -133,7 +133,7 @@ fun RemoteUpdateGate() {
                     val p = state.progress
                     val pct = if (p >= 0f) " ${(p * 100).toInt()}%" else ""
                     Text(
-                        text = "Downloading…$pct",
+                        text = stringResource(R.string.upd_downloading_pct, pct),
                         modifier = Modifier.padding(top = 12.dp),
                     )
                     if (p >= 0f) {
@@ -162,7 +162,11 @@ fun RemoteUpdateGate() {
             // No download button while a download is already running.
             if (state !is UpdateUi.Downloading && config.downloadUrl.isNotBlank()) {
                 TextButton(onClick = { startDownload() }) {
-                    Text(if (state is UpdateUi.Failed) "Retry" else "Download & install")
+                    Text(
+                    stringResource(
+                        if (state is UpdateUi.Failed) R.string.upd_retry else R.string.upd_download_install,
+                    ),
+                )
                 }
             }
         },
@@ -171,7 +175,7 @@ fun RemoteUpdateGate() {
                 TextButton(onClick = {
                     (context as? Activity)?.finishAffinity()
                     exitProcess(0)
-                }) { Text("Exit") }
+                }) { Text(stringResource(R.string.upd_exit)) }
             }
         },
     )

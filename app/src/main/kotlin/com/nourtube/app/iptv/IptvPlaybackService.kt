@@ -72,6 +72,15 @@ private const val NOTIFICATION_ID = 4310
  */
 class IptvPlaybackService : Service() {
 
+    /**
+     * A Service gets its own context from the framework, not the Application's wrapped one, so the
+     * app language has to be re-applied here or this notification's "Play"/"Pause"/"Close" buttons
+     * and its "Playing in background" line stay in the phone's language. See [AppLocaleWrapper].
+     */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(com.nourtube.app.core.ui.locale.AppLocaleWrapper.wrap(base))
+    }
+
     private var libVLC: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
 
@@ -342,7 +351,9 @@ class IptvPlaybackService : Service() {
     private fun buildNotification(title: String, reopenRoute: String?): Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
-            .setContentText(if (isPaused) "Paused" else "Playing in background")
+            .setContentText(
+                getString(if (isPaused) R.string.iptv_notif_paused else R.string.iptv_notif_playing_background),
+            )
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(!isPaused)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -358,16 +369,39 @@ class IptvPlaybackService : Service() {
                     RepeatMode.ONE -> R.drawable.ic_notif_repeat_one
                     else -> R.drawable.ic_notif_repeat
                 },
-                "Repeat",
+                getString(R.string.action_repeat),
                 action(ACTION_IPTV_REPEAT, 6),
             )
-            .addAction(android.R.drawable.ic_media_previous, "Previous", action(ACTION_IPTV_PREV, 7))
+            .addAction(
+                android.R.drawable.ic_media_previous,
+                getString(R.string.action_previous),
+                action(ACTION_IPTV_PREV, 7),
+            )
             .apply {
-                if (isPaused) addAction(android.R.drawable.ic_media_play, "Play", action(ACTION_IPTV_RESUME, 3))
-                else addAction(android.R.drawable.ic_media_pause, "Pause", action(ACTION_IPTV_PAUSE, 4))
+                if (isPaused) {
+                    addAction(
+                        android.R.drawable.ic_media_play,
+                        getString(R.string.action_play),
+                        action(ACTION_IPTV_RESUME, 3),
+                    )
+                } else {
+                    addAction(
+                        android.R.drawable.ic_media_pause,
+                        getString(R.string.action_pause),
+                        action(ACTION_IPTV_PAUSE, 4),
+                    )
+                }
             }
-            .addAction(android.R.drawable.ic_media_next, "Next", action(ACTION_IPTV_NEXT, 8))
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", action(ACTION_IPTV_PLAYBACK_STOP, 0))
+            .addAction(
+                android.R.drawable.ic_media_next,
+                getString(R.string.action_next),
+                action(ACTION_IPTV_NEXT, 8),
+            )
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                getString(R.string.action_close),
+                action(ACTION_IPTV_PLAYBACK_STOP, 0),
+            )
             // Swiping the notification away stops playback too. Request code 10, not 1 — 1 belongs
             // to the content intent below, and a PendingIntent is keyed on (requestCode, intent).
             .setDeleteIntent(action(ACTION_IPTV_PLAYBACK_STOP, 10))
@@ -399,7 +433,11 @@ class IptvPlaybackService : Service() {
     private fun startForegroundNotification(title: String, reopenRoute: String?) {
         val notificationManager = getSystemService(NotificationManager::class.java)
         notificationManager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "IPTV playback", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.iptv_notif_channel_playback),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
         )
         val notification = buildNotification(title, reopenRoute)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

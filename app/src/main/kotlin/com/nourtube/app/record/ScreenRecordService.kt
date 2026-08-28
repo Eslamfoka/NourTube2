@@ -131,6 +131,11 @@ fun screenRecordingFileName(timestampMillis: Long): String = "NourTube_$timestam
 @AndroidEntryPoint
 class ScreenRecordService : Service() {
 
+    /** See [IptvPlaybackService.attachBaseContext]: a Service must re-apply the app language itself. */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(com.nourtube.app.core.ui.locale.AppLocaleWrapper.wrap(base))
+    }
+
     @Inject
     lateinit var controller: ScreenRecordController
 
@@ -235,7 +240,7 @@ class ScreenRecordService : Service() {
             NotificationChannel(NOTIFICATION_CHANNEL_ID, "Screen recording", NotificationManager.IMPORTANCE_LOW),
         )
         val notification: Notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setContentTitle("Recording screen")
+            .setContentTitle(getString(R.string.notif_recording_screen))
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
             .build()

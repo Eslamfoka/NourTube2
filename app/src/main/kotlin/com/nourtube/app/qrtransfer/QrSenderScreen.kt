@@ -38,6 +38,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
+import androidx.annotation.StringRes
 
 /**
  * How long each QR frame is held on screen.
@@ -58,10 +61,10 @@ private const val DEFAULT_FRAME_MS = 100L
  * exposing across a screen refresh catches a half-drawn code, which decodes as nothing at all.
  * Slower genuinely transfers more.
  */
-enum class SendSpeed(val label: String, val frameMs: Long) {
-    Steady("Steady — most reliable", 160L),
-    Normal("Normal", DEFAULT_FRAME_MS),
-    Fast("Fast — only if it's keeping up", 60L),
+enum class SendSpeed(@StringRes val labelRes: Int, val frameMs: Long) {
+    Steady(R.string.qr_speed_steady, 160L),
+    Normal(R.string.qr_speed_normal, DEFAULT_FRAME_MS),
+    Fast(R.string.qr_speed_fast, 60L),
 }
 
 /**
@@ -135,7 +138,7 @@ fun QrSenderScreen(
             maxLines = 1,
         )
         Text(
-            "${formatSize(payload.size)} · ${blocks.size} blocks",
+            stringResource(R.string.qr_size_and_blocks, formatSize(payload.size), blocks.size),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -155,7 +158,7 @@ fun QrSenderScreen(
             bitmap?.let {
                 Image(
                     bitmap = it.asImageBitmap(),
-                    contentDescription = "QR frame $seq",
+                    contentDescription = stringResource(R.string.qr_frame, seq),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -163,8 +166,7 @@ fun QrSenderScreen(
 
         Spacer(Modifier.height(12.dp))
         Text(
-            "Point the other phone's camera at this screen and keep both still — " +
-                "propping them against something works far better than holding them.",
+            stringResource(R.string.qr_point_camera),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -173,7 +175,7 @@ fun QrSenderScreen(
         Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
             Text(
                 // Frame number, not progress: the sender has no idea how much has arrived.
-                "Sending — frame $seq",
+                stringResource(R.string.qr_sending_frame, seq),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
             )

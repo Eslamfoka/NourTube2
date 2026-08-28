@@ -19,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +56,9 @@ fun VideoOptionsHost(
     var playlistPickerVideo by remember { mutableStateOf<Video?>(null) }
     var showNewPlaylistDialog by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+    // Snackbar text arrives as a string resource id (the ViewModel has no Context); this is the
+    // Activity context, already wrapped in the user's chosen language by AppLocale.
+    val context = LocalContext.current
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -61,7 +66,9 @@ fun VideoOptionsHost(
                 is VideoActionEvent.NavigateToPlayer -> onNavigateToPlayer(event.videoId)
                 is VideoActionEvent.NavigateToChannel -> onNavigateToChannel(event.channelId)
                 is VideoActionEvent.ShowSnackbar ->
-                    coroutineScope.launch { snackbarHostState.showSnackbar(event.message) }
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(context.getString(event.messageRes))
+                    }
                 is VideoActionEvent.ShowPlaylistPicker -> playlistPickerVideo = event.video
                 VideoActionEvent.RequirePaywall -> onPaywall()
                 is VideoActionEvent.RequestPopupPlayer -> onRequestPopupPlayer(event.video)
@@ -84,13 +91,15 @@ fun VideoOptionsHost(
     if (pickerVideo != null && !showNewPlaylistDialog) {
         AlertDialog(
             onDismissRequest = { playlistPickerVideo = null },
-            title = { Text("Add to playlist") },
+            title = { Text(stringResource(R.string.playlist_picker_title)) },
             text = {
                 LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
                     items(playlists, key = { it.id }) { playlist ->
                         ListItem(
                             headlineContent = { Text(playlist.name) },
-                            supportingContent = { Text("${playlist.videos.size} videos") },
+                            supportingContent = {
+                                Text(stringResource(R.string.playlist_picker_video_count, playlist.videos.size))
+                            },
                             modifier = Modifier.fillMaxWidth().clickable {
                                 viewModel.addToExistingPlaylist(playlist.id, pickerVideo)
                                 playlistPickerVideo = null
@@ -99,14 +108,14 @@ fun VideoOptionsHost(
                     }
                     item {
                         ListItem(
-                            headlineContent = { Text("New playlist") },
+                            headlineContent = { Text(stringResource(R.string.playlist_picker_new)) },
                             modifier = Modifier.fillMaxWidth().clickable { showNewPlaylistDialog = true },
                         )
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { playlistPickerVideo = null }) { Text("Close") }
+                TextButton(onClick = { playlistPickerVideo = null }) { Text(stringResource(R.string.action_close)) }
             },
         )
     }
@@ -134,23 +143,23 @@ private fun NewPlaylistDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New playlist") },
+        title = { Text(stringResource(R.string.playlist_picker_new)) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                label = { Text("Name") },
+                label = { Text(stringResource(R.string.playlist_dialog_name)) },
             )
         },
         confirmButton = {
             TextButton(
                 onClick = { onConfirm(name.trim()) },
                 enabled = name.isNotBlank(),
-            ) { Text("Create") }
+            ) { Text(stringResource(R.string.action_create)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }

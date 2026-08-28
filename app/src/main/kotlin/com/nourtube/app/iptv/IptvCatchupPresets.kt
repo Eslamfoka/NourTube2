@@ -4,19 +4,24 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 
 /**
  * Shared catch-up time presets (redesign T7): used by the Nova browse grid's per-channel history
  * menu and the dedicated Catch Up screen (T16). Ported verbatim from the pre-redesign IptvScreen.
  */
-data class CatchupPreset(val label: String, val offsetMinutes: Int)
+/**
+ * A catch-up offset. The label is NOT stored here any more: it is a string resource looked up from
+ * [offsetMinutes] by `catchupPresetLabelRes` at draw time, so the menu follows the app language.
+ */
+data class CatchupPreset(val offsetMinutes: Int)
 
 val CATCHUP_PRESETS = listOf(
-    CatchupPreset("30 min ago", 30),
-    CatchupPreset("1 hour ago", 60),
-    CatchupPreset("3 hours ago", 3 * 60),
-    CatchupPreset("6 hours ago", 6 * 60),
-    CatchupPreset("Yesterday, this time", 24 * 60),
+    CatchupPreset(30),
+    CatchupPreset(60),
+    CatchupPreset(3 * 60),
+    CatchupPreset(6 * 60),
+    CatchupPreset(24 * 60),
 )
 
 /** Generous fixed playback window so catch-up isn't cut off early (no EPG program-boundary data wired). */
@@ -40,7 +45,7 @@ fun CatchupPresetMenu(
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         catchupPresetsFor(retentionDays).forEach { preset ->
             DropdownMenuItem(
-                text = { Text(preset.label) },
+                text = { Text(stringResource(catchupPresetLabelRes(preset.offsetMinutes))) },
                 onClick = {
                     onDismiss()
                     val startUnixSeconds = System.currentTimeMillis() / 1000 - preset.offsetMinutes * 60L

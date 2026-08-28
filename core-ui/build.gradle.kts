@@ -18,6 +18,10 @@ android {
 
 dependencies {
     implementation(project(":core-model"))
+    // NetworkFailureStrings maps :core-common's failure vocabulary onto this module's translated
+    // resources, so the sentence the user reads follows the app language while the classification
+    // stays where the extractor, the player and the IPTV client all share it.
+    api(project(":core-common"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)

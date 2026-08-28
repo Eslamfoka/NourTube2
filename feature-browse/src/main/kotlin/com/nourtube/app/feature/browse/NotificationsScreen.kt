@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import androidx.compose.ui.res.stringResource
 
 /**
  * Notifications inbox: a back arrow + title row, then [NotificationsViewModel.items] as a plain
@@ -56,13 +57,13 @@ fun NotificationsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.browse_back))
             }
-            Text(text = "Notifications", style = MaterialTheme.typography.titleMedium)
+            Text(text = stringResource(R.string.browse_notifications), style = MaterialTheme.typography.titleMedium)
         }
         if (notificationItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No notifications yet")
+                Text(stringResource(R.string.browse_no_notifications))
             }
         } else {
             LazyColumn {

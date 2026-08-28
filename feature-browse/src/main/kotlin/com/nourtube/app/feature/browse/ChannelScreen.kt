@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.ui.components.VideoCard
+import androidx.compose.ui.res.stringResource
 
 /**
  * Channel screen: a back arrow, a header (56dp avatar, name, Subscribe/Unsubscribe button --
@@ -63,12 +64,12 @@ fun ChannelScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.browse_back))
                 }
                 Spacer(Modifier.weight(1f))
                 // Round 24: search from inside a channel page.
                 IconButton(onClick = onSearch) {
-                    Icon(Icons.Filled.Search, contentDescription = "Search")
+                    Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.browse_search))
                 }
             }
         }
@@ -96,7 +97,7 @@ fun ChannelScreen(
                         modifier = Modifier.weight(1f),
                     )
                     Button(onClick = viewModel::toggleSubscription) {
-                        Text(if (isSubscribed) "Unsubscribe" else "Subscribe")
+                        Text(stringResource(if (isSubscribed) R.string.browse_unsubscribe else R.string.browse_subscribe))
                     }
                 }
             }

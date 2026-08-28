@@ -13,4 +13,14 @@ data class AppError(
     val message: String,
     val cause: Throwable? = null,
     val headline: String? = null,
+    /**
+     * The failure's classification, when the producer knew it.
+     *
+     * [message] and [headline] are finished ENGLISH sentences — this module is compiled into the
+     * desktop build, which has no resource system, so it cannot produce a translated one. Carrying
+     * the kind lets an Android screen look up its own translated wording (see
+     * `com.nourtube.app.core.ui.failure.networkFailureText`) instead of printing the English it was
+     * handed. Null means "not a classified network failure"; the screen then shows [message].
+     */
+    val failureKind: NetworkFailureKind? = null,
 )

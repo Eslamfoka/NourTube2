@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.ui.components.VideoCard
+import androidx.compose.ui.res.stringResource
 
 /**
  * Shared list UI reused by the History/Watch Later/Liked Videos screens: a back arrow + title
@@ -52,7 +53,7 @@ fun VideoListScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.lib_back))
                 }
                 Text(
                     text = title,
@@ -68,7 +69,7 @@ fun VideoListScreen(
                     modifier = Modifier.fillMaxWidth().padding(32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Nothing here yet")
+                    Text(stringResource(R.string.lib_nothing_here_yet))
                 }
             }
         } else {
@@ -83,7 +84,7 @@ fun VideoListScreen(
                     )
                     if (onRemove != null) {
                         IconButton(onClick = { onRemove(video.id) }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Remove")
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.lib_remove))
                         }
                     }
                 }

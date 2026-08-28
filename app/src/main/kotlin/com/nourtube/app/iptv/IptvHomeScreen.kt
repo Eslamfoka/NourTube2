@@ -71,6 +71,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
+import androidx.annotation.StringRes
 
 /**
  * Backs the Nova home dashboard (redesign T10): account footer facts, per-section "Last updated"
@@ -230,12 +233,12 @@ fun IptvHomeScreen(
                 ParentalLockButton(iptvVm)
                 Box {
                     IconButton(onClick = { settingsExpanded = true }) {
-                        Icon(Icons.Filled.Settings, "Settings", tint = IptvPalette.TextPrimary)
+                        Icon(Icons.Filled.Settings, stringResource(R.string.iptv_settings), tint = IptvPalette.TextPrimary)
                     }
                     DropdownMenu(expanded = settingsExpanded, onDismissRequest = { settingsExpanded = false }) {
                         if (!iptvVm.isPreconfiguredAccount) {
                         DropdownMenuItem(
-                            text = { Text("Log out") },
+                            text = { Text(stringResource(R.string.iptv_log_out)) },
                             onClick = {
                                 settingsExpanded = false
                                 showLogoutConfirm = true
@@ -244,7 +247,7 @@ fun IptvHomeScreen(
                         }
                         if (iptvVm.isPreconfiguredAccount) {
                         DropdownMenuItem(
-                            text = { Text("Change your name") },
+                            text = { Text(stringResource(R.string.iptv_change_your_name)) },
                             onClick = {
                                 settingsExpanded = false
                                 showNamePrompt = true
@@ -257,23 +260,27 @@ fun IptvHomeScreen(
 
             // Round 14 "Into the Theatre": the lobby's marquee sign above the greeting.
             Spacer(Modifier.height(14.dp))
-            IptvMarqueeHeader("Now Showing")
+            IptvMarqueeHeader(stringResource(R.string.iptv_now_showing))
             // Round 12 polish: a personal greeting hero — the dashboard says hello instead of
             // dropping straight into cards.
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "${greetingForHour(nowMs)}${
+                // The greeting is ours (translated); the NAME beside it is the user's own or the
+                // portal's username, and is never touched.
+                text = run {
+                    val greeting = stringResource(greetingResForHour(nowMs))
                     // Shared build greets by the chosen name; the owner's build keeps the portal
                     // username it has always shown.
-                    (if (iptvVm.isPreconfiguredAccount) displayName else accountInfo?.username)
-                        ?.let { ", $it" } ?: ""
-                }",
+                    val who = (if (iptvVm.isPreconfiguredAccount) displayName else accountInfo?.username)
+                        ?.takeIf { it.isNotBlank() }
+                    if (who == null) greeting else stringResource(R.string.iptv_greeting_with_name, greeting, who)
+                },
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "What do you want to watch tonight?",
+                text = stringResource(R.string.iptv_watch_tonight),
                 color = IptvPalette.TextSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -287,7 +294,7 @@ fun IptvHomeScreen(
                     Icon(Icons.Filled.Search, null, tint = IptvPalette.TextPrimary)
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        "Master Search",
+                        stringResource(R.string.iptv_master_search),
                         color = IptvPalette.TextPrimary,
                         style = MaterialTheme.typography.titleSmall,
                     )
@@ -300,7 +307,9 @@ fun IptvHomeScreen(
                 if (isWide) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         HomeSectionCard(
-                            icon = Icons.Filled.LiveTv, label = "LIVE TV", tint = IptvPalette.AccentRed,
+                            icon = Icons.Filled.LiveTv,
+                            label = stringResource(R.string.iptv_section_live_tv),
+                            tint = IptvPalette.AccentRed,
                             lastUpdatedMs = lastUpdated[IptvSection.Live], nowMs = nowMs,
                             refreshState = refreshStates[IptvSection.Live] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("live") },
@@ -308,7 +317,9 @@ fun IptvHomeScreen(
                             modifier = Modifier.weight(1.1f).height(220.dp),
                         )
                         HomeSectionCard(
-                            icon = Icons.Filled.Movie, label = "MOVIES", tint = Color(0xFF3D5AFE),
+                            icon = Icons.Filled.Movie,
+                            label = stringResource(R.string.iptv_section_movies),
+                            tint = Color(0xFF3D5AFE),
                             lastUpdatedMs = lastUpdated[IptvSection.Movies], nowMs = nowMs,
                             refreshState = refreshStates[IptvSection.Movies] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("movies") },
@@ -316,7 +327,9 @@ fun IptvHomeScreen(
                             modifier = Modifier.weight(1f).height(220.dp),
                         )
                         HomeSectionCard(
-                            icon = Icons.Filled.Theaters, label = "SERIES", tint = Color(0xFF00BFA5),
+                            icon = Icons.Filled.Theaters,
+                            label = stringResource(R.string.iptv_section_series),
+                            tint = Color(0xFF00BFA5),
                             lastUpdatedMs = lastUpdated[IptvSection.Series], nowMs = nowMs,
                             refreshState = refreshStates[IptvSection.Series] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("series") },
@@ -327,7 +340,9 @@ fun IptvHomeScreen(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         HomeSectionCard(
-                            icon = Icons.Filled.LiveTv, label = "LIVE TV", tint = IptvPalette.AccentRed,
+                            icon = Icons.Filled.LiveTv,
+                            label = stringResource(R.string.iptv_section_live_tv),
+                            tint = IptvPalette.AccentRed,
                             lastUpdatedMs = lastUpdated[IptvSection.Live], nowMs = nowMs,
                             refreshState = refreshStates[IptvSection.Live] ?: SectionRefreshState.Idle,
                             onClick = { onOpenSection("live") },
@@ -336,7 +351,9 @@ fun IptvHomeScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             HomeSectionCard(
-                                icon = Icons.Filled.Movie, label = "MOVIES", tint = Color(0xFF3D5AFE),
+                                icon = Icons.Filled.Movie,
+                            label = stringResource(R.string.iptv_section_movies),
+                            tint = Color(0xFF3D5AFE),
                                 lastUpdatedMs = lastUpdated[IptvSection.Movies], nowMs = nowMs,
                                 refreshState = refreshStates[IptvSection.Movies] ?: SectionRefreshState.Idle,
                                 onClick = { onOpenSection("movies") },
@@ -344,7 +361,9 @@ fun IptvHomeScreen(
                                 modifier = Modifier.weight(1f).height(140.dp),
                             )
                             HomeSectionCard(
-                                icon = Icons.Filled.Theaters, label = "SERIES", tint = Color(0xFF00BFA5),
+                                icon = Icons.Filled.Theaters,
+                            label = stringResource(R.string.iptv_section_series),
+                            tint = Color(0xFF00BFA5),
                                 lastUpdatedMs = lastUpdated[IptvSection.Series], nowMs = nowMs,
                                 refreshState = refreshStates[IptvSection.Series] ?: SectionRefreshState.Idle,
                                 onClick = { onOpenSection("series") },
@@ -358,13 +377,33 @@ fun IptvHomeScreen(
 
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeFeaturePill(Icons.Filled.MenuBook, "LIVE WITH EPG", onEpg, Modifier.weight(1f))
-                HomeFeaturePill(Icons.Filled.GridView, "MULTI-SCREEN", onMultiScreen, Modifier.weight(1f))
-                HomeFeaturePill(Icons.Filled.History, "CATCH UP", onCatchUp, Modifier.weight(1f))
+                HomeFeaturePill(
+                    Icons.Filled.MenuBook,
+                    stringResource(R.string.iptv_pill_live_with_epg),
+                    onEpg,
+                    Modifier.weight(1f),
+                )
+                HomeFeaturePill(
+                    Icons.Filled.GridView,
+                    stringResource(R.string.iptv_pill_multi_screen),
+                    onMultiScreen,
+                    Modifier.weight(1f),
+                )
+                HomeFeaturePill(
+                    Icons.Filled.History,
+                    stringResource(R.string.iptv_pill_catch_up),
+                    onCatchUp,
+                    Modifier.weight(1f),
+                )
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeFeaturePill(Icons.AutoMirrored.Filled.PlaylistPlay, "PLAY QUEUE", onOpenQueue, Modifier.weight(1f))
+                HomeFeaturePill(
+                    Icons.AutoMirrored.Filled.PlaylistPlay,
+                    stringResource(R.string.iptv_pill_play_queue),
+                    onOpenQueue,
+                    Modifier.weight(1f),
+                )
             }
 
             Spacer(Modifier.height(20.dp))
@@ -373,12 +412,18 @@ fun IptvHomeScreen(
             if (!iptvVm.isPreconfiguredAccount) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    text = "Expiration : ${formatExpirationDate(accountInfo?.expDateUnixSeconds)}",
+                    text = stringResource(
+                        R.string.iptv_expiration,
+                        formatExpirationDate(accountInfo?.expDateUnixSeconds),
+                    ),
                     color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.labelMedium,
                 )
                 Text(
-                    text = "Logged in : ${accountInfo?.username ?: credentials?.username ?: ""}",
+                    text = stringResource(
+                        R.string.iptv_logged_in,
+                        accountInfo?.username ?: credentials?.username ?: "",
+                    ),
                     color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
@@ -395,11 +440,13 @@ fun IptvHomeScreen(
                 val atLimit = accountInfo?.isAtConnectionLimit == true
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = buildString {
-                        append("Connections : ")
-                        if (active != null) append("$active of $max in use") else append("$max allowed")
-                        if (atLimit) append("  •  limit reached — another device must stop first")
-                    },
+                    // stringResource cannot be called inside buildString (that lambda is not
+                    // composable), so the pieces are resolved first and joined after.
+                    text = if (active != null) {
+                        stringResource(R.string.iptv_connections_in_use, active, max)
+                    } else {
+                        stringResource(R.string.iptv_connections_allowed, max)
+                    } + if (atLimit) stringResource(R.string.iptv_connections_at_limit) else "",
                     color = if (atLimit) IptvPalette.AccentGold else IptvPalette.TextSecondary,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (atLimit) FontWeight.Bold else FontWeight.Normal,
@@ -415,11 +462,11 @@ fun IptvHomeScreen(
         var typedName by remember { mutableStateOf(homeVm.suggestedName()) }
         AlertDialog(
             onDismissRequest = { },
-            title = { Text("What should we call you?") },
+            title = { Text(stringResource(R.string.iptv_name_prompt_title)) },
             text = {
                 Column {
                     Text(
-                        "This is just for the greeting on this screen.",
+                        stringResource(R.string.iptv_name_prompt_note),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(12.dp))
@@ -427,7 +474,7 @@ fun IptvHomeScreen(
                         value = typedName,
                         onValueChange = { typedName = it },
                         singleLine = true,
-                        placeholder = { Text("Your name") },
+                        placeholder = { Text(stringResource(R.string.iptv_name_prompt_placeholder)) },
                     )
                 }
             },
@@ -438,13 +485,13 @@ fun IptvHomeScreen(
                         showNamePrompt = false
                     },
                     enabled = typedName.isNotBlank(),
-                ) { Text("Save") }
+                ) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     homeVm.skipNamePrompt()
                     showNamePrompt = false
-                }) { Text("Skip") }
+                }) { Text(stringResource(R.string.action_skip)) }
             },
         )
     }
@@ -452,8 +499,8 @@ fun IptvHomeScreen(
     if (showLogoutConfirm) {
         AlertDialog(
             onDismissRequest = { showLogoutConfirm = false },
-            title = { Text("Log out?") },
-            text = { Text("Your portal login and cached lists will be cleared.") },
+            title = { Text(stringResource(R.string.iptv_logout_title)) },
+            text = { Text(stringResource(R.string.iptv_logout_body)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -462,9 +509,13 @@ fun IptvHomeScreen(
                         // Also reset the legacy VM's session state (parental unlock etc.).
                         iptvVm.logout()
                     },
-                ) { Text("Log out") }
+                ) { Text(stringResource(R.string.iptv_log_out)) }
             },
-            dismissButton = { TextButton(onClick = { showLogoutConfirm = false }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
         )
     }
 }
@@ -473,13 +524,14 @@ private fun formatHomeClock(nowMs: Long): String =
     Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("h:mm a  MMM d, yyyy"))
 
-/** Time-of-day greeting for the Round 12 dashboard hero. */
-private fun greetingForHour(nowMs: Long): String =
+/** Time-of-day greeting for the Round 12 dashboard hero, as a string resource id. */
+@StringRes
+private fun greetingResForHour(nowMs: Long): Int =
     when (Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).hour) {
-        in 5..11 -> "Good morning"
-        in 12..16 -> "Good afternoon"
-        in 17..21 -> "Good evening"
-        else -> "Late night?"
+        in 5..11 -> R.string.iptv_greeting_morning
+        in 12..16 -> R.string.iptv_greeting_afternoon
+        in 17..21 -> R.string.iptv_greeting_evening
+        else -> R.string.iptv_greeting_late_night
     }
 
 @Composable
@@ -547,14 +599,17 @@ private fun HomeSectionCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Last updated: ${formatAgo(lastUpdatedMs, nowMs)}",
+                    text = stringResource(
+                        R.string.iptv_last_updated,
+                        iptvFreshnessLabel(lastUpdatedMs, nowMs),
+                    ),
                     color = IptvPalette.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
                 )
                 IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
                     Icon(
                         Icons.Filled.Refresh,
-                        contentDescription = "Refresh $label",
+                        contentDescription = stringResource(R.string.iptv_refresh_section, label),
                         tint = IptvPalette.TextPrimary,
                         modifier = Modifier.size(16.dp),
                     )
@@ -577,7 +632,11 @@ private fun HomeSectionCard(
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Updating", color = IptvPalette.TextPrimary, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            stringResource(R.string.iptv_updating),
+                            color = IptvPalette.TextPrimary,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                     } else {
                         Icon(
                             Icons.Filled.Schedule,
@@ -586,7 +645,11 @@ private fun HomeSectionCard(
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Waiting", color = IptvPalette.TextSecondary, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            stringResource(R.string.iptv_waiting),
+                            color = IptvPalette.TextSecondary,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                     }
                 }
             }

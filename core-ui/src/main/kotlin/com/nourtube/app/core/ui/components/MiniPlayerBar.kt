@@ -27,6 +27,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.core.ui.R
 
 /**
  * The in-app mini-player bar (Round 6 Task 6): a compact thumbnail + title/channel + play-pause +
@@ -105,12 +107,12 @@ fun MiniPlayerBar(
             IconButton(onClick = onPlayPause) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    contentDescription = stringResource(if (isPlaying) R.string.cui_pause else R.string.cui_play),
                     tint = accent ?: androidx.compose.material3.LocalContentColor.current,
                 )
             }
             IconButton(onClick = onClose) {
-                Icon(Icons.Filled.Close, contentDescription = "Close mini player")
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cui_close_mini_player))
             }
         }
       }

@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.nourtube.app.core.ui.theme.NourTubeTheme
+import androidx.compose.ui.res.stringResource
 
 /**
  * Shown once on the launch after a crash, carrying the report [CrashReporter] saved.
@@ -40,12 +41,11 @@ fun CrashReportDialog(report: String) {
     NourTubeTheme {
         AlertDialog(
             onDismissRequest = { dismissed = true },
-            title = { Text("NourTube closed unexpectedly") },
+            title = { Text(stringResource(R.string.crash_title)) },
             text = {
                 Column {
                     Text(
-                        "Here's exactly what happened, from the run before this one. " +
-                            "Copy it and send it back — it's what makes the crash fixable.\n\n" +
+                        stringResource(R.string.crash_body) +
                             "توقف التطبيق فجأة في المرة السابقة. انسخ التفاصيل وأرسلها.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -66,10 +66,10 @@ fun CrashReportDialog(report: String) {
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(report))
                     dismissed = true
-                }) { Text("Copy · نسخ") }
+                }) { Text(stringResource(R.string.crash_copy)) }
             },
             dismissButton = {
-                TextButton(onClick = { dismissed = true }) { Text("Close") }
+                TextButton(onClick = { dismissed = true }) { Text(stringResource(R.string.crash_close)) }
             },
         )
     }

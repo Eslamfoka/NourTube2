@@ -118,6 +118,9 @@ import kotlin.math.hypot
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.core.ui.failure.networkFailureHeadlineText
+import com.nourtube.app.core.ui.failure.networkFailureText
 
 /** Thumbnail width for each [QueueRow] in [QueueSection] -- deliberately compact next to the 2-line title. */
 private val QUEUE_THUMBNAIL_WIDTH = 100.dp
@@ -297,7 +300,7 @@ fun PlayerScreen(
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
-                is PlayerUiEvent.Message -> snackbarHostState.showSnackbar(event.text)
+                is PlayerUiEvent.Message -> snackbarHostState.showSnackbar(context.getString(event.textRes))
             }
         }
     }
@@ -381,6 +384,8 @@ fun PlayerScreen(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    // The Activity context, already wrapped in the app's chosen language.
+                    val errorContext = LocalContext.current
                     Icon(
                         Icons.Filled.ErrorOutline,
                         contentDescription = null,
@@ -392,8 +397,13 @@ fun PlayerScreen(
                     // "This video can't be played", which was simply false for the failure this
                     // app was measured on: a device-level VPN whose exit address YouTube refuses.
                     // The video is fine there; the address isn't. See PlayerUiState.Error.
+                    // state.headline/state.message are the ENGLISH sentences :core-common
+                    // produced (it is compiled into the desktop build and has no resources). When
+                    // the failure's kind came along with them, the same failure is looked up in
+                    // this app's translated strings instead, so an Arabic app reads Arabic.
                     Text(
-                        state.headline,
+                        state.failureKind?.let { networkFailureHeadlineText(errorContext, it) }
+                            ?: state.headline,
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center,
                     )
@@ -404,15 +414,19 @@ fun PlayerScreen(
                     // distinguishes a blocked video from a dropped connection from a YouTube refusal,
                     // and each wants a different response from the person reading it.
                     Text(
-                        state.message,
+                        state.messageRes?.let { stringResource(it) }
+                            ?: state.failureKind?.let {
+                                networkFailureText(errorContext, it, state.vpnActive)
+                            }
+                            ?: state.message,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(20.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = onBackground) { Text("Go back") }
-                        Button(onClick = { viewModel.retry() }) { Text("Retry") }
+                        OutlinedButton(onClick = onBackground) { Text(stringResource(R.string.player_go_back)) }
+                        Button(onClick = { viewModel.retry() }) { Text(stringResource(R.string.player_retry)) }
                     }
                 }
 
@@ -1223,33 +1237,35 @@ private fun DownloadChooserSheet(
     ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState, modifier = modifier) {
         Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
             Text(
-                text = "Download",
+                text = stringResource(R.string.player_download),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             // One row per available (progressive/muxed) quality -- e.g. "720p", "360p" (N6).
             if (variants.isEmpty()) {
                 ListItem(
-                    headlineContent = { Text("Full video") },
+                    headlineContent = { Text(stringResource(R.string.player_download_full)) },
                     leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
                     modifier = Modifier.clickable(onClick = onSelectFullVideo),
                 )
             } else {
                 variants.forEach { variant ->
                     ListItem(
-                        headlineContent = { Text("Video · ${variant.qualityLabel}") },
+                        headlineContent = {
+                        Text(stringResource(R.string.player_download_video_quality, variant.qualityLabel))
+                    },
                         leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
                         modifier = Modifier.clickable { onSelectQuality(variant) },
                     )
                 }
             }
             ListItem(
-                headlineContent = { Text("Audio only") },
+                headlineContent = { Text(stringResource(R.string.player_download_audio_only)) },
                 leadingContent = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onSelectAudio),
             )
             ListItem(
-                headlineContent = { Text("Download part") },
+                headlineContent = { Text(stringResource(R.string.player_download_part)) },
                 leadingContent = { Icon(Icons.Filled.ContentCut, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onSelectDownloadPart),
             )
@@ -1295,7 +1311,7 @@ private fun MusicPlayerCard(
             }
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = title ?: "Now playing",
+                text = title ?: stringResource(R.string.player_now_playing),
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1305,7 +1321,7 @@ private fun MusicPlayerCard(
             Button(onClick = onSwitchToVideo) {
                 Icon(Icons.Filled.Videocam, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Switch to video player")
+                Text(stringResource(R.string.player_switch_to_video))
             }
         }
     }
@@ -1373,16 +1389,26 @@ private fun PlayerControlsTopBar(
 
         if (hasQueue) {
             IconButton(onClick = onQueueClick) {
-                Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = "Jump to queue", tint = Color.White)
+                Icon(
+                    Icons.AutoMirrored.Filled.PlaylistPlay,
+                    contentDescription = stringResource(R.string.player_jump_to_queue),
+                    tint = Color.White,
+                )
             }
         }
         IconButton(onClick = onOpenSettings) {
-            Icon(Icons.Filled.Settings, contentDescription = "Player settings", tint = Color.White)
+            Icon(
+                Icons.Filled.Settings,
+                contentDescription = stringResource(R.string.player_settings),
+                tint = Color.White,
+            )
         }
         IconButton(onClick = onToggleFullscreen) {
             Icon(
                 if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                contentDescription = if (isFullscreen) "Exit fullscreen" else "Enter fullscreen",
+                contentDescription = stringResource(
+                if (isFullscreen) R.string.player_exit_fullscreen else R.string.player_enter_fullscreen,
+            ),
                 tint = Color.White,
             )
         }
@@ -1402,7 +1428,7 @@ private fun CaptionChip(
     Box(modifier = modifier) {
         AssistChip(
             onClick = { expanded = true },
-            label = { Text(selected?.languageName ?: "CC") },
+            label = { Text(selected?.languageName ?: stringResource(R.string.player_captions_none)) },
             leadingIcon = {
                 Icon(Icons.Filled.ClosedCaption, contentDescription = null, modifier = Modifier.size(18.dp))
             },
@@ -1428,7 +1454,7 @@ fun SubtitleMenuItems(
     onSelected: () -> Unit,
 ) {
     DropdownMenuItem(
-        text = { Text("Off") },
+        text = { Text(stringResource(R.string.player_off)) },
         leadingIcon = if (selected == null) {
             { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
         } else {
@@ -1547,7 +1573,10 @@ private fun QueueSection(
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(16.dp)) {
         // Round 15: the count makes it obvious the WHOLE queue is here (scroll for the rest).
-        Text(text = "Queue · ${queuedVideos.size}", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = stringResource(R.string.player_queue_count, queuedVideos.size),
+            style = MaterialTheme.typography.titleMedium,
+        )
         Spacer(modifier = Modifier.height(8.dp))
         queuedVideos.forEachIndexed { index, video ->
             QueueRow(
@@ -1605,13 +1634,22 @@ private fun QueueRow(
             modifier = Modifier.weight(1f).clickable(onClick = onPlay),
         )
         IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up in queue")
+            Icon(
+                Icons.Filled.KeyboardArrowUp,
+                contentDescription = stringResource(R.string.player_move_up_in_queue),
+            )
         }
         IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down in queue")
+            Icon(
+                Icons.Filled.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.player_move_down_in_queue),
+            )
         }
         IconButton(onClick = onRemove) {
-            Icon(Icons.Filled.Close, contentDescription = "Remove from queue")
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = stringResource(R.string.player_remove_from_queue),
+            )
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.core.ui.components.VideoCard
+import androidx.compose.ui.res.stringResource
 
 /**
  * Music tab: a single [LazyColumn] fed by the music trending kiosk ([MusicViewModel.musicVideos]).
@@ -54,7 +55,9 @@ fun MusicScreen(
                     // "For you" once there's a personalization signal, else plain "Music" -- same
                     // relabel convention Home uses for its Trending/For-you section (Round 9).
                     Text(
-                        text = if (isPersonalized) "For you" else "Music",
+                        text = stringResource(
+                            if (isPersonalized) R.string.browse_for_you else R.string.browse_music,
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(16.dp),
                     )

@@ -41,6 +41,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nourtube.app.iptv.IptvFrostedCard
 import com.nourtube.app.iptv.IptvPalette
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * The match-detail and team panes (v1.11.11) — the FotMob-shaped screens the owner asked for.
@@ -88,7 +90,7 @@ fun MatchDetailPane(
             item { MatchFactsCard(match) }
 
             if (detail.headToHead.isNotEmpty()) {
-                item { SectionTitle("Head to head") }
+                item { SectionTitle(stringResource(R.string.fb_head_to_head)) }
                 items(detail.headToHead.size) { index ->
                     val past = detail.headToHead[index]
                     PastMeetingRow(past)
@@ -113,7 +115,7 @@ fun MatchDetailPane(
             if (detail.isLoading) {
                 item {
                     Text(
-                        "Loading match details…",
+                        stringResource(R.string.fb_loading_match),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.6f),
                         modifier = Modifier.padding(8.dp),
@@ -151,10 +153,10 @@ private fun MatchHeaderCard(
                     color = Color.White,
                 )
                 val statusLabel = when (match.status) {
-                    MatchStatus.Live -> match.minute?.let { "$it'" } ?: "LIVE"
-                    MatchStatus.HalfTime -> "HT"
-                    MatchStatus.Finished -> "FT"
-                    MatchStatus.Postponed -> "Postponed"
+                    MatchStatus.Live -> match.minute?.let { "$it'" } ?: stringResource(R.string.fb_live)
+                    MatchStatus.HalfTime -> stringResource(R.string.fb_ht)
+                    MatchStatus.Finished -> stringResource(R.string.fb_ft)
+                    MatchStatus.Postponed -> stringResource(R.string.fb_postponed_short)
                     MatchStatus.Scheduled -> ""
                 }
                 if (statusLabel.isNotBlank()) {
@@ -234,20 +236,19 @@ private fun WatchOnCard(
     IptvFrostedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "Watch on your channels",
+                stringResource(R.string.fb_watch_on_channels),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = IptvPalette.AccentGold,
             )
             if (suggestions.isEmpty()) {
                 Text(
-                    "None of your channels obviously matches this match. Browse the Sports category " +
-                        "to look yourself.",
+                    stringResource(R.string.fb_no_channel_match_short),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.7f),
                 )
                 Text(
-                    "Browse Sports",
+                    stringResource(R.string.fb_browse_sports_short),
                     style = MaterialTheme.typography.labelLarge,
                     color = IptvPalette.AccentRed,
                     modifier = Modifier.clickable(onClick = onBrowseSports).padding(vertical = 4.dp),
@@ -342,7 +343,12 @@ private fun StandingsTable(rows: List<StandingRow>, highlightTeamIds: Set<String
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Text("#", Modifier.width(24.dp), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
-                Text("Team", Modifier.weight(1f), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                Text(
+                    stringResource(R.string.fb_col_team),
+                    Modifier.weight(1f),
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 11.sp,
+                )
                 listOf("Pl", "GD", "Pts").forEach {
                     Text(
                         it,
@@ -418,7 +424,9 @@ fun TeamDetailPane(
                 IconButton(onClick = onToggleFollow) {
                     Icon(
                         if (isFollowed) Icons.Filled.Star else Icons.Filled.StarBorder,
-                        contentDescription = if (isFollowed) "Unfollow" else "Follow",
+                        contentDescription = stringResource(
+                            if (isFollowed) R.string.fb_unfollow else R.string.fb_follow,
+                        ),
                         tint = IptvPalette.AccentGold,
                     )
                 }
@@ -479,7 +487,7 @@ fun TeamDetailPane(
             }
 
             if (detail.nextMatches.isNotEmpty()) {
-                item { SectionTitle("Next match") }
+                item { SectionTitle(stringResource(R.string.fb_next_match)) }
                 items(detail.nextMatches.size) { index ->
                     val match = detail.nextMatches[index]
                     TeamFixtureRow(match, onClick = { onOpenMatch(match) })
@@ -487,7 +495,7 @@ fun TeamDetailPane(
             }
 
             if (detail.recentMatches.isNotEmpty()) {
-                item { SectionTitle("Last matches") }
+                item { SectionTitle(stringResource(R.string.fb_last_matches)) }
                 items(detail.recentMatches.size) { index ->
                     val match = detail.recentMatches[index]
                     TeamFixtureRow(match, onClick = { onOpenMatch(match) })
@@ -510,7 +518,7 @@ fun TeamDetailPane(
             if (detail.isLoading) {
                 item {
                     Text(
-                        "Loading team…",
+                        stringResource(R.string.fb_loading_team),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.6f),
                         modifier = Modifier.padding(8.dp),
@@ -563,7 +571,11 @@ private fun DetailTopBar(title: String, onBack: () -> Unit, action: @Composable 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.fb_back),
+                tint = Color.White,
+            )
         }
         Text(
             title,
@@ -603,7 +615,7 @@ private fun PlanNoteCard(note: String) {
     IptvFrostedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "Not on the free API plan",
+                stringResource(R.string.fb_not_on_free_plan),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = IptvPalette.AccentGold,
@@ -614,7 +626,7 @@ private fun PlanNoteCard(note: String) {
                 color = Color.White.copy(alpha = 0.75f),
             )
             Text(
-                "Matches, scores and head-to-head still work.",
+                stringResource(R.string.fb_free_plan_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.55f),
             )

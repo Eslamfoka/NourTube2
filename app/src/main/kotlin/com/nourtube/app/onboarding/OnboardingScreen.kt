@@ -29,6 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
+import androidx.compose.ui.platform.LocalContext
 
 /**
  * First-launch screen shown while [com.nourtube.app.AppShellViewModel.profile] is `null`: a Google
@@ -57,7 +60,10 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = hiltViewModel()) {
                 .padding(24.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(text = "Sign in to NourTube", style = MaterialTheme.typography.headlineSmall)
+            // Resolved here rather than with stringResource: the message is raised from a click
+            // handler, which is not composable. The Activity context carries the app's language.
+            val context = LocalContext.current
+            Text(text = stringResource(R.string.onboarding_title), style = MaterialTheme.typography.headlineSmall)
             Spacer(modifier = Modifier.height(24.dp))
             Button(
                 onClick = {
@@ -70,19 +76,19 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = hiltViewModel()) {
                     val intent = AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null)
                     runCatching { launcher.launch(intent) }.onFailure {
                         coroutineScope.launch {
-                            snackbarHostState.showSnackbar("Google account picker isn't available on this device -- enter your name below instead.")
+                            snackbarHostState.showSnackbar(context.getString(R.string.onboarding_no_picker))
                         }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Sign in with Google")
+                Text(stringResource(R.string.onboarding_google))
             }
             Spacer(modifier = Modifier.height(32.dp))
             OutlinedTextField(
                 value = manualName,
                 onValueChange = { manualName = it },
-                label = { Text("Your name") },
+                label = { Text(stringResource(R.string.onboarding_your_name)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -96,14 +102,14 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = hiltViewModel()) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Continue")
+                Text(stringResource(R.string.onboarding_continue))
             }
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(
                 onClick = { viewModel.skip() },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Skip")
+                Text(stringResource(R.string.onboarding_skip))
             }
         }
     }

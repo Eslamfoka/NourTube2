@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import androidx.compose.ui.res.stringResource
+import com.nourtube.app.R
 
 /**
  * The Nova-style two-pane category browser (redesign T7, reference screenshots 5-7): a black left
@@ -184,18 +186,24 @@ private fun SidebarPane(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = IptvPalette.TextPrimary)
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    stringResource(R.string.action_back),
+                    tint = IptvPalette.TextPrimary,
+                )
             }
             NourTubeLogo()
             IconButton(onClick = onBack) {
-                Icon(Icons.Filled.Close, "Close", tint = IptvPalette.TextPrimary)
+                Icon(Icons.Filled.Close, stringResource(R.string.action_close), tint = IptvPalette.TextPrimary)
             }
         }
 
         OutlinedTextField(
             value = sidebarQuery,
             onValueChange = onSidebarQuery,
-            placeholder = { Text("Search in categories", color = IptvPalette.TextSecondary) },
+            placeholder = {
+                Text(stringResource(R.string.iptv_search_in_categories), color = IptvPalette.TextSecondary)
+            },
             leadingIcon = { Icon(Icons.Filled.Search, null, tint = IptvPalette.TextSecondary) },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
@@ -226,7 +234,7 @@ private fun SidebarPane(
                             if (index == firstPortalIndex) {
                                 item(key = "__categories_header__", span = { GridItemSpan(maxLineSpan) }) {
                                     IptvMarqueeHeader(
-                                        "Categories",
+                                        stringResource(R.string.iptv_categories_header),
                                         modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                                     )
                                 }
@@ -245,7 +253,7 @@ private fun SidebarPane(
                         itemsIndexed(state.rows, key = { _, row -> row.id }) { index, row ->
                             if (index == firstPortalIndex) {
                                 IptvMarqueeHeader(
-                                    "Categories",
+                                    stringResource(R.string.iptv_categories_header),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 )
                             }
@@ -291,7 +299,9 @@ private fun SidebarPane(
                                 }
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = row.name,
+                                    // OUR bucket label translated; a portal category's own name
+                                    // rendered exactly as the portal sent it.
+                                    text = iptvSidebarRowLabel(row),
                                     color = IptvPalette.TextPrimary,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
@@ -386,7 +396,7 @@ private fun CategoryDoorTile(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = row.name,
+                text = iptvSidebarRowLabel(row),
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
@@ -440,19 +450,27 @@ private fun GridPane(
                     ?.let { content -> content.rows.firstOrNull { it.id == content.selectedRowId } }
                 // Round 14: the category title becomes a gold marquee header — the hall's sign.
                 IptvMarqueeHeader(
-                    text = selectedRow?.let { "${it.name} · ${it.count}" } ?: "",
+                    // The row's own name: OUR translated bucket label for a special row, the
+                    // portal's untouched category name for a portal row (see IptvLabels).
+                    text = selectedRow?.let {
+                        stringResource(R.string.iptv_selected_row_count, iptvSidebarRowLabel(it), it.count)
+                    } ?: "",
                     modifier = Modifier.weight(1f).padding(start = 48.dp),
                 )
                 IconButton(onClick = { showGridSearch = !showGridSearch }) {
-                    Icon(Icons.Filled.Search, "Search this category", tint = IptvPalette.TextPrimary)
+                    Icon(
+                        Icons.Filled.Search,
+                        stringResource(R.string.iptv_search_this_category),
+                        tint = IptvPalette.TextPrimary,
+                    )
                 }
                 Box {
                     IconButton(onClick = { overflowExpanded = true }) {
-                        Icon(Icons.Filled.MoreVert, "More", tint = IptvPalette.TextPrimary)
+                        Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more), tint = IptvPalette.TextPrimary)
                     }
                     DropdownMenu(expanded = overflowExpanded, onDismissRequest = { overflowExpanded = false }) {
                         DropdownMenuItem(
-                            text = { Text("Refresh") },
+                            text = { Text(stringResource(R.string.action_refresh)) },
                             onClick = {
                                 overflowExpanded = false
                                 vm.refresh()
@@ -466,7 +484,7 @@ private fun GridPane(
                 OutlinedTextField(
                     value = gridQuery,
                     onValueChange = vm::setGridQuery,
-                    placeholder = { Text("Search", color = IptvPalette.TextSecondary) },
+                    placeholder = { Text(stringResource(R.string.action_search), color = IptvPalette.TextSecondary) },
                     leadingIcon = { Icon(Icons.Filled.Search, null, tint = IptvPalette.TextSecondary) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -491,13 +509,13 @@ private fun GridPane(
                 ) {
                     Text(state.message, color = IptvPalette.TextPrimary)
                     Spacer(Modifier.height(12.dp))
-                    IptvPrimaryButton("Retry", onClick = vm::retry)
+                    IptvPrimaryButton(stringResource(R.string.action_retry), onClick = vm::retry)
                 }
                 is BrowseUiState.Content -> {
                     val isEmpty = state.channels.isEmpty() && state.movies.isEmpty() && state.series.isEmpty()
                     if (isEmpty) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Nothing here yet", color = IptvPalette.TextSecondary)
+                            Text(stringResource(R.string.iptv_nothing_here_yet), color = IptvPalette.TextSecondary)
                         }
                     } else {
                         LazyVerticalGrid(
@@ -508,13 +526,22 @@ private fun GridPane(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             items(state.channels, key = { "ch-${it.streamId}" }) { channel ->
+                                // The channel NAME is the portal's; only the "(catch-up)" suffix
+                                // around it is ours, so only that half is translated.
+                                val catchupTitle =
+                                    stringResource(R.string.iptv_catchup_suffix, channel.name)
                                 LiveTile(
                                     channel = channel,
                                     isFavorite = channel.streamId in favoriteChannelIds,
                                     onClick = { onPlayChannel(channel) },
                                     onToggleFavorite = { vm.toggleChannelFavorite(channel) },
                                     onPlayCatchup = { start, duration ->
-                                        onPlayCatchup(channel.streamId, start, duration, "${channel.name} (catch-up)")
+                                        onPlayCatchup(
+                                            channel.streamId,
+                                            start,
+                                            duration,
+                                            catchupTitle,
+                                        )
                                     },
                                 )
                             }
@@ -574,7 +601,7 @@ private fun LiveTile(
             Box(Modifier.size(6.dp).clip(CircleShape).background(IptvPalette.AccentRed))
             Spacer(Modifier.width(4.dp))
             Text(
-                "LIVE",
+                stringResource(R.string.iptv_badge_live),
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
@@ -587,7 +614,7 @@ private fun LiveTile(
                     IconButton(onClick = { catchupExpanded = true }, modifier = Modifier.size(28.dp)) {
                         Icon(
                             Icons.Filled.History,
-                            contentDescription = "Watch from earlier (catch-up)",
+                            contentDescription = stringResource(R.string.iptv_catchup_watch_earlier),
                             tint = IptvPalette.TextSecondary,
                             modifier = Modifier.size(16.dp),
                         )
@@ -603,7 +630,9 @@ private fun LiveTile(
             IconButton(onClick = onToggleFavorite, modifier = Modifier.size(28.dp)) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                    contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                    contentDescription = stringResource(
+                        if (isFavorite) R.string.iptv_favorite_remove else R.string.iptv_favorite_add,
+                    ),
                     tint = if (isFavorite) IptvPalette.AccentRed else IptvPalette.TextSecondary,
                     modifier = Modifier.size(16.dp),
                 )
@@ -687,7 +716,9 @@ private fun PosterCard(
             IconButton(onClick = onToggleFavorite, modifier = Modifier.size(28.dp)) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                    contentDescription = stringResource(
+                        if (isFavorite) R.string.iptv_favorite_remove else R.string.iptv_favorite_add,
+                    ),
                     tint = if (isFavorite) IptvPalette.AccentRed else IptvPalette.TextPrimary,
                     modifier = Modifier.size(16.dp),
                 )
