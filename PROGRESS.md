@@ -19,11 +19,11 @@ return HTTP 200, and the Personal APK re-downloaded from `releases/latest/downlo
 identically to the local build that passed the gates (`d48e5bbc…`). The three flavours have three
 distinct hashes and none matches the stale build that was sitting in its output folder.
 
-**⚠️ v1.15.3 IS NOT DEVICE-CONFIRMED.** It is proven by tests, by build, and by reading the shipped
-APK's resource table — not by anyone using it. The owner asked three times for the update before any
-on-device check happened, and it was published on that instruction. **Ask for results on:** the
-YouTube 3-dot menu in Arabic, Live TV categories and search, the bottom bar, Settings, and that
-Arabic reads right-to-left — while provider category names ("English Movies 2026") stay untranslated.
+**✅ v1.15.3 IS DEVICE-CONFIRMED** (2026-08-29, owner, HONOR VNE-N41, installed over v1.15.2 as an
+update): Arabic correct in the YouTube action menu, Live TV / IPTV categories and search, the bottom
+navigation and Settings; RTL correct; English correct with LTR; **IPTV provider category names
+unchanged**. That last one is the half no test here could prove — it depends on what a real portal
+sends. Note the order: it was published *before* that check, on the owner's repeated request.
 
 ### What v1.15.3 fixed — Arabic that is actually Arabic
 

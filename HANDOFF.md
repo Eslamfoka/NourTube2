@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-29**. **LIVE: v1.15.3 (87) forced on ALL THREE TRACKS** — personal, shared and plus. v1.15.3 = **the app is Arabic all the way through**: 965 strings across 7 modules, the language applied to the Application and every text-showing Service (not just the Activity), and RTL. Personal came from 86; **shared and plus came from 84**, so their update also carries v1.15.1 (Live TV fullscreen) and v1.15.2 (the app freezing and closing itself) — their release notes say all three. **NOT device-confirmed — ask the owner for results** on the Arabic YouTube menu, Live TV categories/search, the bottom bar, Settings, and RTL. Previously: **v1.15.2 (86) forced on PERSONAL only** — the app no longer freezes and dies when a stalled IPTV stream is left playing (libVLC teardown moved off the main thread). Before that, **v1.15.0 (84) on all three** = device-level VPN failures reported honestly._
+_Last updated: **2026-08-29**. **LIVE: v1.15.3 (87) forced on ALL THREE TRACKS** — personal, shared and plus. v1.15.3 = **the app is Arabic all the way through**: 965 strings across 7 modules, the language applied to the Application and every text-showing Service (not just the Activity), and RTL. Personal came from 86; **shared and plus came from 84**, so their update also carries v1.15.1 (Live TV fullscreen) and v1.15.2 (the app freezing and closing itself) — their release notes say all three. **DEVICE-CONFIRMED 2026-08-29** by the owner on the HONOR VNE-N41: Arabic correct in the YouTube action menu, Live TV categories and search, the bottom bar and Settings; RTL correct; English correct with LTR; **provider category names unchanged**. Previously: **v1.15.2 (86) forced on PERSONAL only** — the app no longer freezes and dies when a stalled IPTV stream is left playing (libVLC teardown moved off the main thread). Before that, **v1.15.0 (84) on all three** = device-level VPN failures reported honestly._
 
 > ## 🌍 SHIPPED 2026-08-29 — v1.15.3 (87), ALL THREE TRACKS — Arabic that is actually Arabic
 >
@@ -87,12 +87,16 @@ _Last updated: **2026-08-29**. **LIVE: v1.15.3 (87) forced on ALL THREE TRACKS**
 > round (a bad line), and because of that ordering it failed *safely* — the Shared APK was already
 > replaced but the version had not moved.
 >
-> ### Not done
+> ### Device-confirmed
 >
-> **No on-device verification.** The owner asked three times for the update before any device check
-> happened, and it was published on that instruction; the only Android runtime available was an
-> emulator, and the screenshots were never taken. Everything above is proven by tests, by build, and
-> by reading the shipped APK — not by anyone using it. **Ask for results.**
+> **2026-08-29, owner, HONOR VNE-N41, installed over v1.15.2 as an update.** Arabic correct in the
+> YouTube action menu, Live TV / IPTV categories and search, the bottom navigation and Settings.
+> **RTL correct. English mode correct with LTR.** IPTV provider category names unchanged — which is
+> the half that could not be proven by any test here, since it depends on what a real portal sends.
+>
+> Published *before* that check, on the owner's repeated request; the gates and the APK resource
+> table were the only evidence at publish time. It happened to be fine. The order to prefer is still
+> device-first — see the shared/personal update rule.
 
 > ## 💥 SHIPPED 2026-08-26 — v1.15.2 (86), PERSONAL ONLY — the app dying while you watch
 >
