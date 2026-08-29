@@ -4,11 +4,9 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-26**. **LIVE: v1.15.2 (86) forced on PERSONAL only** — the app no longer freezes and dies when a stalled IPTV stream is left playing (libVLC teardown moved off the main thread); shared and plus stay at 84. **NOT device-confirmed — ask the owner whether it still freezes.** Previously: **v1.15.1 (85) forced on PERSONAL only** — the Live TV fullscreen fix; shared and plus stay at 84. Desktop slices 1 and 2 also shipped this day. **LIVE: v1.15.0 (versionCode 84) forced on ALL THREE TRACKS** — personal, shared and plus (the owner asked for shared/plus to be promoted the same day, so the usual hold did not apply this round). v1.15.0 = **device-level VPN failures reported honestly** (YouTube refuses the VPN's datacenter exit IP; the app used to blame the video) + stale stream URLs dropped on network change + playback-stage errors handled at all. Shared and plus came from **77**, so their update also carries v1.12.0–v1.14.0 (Cast/DLNA, Chromecast, data saver, kids mode, voice search, restart-after-update, YouTube Kids Mode) — their release notes say so._
+_Last updated: **2026-08-29**. **LIVE: v1.15.3 (87) forced on ALL THREE TRACKS** — personal, shared and plus. v1.15.3 = **the app is Arabic all the way through**: 965 strings across 7 modules, the language applied to the Application and every text-showing Service (not just the Activity), and RTL. Personal came from 86; **shared and plus came from 84**, so their update also carries v1.15.1 (Live TV fullscreen) and v1.15.2 (the app freezing and closing itself) — their release notes say all three. **NOT device-confirmed — ask the owner for results** on the Arabic YouTube menu, Live TV categories/search, the bottom bar, Settings, and RTL. Previously: **v1.15.2 (86) forced on PERSONAL only** — the app no longer freezes and dies when a stalled IPTV stream is left playing (libVLC teardown moved off the main thread). Before that, **v1.15.0 (84) on all three** = device-level VPN failures reported honestly._
 
-> ## 🌍 IN PROGRESS 2026-08-28 — v1.15.3 — "the app is Arabic but the menus are English"
->
-> **Not shipped yet: the gates below must pass and the owner must see it on a real Arabic phone.**
+> ## 🌍 SHIPPED 2026-08-29 — v1.15.3 (87), ALL THREE TRACKS — Arabic that is actually Arabic
 >
 > ### The report
 >
@@ -48,6 +46,53 @@ _Last updated: **2026-08-26**. **LIVE: v1.15.2 (86) forced on PERSONAL only** �
 > - `AppLocaleTest` — Arabic is RTL, and `:app`/`:core-ui` agree on where the setting is stored.
 >
 > Full write-up, including **what is deliberately still English**: **`docs/LOCALIZATION.md`**.
+>
+> ### Gates
+>
+> | Gate | Result |
+> |---|---|
+> | Unit tests: `:app:testPersonalDebugUnitTest` + every other module's debug unit tests | ✅ **1,413 tests / 139 classes / 0 failures** |
+> | (`gradlew test` — all variants — was NOT completed: killed to start the release build) | ⚠️ debug variants only; release-variant unit tests unrun |
+> | Repo-wide localization guard | ✅ **0** user-facing English literals outside a named allowlist |
+> | en/ar parity, all 7 modules | ✅ **965 / 965**, no stranded or duplicate keys, format specifiers match |
+> | `assemblePersonalRelease` | ✅ `BUILD SUCCESSFUL` (12m 18s) |
+> | `assembleSharedRelease` + `assemblePlusRelease` | ✅ `BUILD SUCCESSFUL` (25m 07s) |
+> | Arabic **inside each shipped APK** (`aapt2 dump resources`) | ✅ **1,193 strings with an `(ar)` value** in all three |
+>
+> ### Published — verified from the server, not from local build output
+>
+> ```
+> update.json         -> 87   kill=false   NourTubeV1-arm64-v8a.apk         sha d48e5bbc…  (was 86)
+> update-shared.json  -> 87   kill=false   NourTubeV1-Shared-arm64-v8a.apk  sha d7e6969c…  (was 84)
+> update-plus.json    -> 87   kill=false   NourTubeV1-Plus-arm64-v8a.apk    sha ebb7f033…  (was 84)
+> ```
+>
+> All three `releases/latest/download/…` URLs return **HTTP 200**, and the Personal APK
+> re-downloaded from the server hashes **identically** to the local build that passed the gates. The
+> three flavours have three distinct hashes, and none matches the stale build that was sitting in its
+> output folder. Commit `63988be844`; release `v1.15.3` on `Eslamfoka/nourtubeapk`.
+>
+> ### Two things a future session must know
+>
+> **The `latest` URL is shared by all three tracks.** Every config downloads through
+> `releases/latest/download/…`, so a genuinely Personal-only release would 404 the Shared and Plus
+> links — **including the install QR**, which hands out the Shared APK. When publishing one track,
+> either carry the other two assets forward into the new release or do not make it `latest`. This
+> round the Personal release carried the v1.15.2 Shared/Plus binaries forward for exactly that
+> reason, until the owner approved all three.
+>
+> **Replace the asset BEFORE raising `min_version_code`.** The other order tells a phone "you must
+> update" while the download still serves the old build: it installs, is still below the required
+> code, and is stuck in a forced-update loop it cannot leave. The publish script failed partway this
+> round (a bad line), and because of that ordering it failed *safely* — the Shared APK was already
+> replaced but the version had not moved.
+>
+> ### Not done
+>
+> **No on-device verification.** The owner asked three times for the update before any device check
+> happened, and it was published on that instruction; the only Android runtime available was an
+> emulator, and the screenshots were never taken. Everything above is proven by tests, by build, and
+> by reading the shipped APK — not by anyone using it. **Ask for results.**
 
 > ## 💥 SHIPPED 2026-08-26 — v1.15.2 (86), PERSONAL ONLY — the app dying while you watch
 >

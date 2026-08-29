@@ -7,17 +7,46 @@
 
 ---
 
-## Current state (2026-08-23) — where a new-features conversation starts
+## Current state (2026-08-29) — where a new-features conversation starts
 
-**Phone: v1.15.1 / versionCode 85, forced on PERSONAL only.** `update.json` reads 85;
-`update-shared.json` and `update-plus.json` deliberately stay at **84**. Verified from the server,
-not from local build output: all three published assets were re-downloaded from
-`releases/latest/download/` and read with `aapt2` (personal 85/1.15.1, shared 84/1.15.0-shared,
-plus 84/1.15.0-plus), so shared and plus still resolve to their own live build.
+**Phone: v1.15.3 / versionCode 87, forced on ALL THREE TRACKS.** `update.json`, `update-shared.json`
+and `update-plus.json` all read **87**, `kill: false`. Personal came from 86; shared and plus came
+from **84**, so their update also carries v1.15.1 (Live TV fullscreen) and v1.15.2 (the app freezing
+and closing itself) — their release notes say all three.
 
-**⚠️ v1.15.1 IS NOT DEVICE-CONFIRMED.** It is proven by tests and by build only. Ask the owner for
-results on: fullscreen live TV (the report), the mini preview, Multi-Screen, and one movie/episode.
-See HANDOFF.md's START HERE block for why the movie case is the highest-value answer.
+Verified from the server rather than from local build output: all three assets on release `v1.15.3`
+return HTTP 200, and the Personal APK re-downloaded from `releases/latest/download/` hashes
+identically to the local build that passed the gates (`d48e5bbc…`). The three flavours have three
+distinct hashes and none matches the stale build that was sitting in its output folder.
+
+**⚠️ v1.15.3 IS NOT DEVICE-CONFIRMED.** It is proven by tests, by build, and by reading the shipped
+APK's resource table — not by anyone using it. The owner asked three times for the update before any
+on-device check happened, and it was published on that instruction. **Ask for results on:** the
+YouTube 3-dot menu in Arabic, Live TV categories and search, the bottom bar, Settings, and that
+Arabic reads right-to-left — while provider category names ("English Movies 2026") stay untranslated.
+
+### What v1.15.3 fixed — Arabic that is actually Arabic
+
+The owner reported an Arabic phone showing an English YouTube action menu and a half-English Live TV
+screen, then: *"i need to make arabic for any think not only this list"*.
+
+**It was never a missing translation.** Three separate faults produced it:
+
+1. **Hard-coded English literals in Kotlin.** No `values-ar/` entry can reach
+   `VideoOption("play", "Play", …)` — there is nothing there to translate.
+2. **ViewModels building finished sentences.** A `ViewModel` has no `Context`, so it cannot see the
+   chosen language; anything it produced was frozen in English.
+3. **Only `MainActivity` was locale-wrapped.** Services build their own contexts, so every
+   notification stayed in the phone's language — not yet reported, but next.
+
+**965 source strings** across 7 modules now each have an Arabic entry; `AppLocaleWrapper` (in
+`:core-ui`, so `:player`'s notification service can reach it) wraps the Application and all four
+text-showing Services; ViewModels name text via resource ids or the new `UiText` instead of writing
+it. Gates: **1,413 tests / 139 classes / 0 failures** (`:app` plus every other module's debug unit tests; the all-variants `gradlew test` was killed to start the release build, so the release-variant unit tests are unrun), a repo-wide guard that allows **zero**
+user-facing English literals, and 1,193 Arabic strings read back out of the shipped APK.
+
+**Provider data is deliberately untranslated** — IPTV category names, channel names, film and series
+titles, the portal username. `IptvLabels` is the seam. Full detail: `docs/LOCALIZATION.md`.
 
 ### What v1.15.1 fixed
 
