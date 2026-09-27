@@ -7,12 +7,15 @@
 
 ---
 
-## Current state (2026-08-29) — where a new-features conversation starts
+## Current state (2026-09-28) — where a new-features conversation starts
 
-**Phone: v1.15.3 / versionCode 87, forced on ALL THREE TRACKS.** `update.json`, `update-shared.json`
-and `update-plus.json` all read **87**, `kill: false`. Personal came from 86; shared and plus came
-from **84**, so their update also carries v1.15.1 (Live TV fullscreen) and v1.15.2 (the app freezing
-and closing itself) — their release notes say all three.
+**Phone: v1.15.4 / versionCode 88, forced on ALL THREE TRACKS.** `update.json`, `update-shared.json`
+and `update-plus.json` all read **88**, `kill: false`. v1.15.4 = Facebook links resolve again;
+device-confirmed by the owner on personal, then promoted. **If Facebook links break again, follow
+the Facebook RUNBOOK in `HANDOFF.md`.** Verified from the server: all three APKs re-downloaded from
+`releases/latest/download/` and aapt2-checked at 88.
+
+_Previous state (2026-08-29): v1.15.3 / 87 on all three tracks — kept below for reference._
 
 Verified from the server rather than from local build output: all three assets on release `v1.15.3`
 return HTTP 200, and the Personal APK re-downloaded from `releases/latest/download/` hashes
