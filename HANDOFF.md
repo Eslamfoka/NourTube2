@@ -4,7 +4,27 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-08-29**. **LIVE: v1.15.3 (87) forced on ALL THREE TRACKS** — personal, shared and plus. v1.15.3 = **the app is Arabic all the way through**: 965 strings across 7 modules, the language applied to the Application and every text-showing Service (not just the Activity), and RTL. Personal came from 86; **shared and plus came from 84**, so their update also carries v1.15.1 (Live TV fullscreen) and v1.15.2 (the app freezing and closing itself) — their release notes say all three. **DEVICE-CONFIRMED 2026-08-29** by the owner on the HONOR VNE-N41: Arabic correct in the YouTube action menu, Live TV categories and search, the bottom bar and Settings; RTL correct; English correct with LTR; **provider category names unchanged**. Previously: **v1.15.2 (86) forced on PERSONAL only** — the app no longer freezes and dies when a stalled IPTV stream is left playing (libVLC teardown moved off the main thread). Before that, **v1.15.0 (84) on all three** = device-level VPN failures reported honestly._
+_Last updated: **2026-09-28**. **LIVE: personal = v1.15.4 (88) forced; shared + plus = v1.15.3 (87)** (personal-first; not yet approved for shared/plus). v1.15.4 = **Facebook links resolve again** (see the section below). Previously: v1.15.3 (87) on all three = Arabic everywhere, device-confirmed 2026-08-29._
+
+> ## 🔗 SHIPPED 2026-09-28 — v1.15.4 (88), PERSONAL ONLY — Facebook links resolve again
+>
+> **Report:** copying a Facebook video link, or sharing one to NourTube, stopped working again.
+> **Not a regression in the app** — two upstream changes at once, measured 2026-09-27:
+>
+> | Layer | Measured |
+> |---|---|
+> | Share-link expansion (`facebookexternalhit` agent) | still works: `share/v/1CfuECrRNt` → 302 → `/reel/4683283088658769/` |
+> | cobalt `co.otomir23.me` (only anonymous default) | `error.api.fetch.empty` for **every** Facebook URL form |
+> | Facebook page without `Sec-Fetch-Mode: navigate` | **HTTP 400** (any UA, any host) |
+> | …with it | 200, but only **~35–40%** carry `og:video` (the rest: a stripped variant, no MP4 anywhere) |
+>
+> **Fix:** `TikTokSource.facebookPage` fetches the page through **OkHttp** with browser navigation
+> headers and retries up to 8× alternating `m.`/`www.`. **The JDK `HttpURLConnection` silently drops
+> `Sec-Fetch-*`** (proved via httpbin) — that is why OkHttp and not the shared `get()`. Proven live
+> 5/5 through `resolveLinkOutcome` on the owner's link: fbcdn MP4, `ftyp`, 4–10 s.
+> **Not yet device-confirmed.** Shared/plus assets on the v1.15.4 release are the live 87 binaries
+> (`scratchpad/keep_v1153`, downloaded from the live release and aapt2-verified).
+> ⚠️ `scratchpad/carryforward/` holds **84** builds — stale, never attach them.
 
 > ## 🌍 SHIPPED 2026-08-29 — v1.15.3 (87), ALL THREE TRACKS — Arabic that is actually Arabic
 >
