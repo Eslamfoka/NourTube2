@@ -5,8 +5,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.net.HttpURLConnection
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -185,8 +188,15 @@ class TikTokSource @Inject constructor() {
             val mobileUrl = clean
                 .replace("://www.facebook.com", "://m.facebook.com")
                 .replace("://facebook.com", "://m.facebook.com")
-            val html = get(mobileUrl, MOBILE_UA).body ?: get(clean, MOBILE_UA).body
-            if (html != null) {
+            // Measured 2026-09-27 on the owner's own public reel: Facebook now answers HTTP 400 to
+            // any page request without `Sec-Fetch-Mode: navigate`, and even with it only ~35-40% of
+            // the 200s carry the video (the rest are a stripped variant with no MP4 anywhere in
+            // the HTML). So send the navigation headers and try a few times, alternating hosts.
+            // Through OkHttp, not [get]: the JDK's HttpURLConnection silently drops `Sec-Fetch-*`
+            // (verified against httpbin), so the request left without the one header that matters.
+            repeat(FACEBOOK_SCRAPE_ATTEMPTS) { attempt ->
+                val target = if (attempt % 2 == 0) mobileUrl else clean
+                val html = facebookPage(target) ?: return@repeat
                 parseFacebookVideoUrl(html)?.let { fb ->
                     return@withContext TikTokVideo(
                         id = "fb-" + clean.hashCode().toUInt().toString(16),
@@ -269,6 +279,28 @@ class TikTokSource @Inject constructor() {
         }
     }
 
+    private val facebookClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** A Facebook page's HTML as a browser navigation would get it, or null on any failure. */
+    private fun facebookPage(url: String): String? {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", MOBILE_UA)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .apply { BROWSER_NAVIGATION_HEADERS.forEach { (name, value) -> header(name, value) } }
+            .build()
+        return runCatching {
+            facebookClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) response.body?.string() else null
+            }
+        }.getOrNull()
+    }
+
     /** "UnknownHostException: www.tikwm.com" beats a bare null for diagnosing a blocked network. */
     private fun Throwable.simpleReason(): String =
         javaClass.simpleName + (message?.let { ": $it" } ?: "")
@@ -289,5 +321,21 @@ class TikTokSource @Inject constructor() {
         const val MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/120.0.0.0 Mobile Safari/537.36"
+
+        /**
+         * What a browser sends when the user opens a page. Facebook started rejecting page requests
+         * without `Sec-Fetch-Mode: navigate` (HTTP 400) — the reason public Facebook links stopped
+         * resolving in September 2026. Public page markup only: no cookie, no login.
+         */
+        val BROWSER_NAVIGATION_HEADERS = mapOf(
+            "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Sec-Fetch-Mode" to "navigate",
+            "Sec-Fetch-Dest" to "document",
+            "Sec-Fetch-Site" to "none",
+            "Upgrade-Insecure-Requests" to "1",
+        )
+
+        /** Only ~35-40% of pages carry the video (measured), so 8 tries miss about 2% of the time. */
+        const val FACEBOOK_SCRAPE_ATTEMPTS = 8
     }
 }

@@ -22,8 +22,8 @@ android {
          */
         resourceConfigurations += listOf("en", "ar")
 
-        versionCode = 87
-        versionName = "1.15.3"
+        versionCode = 88
+        versionName = "1.15.4"
     }
     buildFeatures { compose = true }
 
@@ -271,6 +271,7 @@ dependencies {
     // External Browser tab's site-shortcut favicons (loaded from Google's favicon service).
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.squareup.okhttp)
 
     // Browser pull-to-refresh. The View-based SwipeRefreshLayout (rather than Compose's
     // PullToRefreshBox) because the thing being pulled IS a View: SwipeRefreshLayout asks its child
