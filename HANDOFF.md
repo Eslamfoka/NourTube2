@@ -8,23 +8,77 @@ _Last updated: **2026-09-28**. **LIVE: v1.15.4 (88) forced on ALL THREE TRACKS**
 
 > ## 🔗 SHIPPED 2026-09-28 — v1.15.4 (88), ALL THREE TRACKS — Facebook links resolve again
 >
-> **Report:** copying a Facebook video link, or sharing one to NourTube, stopped working again.
-> **Not a regression in the app** — two upstream changes at once, measured 2026-09-27:
+> **Report:** *"Facebook links stopped working again — copying a video link or sharing it to NourTube."*
+> **Not a regression in the app.** Two upstream changes at once, measured 2026-09-27:
 >
 > | Layer | Measured |
 > |---|---|
 > | Share-link expansion (`facebookexternalhit` agent) | still works: `share/v/1CfuECrRNt` → 302 → `/reel/4683283088658769/` |
 > | cobalt `co.otomir23.me` (only anonymous default) | `error.api.fetch.empty` for **every** Facebook URL form |
-> | Facebook page without `Sec-Fetch-Mode: navigate` | **HTTP 400** (any UA, any host) |
+> | Facebook page without `Sec-Fetch-Mode: navigate` | **HTTP 400** (any UA, any host, with or without query) |
 > | …with it | 200, but only **~35–40%** carry `og:video` (the rest: a stripped variant, no MP4 anywhere) |
 >
 > **Fix:** `TikTokSource.facebookPage` fetches the page through **OkHttp** with browser navigation
-> headers and retries up to 8× alternating `m.`/`www.`. **The JDK `HttpURLConnection` silently drops
-> `Sec-Fetch-*`** (proved via httpbin) — that is why OkHttp and not the shared `get()`. Proven live
-> 5/5 through `resolveLinkOutcome` on the owner's link: fbcdn MP4, `ftyp`, 4–10 s.
-> **Device-confirmed by the owner** on personal, then shared + plus promoted to 88 the same day
-> (`scratchpad/publish_v1154_sharedplus.py`; all three assets re-downloaded from `latest` and aapt2-verified at 88).
-> ⚠️ `scratchpad/carryforward/` holds **84** builds — stale, never attach them.
+> headers (`BROWSER_NAVIGATION_HEADERS`) and retries up to `FACEBOOK_SCRAPE_ATTEMPTS = 8` times,
+> alternating `m.` and `www.`. **The JDK `HttpURLConnection` silently drops `Sec-Fetch-*`** (proved
+> via httpbin: `Upgrade-Insecure-Requests` arrived, no `Sec-Fetch-*` did) — that is why OkHttp and
+> not the shared `get()`. Proven live 5/5 through `resolveLinkOutcome` on the owner's link: fbcdn
+> MP4, `ftyp`, 4–10 s. **Device-confirmed by the owner** on personal, then shared + plus promoted to
+> 88 the same day; all three assets re-downloaded from `latest` and aapt2-verified at 88.
+>
+> ### 🛠️ RUNBOOK — "Facebook links stopped working" (it WILL happen again)
+>
+> This is the **fourth** time (v1.11.9, v1.11.13, v1.11.15, v1.15.4). Every time the cause was
+> outside the app code that last touched it. **Measure before editing anything** — each step below
+> is one command and tells you which layer broke.
+>
+> **The chain** (`ResolverEngine.resolveDetailed` → `resolveLinkOutcome`):
+> `share/v/<id>` or `fb.watch` → **① expand** (`UrlExpander`, browser UA then `facebookexternalhit`)
+> → canonical `/reel/<id>/` → **② cobalt** (`CobaltResolver`, `ResolverSettingsStore.DEFAULT_INSTANCES`)
+> → if that fails **③ page scrape** (`TikTokSource.resolveGenericUrl` → `facebookPage` →
+> `parseFacebookVideoUrl` / `parseOgVideo`) → **④ the fbcdn MP4 plays**.
+>
+> **Step 0 — the owner's phone, first.** Settings ▸ Link resolver ▸ "Resolver instances" must be
+> **empty**. A video URL pasted there replaces every cobalt server; the signature is Facebook,
+> Instagram, X *and* TikTok failing together. (v1.11.13 rejects it, but check.)
+>
+> Get a fresh public share link from the owner (or reuse `https://www.facebook.com/share/v/1CfuECrRNt/`,
+> the reel `4683283088658769`, while it lives). Then, in Git Bash:
+>
+> ```bash
+> UA="Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+> # ① expansion: expect 302 -> /reel/<id>/ on the crawler line
+> for a in "$UA" "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"; do
+>   curl -s -o /dev/null -m 15 -A "$a" -w "%{http_code} %{redirect_url}\n" "https://www.facebook.com/share/v/<ID>/"; done
+> # ② cobalt: expect "status":"tunnel" or "redirect"
+> curl -s -X POST -H "Accept: application/json" -H "Content-Type: application/json" \
+>   -d '{"url":"https://www.facebook.com/reel/<REEL>/"}' https://co.otomir23.me
+> # ③ page scrape: run 5x, expect og:video in some of them
+> for i in 1 2 3 4 5; do curl -s -L -m 20 -A "$UA" -H "Sec-Fetch-Mode: navigate" \
+>   "https://www.facebook.com/reel/<REEL>/" | grep -c 'og:video"'; done
+> ```
+>
+> | What you see | Broken layer | What to do |
+> |---|---|---|
+> | ① no 302 for either agent | expansion | Try other agents (desktop Chrome, `Twitterbot`, `WhatsApp/2`) and add the working one to `EXPANSION_USER_AGENTS`. `firstRedirect` is unit-tested. |
+> | ② `auth.jwt.missing` / `auth.key.missing` / connection refused / 5xx | cobalt instance dead or keyed | Find a new **anonymous** instance (POST test above must answer `tunnel`/`redirect`) and put it in `DEFAULT_INSTANCES`. Keyed instances do not belong there. Not fatal on its own — ③ is the fallback. |
+> | ② `error.api.fetch.empty` / `fetch.fail` | cobalt's Facebook extractor broke | Nothing to fix app-side — ③ must carry it. |
+> | ③ **HTTP 400** even with `Sec-Fetch-Mode` | Facebook tightened its bot check again | Add more real-browser headers to `BROWSER_NAVIGATION_HEADERS` (`sec-ch-ua`, `sec-ch-ua-mobile: ?1`, `sec-ch-ua-platform: "Android"`, `Sec-Fetch-User: ?1`) and re-measure. |
+> | ③ 200 but **0 of 5** carry `og:video` | Facebook moved the video out of the page | `grep -oE '"[a-z_]+":"https:\/\/[^"]*fbcdn[^"]*\.mp4'` on a saved page; add any new key name to `parseFacebookVideoUrl`. |
+> | ③ **some** carry it | working — flaky by design | Raise `FACEBOOK_SCRAPE_ATTEMPTS` if the hit rate has dropped. |
+> | all of ①–③ pass in curl, still fails in the app | the request the **app** sends differs | Remember the JDK drops `Sec-Fetch-*`. Point the request at `https://httpbin.org/headers` to see what really leaves. |
+>
+> **Prove it with the app's own code before shipping** — a throwaway test in
+> `app/src/test/kotlin/com/nourtube/app/resolver/` calling `resolveLinkOutcome(...)` with the real
+> `UrlExpander()::expand` and `TikTokSource()::resolveGenericUrl` (cobalt stubbed to its live
+> failure), then a `Range: bytes=0-15` GET of the returned `playUrl` expecting `ftyp`. Run 5×, delete
+> the test. (Runs on the JVM, so the headers go through OkHttp exactly as on the phone.)
+>
+> **Traps met this round:** `scratchpad/carryforward/` holds stale **84** shared/plus builds — always
+> download the live shared/plus assets from `releases/latest/download/` and aapt2-check them. Never
+> pipe a publish script into `head`: SIGPIPE killed it after 2 of 3 uploads, leaving `latest`
+> briefly without the Plus APK. Building all three flavours at once ran the machine out of memory —
+> build one flavour at a time.
 
 > ## 🌍 SHIPPED 2026-08-29 — v1.15.3 (87), ALL THREE TRACKS — Arabic that is actually Arabic
 >
@@ -1268,7 +1322,7 @@ _Last updated: **2026-08-21**. **LIVE: v1.15.0 (versionCode 84) forced on ALL TH
 > - **The in-feed TikTok player was never removed.** v1.11.8 swapped it libVLC → ExoPlayer; the
 >   `VerticalPager` preview still exists in `TikTokScreen.TikTokVideoPlayer`. There is nothing to
 >   "restore" — something makes playback *fail*.
-> - **Facebook `/share/v/` links are permanently unresolvable anonymously** (v1.11.10), so any such
+> - ~~**Facebook `/share/v/` links are permanently unresolvable anonymously**~~ **(WRONG — disproved in v1.11.15; see the Facebook RUNBOOK at the top)** (v1.11.10), so any such
 >   entry already in Links & Shared can never play. Some of the owner's failing items are these.
 >
 > ### What v1.11.12 did fix, with root causes

@@ -1127,3 +1127,32 @@ no Java, no VLC needed). Desktop is still not auto-updated and has no `update.js
 
 **Known, pre-existing, not caused by this work:** `TikTok.search("football")` returns 0 while
 trending returns 20+; `TikTok.kt` was never touched.
+
+## v1.15.3 (versionCode 87) — 2026-08-29 — ALL THREE TRACKS — Arabic everywhere
+
+Logged here only as a pointer (this round was not appended at the time): 965 strings across 7
+modules, the chosen language applied to the Application and every text-showing Service, and RTL.
+Device-confirmed by the owner on the HONOR VNE-N41. Full write-up in `HANDOFF.md`.
+
+## v1.15.4 (versionCode 88) — 2026-09-28 — ALL THREE TRACKS — Facebook links resolve again
+
+**Report:** copying a Facebook video link, or sharing it to NourTube, stopped working again.
+
+**Cause — two upstream changes at once, not an app regression:**
+- `co.otomir23.me`, the only anonymous cobalt server in the defaults, now answers
+  `error.api.fetch.empty` for every Facebook URL.
+- Facebook now answers **HTTP 400** to page requests without `Sec-Fetch-Mode: navigate`, so the
+  app's own page-scrape fallback died too. Even with the header, only ~35–40% of pages carry the
+  video.
+
+**Fix:** `TikTokSource.facebookPage` fetches the page through **OkHttp** with browser navigation
+headers and retries up to 8 times. OkHttp and not the shared `get()` because the JDK
+`HttpURLConnection` **silently drops `Sec-Fetch-*` headers** (proved against httpbin).
+
+**Verified:** live 5/5 through `resolveLinkOutcome` on the owner's own share link (fbcdn MP4,
+4–10 s); full unit suite green; **device-confirmed by the owner** on personal, then promoted to
+shared and plus the same day. All three APKs re-downloaded from `releases/latest/download/` and
+aapt2-checked at 88.
+
+**If it breaks again:** follow the **Facebook RUNBOOK** in `HANDOFF.md` — it measures each layer
+(expand → cobalt → page scrape) with one curl command and maps each result to the exact fix.
