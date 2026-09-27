@@ -4,9 +4,9 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-09-28**. **LIVE: personal = v1.15.4 (88) forced; shared + plus = v1.15.3 (87)** (personal-first; not yet approved for shared/plus). v1.15.4 = **Facebook links resolve again** (see the section below). Previously: v1.15.3 (87) on all three = Arabic everywhere, device-confirmed 2026-08-29._
+_Last updated: **2026-09-28**. **LIVE: v1.15.4 (88) forced on ALL THREE TRACKS** — personal, shared and plus. v1.15.4 = **Facebook links resolve again** (see the section below). **DEVICE-CONFIRMED 2026-09-28** by the owner ("facebook links work now") on personal, then promoted to shared + plus at their request. Previously: v1.15.3 (87) on all three = Arabic everywhere._
 
-> ## 🔗 SHIPPED 2026-09-28 — v1.15.4 (88), PERSONAL ONLY — Facebook links resolve again
+> ## 🔗 SHIPPED 2026-09-28 — v1.15.4 (88), ALL THREE TRACKS — Facebook links resolve again
 >
 > **Report:** copying a Facebook video link, or sharing one to NourTube, stopped working again.
 > **Not a regression in the app** — two upstream changes at once, measured 2026-09-27:
@@ -22,8 +22,8 @@ _Last updated: **2026-09-28**. **LIVE: personal = v1.15.4 (88) forced; shared + 
 > headers and retries up to 8× alternating `m.`/`www.`. **The JDK `HttpURLConnection` silently drops
 > `Sec-Fetch-*`** (proved via httpbin) — that is why OkHttp and not the shared `get()`. Proven live
 > 5/5 through `resolveLinkOutcome` on the owner's link: fbcdn MP4, `ftyp`, 4–10 s.
-> **Not yet device-confirmed.** Shared/plus assets on the v1.15.4 release are the live 87 binaries
-> (`scratchpad/keep_v1153`, downloaded from the live release and aapt2-verified).
+> **Device-confirmed by the owner** on personal, then shared + plus promoted to 88 the same day
+> (`scratchpad/publish_v1154_sharedplus.py`; all three assets re-downloaded from `latest` and aapt2-verified at 88).
 > ⚠️ `scratchpad/carryforward/` holds **84** builds — stale, never attach them.
 
 > ## 🌍 SHIPPED 2026-08-29 — v1.15.3 (87), ALL THREE TRACKS — Arabic that is actually Arabic
