@@ -4,7 +4,49 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-09-28**. **LIVE: v1.15.5 (89) forced on ALL THREE TRACKS** (shared+plus promoted the same day at the owner's request; all three assets re-downloaded from `latest` and aapt2-verified at 89). v1.15.5 = Facebook/og titles showed raw `&#x642;` HTML entities instead of Arabic -- `metaContent` in `TikTokModels.kt` now fully decodes (`decodeMetaText`, 2 passes), and saved titles are decoded on read in `parseTikTokVideos`. **NOT yet device-confirmed**; v1.15.4 = Facebook links resolve again (see below)._
+_Last updated: **2026-09-28**. **LIVE: v1.15.5 (89) forced on ALL THREE TRACKS** (shared+plus promoted the same day at the owner's request; all three assets re-downloaded from `latest` and aapt2-verified at 89). v1.15.5 = Facebook/og titles showed raw `&#x642;` HTML entities instead of Arabic -- `metaContent` in `TikTokModels.kt` now fully decodes (`decodeMetaText`, 2 passes), and saved titles are decoded on read in `parseTikTokVideos`. See the v1.15.5 section below for the cause and what to do if it recurs. v1.15.4 = Facebook links resolve again (see below)._
+
+> ## 🔤 SHIPPED 2026-09-28 — v1.15.5 (89), ALL THREE TRACKS — link titles showed `&#x642;` codes
+>
+> **Report** (owner, with screenshot of the Links list): Facebook links play again, but the title
+> shows unreadable symbols, e.g. `#reels #coffee #&#x642;&#x6...` and `&#x627;&#x646;&#x627;...`,
+> in the list **and** in the mini player. The owner wants the title exactly as on Facebook/Instagram,
+> **without breaking the link that now plays**.
+>
+> **Cause:** those are **HTML numeric character references**. Facebook writes every non-ASCII
+> character of `<meta property="og:title" content="...">` as `&#xHHHH;` (`&#x642;` = ق). The
+> title comes from `parseOgVideo` → `metaContent` in `app/.../tiktok/TikTokModels.kt`, which only
+> undid `&amp;` `&quot;` `&#39;`. So Arabic (and emoji, accented letters) reached the UI raw. The
+> playback path was never involved. `parseFacebookVideoUrl` titles its result "Facebook video", and
+> `CobaltResolver` uses the filename. **`og:title` via `metaContent` is the only source of these
+> titles** (grep `og:title` to re-check).
+>
+> **Fix (2 places, nothing on the resolve/play path changed):**
+> 1. `metaContent` now returns `decodeMetaText(content)`. That calls the existing, unit-tested
+>    `decodeHtmlEntities` (`extractor-impl/.../HtmlEntityDecoding.kt`: decimal, hex, and the common
+>    named entities) **up to twice**, because some pages double-escape (`&amp;#x642;`: one pass
+>    only gets back to `&#x642;`).
+> 2. **Old saved rows heal on read.** `parseTikTokVideos` (`TikTokFavoritesStore.kt`, used by both
+>    the Imported and Favorites stores) runs `decodeMetaText` over `desc`. Items saved by ≤ v1.15.4
+>    fix themselves with no re-share and no migration. The mini player picks the new title up
+>    because `LinksViewModel` re-registers titles from the store (`registry.rehydrate` / `register`).
+>
+> **Tests:** `TikTokModelsTest`: Facebook hex title → Arabic, double-escaped title, and old saved
+> JSON healing on read. Commits `bc5da0764f` (fix), `eb05e936c2` (personal 89), `665f3eadaa`
+> (shared + plus 89).
+>
+> **If it comes back:**
+> - Titles with `&#...;` or `&amp;...` **from a new source** (TikTok, X, another resolver, a new
+>   scraper): run that field through `decodeMetaText`/`decodeHtmlEntities` **where it is parsed**.
+>   Don't write another decoder or another hand-rolled `.replace("&amp;", "&")` chain. That chain
+>   caused this bug.
+> - A named entity still showing (e.g. `&hellip;`, `&rsquo;`): add it to `NAMED_HTML_ENTITIES` in
+>   `HtmlEntityDecoding.kt` and add a test. Only the common six are there on purpose.
+> - Keep it JVM-pure. **Do not use `android.text.Html.fromHtml`**: the tests run on the plain JVM.
+> - The title shows `facebook_1724...`: that is **not** this bug. The page gave no `og:title` at all,
+>   so a fallback name was used.
+> - Don't decode YouTube/NewPipe titles: they are plain Unicode (see the KDoc in
+>   `HtmlEntityDecoding.kt`), and decoding could corrupt a real title containing `&amp;`.
 
 > ## 🔗 SHIPPED 2026-09-28 — v1.15.4 (88), ALL THREE TRACKS — Facebook links resolve again
 >
