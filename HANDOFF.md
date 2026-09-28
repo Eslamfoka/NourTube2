@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-_Last updated: **2026-09-28**. **LIVE: PERSONAL = v1.15.5 (89) forced; SHARED + PLUS = v1.15.4 (88)** (held, personal-first rule). v1.15.5 = Facebook/og titles showed raw `&#x642;` HTML entities instead of Arabic -- `metaContent` in `TikTokModels.kt` now fully decodes (`decodeMetaText`, 2 passes), and saved titles are decoded on read in `parseTikTokVideos`. **NOT yet device-confirmed**; promote shared+plus only when the owner says so (re-attach 89 shared/plus builds then, NOT the 88 ones in `scratchpad/keep_v1154`). v1.15.4 = Facebook links resolve again (see below)._
+_Last updated: **2026-09-28**. **LIVE: v1.15.5 (89) forced on ALL THREE TRACKS** (shared+plus promoted the same day at the owner's request; all three assets re-downloaded from `latest` and aapt2-verified at 89). v1.15.5 = Facebook/og titles showed raw `&#x642;` HTML entities instead of Arabic -- `metaContent` in `TikTokModels.kt` now fully decodes (`decodeMetaText`, 2 passes), and saved titles are decoded on read in `parseTikTokVideos`. **NOT yet device-confirmed**; v1.15.4 = Facebook links resolve again (see below)._
 
 > ## 🔗 SHIPPED 2026-09-28 — v1.15.4 (88), ALL THREE TRACKS — Facebook links resolve again
 >
