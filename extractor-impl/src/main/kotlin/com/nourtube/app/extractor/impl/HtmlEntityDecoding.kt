@@ -38,6 +38,9 @@ package com.nourtube.app.extractor.impl
  * `AT&amp;T Fan Channel`) for zero benefit, so it's applied only where the investigation found a
  * real bug: [NewPipeContentSource.searchSuggestions].
  *
+ * Also used (v1.15.5) by the app module's `decodeMetaText` for Open Graph titles of pasted links:
+ * Facebook writes every Arabic letter of `og:title` as `&#x642;`, which showed as raw text.
+ *
  * A single non-overlapping regex pass over the *original* string (rather than iterative/sequential
  * replacement) is used deliberately: it decodes each entity reference exactly once, so a
  * double-escaped input like `&amp;#39;` decodes to the literal text `&#39;` (one level of

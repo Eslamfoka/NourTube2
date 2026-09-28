@@ -1,5 +1,6 @@
 package com.nourtube.app.tiktok
 
+import com.nourtube.app.extractor.impl.decodeHtmlEntities
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -306,9 +307,23 @@ private fun metaContent(html: String, key: String): String? {
         ?: return null
     val content = Regex("""content\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
         .find(tag)?.groupValues?.get(1) ?: return null
-    return content
-        .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
-        .trim().takeIf { it.isNotBlank() }
+    return decodeMetaText(content).trim().takeIf { it.isNotBlank() }
+}
+
+/**
+ * Fully decodes an HTML attribute value. Facebook writes every non-ASCII character of `og:title`
+ * as a hex reference (`&#x642;&#x647;...`), so the old three-entity replace left Arabic titles as
+ * that raw text in the list and the player. Runs at most twice because some pages double-escape
+ * (`&amp;#x642;`) -- one pass only gets back to `&#x642;`.
+ */
+fun decodeMetaText(text: String): String {
+    var out = text
+    repeat(2) {
+        val next = decodeHtmlEntities(out)
+        if (next == out) return out
+        out = next
+    }
+    return out
 }
 
 private fun JsonElement?.str(): String = when (this) {

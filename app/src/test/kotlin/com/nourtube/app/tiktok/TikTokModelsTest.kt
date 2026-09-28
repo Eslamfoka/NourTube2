@@ -207,6 +207,26 @@ class TikTokModelsTest {
     }
 
     @Test
+    fun `og title with Facebook hex references decodes to Arabic`() {
+        val html = """<meta property="og:title" content="#reels #coffee #&#x642;&#x647;&#x648;&#x629;"/>
+            <meta property="og:video" content="https://cdn.site/v.mp4"/>"""
+        assertEquals("#reels #coffee #قهوة", parseOgVideo(html, "https://www.facebook.com/r/1")!!.description)
+    }
+
+    @Test
+    fun `og title double-escaped by the page still decodes`() {
+        val html = """<meta property="og:title" content="&amp;#x627;&amp;#x646; &amp;amp; ok"/>
+            <meta property="og:video" content="https://cdn.site/v.mp4"/>"""
+        assertEquals("ان & ok", parseOgVideo(html, "https://x/1")!!.description)
+    }
+
+    @Test
+    fun `saved titles from older builds heal on read`() {
+        val raw = """[{"id":"og-1","desc":"&#x627;&#x644;&#x62c;","playUrl":"https://cdn/v.mp4"}]"""
+        assertEquals("الج", parseTikTokVideos(raw).single().description)
+    }
+
+    @Test
     fun `og resolver null when page has no video tag (login-walled)`() {
         assertNull(parseOgVideo("<html><meta property=\"og:title\" content=\"Login\"></html>", "https://x/1"))
     }

@@ -54,7 +54,9 @@ fun parseTikTokVideos(raw: String): List<TikTokVideo> {
         val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
         TikTokVideo(
             id = id,
-            description = obj["desc"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            // Decoded on read so titles saved by v1.15.4 and earlier, which kept Facebook's raw
+            // `&#x642;...` references, heal on their own without the link being shared again.
+            description = decodeMetaText(obj["desc"]?.jsonPrimitive?.contentOrNull.orEmpty()),
             author = obj["author"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             playUrl = obj["playUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             coverUrl = obj["cover"]?.jsonPrimitive?.contentOrNull,
