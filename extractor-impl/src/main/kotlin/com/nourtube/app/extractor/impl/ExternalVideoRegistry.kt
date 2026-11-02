@@ -5,8 +5,11 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** A raw external video (a direct stream URL grabbed from a web page) plus a display [title]. */
-data class ExternalVideo(val url: String, val title: String)
+/**
+ * A raw external video (a direct stream URL grabbed from a web page) plus a display [title].
+ * [isAudio] (v1.16.1) marks a phone AUDIO file, so the player opens it in Music player mode.
+ */
+data class ExternalVideo(val url: String, val title: String, val isAudio: Boolean = false)
 
 /**
  * Lets a raw stream URL flow through the whole videoId-based pipeline without a videoId (Part B,
@@ -51,9 +54,9 @@ class ExternalVideoRegistry @Inject constructor() {
      * Defaulting [sourceUrl] to [url] keeps the single-argument behaviour correct for callers (the
      * external browser) whose grabbed URL *is* the stable identity they have.
      */
-    fun register(url: String, title: String, sourceUrl: String = url): String {
+    fun register(url: String, title: String, sourceUrl: String = url, isAudio: Boolean = false): String {
         val id = idFor(sourceUrl)
-        entries[id] = ExternalVideo(url, title)
+        entries[id] = ExternalVideo(url, title, isAudio)
         return id
     }
 
@@ -63,7 +66,7 @@ class ExternalVideoRegistry @Inject constructor() {
      * or the watched state and resume position saved against it would be orphaned.
      */
     fun update(id: String, url: String, title: String) {
-        entries[id] = ExternalVideo(url, title)
+        entries[id] = ExternalVideo(url, title, entries[id]?.isAudio ?: false)
     }
 
     /** Puts persisted entries back into the registry at app start; see the class doc. */

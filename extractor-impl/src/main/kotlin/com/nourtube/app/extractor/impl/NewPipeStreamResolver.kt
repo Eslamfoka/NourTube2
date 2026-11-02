@@ -81,6 +81,7 @@ class NewPipeStreamResolver @Inject constructor(
                     streamUrl = outcome.video.url,
                     mimeType = "video/mp4",
                     isAudioOnly = audioOnly,
+                    isAudioFile = outcome.video.isAudio,
                 ),
             )
             ExternalIdOutcome.MissingFromRegistry ->
@@ -116,6 +117,7 @@ class NewPipeStreamResolver @Inject constructor(
                     subtitles = emptyList(),
                     defaultVariantIndex = 0,
                     title = outcome.video.title,
+                    isAudioFile = outcome.video.isAudio,
                     channelName = "",
                 ),
             )

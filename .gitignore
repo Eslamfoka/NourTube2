@@ -16,3 +16,6 @@ local.properties
 scratchpad/*.log
 scratchpad/*.out
 scratchpad/pipeline.heartbeat
+
+# oh-my-claudecode tool state (created in whatever folder the session is in)
+.omc/

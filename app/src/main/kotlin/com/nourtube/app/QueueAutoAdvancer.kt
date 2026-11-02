@@ -203,6 +203,10 @@ class QueueAutoAdvancer @Inject constructor(
             candidate.channelName,
             startPositionMs = resumePositions.positionFor(candidate.id),
         )
+        // v1.16.1: an audio file plays in Music player mode; a video after one gets its picture
+        // back. A Music mode the user chose themselves is left alone (see AutoMusicMode).
+        com.nourtube.app.player.AutoMusicMode.videoTrackDisabledFor(resolved.value.isAudioFile)
+            ?.let(playerConnection::setVideoTrackDisabled)
         _pendingNavigation.value = QueueNavigationRequest(candidate, System.currentTimeMillis())
         return true
     }

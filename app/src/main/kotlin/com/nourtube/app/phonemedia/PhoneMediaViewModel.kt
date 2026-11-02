@@ -105,7 +105,7 @@ class PhoneMediaViewModel @Inject constructor(
     suspend fun thumbnail(item: PhoneMediaItem): Bitmap? = repository.thumbnail(item)
 
     /** Registers [item] and returns the id to open on the player route. */
-    fun playerIdFor(item: PhoneMediaItem): String = store.register(item.uri, item.title)
+    fun playerIdFor(item: PhoneMediaItem): String = store.register(item.uri, item.title, item.isAudio)
 
     fun addToQueue(item: PhoneMediaItem) = playQueue.add(item.toVideo())
 
@@ -118,12 +118,12 @@ class PhoneMediaViewModel @Inject constructor(
     fun playAll(items: List<PhoneMediaItem>, shuffle: Boolean): String? {
         val ordered = if (shuffle) items.shuffled() else items
         if (ordered.isEmpty()) return null
-        val ids = store.registerAll(ordered.map { it.uri to it.title })
+        val ids = store.registerAll(ordered.map { PhoneMediaEntry(it.uri, it.title, it.isAudio) })
         playQueue.replaceWith(ordered.drop(1).zip(ids.drop(1)) { item, id -> item.toVideo(id) })
         return ids.first()
     }
 
-    private fun PhoneMediaItem.toVideo(id: String = store.register(uri, title)): Video = Video(
+    private fun PhoneMediaItem.toVideo(id: String = store.register(uri, title, isAudio)): Video = Video(
         id = id,
         title = title,
         channelName = folderName.ifBlank { context.getString(R.string.phone_media_title) },
@@ -134,7 +134,7 @@ class PhoneMediaViewModel @Inject constructor(
 }
 
 /** A phone file another app handed to NourTube, with the intent flags that carry its read grant. */
-data class IncomingMediaRequest(val uri: Uri, val flags: Int)
+data class IncomingMediaRequest(val uri: Uri, val flags: Int, val mimeType: String? = null)
 
 /**
  * "Open with NourTube" from another app. Separate from [PhoneMediaViewModel] because it lives at
@@ -146,8 +146,8 @@ class PhoneMediaOpenViewModel @Inject constructor(
     private val store: PhoneMediaStore,
 ) : ViewModel() {
     /** Returns the id to open on the player route. */
-    suspend fun openIncoming(uri: Uri, flags: Int): String {
-        val incoming = repository.prepareIncoming(uri, flags)
-        return store.register(incoming.playUri, incoming.title)
+    suspend fun openIncoming(request: IncomingMediaRequest): String {
+        val incoming = repository.prepareIncoming(request.uri, request.flags, request.mimeType)
+        return store.register(incoming.playUri, incoming.title, incoming.isAudio)
     }
 }

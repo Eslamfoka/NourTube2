@@ -348,7 +348,11 @@ class PlayerViewModel @Inject constructor(
                     // silently inherits them -- the single authoritative reset point (Round 5 Task 8/9 +
                     // final-review). Only on the fresh path; the reattach branch above syncs from them.
                     playerConnection.setVolume(1f)
-                    playerConnection.setVideoTrackDisabled(false)
+                    // v1.16.1: a phone AUDIO file opens in Music player mode; everything else gets
+                    // the video surface, as before.
+                    playerConnection.setVideoTrackDisabled(options.isAudioFile)
+                    _isMusicPlayerMode.value = options.isAudioFile
+                    AutoMusicMode.active = options.isAudioFile
                     playerConnection.setPlaybackSpeed(1f)
                     _uiState.value = PlayerUiState.Ready
                 }
@@ -515,6 +519,8 @@ class PlayerViewModel @Inject constructor(
      * calls [PlayerConnection.pause]/[PlayerConnection.playStream].
      */
     fun setMusicPlayerMode(enabled: Boolean) {
+        // The user's own choice from here on: a background queue advance must not undo it.
+        AutoMusicMode.active = false
         _isMusicPlayerMode.value = enabled
         playerConnection.setVideoTrackDisabled(enabled)
     }

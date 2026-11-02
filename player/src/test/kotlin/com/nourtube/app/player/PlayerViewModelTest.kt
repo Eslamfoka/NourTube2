@@ -1249,4 +1249,43 @@ class PlayerViewModelTest {
         // (asserted elsewhere) -- setMusicPlayerMode must not issue a second one.
         assertEquals("Big Buck Bunny", playerConnection.playedTitle)
     }
+
+    // ---- v1.16.1: phone audio files open in Music player mode ----
+
+    @Test
+    fun `an audio file opens in Music player mode with the video track disabled`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions.copy(isAudioFile = true))),
+            playerConnection = playerConnection,
+        )
+
+        assertTrue(viewModel.isMusicPlayerMode.value)
+        assertEquals(true, playerConnection.videoTrackDisabled)
+        assertTrue(AutoMusicMode.active)
+    }
+
+    @Test
+    fun `a video still opens with the video surface`() = runTest {
+        val playerConnection = FakePlayerConnection()
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions)),
+            playerConnection = playerConnection,
+        )
+
+        assertFalse(viewModel.isMusicPlayerMode.value)
+        assertEquals(false, playerConnection.videoTrackDisabled)
+        assertFalse(AutoMusicMode.active)
+    }
+
+    @Test
+    fun `switching Music mode by hand makes it the user's choice`() = runTest {
+        val viewModel = newViewModel(
+            streamResolver = ImmediateStreamResolver(AppResult.Success(sampleOptions.copy(isAudioFile = true))),
+        )
+
+        viewModel.setMusicPlayerMode(true)
+
+        assertFalse(AutoMusicMode.active)
+    }
 }

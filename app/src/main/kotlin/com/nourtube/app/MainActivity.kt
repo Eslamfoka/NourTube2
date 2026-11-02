@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> if (isMedia) streamExtra() else null
             else -> null
         }
-        return uri?.let { com.nourtube.app.phonemedia.IncomingMediaRequest(it, flags) }
+        return uri?.let { com.nourtube.app.phonemedia.IncomingMediaRequest(it, flags, type) }
     }
 
     @Suppress("DEPRECATION")

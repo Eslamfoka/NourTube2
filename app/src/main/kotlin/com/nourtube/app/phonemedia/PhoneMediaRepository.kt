@@ -22,7 +22,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** A file handed to NourTube from another app ("Open with" / "Share"), ready to register. */
-data class IncomingMedia(val playUri: String, val title: String)
+data class IncomingMedia(val playUri: String, val title: String, val isAudio: Boolean)
 
 /**
  * Reads the phone's video and audio files from MediaStore (v1.16.0, Library › On this phone) and
@@ -144,10 +144,11 @@ class PhoneMediaRepository @Inject constructor(
      *    which NourTube can always read;
      * 3. otherwise use it as-is -- it plays now, just not necessarily after a restart.
      */
-    suspend fun prepareIncoming(uri: Uri, flags: Int): IncomingMedia = withContext(Dispatchers.IO) {
+    suspend fun prepareIncoming(uri: Uri, flags: Int, mimeType: String?): IncomingMedia = withContext(Dispatchers.IO) {
         val (name, size) = nameAndSize(uri)
         val title = titleFromFileName(name ?: uri.lastPathSegment.orEmpty()).ifBlank { uri.toString() }
-        if (uri.scheme == "file") return@withContext IncomingMedia(uri.toString(), title)
+        val isAudio = isAudioType(mimeType, uri, name)
+        if (uri.scheme == "file") return@withContext IncomingMedia(uri.toString(), title, isAudio)
         val persisted = (flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0 && runCatching {
             resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }.isSuccess
@@ -156,7 +157,19 @@ class PhoneMediaRepository @Inject constructor(
             name != null && hasAccess() -> findInMediaStore(name, size) ?: uri.toString()
             else -> uri.toString()
         }
-        IncomingMedia(playUri, title)
+        IncomingMedia(playUri, title, isAudio)
+    }
+
+    /**
+     * Audio or video? The sender's MIME type first, then the provider's, then the file extension
+     * (some file managers send a generic type).
+     */
+    private fun isAudioType(intentType: String?, uri: Uri, name: String?): Boolean {
+        val type = intentType?.takeIf { it.startsWith("audio/") || it.startsWith("video/") }
+            ?: runCatching { resolver.getType(uri) }.getOrNull()
+        if (type != null && (type.startsWith("audio/") || type.startsWith("video/"))) return type.startsWith("audio/")
+        val ext = (name ?: uri.lastPathSegment.orEmpty()).substringAfterLast('.', "").lowercase()
+        return ext in AUDIO_EXTENSIONS
     }
 
     private fun nameAndSize(uri: Uri): Pair<String?, Long?> {
@@ -197,6 +210,7 @@ class PhoneMediaRepository @Inject constructor(
 
     private companion object {
         const val THUMBNAIL_PX = 240
+        val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "amr", "wma", "mid", "midi", "3ga")
         const val THUMBNAIL_CACHE_BYTES = 16 * 1024 * 1024
     }
 }

@@ -574,7 +574,7 @@ private fun NourTubeScaffold(
         onLocalMediaConsumed()
         appScope.launch {
             val id = try {
-                phoneMediaOpener.openIncoming(request.uri, request.flags)
+                phoneMediaOpener.openIncoming(request)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

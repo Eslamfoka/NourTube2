@@ -23,6 +23,9 @@ import javax.inject.Singleton
  * `Application.onCreate`, before the restored queue can ask for anything. The list is capped at
  * [MAX_ENTRIES] (most recent kept), a couple of hundred kilobytes at most.
  */
+/** One remembered phone file. [isAudio] makes the player open it in Music player mode. */
+data class PhoneMediaEntry(val uri: String, val title: String, val isAudio: Boolean)
+
 @Singleton
 class PhoneMediaStore @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -31,11 +34,12 @@ class PhoneMediaStore @Inject constructor(
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
     /** In-memory copy, oldest first, so a tap does not re-parse the JSON on the main thread. */
-    private var cache: List<Pair<String, String>>? = null
+    private var cache: List<PhoneMediaEntry>? = null
 
     /** Registers [uri] for playback, remembers it, and returns its player id. */
     @Synchronized
-    fun register(uri: String, title: String): String = registerAll(listOf(uri to title)).first()
+    fun register(uri: String, title: String, isAudio: Boolean): String =
+        registerAll(listOf(PhoneMediaEntry(uri, title, isAudio))).first()
 
     /**
      * [register] for many files with one write -- a folder's "Play all" can queue hundreds.
@@ -45,11 +49,11 @@ class PhoneMediaStore @Inject constructor(
      * because those are the ones that play first after a restart.
      */
     @Synchronized
-    fun registerAll(files: List<Pair<String, String>>): List<String> {
-        val ids = files.map { (uri, title) -> registry.register(uri, title, uri) }
-        val fresh = files.distinctBy { it.first }.take(MAX_ENTRIES)
-        val freshUris = fresh.map { it.first }.toSet()
-        val older = entries().filterNot { it.first in freshUris }
+    fun registerAll(files: List<PhoneMediaEntry>): List<String> {
+        val ids = files.map { registry.register(it.uri, it.title, it.uri, it.isAudio) }
+        val fresh = files.distinctBy { it.uri }.take(MAX_ENTRIES)
+        val freshUris = fresh.map { it.uri }.toSet()
+        val older = entries().filterNot { it.uri in freshUris }
         val kept = older.takeLast(MAX_ENTRIES - fresh.size) + fresh
         cache = kept
         save(kept)
@@ -59,22 +63,23 @@ class PhoneMediaStore @Inject constructor(
     /** Puts every remembered file back into the registry. Called once at app start. */
     @Synchronized
     fun rehydrate() {
-        registry.rehydrate(entries().map { (uri, title) -> Triple(uri, uri, title) })
+        entries().forEach { registry.register(it.uri, it.title, it.uri, it.isAudio) }
     }
 
-    private fun entries(): List<Pair<String, String>> = cache ?: load().also { cache = it }
+    private fun entries(): List<PhoneMediaEntry> = cache ?: load().also { cache = it }
 
-    private fun load(): List<Pair<String, String>> = runCatching {
+    private fun load(): List<PhoneMediaEntry> = runCatching {
         val array = JSONArray(prefs.getString(KEY_ENTRIES, "[]"))
         (0 until array.length()).map { i ->
             val entry = array.getJSONObject(i)
-            entry.getString("u") to entry.optString("t")
+            // "a" was added in v1.16.1; entries saved by 1.16.0 read as video until played again.
+            PhoneMediaEntry(entry.getString("u"), entry.optString("t"), entry.optBoolean("a", false))
         }
     }.getOrDefault(emptyList())
 
-    private fun save(entries: List<Pair<String, String>>) {
+    private fun save(entries: List<PhoneMediaEntry>) {
         val array = JSONArray()
-        entries.forEach { (uri, title) -> array.put(JSONObject().put("u", uri).put("t", title)) }
+        entries.forEach { array.put(JSONObject().put("u", it.uri).put("t", it.title).put("a", it.isAudio)) }
         prefs.edit().putString(KEY_ENTRIES, array.toString()).apply()
     }
 

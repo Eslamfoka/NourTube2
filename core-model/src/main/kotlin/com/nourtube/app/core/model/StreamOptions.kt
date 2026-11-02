@@ -53,4 +53,6 @@ data class StreamOptions(
     val defaultVariantIndex: Int,
     val title: String = "",
     val channelName: String = "",
+    /** v1.16.1: the source itself is an audio file (a phone song / voice note) -- open in Music player mode. */
+    val isAudioFile: Boolean = false,
 )
