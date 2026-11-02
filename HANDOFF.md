@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-> ## 🎵 2026-11-02 — v1.16.1 (92): phone AUDIO files open in Music player mode — PERSONAL forced, shared/plus held at 91
+> ## 🎵 2026-11-02 — v1.16.1 (92) LIVE ON ALL THREE TRACKS: phone AUDIO files open in Music player mode — owner tested personal ("it work good"), then shared + plus promoted (all configs = 92). Scripts: publish_v1161.py, publish_v1161_sharedplus.py
 >
 > `isAudioFile` rides ExternalVideo → Stream/StreamOptions; `PhoneMediaStore` persists it (`"a"`);
 > "Open with" reads it from the MIME type, else the extension. `PlayerViewModel` fresh open disables
