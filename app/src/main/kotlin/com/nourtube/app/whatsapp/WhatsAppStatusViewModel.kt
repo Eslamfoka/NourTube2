@@ -40,6 +40,9 @@ class WhatsAppStatusViewModel @Inject constructor(
     private val _textCaptureEnabled = MutableStateFlow(false)
     val textCaptureEnabled: StateFlow<Boolean> = _textCaptureEnabled.asStateFlow()
 
+    /** False on Plus/Shared, which don't declare the capture service — the Text tab is hidden. */
+    val textCaptureAvailable: Boolean = WhatsAppStatusAccessibilityService.isDeclared(context)
+
     /** Full-screen preview: the index into [items] currently shown, or null when closed. */
     private val _previewIndex = MutableStateFlow<Int?>(null)
     val previewIndex: StateFlow<Int?> = _previewIndex.asStateFlow()

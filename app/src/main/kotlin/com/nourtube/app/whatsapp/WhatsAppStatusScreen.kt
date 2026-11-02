@@ -179,10 +179,11 @@ fun WhatsAppStatusScreen(
                     onSelect = viewModel::selectSource,
                 )
                 SegmentedRow(
-                    options = listOf(
+                    options = listOfNotNull(
                         WhatsAppFolderKind.Statuses to stringResource(R.string.wa_tab_statuses),
                         WhatsAppFolderKind.ChatMedia to stringResource(R.string.wa_tab_chats),
-                        WhatsAppFolderKind.Text to stringResource(R.string.wa_tab_text),
+                        (WhatsAppFolderKind.Text to stringResource(R.string.wa_tab_text))
+                            .takeIf { viewModel.textCaptureAvailable },
                     ),
                     selected = folderKind,
                     onSelect = viewModel::selectFolder,

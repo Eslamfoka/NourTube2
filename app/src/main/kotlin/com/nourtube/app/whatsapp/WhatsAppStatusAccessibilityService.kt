@@ -2,6 +2,7 @@ package com.nourtube.app.whatsapp
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.content.Intent
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
@@ -87,6 +88,15 @@ class WhatsAppStatusAccessibilityService : AccessibilityService() {
 
         private val COMPONENT_SUFFIX =
             WhatsAppStatusAccessibilityService::class.java.name
+
+        /**
+         * Whether this build declares the service at all. Only the personal flavour does (see
+         * src/personal/AndroidManifest.xml for why) — Plus and Shared hide the Text tab.
+         */
+        fun isDeclared(context: Context): Boolean =
+            context.packageManager.queryIntentServices(
+                Intent(SERVICE_INTERFACE).setPackage(context.packageName), 0,
+            ).isNotEmpty()
 
         /** Whether the user has switched this service on in Accessibility settings. */
         fun isEnabled(context: Context): Boolean {
