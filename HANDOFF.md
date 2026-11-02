@@ -4,6 +4,17 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
+> ## 🔴 START HERE (2026-11-02 end of session) — all three tracks at v1.16.1 / 92, nothing pending
+>
+> - **Live:** `update.json` / `update-shared.json` / `update-plus.json` = **92**; release `v1.16.1` is
+>   `latest` with all three 92 APKs (verified from the server). Owner device-tested 91 and 92.
+> - **Git:** everything committed and pushed to `origin/master`. `.omc/` is now in `.gitignore` (the
+>   hook tool kept creating state folders inside source directories and they slipped into commits).
+> - **Still owed:** one full `gradlew test` run and one `lintPersonalDebug` (only targeted suites ran
+>   this session). `website/`, `marketing/`, `tools/gen_site_features.py` are still untracked.
+> - **Possible follow-ups the owner hasn't asked for:** a file shared from WhatsApp/Telegram without
+>   storage access plays only for that session; Play all REPLACES the queue (owner's call to change).
+>
 > ## 🎵 2026-11-02 — v1.16.1 (92) LIVE ON ALL THREE TRACKS: phone AUDIO files open in Music player mode — owner tested personal ("it work good"), then shared + plus promoted (all configs = 92). Scripts: publish_v1161.py, publish_v1161_sharedplus.py
 >
 > `isAudioFile` rides ExternalVideo → Stream/StreamOptions; `PhoneMediaStore` persists it (`"a"`);

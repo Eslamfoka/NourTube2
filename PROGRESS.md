@@ -7,7 +7,17 @@
 
 ---
 
-## Current state (2026-09-28) — where a new-features conversation starts
+## Current state (2026-11-02) — where a new-features conversation starts
+
+**Phone: v1.16.1 / versionCode 92, forced on ALL THREE TRACKS.** `update.json`, `update-shared.json`
+and `update-plus.json` all read **92**. New since 88: Facebook title entities decoded (v1.15.5/89),
+the Accessibility service moved to personal only so Play Protect stops blocking browser installs
+(v1.15.6/90), phone videos/audio in NourTube's player (v1.16.0/91) and audio files opening in Music
+player mode (v1.16.1/92). The last two were device-confirmed by the owner on personal, then promoted.
+Verified from the server: all three APKs re-downloaded from `releases/latest/download/`, aapt2-checked
+at 92, Shared/Plus without the accessibility service, hashes matching the local builds.
+
+_Previous state (2026-09-28): v1.15.4 / 88 on all three tracks:_
 
 **Phone: v1.15.4 / versionCode 88, forced on ALL THREE TRACKS.** `update.json`, `update-shared.json`
 and `update-plus.json` all read **88**, `kill: false`. v1.15.4 = Facebook links resolve again;
@@ -1159,3 +1169,39 @@ aapt2-checked at 88.
 
 **If it breaks again:** follow the **Facebook RUNBOOK** in `HANDOFF.md` — it measures each layer
 (expand → cobalt → page scrape) with one curl command and maps each result to the exact fix.
+
+## v1.15.5 (versionCode 89) — 2026-09-28 — ALL THREE TRACKS — Facebook titles decode
+
+Pointer only: Facebook og:title arrives as hex entities (`&#x642;`), so Arabic titles showed as
+codes. Decoded at parse and on read. Full write-up and runbook in `HANDOFF.md`.
+
+## v1.15.6 (versionCode 90) — 2026-10-29 — Shared + Plus rebuilt, nobody forced — Play Protect
+
+Play Protect BLOCKED browser installs of the Plus APK because main's manifest declared
+`WhatsAppStatusAccessibilityService`. It now lives in `app/src/personal/AndroidManifest.xml` only;
+Plus/Shared hide the WhatsApp saver's Text tab. **Never move it back into main.** Committed
+2026-11-02 (it had been published uncommitted).
+
+## v1.16.0 (versionCode 91) — 2026-11-02 — ALL THREE TRACKS — phone videos/audio in NourTube
+
+**Owner request:** every video/audio file on the phone opens in NourTube's player, including with the
+screen locked, with a queue. Design: `docs/superpowers/specs/2026-11-02-phone-media-design.md`.
+
+- **Open with NourTube** (`VIEW` content/file `video/*` `audio/*`) and **Share → NourTube**
+  (`SEND` + `EXTRA_STREAM`) go straight to the player.
+- **Library › On this phone** (`phonemedia/`): MediaStore video + audio, by folder, newest first,
+  search by name, All/Videos/Audio. Play next / Add to queue per file; Play all / Shuffle per folder.
+- Same `ext_` id playback path as WhatsApp statuses. **`PhoneMediaStore`** remembers played/queued
+  phone files and rehydrates the registry at app start, so a queued file survives a restart.
+- An independent review before release caught four defects, all fixed. The worst: "Open with" ran
+  inside a `LaunchedEffect` whose key it cleared, which cancelled it before it opened the player.
+
+## v1.16.1 (versionCode 92) — 2026-11-02 — ALL THREE TRACKS — audio files in Music player mode
+
+`isAudioFile` travels ExternalVideo → Stream/StreamOptions; the player opens audio files with the
+video track disabled. `AutoMusicMode` gives a following video its picture back in a background queue
+advance, but leaves a Music mode the user chose by hand alone.
+
+**Tests this session:** phone-media, queue, localization, extractor and player suites green (the full
+`gradlew test` and `lintPersonalDebug` were NOT run; both are still owed).
+
