@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-> ## 📱 2026-11-02 — v1.16.0 (91) PUBLISHED: phone videos/audio in NourTube — PERSONAL forced (update.json=91), shared/plus assets = live 90, their configs untouched at 89
+> ## 📱 2026-11-02 — v1.16.0 (91) LIVE ON ALL THREE TRACKS: phone videos/audio in NourTube — personal tested OK by the owner, then shared + plus promoted the same day (all configs = 91). Scripts: scratchpad/publish_v1160.py, publish_v1160_sharedplus.py
 >
 > **Owner request:** play every video/audio file on the phone in NourTube's own player (screen
 > locked included), opened two ways, with a queue. Design: `docs/superpowers/specs/2026-11-02-phone-media-design.md`.
@@ -25,7 +25,7 @@ Round 6 era — not maintained). This file is the source of truth going forward.
 > - "Open with" URIs are temporary grants: kept if persistable, else swapped for the MediaStore URI
 >   (match on name + size, needs storage access), else session-only.
 > - Audio plays in the normal player (no automatic Music-player mode) — owner may want that later.
-> - **Not device-tested by me** (no phone attached). Owner checks: Open with from Gallery/WhatsApp,
+> - **Owner confirmed on the phone ("it work good")** before shared/plus were promoted.
 >   locked-screen play + controls, queue survives restart, Arabic on the new screen.
 >
 > ## 🛡️ 2026-10-29 — v1.15.6 (90) published as `latest`, NOBODY forced (all three configs stay at 89)
