@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material3.Icon
@@ -66,6 +67,7 @@ fun LibraryScreen(
     onPlaylistsClick: () -> Unit,
     onPlaylistClick: (String) -> Unit,
     onVideoClick: (String) -> Unit,
+    onPhoneMediaClick: () -> Unit = {},
 ) {
     val recentVideos by viewModel.recentVideos.collectAsStateWithLifecycle()
     val likedCount by viewModel.likedCount.collectAsStateWithLifecycle()
@@ -128,6 +130,15 @@ fun LibraryScreen(
                 headlineContent = { Text(stringResource(R.string.lib_downloads)) },
                 leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onDownloadsClick),
+            )
+        }
+        item {
+            // v1.16.0: the phone's own videos and audio, played in NourTube's player.
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.lib_on_this_phone)) },
+                supportingContent = { Text(stringResource(R.string.lib_on_this_phone_note)) },
+                leadingContent = { Icon(Icons.Filled.PhoneAndroid, contentDescription = null) },
+                modifier = Modifier.clickable(onClick = onPhoneMediaClick),
             )
         }
         item {

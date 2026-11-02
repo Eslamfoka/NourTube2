@@ -796,4 +796,27 @@
     <string name="feedback_attached">لقطة شاشة مرفقة</string>
     <string name="qr_install_send_link">إرسال الرابط</string>
     <string name="nourtv_my_subscription">اشتراكي — %1$s</string>
+    <!-- v1.16.0 المكتبة > على هذا الهاتف / الفتح باستخدام NourTube -->
+    <string name="phone_media_title">على هذا الهاتف</string>
+    <string name="phone_media_search_hint">ابحث بالاسم</string>
+    <string name="phone_media_clear_search">مسح البحث</string>
+    <string name="phone_media_filter_all">الكل</string>
+    <string name="phone_media_filter_video">فيديوهات</string>
+    <string name="phone_media_filter_audio">صوتيات</string>
+    <string name="phone_media_internal_storage">ذاكرة الهاتف</string>
+    <string name="phone_media_folder_count">%1$d ملف</string>
+    <string name="phone_media_play_all">تشغيل الكل</string>
+    <string name="phone_media_shuffle">تشغيل عشوائي</string>
+    <string name="phone_media_play_next">تشغيل بعد الحالي</string>
+    <string name="phone_media_add_to_queue">إضافة إلى قائمة الانتظار</string>
+    <string name="phone_media_added_to_queue">تمت الإضافة إلى قائمة الانتظار</string>
+    <string name="phone_media_will_play_next">سيُشغَّل بعد الحالي</string>
+    <string name="phone_media_access_title">اسمح لـ NourTube برؤية الفيديوهات والصوتيات</string>
+    <string name="phone_media_access_body">NourTube يشغّل ملفاتك فقط، ولا يحذفها أو ينقلها أو يغيّرها أبداً.</string>
+    <string name="phone_media_grant">السماح بالوصول</string>
+    <string name="phone_media_empty">لا توجد فيديوهات أو صوتيات</string>
+    <string name="phone_media_no_results">لا توجد ملفات تطابق \"%1$s\"</string>
+    <string name="phone_media_more">خيارات أخرى</string>
+    <string name="phone_media_back">رجوع</string>
+    <string name="phone_media_open_failed">تعذّر فتح هذا الملف</string>
 </resources>

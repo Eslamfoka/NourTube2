@@ -83,6 +83,12 @@ class MainActivity : ComponentActivity() {
      */
     private var pendingSharedUrl by mutableStateOf<String?>(null)
 
+    /**
+     * v1.16.0: a phone video/audio file opened with NourTube ("Open with" = ACTION_VIEW, or "Share"
+     * of the file = ACTION_SEND with EXTRA_STREAM). Opened straight in the player by [NourTubeApp].
+     */
+    private var pendingLocalMedia by mutableStateOf<com.nourtube.app.phonemedia.IncomingMediaRequest?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A real launch (not a rotation/config-change recreate): the browser should start over on
@@ -91,7 +97,10 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded()
         pendingExpandVideoId = intent?.openOrExpandVideoId()
         pendingIptvRoute = intent?.getStringExtra(EXTRA_OPEN_IPTV_ROUTE)
-        pendingSharedUrl = intent?.sharedUrlOrNull()
+        // Only on a real launch: a recreate (dark mode, language change, restore after process
+        // death) re-delivers the same intent and would open the same file again.
+        pendingLocalMedia = if (savedInstanceState == null) intent?.localMediaOrNull() else null
+        pendingSharedUrl = if (pendingLocalMedia == null) intent?.sharedUrlOrNull() else null
         // If the last run died, this is the only place the reason survives (see [CrashReporter]).
         val lastCrash = CrashReporter.readAndClear(this)
         // First-run welcome (0.23.x): shown once, before anything else, so a new user (the owner is
@@ -109,6 +118,8 @@ class MainActivity : ComponentActivity() {
                 onIptvRouteConsumed = { pendingIptvRoute = null },
                 pendingSharedUrl = pendingSharedUrl,
                 onSharedUrlConsumed = { pendingSharedUrl = null },
+                pendingLocalMedia = pendingLocalMedia,
+                onLocalMediaConsumed = { pendingLocalMedia = null },
             )
             if (showWelcome) {
                 com.nourtube.app.core.ui.theme.NourTubeTheme {
@@ -132,8 +143,33 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         pendingExpandVideoId = intent.openOrExpandVideoId()
         pendingIptvRoute = intent.getStringExtra(EXTRA_OPEN_IPTV_ROUTE)
-        pendingSharedUrl = intent.sharedUrlOrNull()
+        pendingLocalMedia = intent.localMediaOrNull()
+        pendingSharedUrl = if (pendingLocalMedia == null) intent.sharedUrlOrNull() else null
     }
+
+    /**
+     * The phone file handed to NourTube, if this intent is "Open with" / "Share" of a video or audio
+     * file. The MIME type can be missing or generic (some file managers send `* / *`), so a `content`
+     * or `file` URI on ACTION_VIEW is accepted on the strength of the intent filter that matched.
+     */
+    private fun Intent.localMediaOrNull(): com.nourtube.app.phonemedia.IncomingMediaRequest? {
+        val mime = type.orEmpty()
+        val isMedia = mime.startsWith("video/") || mime.startsWith("audio/")
+        val uri: android.net.Uri? = when (action) {
+            Intent.ACTION_VIEW -> data?.takeIf { it.scheme == "content" || it.scheme == "file" }
+            Intent.ACTION_SEND -> if (isMedia) streamExtra() else null
+            else -> null
+        }
+        return uri?.let { com.nourtube.app.phonemedia.IncomingMediaRequest(it, flags) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun Intent.streamExtra(): android.net.Uri? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+        } else {
+            getParcelableExtra(Intent.EXTRA_STREAM)
+        }
 
     /**
      * The URL shared into NourTube: for ACTION_SEND text/plain, the first http(s) link inside

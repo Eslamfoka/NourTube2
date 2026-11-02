@@ -33,6 +33,22 @@ class PlayQueue @Inject constructor() {
         _items.value = _items.value + video
     }
 
+    /**
+     * Puts [video] at the front of the queue so it plays right after the current one (v1.16.0,
+     * "Play next"). If it was already queued further back it moves forward rather than appearing twice.
+     */
+    fun addNext(video: Video) {
+        _items.value = listOf(video) + _items.value.filterNot { it.id == video.id }
+    }
+
+    /**
+     * Replaces what is queued with [videos], in order (v1.16.0, a folder's "Play all"). The played
+     * history is kept, so ⏮ still reaches what was playing before.
+     */
+    fun replaceWith(videos: List<Video>) {
+        _items.value = videos.distinctBy { it.id }
+    }
+
     /** Removes the queued video with [videoId], if present. */
     fun remove(videoId: String) {
         _items.value = _items.value.filterNot { it.id == videoId }

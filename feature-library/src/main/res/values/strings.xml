@@ -31,4 +31,6 @@
     <string name="lib_nothing_here_yet">Nothing here yet</string>
     <string name="lib_remove">Remove</string>
     <string name="lib_ok">OK</string>
+    <string name="lib_on_this_phone">On this phone</string>
+    <string name="lib_on_this_phone_note">Your videos and audio</string>
 </resources>

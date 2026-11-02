@@ -70,6 +70,8 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
 
     @Inject lateinit var externalMediaRehydrator: ExternalMediaRehydrator
 
+    @Inject lateinit var phoneMediaStore: com.nourtube.app.phonemedia.PhoneMediaStore
+
     @Inject lateinit var kidsQueueGuard: com.nourtube.app.kids.KidsQueueGuard
 
     @Inject lateinit var networkChangeInvalidator: com.nourtube.app.network.NetworkChangeInvalidator
@@ -97,6 +99,9 @@ class NourTubeApplication : ICSOpenVPNApplication(), Configuration.Provider {
         // Shared build only: report this install's presence for the owner's dashboard. No-op in the
         // owner's own build (the reporter gates on the flavour). Fire-and-forget off the main thread.
         dashboardReporter.onLaunch()
+        // v1.16.0: phone files played or queued earlier go back into the external-video registry
+        // BEFORE the queue is restored, so a queued phone file still resolves after a restart.
+        phoneMediaStore.rehydrate()
         // Round 15: bring back the play queue saved by the previous run, then keep mirroring it.
         playQueuePersistence.start()
         // v1.11.4: listen for "video finished" / notification-⏭ here rather than from the Compose

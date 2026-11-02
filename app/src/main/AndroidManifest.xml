@@ -37,6 +37,10 @@
          folder directly by path, so users never have to find it in the picker. Sideloaded app, so
          the Play Store's restriction on this permission doesn't apply. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- v1.16.0 Library > On this phone on Android 8-10, where All files access does not exist. -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
 
     <application
         android:name=".NourTubeApplication"
@@ -66,6 +70,28 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!--
+              v1.16.0: "Open with NourTube" for the phone's own video and audio files (Gallery, file
+              managers, WhatsApp, Telegram). Plain VIEW filters only, with no new sensitive permission,
+              so Play Protect is unaffected. The file is opened in NourTube's own player, see
+              MainActivity.localMediaOrNull.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <!-- ... and "Share > NourTube" of a video or audio file. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
             </intent-filter>
         </activity>
 

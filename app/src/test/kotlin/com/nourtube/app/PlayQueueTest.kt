@@ -426,4 +426,27 @@ class PlayQueueTest {
         assertEquals(0, removed)
         assertEquals(listOf("kid1", "kid2"), queue.items.value.map { it.id })
     }
+
+    @Test
+    fun `addNext puts a video first and moves it forward if already queued`() {
+        val queue = PlayQueue()
+        queue.add(video("v1"))
+        queue.add(video("v2"))
+
+        queue.addNext(video("v3"))
+        assertEquals(listOf("v3", "v1", "v2"), queue.items.value.map { it.id })
+
+        queue.addNext(video("v2"))
+        assertEquals(listOf("v2", "v3", "v1"), queue.items.value.map { it.id })
+    }
+
+    @Test
+    fun `replaceWith swaps the queued videos and drops duplicates`() {
+        val queue = PlayQueue()
+        queue.add(video("old"))
+
+        queue.replaceWith(listOf(video("a"), video("b"), video("a")))
+
+        assertEquals(listOf("a", "b"), queue.items.value.map { it.id })
+    }
 }

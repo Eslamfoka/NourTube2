@@ -31,4 +31,6 @@
     <string name="lib_nothing_here_yet">لا يوجد شيء هنا بعد</string>
     <string name="lib_remove">إزالة</string>
     <string name="lib_ok">حسنًا</string>
+    <string name="lib_on_this_phone">على هذا الهاتف</string>
+    <string name="lib_on_this_phone_note">فيديوهاتك وصوتياتك</string>
 </resources>

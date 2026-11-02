@@ -196,6 +196,9 @@ private const val ROUTE_KIDS_CHANNELS = "kidsChannels"
 
 /** v1.11.8: Links & Shared -- pasted/shared links + local WhatsApp Status, on the shared player. */
 private const val ROUTE_LINKS = "links"
+
+/** v1.16.0: Library > On this phone -- the phone's own videos and audio. */
+private const val ROUTE_PHONE_MEDIA = "phone_media"
 private const val ROUTE_WATCH_LATER = "watchLater"
 private const val ROUTE_LIKED = "liked"
 private const val ROUTE_PLAYLISTS = "playlists"
@@ -266,6 +269,8 @@ fun NourTubeApp(
     onIptvRouteConsumed: () -> Unit = {},
     pendingSharedUrl: String? = null,
     onSharedUrlConsumed: () -> Unit = {},
+    pendingLocalMedia: com.nourtube.app.phonemedia.IncomingMediaRequest? = null,
+    onLocalMediaConsumed: () -> Unit = {},
 ) {
     // Round 23: resolve the user's theme choice (System/Light/Dark) into the actual dark flag.
     val appSettingsViewModel: AppSettingsViewModel = hiltViewModel()
@@ -293,6 +298,8 @@ fun NourTubeApp(
                 pendingIptvRoute = pendingIptvRoute,
                 onIptvRouteConsumed = onIptvRouteConsumed,
                 pendingSharedUrl = pendingSharedUrl,
+                pendingLocalMedia = pendingLocalMedia,
+                onLocalMediaConsumed = onLocalMediaConsumed,
                 onSharedUrlConsumed = onSharedUrlConsumed,
             )
         }
@@ -357,6 +364,8 @@ private fun NourTubeScaffold(
     onIptvRouteConsumed: () -> Unit = {},
     pendingSharedUrl: String? = null,
     onSharedUrlConsumed: () -> Unit = {},
+    pendingLocalMedia: com.nourtube.app.phonemedia.IncomingMediaRequest? = null,
+    onLocalMediaConsumed: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     var showAccountSheet by remember { mutableStateOf(false) }
@@ -554,6 +563,27 @@ private fun NourTubeScaffold(
         }
     }
 
+    // v1.16.0: "Open with NourTube" on a phone video/audio file -- straight into the player. No
+    // "replace what's playing?" prompt: the user picked this file explicitly, from outside the app.
+    val phoneMediaOpener: com.nourtube.app.phonemedia.PhoneMediaOpenViewModel = hiltViewModel()
+    val openFailedMessage = stringResource(R.string.phone_media_open_failed)
+    LaunchedEffect(pendingLocalMedia) {
+        val request = pendingLocalMedia ?: return@LaunchedEffect
+        // Consuming nulls this effect's key, which cancels it -- so the (IO, several provider
+        // queries) open runs in the scaffold's own scope, not in this effect.
+        onLocalMediaConsumed()
+        appScope.launch {
+            val id = try {
+                phoneMediaOpener.openIncoming(request.uri, request.flags)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (id != null) goToPlayer(id) else snackbarHostState.showSnackbar(openFailedMessage)
+        }
+    }
+
     Scaffold(
         topBar = {
             if (currentRoute in TAB_ROUTES) {
@@ -675,6 +705,16 @@ private fun NourTubeScaffold(
                     onPlaylistsClick = { navController.navigate(ROUTE_PLAYLISTS) },
                     onPlaylistClick = { playlistId -> navController.navigate(playlistRoute(playlistId)) },
                     onVideoClick = { videoId -> openVideo(videoId) },
+                    onPhoneMediaClick = { navController.navigate(ROUTE_PHONE_MEDIA) },
+                )
+            }
+            composable(ROUTE_PHONE_MEDIA) {
+                com.nourtube.app.phonemedia.PhoneMediaScreen(
+                    onOpenPlayer = { videoId -> openVideo(videoId) },
+                    // Play all / Shuffle have already replaced the queue, so asking "replace what's
+                    // playing?" there would leave a declined prompt with the queue gone anyway.
+                    onStartPlayAll = { videoId -> goToPlayer(videoId) },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(ROUTE_BROWSER) {

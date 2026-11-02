@@ -794,4 +794,27 @@
     <string name="feedback_attached">Attached screenshot</string>
     <string name="qr_install_send_link">Send link</string>
     <string name="nourtv_my_subscription">My subscription — %1$s</string>
+    <!-- v1.16.0 Library > On this phone / Open with NourTube -->
+    <string name="phone_media_title">On this phone</string>
+    <string name="phone_media_search_hint">Search by name</string>
+    <string name="phone_media_clear_search">Clear search</string>
+    <string name="phone_media_filter_all">All</string>
+    <string name="phone_media_filter_video">Videos</string>
+    <string name="phone_media_filter_audio">Audio</string>
+    <string name="phone_media_internal_storage">Phone storage</string>
+    <string name="phone_media_folder_count">%1$d files</string>
+    <string name="phone_media_play_all">Play all</string>
+    <string name="phone_media_shuffle">Shuffle</string>
+    <string name="phone_media_play_next">Play next</string>
+    <string name="phone_media_add_to_queue">Add to queue</string>
+    <string name="phone_media_added_to_queue">Added to queue</string>
+    <string name="phone_media_will_play_next">Will play next</string>
+    <string name="phone_media_access_title">Allow NourTube to see your videos and audio</string>
+    <string name="phone_media_access_body">NourTube only plays your files. It never deletes, moves or changes them.</string>
+    <string name="phone_media_grant">Allow access</string>
+    <string name="phone_media_empty">No videos or audio found</string>
+    <string name="phone_media_no_results">No files match \"%1$s\"</string>
+    <string name="phone_media_more">More options</string>
+    <string name="phone_media_back">Back</string>
+    <string name="phone_media_open_failed">Couldn’t open this file</string>
 </resources>

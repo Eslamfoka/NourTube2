@@ -4,6 +4,30 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
+> ## 📱 2026-11-02 — v1.16.0 (91): phone videos/audio in NourTube — PERSONAL forced, shared/plus held at 90
+>
+> **Owner request:** play every video/audio file on the phone in NourTube's own player (screen
+> locked included), opened two ways, with a queue. Design: `docs/superpowers/specs/2026-11-02-phone-media-design.md`.
+>
+> - **Open with NourTube** — `VIEW` (content/file, `video/*` `audio/*`) and `SEND` (`EXTRA_STREAM`)
+>   filters on `MainActivity` → `localMediaOrNull()` → `PhoneMediaOpenViewModel.openIncoming` →
+>   player route. Straight to the player, no "replace current video?" prompt.
+> - **Library › On this phone** (`phonemedia/PhoneMediaScreen.kt`) — MediaStore video+audio, by
+>   folder, newest first, search by name (every word), All/Videos/Audio chips. ⋮ or long-press:
+>   Play next (`PlayQueue.addNext`) / Add to queue; a folder has Play all / Shuffle
+>   (`PlayQueue.replaceWith` — replaces what was queued). Access = the WhatsApp saver's "All files
+>   access" (Android 11+), `READ_EXTERNAL_STORAGE` maxSdk 29 below.
+> - **Same playback path as WhatsApp statuses:** `content://` URI → `ExternalVideoRegistry` `ext_` id.
+>   **`PhoneMediaStore`** (SharedPreferences, 2000 newest) remembers every played/queued phone file
+>   and `rehydrate()`s it in `NourTubeApplication.onCreate` BEFORE the queue is restored — without
+>   it a queued phone file is an unresolvable id after a restart. Kept OUT of `TikTokImportedStore`
+>   on purpose (that is the Links & Shared list).
+> - "Open with" URIs are temporary grants: kept if persistable, else swapped for the MediaStore URI
+>   (match on name + size, needs storage access), else session-only.
+> - Audio plays in the normal player (no automatic Music-player mode) — owner may want that later.
+> - **Not device-tested by me** (no phone attached). Owner checks: Open with from Gallery/WhatsApp,
+>   locked-screen play + controls, queue survives restart, Arabic on the new screen.
+>
 > ## 🛡️ 2026-10-29 — v1.15.6 (90) published as `latest`, NOBODY forced (all three configs stay at 89)
 >
 > **The report (found while recording the promo video):** installing the Plus APK from nourtube.live in
