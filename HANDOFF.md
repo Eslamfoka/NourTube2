@@ -4,6 +4,15 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
+> ## 🎵 2026-11-02 — v1.16.1 (92): phone AUDIO files open in Music player mode — PERSONAL forced, shared/plus held at 91
+>
+> `isAudioFile` rides ExternalVideo → Stream/StreamOptions; `PhoneMediaStore` persists it (`"a"`);
+> "Open with" reads it from the MIME type, else the extension. `PlayerViewModel` fresh open disables
+> the video track for audio files. **`AutoMusicMode`** (`:player`) lets `QueueAutoAdvancer` give a
+> following VIDEO its picture back when the mode was automatic; a Music mode the user turned on by
+> hand is left alone. Script: `scratchpad/publish_v1161.py` (GitHub dropped the connection once
+> before the config write — re-running it is safe, it reuses the release).
+>
 > ## 📱 2026-11-02 — v1.16.0 (91) LIVE ON ALL THREE TRACKS: phone videos/audio in NourTube — personal tested OK by the owner, then shared + plus promoted the same day (all configs = 91). Scripts: scratchpad/publish_v1160.py, publish_v1160_sharedplus.py
 >
 > **Owner request:** play every video/audio file on the phone in NourTube's own player (screen
@@ -24,7 +33,7 @@ Round 6 era — not maintained). This file is the source of truth going forward.
 >   on purpose (that is the Links & Shared list).
 > - "Open with" URIs are temporary grants: kept if persistable, else swapped for the MediaStore URI
 >   (match on name + size, needs storage access), else session-only.
-> - Audio plays in the normal player (no automatic Music-player mode) — owner may want that later.
+> - Audio → Music player mode was added in v1.16.1 (above).
 > - **Owner confirmed on the phone ("it work good")** before shared/plus were promoted.
 >   locked-screen play + controls, queue survives restart, Arabic on the new screen.
 >
