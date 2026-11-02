@@ -4,7 +4,7 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-> ## 📱 2026-11-02 — v1.16.0 (91): phone videos/audio in NourTube — PERSONAL forced, shared/plus held at 90
+> ## 📱 2026-11-02 — v1.16.0 (91) PUBLISHED: phone videos/audio in NourTube — PERSONAL forced (update.json=91), shared/plus assets = live 90, their configs untouched at 89
 >
 > **Owner request:** play every video/audio file on the phone in NourTube's own player (screen
 > locked included), opened two ways, with a queue. Design: `docs/superpowers/specs/2026-11-02-phone-media-design.md`.
