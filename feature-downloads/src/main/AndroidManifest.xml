@@ -14,5 +14,24 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+
+        <!--
+          "Save to favorites (NourTube)" in the share sheet: invisible, saves the link and closes,
+          so the user stays where they shared from. See FavoriteShareActivity.
+        -->
+        <activity
+            android:name="com.nourtube.app.feature.downloads.favorites.FavoriteShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:label="@string/fav_share_label"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -95,6 +96,8 @@ fun AnalyzeLinkScreen(
                 is AnalyzeEvent.EngineUpdated -> event.version?.let { context.getString(R.string.ytdl_engine_updated, it) }
                     ?: context.getString(R.string.ytdl_engine_current)
                 AnalyzeEvent.EngineUpdateFailed -> context.getString(R.string.ytdl_engine_update_failed)
+                AnalyzeEvent.FavoriteAdded -> context.getString(R.string.fav_added)
+                AnalyzeEvent.FavoriteAlready -> context.getString(R.string.fav_already)
                 is AnalyzeEvent.DownloadStarted -> return@collect // handled above, with its Cancel action
             }
             snackbar.showSnackbar(text)
@@ -145,7 +148,7 @@ fun AnalyzeLinkScreen(
             when (val phase = state.phase) {
                 AnalyzeUiState.Phase.Idle -> IdleHint()
                 AnalyzeUiState.Phase.Analyzing -> Analyzing(engineUpdating)
-                is AnalyzeUiState.Phase.Ready -> ReadyList(phase.media, viewModel::download)
+                is AnalyzeUiState.Phase.Ready -> ReadyList(phase.media, viewModel::download, viewModel::addToFavorites)
                 is AnalyzeUiState.Phase.Error -> ErrorCard(
                     failure = phase.failure,
                     detail = phase.detail,
@@ -185,7 +188,7 @@ private fun Analyzing(engineUpdating: Boolean) {
 }
 
 @Composable
-private fun ReadyList(media: AnalyzedMedia, onDownload: (QualityOption) -> Unit) {
+private fun ReadyList(media: AnalyzedMedia, onDownload: (QualityOption) -> Unit, onFavorite: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
@@ -202,6 +205,11 @@ private fun ReadyList(media: AnalyzedMedia, onDownload: (QualityOption) -> Unit)
                 val meta = listOfNotNull(media.site, media.uploader, media.durationSeconds?.let(::formatDuration)).joinToString(" · ")
                 if (meta.isNotEmpty()) {
                     Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = onFavorite, modifier = Modifier.padding(top = 8.dp)) {
+                    Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.fav_add))
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.ytdl_pick_quality), style = MaterialTheme.typography.labelLarge)

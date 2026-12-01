@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -224,6 +225,8 @@ fun DownloadManagerScreen(
     onOpenWhatsAppSaver: () -> Unit = {},
     /** Opens "Download from a link" (yt-dlp: paste any public video link and pick a quality). */
     onOpenLinkDownload: () -> Unit = {},
+    /** Opens Favorites (links saved from the share sheet or the Analyze screen). */
+    onOpenFavorites: () -> Unit = {},
     viewModel: DownloadManagerViewModel = hiltViewModel(),
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
@@ -252,6 +255,9 @@ fun DownloadManagerScreen(
                 showSearch = !showSearch
                 if (!showSearch) viewModel.query.value = ""
             }) { Icon(Icons.Filled.Search, stringResource(R.string.dlm_search)) }
+            IconButton(onClick = onOpenFavorites) {
+                Icon(Icons.Filled.Star, contentDescription = stringResource(R.string.fav_title))
+            }
             IconButton(onClick = onOpenLinkDownload) {
                 Icon(Icons.Filled.Link, contentDescription = stringResource(R.string.ytdl_open_link))
             }

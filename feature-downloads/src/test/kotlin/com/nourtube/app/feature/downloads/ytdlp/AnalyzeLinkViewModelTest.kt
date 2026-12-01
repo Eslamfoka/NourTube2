@@ -77,7 +77,7 @@ class AnalyzeLinkViewModelTest {
     @Test
     fun `YouTube links use the fast NewPipe probe and never start yt-dlp`() {
         val engine = FakeEngine { media }
-        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), FakeYoutube(AppResult.Success(ytInfo)))
+        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), FakeYoutube(AppResult.Success(ytInfo)), favs)
         vm.analyzeShared("https://www.youtube.com/watch?v=abcdefghijk")
         assertTrue(engine.analyzed.isEmpty())
         val ready = vm.state.value.phase as AnalyzeUiState.Phase.Ready
@@ -89,10 +89,35 @@ class AnalyzeLinkViewModelTest {
     @Test
     fun `when NewPipe fails, yt-dlp still reads the YouTube link`() {
         val engine = FakeEngine { media }
-        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), FakeYoutube(AppResult.Failure(AppError("boom"))))
+        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), FakeYoutube(AppResult.Failure(AppError("boom"))), favs)
         vm.analyzeShared("https://www.youtube.com/watch?v=abcdefghijk")
         assertEquals(1, engine.analyzed.size)
         assertEquals(AnalyzeUiState.Phase.Ready(media), vm.state.value.phase)
+    }
+
+    private class FakeFavorites : com.nourtube.app.feature.downloads.favorites.Favorites {
+        val added = mutableListOf<AnalyzedMedia>()
+        override val items = kotlinx.coroutines.flow.MutableStateFlow(emptyList<com.nourtube.app.feature.downloads.favorites.FavoriteItem>())
+        override fun addUrl(text: String) = com.nourtube.app.feature.downloads.favorites.AddResult.ADDED
+        override fun addAnalyzed(media: AnalyzedMedia): Boolean {
+            if (added.any { it.sourceUrl == media.sourceUrl }) return false
+            added += media
+            return true
+        }
+        override fun retry(id: String) = Unit
+        override fun remove(id: String) = Unit
+        override fun removeAll() = Unit
+    }
+
+    private val favs = FakeFavorites()
+
+    @Test
+    fun `add to favorites saves the analyzed media once`() {
+        val vm = AnalyzeLinkViewModel(FakeEngine { media }, FakeQueue(), NoYoutube, favs)
+        vm.analyzeShared("https://x/v")
+        vm.addToFavorites()
+        vm.addToFavorites()
+        assertEquals(listOf(media), favs.added)
     }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -101,7 +126,7 @@ class AnalyzeLinkViewModelTest {
     @Test
     fun `shared text is reduced to its link and analyzed`() {
         val engine = FakeEngine { media }
-        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), NoYoutube)
+        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), NoYoutube, favs)
         vm.analyzeShared("Look at this! https://www.instagram.com/reel/abc/?igsh=1 via app")
         assertEquals(listOf("https://www.instagram.com/reel/abc/?igsh=1"), engine.analyzed)
         assertEquals(AnalyzeUiState.Phase.Ready(media), vm.state.value.phase)
@@ -110,7 +135,7 @@ class AnalyzeLinkViewModelTest {
     @Test
     fun `text without a link is an error, and nothing is analyzed`() {
         val engine = FakeEngine { media }
-        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), NoYoutube)
+        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), NoYoutube, favs)
         vm.onInputChange("hello")
         vm.analyze()
         assertTrue(engine.analyzed.isEmpty())
@@ -120,7 +145,7 @@ class AnalyzeLinkViewModelTest {
     @Test
     fun `engine failure keeps its reason and detail for the error card`() {
         val engine = FakeEngine { throw YtDlpException(YtDlpFailure.PRIVATE, "ERROR: Private video") }
-        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), NoYoutube)
+        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), NoYoutube, favs)
         vm.analyzeShared("https://youtu.be/x")
         val error = vm.state.value.phase as AnalyzeUiState.Phase.Error
         assertEquals(YtDlpFailure.PRIVATE, error.failure)
@@ -130,7 +155,7 @@ class AnalyzeLinkViewModelTest {
     @Test
     fun `picking a quality enqueues exactly that option`() {
         val queue = FakeQueue()
-        val vm = AnalyzeLinkViewModel(FakeEngine { media }, queue, NoYoutube)
+        val vm = AnalyzeLinkViewModel(FakeEngine { media }, queue, NoYoutube, favs)
         vm.analyzeShared("https://x/v")
         vm.download(option)
         assertEquals(listOf(media to option), queue.enqueued)
@@ -139,7 +164,7 @@ class AnalyzeLinkViewModelTest {
     @Test
     fun `undo from the snackbar cancels that exact job`() {
         val queue = FakeQueue()
-        val vm = AnalyzeLinkViewModel(FakeEngine { media }, queue, NoYoutube)
+        val vm = AnalyzeLinkViewModel(FakeEngine { media }, queue, NoYoutube, favs)
         vm.analyzeShared("https://x/v")
         vm.download(option)
         vm.cancelDownload("job-1")
@@ -149,7 +174,7 @@ class AnalyzeLinkViewModelTest {
     @Test
     fun `the same shared link twice is analyzed once`() {
         val engine = FakeEngine { media }
-        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), NoYoutube)
+        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), NoYoutube, favs)
         vm.analyzeShared("https://x/v")
         vm.analyzeShared("https://x/v")
         assertEquals(1, engine.analyzed.size)

@@ -2,7 +2,6 @@ package com.nourtube.app.feature.downloads.ytdlp
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.extractor.api.YoutubeDownloadProbe
 import com.nourtube.app.ytdlp.AnalyzedMedia
 import com.nourtube.app.ytdlp.QualityOption
@@ -40,14 +39,19 @@ sealed interface AnalyzeEvent {
     data class DownloadStarted(val label: String, val key: String) : AnalyzeEvent
     data class EngineUpdated(val version: String?) : AnalyzeEvent
     data object EngineUpdateFailed : AnalyzeEvent
+    data object FavoriteAdded : AnalyzeEvent
+    data object FavoriteAlready : AnalyzeEvent
 }
 
 @HiltViewModel
 class AnalyzeLinkViewModel @Inject constructor(
     private val engine: YtDlpEngine,
     private val downloads: LinkDownloadQueue,
-    private val youtube: YoutubeDownloadProbe,
+    youtube: YoutubeDownloadProbe,
+    private val favorites: com.nourtube.app.feature.downloads.favorites.Favorites,
 ) : ViewModel() {
+
+    private val analyzer = LinkAnalyzer(engine, youtube)
 
     private val _state = MutableStateFlow(AnalyzeUiState())
     val state: StateFlow<AnalyzeUiState> = _state.asStateFlow()
@@ -85,7 +89,7 @@ class AnalyzeLinkViewModel @Inject constructor(
         _state.update { it.copy(input = url, phase = AnalyzeUiState.Phase.Analyzing) }
         analyzeJob = viewModelScope.launch {
             val phase = try {
-                AnalyzeUiState.Phase.Ready(fastYoutube(url) ?: engine.analyze(url))
+                AnalyzeUiState.Phase.Ready(analyzer.analyze(url))
             } catch (e: YtDlpException) {
                 AnalyzeUiState.Phase.Error(e.failure, e.detail)
             }
@@ -93,20 +97,17 @@ class AnalyzeLinkViewModel @Inject constructor(
         }
     }
 
-    /**
-     * YouTube links get their quality list from NewPipe (about a second) instead of yt-dlp
-     * (tens of seconds on a phone). Null means "not YouTube, or NewPipe failed": yt-dlp then reads it.
-     */
-    private suspend fun fastYoutube(url: String): AnalyzedMedia? {
-        val id = youtube.youtubeVideoId(url) ?: return null
-        val info = (youtube.probe(id) as? AppResult.Success)?.value ?: return null
-        return youtubeInfoToMedia(info).takeIf { it.options.isNotEmpty() }
-    }
-
     fun download(option: QualityOption) {
         val media = (_state.value.phase as? AnalyzeUiState.Phase.Ready)?.media ?: return
         val key = downloads.enqueue(media, option)
         _events.trySend(AnalyzeEvent.DownloadStarted(option.label, key))
+    }
+
+    /** "Add to favorites" on the Analyze screen: saves the link with the qualities already read. */
+    fun addToFavorites() {
+        val media = (_state.value.phase as? AnalyzeUiState.Phase.Ready)?.media ?: return
+        val added = favorites.addAnalyzed(media)
+        _events.trySend(if (added) AnalyzeEvent.FavoriteAdded else AnalyzeEvent.FavoriteAlready)
     }
 
     /** Undo from the "Download started" snackbar: stops the job and deletes its partial file. */

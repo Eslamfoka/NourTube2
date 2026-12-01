@@ -166,6 +166,8 @@ private const val ROUTE_INSTALL_QR = "installQr"
 private const val ROUTE_DOWNLOAD_MANAGER = "downloadManager"
 /** "Download from a link" (yt-dlp): paste/share any public video link, pick a quality. */
 private const val ROUTE_LINK_DOWNLOAD = "linkDownload"
+/** Saved links ("Save to favorites" share option, or the Analyze screen's star button). */
+private const val ROUTE_LINK_FAVORITES = "linkFavorites"
 private const val ROUTE_SETTINGS = "settings"
 /** The Services hub -- the tab that took Nour TV's slot on the bottom bar. */
 private const val ROUTE_SERVICES = "services"
@@ -1216,7 +1218,11 @@ private fun NourTubeScaffold(
                     onBack = { navController.popBackStack() },
                     onOpenWhatsAppSaver = { navController.navigate(ROUTE_WHATSAPP) },
                     onOpenLinkDownload = { navController.navigate(ROUTE_LINK_DOWNLOAD) },
+                    onOpenFavorites = { navController.navigate(ROUTE_LINK_FAVORITES) },
                 )
+            }
+            composable(ROUTE_LINK_FAVORITES) {
+                com.nourtube.app.feature.downloads.favorites.FavoritesScreen(onBack = { navController.popBackStack() })
             }
             composable(ROUTE_LINK_DOWNLOAD) {
                 com.nourtube.app.feature.downloads.ytdlp.AnalyzeLinkScreen(

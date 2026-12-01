@@ -86,4 +86,21 @@
     <string name="dlm_folder_reset">استخدام الافتراضي</string>
     <string name="dlm_settings_note">تنطبق على تحميلات الروابط التي تبدأها أو تستأنفها من الآن.</string>
     <string name="dlm_done">تم</string>
+    <!-- Favorites (Phase 4). -->
+    <string name="fav_share_label">حفظ في المفضلة (NourTube)</string>
+    <string name="fav_saving">تم الحفظ في مفضلة NourTube. جارٍ تجهيز الفيديو…</string>
+    <string name="fav_already">هذا الفيديو موجود في المفضلة بالفعل.</string>
+    <string name="fav_added">تمت الإضافة إلى المفضلة</string>
+    <string name="fav_add">إضافة إلى المفضلة</string>
+    <string name="fav_title">المفضلة</string>
+    <string name="fav_search_hint">ابحث في المفضلة…</string>
+    <string name="fav_empty">لا توجد مفضلة بعد.
+شارك رابط فيديو واختر «حفظ في المفضلة (NourTube)»، أو اضغط «إضافة إلى المفضلة» بعد فحص الرابط.</string>
+    <string name="fav_processing">جارٍ التجهيز… (يمكنك مغادرة التطبيق)</string>
+    <string name="fav_tap_retry">اضغط لإعادة المحاولة</string>
+    <string name="fav_up_to">حتى %1$dp</string>
+    <string name="fav_remove_q">إزالة من المفضلة؟</string>
+    <string name="fav_remove_all">إزالة الكل</string>
+    <string name="fav_remove_all_q">إزالة كل المفضلة؟</string>
+    <string name="fav_remove_all_msg">ستتم إزالة كل الروابط المحفوظة من القائمة. الملفات التي حمّلتها تبقى على الهاتف.</string>
 </resources>

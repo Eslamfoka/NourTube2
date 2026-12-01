@@ -86,4 +86,21 @@
     <string name="dlm_folder_reset">Use default</string>
     <string name="dlm_settings_note">These apply to link downloads you start or resume from now on.</string>
     <string name="dlm_done">Done</string>
+    <!-- Favorites (Phase 4). -->
+    <string name="fav_share_label">Save to favorites (NourTube)</string>
+    <string name="fav_saving">Saved to NourTube favorites. Getting the video ready…</string>
+    <string name="fav_already">This video is already in your favorites.</string>
+    <string name="fav_added">Added to favorites</string>
+    <string name="fav_add">Add to favorites</string>
+    <string name="fav_title">Favorites</string>
+    <string name="fav_search_hint">Search favorites…</string>
+    <string name="fav_empty">No favorites yet.
+Share a video link and choose “Save to favorites (NourTube)”, or tap “Add to favorites” after checking a link.</string>
+    <string name="fav_processing">Getting ready… (you can leave the app)</string>
+    <string name="fav_tap_retry">tap to retry</string>
+    <string name="fav_up_to">up to %1$dp</string>
+    <string name="fav_remove_q">Remove from favorites?</string>
+    <string name="fav_remove_all">Remove all</string>
+    <string name="fav_remove_all_q">Remove all favorites?</string>
+    <string name="fav_remove_all_msg">Every saved link is removed from the list. Files you already downloaded stay on the phone.</string>
 </resources>
