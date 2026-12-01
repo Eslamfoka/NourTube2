@@ -164,6 +164,8 @@ private const val ROUTE_FEEDBACK = "feedback"
 private const val ROUTE_QR_TRANSFER = "qrTransfer"
 private const val ROUTE_INSTALL_QR = "installQr"
 private const val ROUTE_DOWNLOAD_MANAGER = "downloadManager"
+/** "Download from a link" (yt-dlp): paste/share any public video link, pick a quality. */
+private const val ROUTE_LINK_DOWNLOAD = "linkDownload"
 private const val ROUTE_SETTINGS = "settings"
 /** The Services hub -- the tab that took Nour TV's slot on the bottom bar. */
 private const val ROUTE_SERVICES = "services"
@@ -271,6 +273,8 @@ fun NourTubeApp(
     onSharedUrlConsumed: () -> Unit = {},
     pendingLocalMedia: com.nourtube.app.phonemedia.IncomingMediaRequest? = null,
     onLocalMediaConsumed: () -> Unit = {},
+    pendingLinkDownload: String? = null,
+    onLinkDownloadConsumed: () -> Unit = {},
 ) {
     // Round 23: resolve the user's theme choice (System/Light/Dark) into the actual dark flag.
     val appSettingsViewModel: AppSettingsViewModel = hiltViewModel()
@@ -301,6 +305,8 @@ fun NourTubeApp(
                 pendingLocalMedia = pendingLocalMedia,
                 onLocalMediaConsumed = onLocalMediaConsumed,
                 onSharedUrlConsumed = onSharedUrlConsumed,
+                pendingLinkDownload = pendingLinkDownload,
+                onLinkDownloadConsumed = onLinkDownloadConsumed,
             )
         }
         // Auto-opens the configured website in the browser on app start (see StartupWebsiteLauncher /
@@ -366,6 +372,8 @@ private fun NourTubeScaffold(
     onSharedUrlConsumed: () -> Unit = {},
     pendingLocalMedia: com.nourtube.app.phonemedia.IncomingMediaRequest? = null,
     onLocalMediaConsumed: () -> Unit = {},
+    pendingLinkDownload: String? = null,
+    onLinkDownloadConsumed: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     var showAccountSheet by remember { mutableStateOf(false) }
@@ -560,6 +568,18 @@ private fun NourTubeScaffold(
             sharedUrlForTikTok = url
             navController.navigate(ROUTE_LINKS) { launchSingleTop = true }
             onSharedUrlConsumed()
+        }
+    }
+
+    // "Share > Download (NourTube)": the link goes to the Download-from-a-link screen, which
+    // analyzes it at once. Held here, like sharedUrlForTikTok, because a full URL can't be a nav arg.
+    var linkDownloadText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingLinkDownload) {
+        val text = pendingLinkDownload
+        if (text != null) {
+            linkDownloadText = text
+            navController.navigate(ROUTE_LINK_DOWNLOAD) { launchSingleTop = true }
+            onLinkDownloadConsumed()
         }
     }
 
@@ -1195,6 +1215,14 @@ private fun NourTubeScaffold(
                 DownloadManagerScreen(
                     onBack = { navController.popBackStack() },
                     onOpenWhatsAppSaver = { navController.navigate(ROUTE_WHATSAPP) },
+                    onOpenLinkDownload = { navController.navigate(ROUTE_LINK_DOWNLOAD) },
+                )
+            }
+            composable(ROUTE_LINK_DOWNLOAD) {
+                com.nourtube.app.feature.downloads.ytdlp.AnalyzeLinkScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenManager = { navController.navigate(ROUTE_DOWNLOAD_MANAGER) { launchSingleTop = true } },
+                    sharedText = linkDownloadText,
                 )
             }
             composable(ROUTE_SETTINGS) {

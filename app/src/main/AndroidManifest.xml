@@ -95,6 +95,24 @@
             </intent-filter>
         </activity>
 
+        <!--
+          "Download (NourTube)" in the share sheet: the same MainActivity, but a shared link opens the
+          Download-from-a-link screen (yt-dlp, pick a quality) instead of the resolver. MainActivity
+          tells the two apart by the component class name (linkDownloadTextOrNull).
+        -->
+        <activity-alias
+            android:name=".LinkDownloadShare"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/share_label_link_download"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".record.ScreenRecordService"
             android:exported="false"

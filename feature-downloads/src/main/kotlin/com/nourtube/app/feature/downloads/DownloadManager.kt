@@ -12,7 +12,8 @@ sealed class DownloadStatus {
 
     data object Succeeded : DownloadStatus()
 
-    data class Failed(val cancelled: Boolean = false) : DownloadStatus()
+    /** [reasonRes] is a translated "why", when the worker reported one (link downloads do). */
+    data class Failed(val cancelled: Boolean = false, @androidx.annotation.StringRes val reasonRes: Int? = null) : DownloadStatus()
 }
 
 /**

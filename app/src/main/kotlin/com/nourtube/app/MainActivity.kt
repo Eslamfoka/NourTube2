@@ -89,6 +89,12 @@ class MainActivity : ComponentActivity() {
      */
     private var pendingLocalMedia by mutableStateOf<com.nourtube.app.phonemedia.IncomingMediaRequest?>(null)
 
+    /**
+     * Text shared through the "Download (NourTube)" share option (the `.LinkDownloadShare` alias).
+     * It opens the Download-from-a-link screen instead of the resolver, see [NourTubeApp].
+     */
+    private var pendingLinkDownload by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A real launch (not a rotation/config-change recreate): the browser should start over on
@@ -100,7 +106,8 @@ class MainActivity : ComponentActivity() {
         // Only on a real launch: a recreate (dark mode, language change, restore after process
         // death) re-delivers the same intent and would open the same file again.
         pendingLocalMedia = if (savedInstanceState == null) intent?.localMediaOrNull() else null
-        pendingSharedUrl = if (pendingLocalMedia == null) intent?.sharedUrlOrNull() else null
+        pendingLinkDownload = if (pendingLocalMedia == null) intent?.linkDownloadTextOrNull() else null
+        pendingSharedUrl = if (pendingLocalMedia == null && pendingLinkDownload == null) intent?.sharedUrlOrNull() else null
         // If the last run died, this is the only place the reason survives (see [CrashReporter]).
         val lastCrash = CrashReporter.readAndClear(this)
         // First-run welcome (0.23.x): shown once, before anything else, so a new user (the owner is
@@ -120,6 +127,8 @@ class MainActivity : ComponentActivity() {
                 onSharedUrlConsumed = { pendingSharedUrl = null },
                 pendingLocalMedia = pendingLocalMedia,
                 onLocalMediaConsumed = { pendingLocalMedia = null },
+                pendingLinkDownload = pendingLinkDownload,
+                onLinkDownloadConsumed = { pendingLinkDownload = null },
             )
             if (showWelcome) {
                 com.nourtube.app.core.ui.theme.NourTubeTheme {
@@ -144,7 +153,8 @@ class MainActivity : ComponentActivity() {
         pendingExpandVideoId = intent.openOrExpandVideoId()
         pendingIptvRoute = intent.getStringExtra(EXTRA_OPEN_IPTV_ROUTE)
         pendingLocalMedia = intent.localMediaOrNull()
-        pendingSharedUrl = if (pendingLocalMedia == null) intent.sharedUrlOrNull() else null
+        pendingLinkDownload = if (pendingLocalMedia == null) intent.linkDownloadTextOrNull() else null
+        pendingSharedUrl = if (pendingLocalMedia == null && pendingLinkDownload == null) intent.sharedUrlOrNull() else null
     }
 
     /**
@@ -175,6 +185,13 @@ class MainActivity : ComponentActivity() {
      * The URL shared into NourTube: for ACTION_SEND text/plain, the first http(s) link inside
      * EXTRA_TEXT (share sheets add surrounding text, so extract the link). Null for any other intent.
      */
+    /** The shared text when this intent came through the "Download (NourTube)" alias, else null. */
+    private fun Intent.linkDownloadTextOrNull(): String? {
+        if (action != Intent.ACTION_SEND) return null
+        if (component?.className?.endsWith(".LinkDownloadShare") != true) return null
+        return getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
+    }
+
     private fun Intent.sharedUrlOrNull(): String? {
         if (action != Intent.ACTION_SEND) return null
         val text = getStringExtra(Intent.EXTRA_TEXT) ?: return null

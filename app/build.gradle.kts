@@ -135,6 +135,12 @@ android {
         }
     }
     buildTypes {
+        // Debug builds install NEXT TO the real app as "NourTube Dev" (own package, own data), so a
+        // test build never needs the owner's signed NourTube uninstalled. Releases are unaffected.
+        debug {
+            applicationIdSuffix = ".dev"
+            resValue("string", "app_name", "NourTube Dev")
+        }
         release {
             // R8 + resource shrinking: the debug APKs the user was installing were ~91 MB and
             // felt slow — most of that is unminified debug dex + uncompressed native libs.

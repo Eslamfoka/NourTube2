@@ -34,4 +34,5 @@ include(
     ":vip-ui",
     ":library-api",
     ":library-impl",
+    ":ytdlp-engine",
 )

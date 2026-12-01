@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.stateIn
 import java.util.UUID
 import javax.inject.Inject
 import androidx.compose.ui.res.stringResource
+import com.nourtube.app.feature.downloads.ytdlp.messageRes
 
 /** A registry entry paired with its LIVE WorkManager status (Round 21 Download Manager). */
 data class DownloadManagerItem(val entry: DownloadEntry, val status: DownloadStatus)
@@ -100,7 +102,12 @@ private fun WorkInfo?.toStatus(): DownloadStatus {
         WorkInfo.State.RUNNING -> DownloadStatus.Running(fractionComplete = info.anyProgressFraction())
         WorkInfo.State.SUCCEEDED -> DownloadStatus.Succeeded
         WorkInfo.State.CANCELLED -> DownloadStatus.Failed(cancelled = true)
-        WorkInfo.State.FAILED -> DownloadStatus.Failed(cancelled = false)
+        WorkInfo.State.FAILED -> DownloadStatus.Failed(
+            cancelled = false,
+            reasonRes = com.nourtube.app.feature.downloads.ytdlp.ytDlpFailureOrNull(
+                info.outputData.getString(com.nourtube.app.feature.downloads.ytdlp.YtDlpDownloadWorker.KEY_YTDLP_FAILURE),
+            )?.messageRes(),
+        )
     }
 }
 
@@ -122,6 +129,8 @@ fun DownloadManagerScreen(
     onBack: () -> Unit,
     /** Opens the WhatsApp status/chat-media saver, which saves into this same downloads folder. */
     onOpenWhatsAppSaver: () -> Unit = {},
+    /** Opens "Download from a link" (yt-dlp: paste any public video link and pick a quality). */
+    onOpenLinkDownload: () -> Unit = {},
     viewModel: DownloadManagerViewModel = hiltViewModel(),
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
@@ -140,6 +149,9 @@ fun DownloadManagerScreen(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
+            IconButton(onClick = onOpenLinkDownload) {
+                Icon(Icons.Filled.Link, contentDescription = stringResource(R.string.ytdl_open_link))
+            }
             // The WhatsApp saver writes into this same folder, so it belongs here as well as on the
             // TikTok tab — this is where the owner comes looking for saved media.
             IconButton(onClick = onOpenWhatsAppSaver) {
@@ -197,6 +209,8 @@ private fun DownloadManagerRow(
                 text = stringResource(R.string.dl_kind_and_status, kindLabel(item.entry.kind), statusLabel(status)),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // weight: a long failure reason wraps instead of pushing Cancel/Remove off screen.
+                modifier = Modifier.weight(1f),
             )
             // In-flight jobs offer Cancel; terminal ones offer Remove.
             when (status) {
@@ -235,6 +249,9 @@ private fun statusLabel(status: DownloadStatus): String = when (status) {
         ?.let { stringResource(R.string.dl_status_downloading_pct, (it * 100).toInt()) }
         ?: stringResource(R.string.dl_status_downloading)
     is DownloadStatus.Succeeded -> stringResource(R.string.dl_status_saved)
-    is DownloadStatus.Failed ->
-        stringResource(if (status.cancelled) R.string.dl_status_cancelled else R.string.dl_status_failed)
+    is DownloadStatus.Failed -> when {
+        status.cancelled -> stringResource(R.string.dl_status_cancelled)
+        status.reasonRes != null -> stringResource(R.string.dl_status_failed) + " — " + stringResource(status.reasonRes)
+        else -> stringResource(R.string.dl_status_failed)
+    }
 }

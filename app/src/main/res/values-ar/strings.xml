@@ -819,4 +819,6 @@
     <string name="phone_media_more">خيارات أخرى</string>
     <string name="phone_media_back">رجوع</string>
     <string name="phone_media_open_failed">تعذّر فتح هذا الملف</string>
+    <!-- Share-sheet label of the .LinkDownloadShare alias. -->
+    <string name="share_label_link_download">تحميل (NourTube)</string>
 </resources>

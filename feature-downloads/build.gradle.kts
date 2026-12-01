@@ -25,6 +25,11 @@ dependencies {
     implementation(project(":extractor-api"))
     implementation(project(":vip-api"))
     implementation(project(":vip-ui"))
+    // Download from a link (yt-dlp + FFmpeg). Brings the engine and its native libraries.
+    implementation(project(":ytdlp-engine"))
+    // Thumbnail on the Analyze screen. Already on :app's classpath, so no APK size.
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
