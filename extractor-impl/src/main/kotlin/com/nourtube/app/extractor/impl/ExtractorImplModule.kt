@@ -19,4 +19,7 @@ abstract class ExtractorImplModule {
     @Binds
     @Singleton
     abstract fun bindStreamResolver(impl: NewPipeStreamResolver): StreamResolver
+
+    @Binds
+    abstract fun bindYoutubeDownloadProbe(impl: NewPipeYoutubeDownloadProbe): com.nourtube.app.extractor.api.YoutubeDownloadProbe
 }

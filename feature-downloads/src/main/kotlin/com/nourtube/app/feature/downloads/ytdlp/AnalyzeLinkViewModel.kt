@@ -2,6 +2,8 @@ package com.nourtube.app.feature.downloads.ytdlp
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nourtube.app.core.common.AppResult
+import com.nourtube.app.extractor.api.YoutubeDownloadProbe
 import com.nourtube.app.ytdlp.AnalyzedMedia
 import com.nourtube.app.ytdlp.QualityOption
 import com.nourtube.app.ytdlp.YtDlpEngine
@@ -44,6 +46,7 @@ sealed interface AnalyzeEvent {
 class AnalyzeLinkViewModel @Inject constructor(
     private val engine: YtDlpEngine,
     private val downloads: LinkDownloadQueue,
+    private val youtube: YoutubeDownloadProbe,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AnalyzeUiState())
@@ -82,12 +85,22 @@ class AnalyzeLinkViewModel @Inject constructor(
         _state.update { it.copy(input = url, phase = AnalyzeUiState.Phase.Analyzing) }
         analyzeJob = viewModelScope.launch {
             val phase = try {
-                AnalyzeUiState.Phase.Ready(engine.analyze(url))
+                AnalyzeUiState.Phase.Ready(fastYoutube(url) ?: engine.analyze(url))
             } catch (e: YtDlpException) {
                 AnalyzeUiState.Phase.Error(e.failure, e.detail)
             }
             _state.update { it.copy(phase = phase) }
         }
+    }
+
+    /**
+     * YouTube links get their quality list from NewPipe (about a second) instead of yt-dlp
+     * (tens of seconds on a phone). Null means "not YouTube, or NewPipe failed": yt-dlp then reads it.
+     */
+    private suspend fun fastYoutube(url: String): AnalyzedMedia? {
+        val id = youtube.youtubeVideoId(url) ?: return null
+        val info = (youtube.probe(id) as? AppResult.Success)?.value ?: return null
+        return youtubeInfoToMedia(info).takeIf { it.options.isNotEmpty() }
     }
 
     fun download(option: QualityOption) {
