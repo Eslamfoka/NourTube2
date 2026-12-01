@@ -40,6 +40,9 @@ interface DownloadRegistry {
     val entries: Flow<List<DownloadEntry>>
     fun record(workId: UUID, title: String, kind: DownloadKind)
     fun remove(workId: String)
+
+    /** A resumed link download is a new WorkManager request: keep its row (title, kind, position), new id. */
+    fun replaceWorkId(oldWorkId: String, newWorkId: UUID)
 }
 
 @Singleton
@@ -54,6 +57,12 @@ class SharedPrefsDownloadRegistry @Inject constructor(
         val entry = DownloadEntry(workId.toString(), title, kind, System.currentTimeMillis())
         // De-dupe by workId, newest first, capped.
         val next = (listOf(entry) + _entries.value.filterNot { it.workId == entry.workId }).take(CAP)
+        _entries.value = next
+        persist(next)
+    }
+
+    override fun replaceWorkId(oldWorkId: String, newWorkId: UUID) {
+        val next = _entries.value.map { if (it.workId == oldWorkId) it.copy(workId = newWorkId.toString()) else it }
         _entries.value = next
         persist(next)
     }

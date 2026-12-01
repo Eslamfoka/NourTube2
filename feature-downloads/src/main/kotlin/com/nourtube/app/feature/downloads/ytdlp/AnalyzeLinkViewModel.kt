@@ -34,7 +34,8 @@ data class AnalyzeUiState(
 
 /** One-off events the screen shows as a snackbar. */
 sealed interface AnalyzeEvent {
-    data class DownloadStarted(val label: String) : AnalyzeEvent
+    /** [key] lets the snackbar's Cancel undo a wrong tap. */
+    data class DownloadStarted(val label: String, val key: String) : AnalyzeEvent
     data class EngineUpdated(val version: String?) : AnalyzeEvent
     data object EngineUpdateFailed : AnalyzeEvent
 }
@@ -50,6 +51,9 @@ class AnalyzeLinkViewModel @Inject constructor(
 
     private val _events = Channel<AnalyzeEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
+
+    /** Lets the screen say "Updating the engine…" rather than a silent minute of "Checking the link…". */
+    val engineUpdating: StateFlow<Boolean> = engine.updating
 
     private var analyzeJob: Job? = null
 
@@ -88,9 +92,12 @@ class AnalyzeLinkViewModel @Inject constructor(
 
     fun download(option: QualityOption) {
         val media = (_state.value.phase as? AnalyzeUiState.Phase.Ready)?.media ?: return
-        downloads.enqueue(media, option)
-        _events.trySend(AnalyzeEvent.DownloadStarted(option.label))
+        val key = downloads.enqueue(media, option)
+        _events.trySend(AnalyzeEvent.DownloadStarted(option.label, key))
     }
+
+    /** Undo from the "Download started" snackbar: stops the job and deletes its partial file. */
+    fun cancelDownload(key: String) = downloads.cancel(key)
 
     /** Sites change. A newer yt-dlp is usually the fix, so the error card offers this. */
     fun updateEngine() {

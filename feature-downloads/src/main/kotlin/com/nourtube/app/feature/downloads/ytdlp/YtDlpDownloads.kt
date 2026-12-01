@@ -1,6 +1,8 @@
 package com.nourtube.app.feature.downloads.ytdlp
 
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.NetworkType
@@ -16,42 +18,131 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Starts a link download. An interface so the Analyze screen's ViewModel is testable without WorkManager. */
+/** Starts and controls link downloads. An interface so the screens' ViewModels are testable without WorkManager. */
 interface LinkDownloadQueue {
-    fun enqueue(media: AnalyzedMedia, option: QualityOption): UUID
+    /** Starts a download and returns its job key (stable across pause and resume). */
+    fun enqueue(media: AnalyzedMedia, option: QualityOption): String
+    fun pause(key: String)
+    fun resume(key: String)
+    /** Stops the job, deletes its partial file and forgets it. */
+    fun cancel(key: String)
 }
 
-/** Starts yt-dlp downloads and records them in the unified Download Manager. */
+/**
+ * Link downloads on WorkManager + [LinkJobStore]. Each job is also listed in the unified
+ * [DownloadRegistry], so the Download Manager shows it with every other download.
+ *
+ * Pause cancels the WorkManager request but keeps the job and its temp folder. Resume queues a new
+ * request for the same job (new work id, same folder), and yt-dlp continues the `.part` file.
+ */
 @Singleton
 class YtDlpDownloads @Inject constructor(
     @ApplicationContext private val context: Context,
     private val registry: DownloadRegistry,
+    private val store: LinkJobStore,
+    private val settings: LinkDownloadSettings,
 ) : LinkDownloadQueue {
-    override fun enqueue(media: AnalyzedMedia, option: QualityOption): UUID {
+
+    private val workManager get() = WorkManager.getInstance(context)
+
+    override fun enqueue(media: AnalyzedMedia, option: QualityOption): String {
         val audioOnly = option.kind == QualityOption.Kind.AUDIO
+        val key = UUID.randomUUID().toString()
+        val job = LinkJob(
+            key = key,
+            sourceUrl = media.sourceUrl,
+            title = media.title,
+            formatSelector = option.formatSelector,
+            audioOnly = audioOnly,
+            infoJsonPath = media.infoJsonPath,
+            estimatedBytes = option.estimatedBytes,
+            workId = "",
+        )
+        val workId = startWork(job)
+        store.upsert(job.copy(workId = workId.toString()))
+        val label = if (audioOnly) media.title else "${media.title} (${option.label})"
+        registry.record(workId, label, if (audioOnly) DownloadKind.AUDIO else DownloadKind.VIDEO)
+        return key
+    }
+
+    override fun pause(key: String) {
+        val job = store.get(key) ?: return
+        if (job.paused || job.savedUri != null) return
+        // Mark first: the worker sees cancellation and must not treat it as a user cancel.
+        store.update(key) { it.copy(paused = true) }
+        workManager.cancelWorkById(UUID.fromString(job.workId))
+    }
+
+    override fun resume(key: String) {
+        val job = store.get(key) ?: return
+        if (job.savedUri != null) return
+        val newWorkId = startWork(job)
+        registry.replaceWorkId(job.workId, newWorkId)
+        store.update(key) { it.copy(paused = false, workId = newWorkId.toString()) }
+    }
+
+    override fun cancel(key: String) {
+        val job = store.get(key) ?: return
+        store.remove(key)
+        registry.remove(job.workId)
+        workManager.cancelWorkById(UUID.fromString(job.workId))
+        jobDir(context, key).deleteRecursively()
+    }
+
+    fun pauseAll() = store.jobs.value.values.filter { !it.paused && it.savedUri == null }.forEach { pause(it.key) }
+
+    fun resumeAll() = store.jobs.value.values.filter { it.paused }.forEach { resume(it.key) }
+
+    /** Deletes the saved file from the phone and forgets the job. Returns false when the file could not be deleted. */
+    fun deleteFromDevice(key: String): Boolean {
+        val job = store.get(key) ?: return false
+        val uri = job.savedUri?.let(Uri::parse) ?: return false
+        val deleted = runCatching {
+            if (DocumentsContract.isDocumentUri(context, uri)) {
+                DocumentsContract.deleteDocument(context.contentResolver, uri)
+            } else {
+                context.contentResolver.delete(uri, null, null) > 0
+            }
+        }.getOrDefault(false)
+        if (deleted) forget(key)
+        return deleted
+    }
+
+    /** Removes from the list only; the saved file stays. */
+    fun forget(key: String) {
+        val job = store.get(key) ?: return
+        store.remove(key)
+        registry.remove(job.workId)
+        jobDir(context, key).deleteRecursively()
+    }
+
+    private fun startWork(job: LinkJob): UUID {
+        val network = if (settings.wifiOnly.value) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<YtDlpDownloadWorker>()
             .setInputData(
                 workDataOf(
-                    YtDlpDownloadWorker.KEY_SOURCE_URL to media.sourceUrl,
-                    YtDlpDownloadWorker.KEY_TITLE to media.title,
-                    YtDlpDownloadWorker.KEY_FORMAT to option.formatSelector,
-                    YtDlpDownloadWorker.KEY_AUDIO_ONLY to audioOnly,
-                    YtDlpDownloadWorker.KEY_INFO_JSON to media.infoJsonPath,
-                    YtDlpDownloadWorker.KEY_ESTIMATED_BYTES to (option.estimatedBytes ?: -1L),
+                    YtDlpDownloadWorker.KEY_JOB_KEY to job.key,
+                    YtDlpDownloadWorker.KEY_SOURCE_URL to job.sourceUrl,
+                    YtDlpDownloadWorker.KEY_TITLE to job.title,
+                    YtDlpDownloadWorker.KEY_FORMAT to job.formatSelector,
+                    YtDlpDownloadWorker.KEY_AUDIO_ONLY to job.audioOnly,
+                    YtDlpDownloadWorker.KEY_INFO_JSON to job.infoJsonPath,
+                    YtDlpDownloadWorker.KEY_ESTIMATED_BYTES to (job.estimatedBytes ?: -1L),
+                    YtDlpDownloadWorker.KEY_RATE_LIMIT to (settings.speedLimit.value ?: -1L),
+                    YtDlpDownloadWorker.KEY_FOLDER_URI to settings.folderUri.value,
                 ),
             )
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .addTag(TAG)
             .build()
-        WorkManager.getInstance(context).enqueue(request)
-        val label = if (audioOnly) media.title else "${media.title} (${option.label})"
-        registry.record(request.id, label, if (audioOnly) DownloadKind.AUDIO else DownloadKind.VIDEO)
+        workManager.enqueue(request)
         return request.id
     }
 
@@ -59,6 +150,9 @@ class YtDlpDownloads @Inject constructor(
         const val TAG = "ytdlp-download"
     }
 }
+
+/** The job's temp folder. Named after the job key so a resume finds the `.part` file. */
+fun jobDir(context: Context, key: String): File = File(context.cacheDir, "ytdlp-jobs/$key")
 
 @Module
 @InstallIn(SingletonComponent::class)

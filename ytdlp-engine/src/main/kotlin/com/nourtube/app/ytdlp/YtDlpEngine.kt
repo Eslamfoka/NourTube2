@@ -13,6 +13,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,6 +30,9 @@ data class YtDlpProgress(val percent: Float, val etaSeconds: Long)
  * couple of seconds). [ensureReady] is idempotent and safe to call from several jobs at once.
  */
 interface YtDlpEngine {
+    /** True while yt-dlp updates itself (first use each day, or after a 403). Up to a minute on slow links. */
+    val updating: StateFlow<Boolean>
+
     suspend fun ensureReady()
 
     /** Reads a link without downloading. Throws [YtDlpException]. */
@@ -60,6 +66,8 @@ class YoutubeDlAndroidEngine @Inject constructor(
 
     private val initLock = Mutex()
     private val freshnessLock = Mutex()
+    private val _updating = MutableStateFlow(false)
+    override val updating: StateFlow<Boolean> = _updating.asStateFlow()
     @Volatile private var ready = false
     private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
@@ -74,8 +82,13 @@ class YoutubeDlAndroidEngine @Inject constructor(
         freshnessLock.withLock {
             val last = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
             if (!force && !updateDue(last, System.currentTimeMillis())) return
-            withContext(Dispatchers.IO) {
-                runCatching { YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE) }
+            _updating.value = true
+            try {
+                withContext(Dispatchers.IO) {
+                    runCatching { YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE) }
+                }
+            } finally {
+                _updating.value = false
             }
             prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, System.currentTimeMillis()).apply()
         }

@@ -27,6 +27,7 @@ class AnalyzeLinkViewModelTest {
     private val media = AnalyzedMedia("https://x/v", "Title", null, 10, null, "Site", listOf(option), null)
 
     private class FakeEngine(var result: () -> AnalyzedMedia) : YtDlpEngine {
+        override val updating = kotlinx.coroutines.flow.MutableStateFlow(false)
         val analyzed = mutableListOf<String>()
         override suspend fun ensureReady() = Unit
         override suspend fun analyze(url: String): AnalyzedMedia {
@@ -42,10 +43,14 @@ class AnalyzeLinkViewModelTest {
 
     private class FakeQueue : LinkDownloadQueue {
         val enqueued = mutableListOf<Pair<AnalyzedMedia, QualityOption>>()
-        override fun enqueue(media: AnalyzedMedia, option: QualityOption): UUID {
+        val cancelled = mutableListOf<String>()
+        override fun enqueue(media: AnalyzedMedia, option: QualityOption): String {
             enqueued += media to option
-            return UUID.randomUUID()
+            return "job-${enqueued.size}"
         }
+        override fun pause(key: String) = Unit
+        override fun resume(key: String) = Unit
+        override fun cancel(key: String) { cancelled += key }
     }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -87,6 +92,16 @@ class AnalyzeLinkViewModelTest {
         vm.analyzeShared("https://x/v")
         vm.download(option)
         assertEquals(listOf(media to option), queue.enqueued)
+    }
+
+    @Test
+    fun `undo from the snackbar cancels that exact job`() {
+        val queue = FakeQueue()
+        val vm = AnalyzeLinkViewModel(FakeEngine { media }, queue)
+        vm.analyzeShared("https://x/v")
+        vm.download(option)
+        vm.cancelDownload("job-1")
+        assertEquals(listOf("job-1"), queue.cancelled)
     }
 
     @Test

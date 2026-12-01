@@ -57,4 +57,33 @@
     <string name="ytdl_err_timeout">الموقع تأخر في الرد. حاول مرة أخرى.</string>
     <string name="ytdl_err_engine">تعذّر تشغيل محرك التحميل. أعد تشغيل التطبيق وحاول مرة أخرى.</string>
     <string name="ytdl_err_unknown">حدث خطأ. حاول مرة أخرى أو حدّث المحرك.</string>
+    <!-- Download Manager: pause/resume, search, settings (Phase 3). -->
+    <string name="ytdl_engine_updating">جارٍ تحديث محرك التحميل… (أول فحص في اليوم، قد يستغرق دقيقة)</string>
+    <string name="dlm_search">بحث</string>
+    <string name="dlm_search_hint">ابحث في التنزيلات…</string>
+    <string name="dlm_no_results">لا توجد تنزيلات تطابق البحث.</string>
+    <string name="dlm_options">خيارات التنزيلات</string>
+    <string name="dlm_pause_all">إيقاف الكل مؤقتًا</string>
+    <string name="dlm_resume_all">استئناف الكل</string>
+    <string name="dlm_clear_completed">إزالة المكتملة من القائمة</string>
+    <string name="dlm_settings">إعدادات التحميل</string>
+    <string name="dlm_pause">إيقاف مؤقت</string>
+    <string name="dlm_resume">استئناف</string>
+    <string name="dlm_open">فتح</string>
+    <string name="dlm_delete">حذف من الهاتف</string>
+    <string name="dlm_delete_q">حذف هذا الملف من الهاتف؟</string>
+    <string name="dlm_delete_failed">تعذّر حذف الملف. ربما تم حذفه بالفعل.</string>
+    <string name="dlm_open_failed">لا يوجد تطبيق على الهاتف يمكنه فتح هذا الملف.</string>
+    <string name="dlm_status_paused">متوقف مؤقتًا</string>
+    <string name="dlm_status_waiting_wifi">في انتظار Wi-Fi</string>
+    <string name="dlm_wifi_only">Wi-Fi فقط</string>
+    <string name="dlm_wifi_only_sub">تنتظر تحميلات الروابط شبكة Wi-Fi وتستأنف تلقائيًا عند عودتها.</string>
+    <string name="dlm_speed_limit">حد السرعة</string>
+    <string name="dlm_unlimited">بدون حد</string>
+    <string name="dlm_folder">مجلد الحفظ</string>
+    <string name="dlm_folder_default">الافتراضي: Movies/NourTube و Music/NourTube</string>
+    <string name="dlm_folder_pick">اختيار مجلد</string>
+    <string name="dlm_folder_reset">استخدام الافتراضي</string>
+    <string name="dlm_settings_note">تنطبق على تحميلات الروابط التي تبدأها أو تستأنفها من الآن.</string>
+    <string name="dlm_done">تم</string>
 </resources>

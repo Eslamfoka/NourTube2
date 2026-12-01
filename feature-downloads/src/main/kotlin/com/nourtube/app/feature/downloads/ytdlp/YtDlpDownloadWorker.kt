@@ -5,7 +5,9 @@ import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.os.Environment
 import android.os.StatFs
 import android.provider.MediaStore
@@ -47,6 +49,7 @@ class YtDlpDownloadWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val engine: YtDlpEngine,
+    private val store: LinkJobStore,
 ) : CoroutineWorker(context, params) {
 
     private val processId: String get() = id.toString()
@@ -67,7 +70,10 @@ class YtDlpDownloadWorker @AssistedInject constructor(
 
         runCatching { setForeground(foregroundInfo(title, null)) }
 
-        val workDir = File(applicationContext.cacheDir, "ytdlp-jobs/$id")
+        val jobKey = inputData.getString(KEY_JOB_KEY)
+        val workDir = jobKey?.let { jobDir(applicationContext, it) } ?: File(applicationContext.cacheDir, "ytdlp-jobs/$id")
+        val rateLimit = inputData.getLong(KEY_RATE_LIMIT, -1L).takeIf { it > 0 }
+        val folderUri = inputData.getString(KEY_FOLDER_URI)
         return try {
             var lastPercent = -1
             val file = engine.download(
@@ -76,6 +82,7 @@ class YtDlpDownloadWorker @AssistedInject constructor(
                     infoJsonPath = inputData.getString(KEY_INFO_JSON),
                     formatSelector = selector,
                     audioOnly = audioOnly,
+                    rateLimitBytesPerSecond = rateLimit,
                 ),
                 workDir = workDir,
                 processId = processId,
@@ -87,9 +94,11 @@ class YtDlpDownloadWorker @AssistedInject constructor(
                     runCatching { setForegroundAsync(foregroundInfo(title, percent)) }
                 }
             }
-            saveToMediaStore(file, title, audioOnly)
+            val saved = folderUri?.let { saveToFolder(file, title, audioOnly, Uri.parse(it)) }
+                ?: saveToMediaStore(file, title, audioOnly)
             workDir.deleteRecursively()
-            Result.success()
+            jobKey?.let { key -> store.update(key) { it.copy(savedUri = saved.toString(), paused = false) } }
+            Result.success(workDataOf(KEY_SAVED_URI to saved.toString()))
         } catch (e: YoutubeDL.CanceledException) {
             Result.failure()
         } catch (e: CancellationException) {
@@ -105,7 +114,27 @@ class YtDlpDownloadWorker @AssistedInject constructor(
     private fun fail(failure: YtDlpFailure, detail: String? = null): Result =
         Result.failure(workDataOf(KEY_YTDLP_FAILURE to failure.name, KEY_YTDLP_DETAIL to detail?.take(2000)))
 
-    private fun saveToMediaStore(file: File, title: String, audioOnly: Boolean) {
+    /**
+     * Saves into the folder the user picked (Storage Access Framework tree). If the folder is gone or
+     * permission was revoked, falls back to the default MediaStore folders, so the download is kept.
+     */
+    private fun saveToFolder(file: File, title: String, audioOnly: Boolean, tree: Uri): Uri? {
+        val ext = file.extension.ifBlank { if (audioOnly) "mp3" else "mp4" }
+        val resolver = applicationContext.contentResolver
+        return runCatching {
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val target = DocumentsContract.createDocument(resolver, parent, mimeForExtension(ext), ytDlpFileName(title, ext))!!
+            try {
+                resolver.openOutputStream(target)!!.use { out -> file.inputStream().use { it.copyTo(out, 256 * 1024) } }
+            } catch (e: Exception) {
+                runCatching { DocumentsContract.deleteDocument(resolver, target) }
+                throw e
+            }
+            target
+        }.getOrNull()
+    }
+
+    private fun saveToMediaStore(file: File, title: String, audioOnly: Boolean): Uri {
         val ext = file.extension.ifBlank { if (audioOnly) "mp3" else "mp4" }
         val isAudio = audioOnly || ext in AUDIO_EXTS
         val collection = if (isAudio) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
@@ -121,6 +150,7 @@ class YtDlpDownloadWorker @AssistedInject constructor(
         try {
             resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out, 256 * 1024) } }
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            return uri
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
             val noSpace = e.message?.contains("ENOSPC") == true || e.message?.contains("No space", true) == true
@@ -157,6 +187,10 @@ class YtDlpDownloadWorker @AssistedInject constructor(
     }
 
     companion object {
+        const val KEY_JOB_KEY = "ytdlpJobKey"
+        const val KEY_RATE_LIMIT = "ytdlpRateLimit"
+        const val KEY_FOLDER_URI = "ytdlpFolderUri"
+        const val KEY_SAVED_URI = "ytdlpSavedUri"
         const val KEY_SOURCE_URL = "ytdlpSourceUrl"
         const val KEY_TITLE = "ytdlpTitle"
         const val KEY_FORMAT = "ytdlpFormat"

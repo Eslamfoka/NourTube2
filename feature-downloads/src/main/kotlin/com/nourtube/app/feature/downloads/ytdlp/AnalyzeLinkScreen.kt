@@ -75,17 +75,27 @@ fun AnalyzeLinkScreen(
     viewModel: AnalyzeLinkViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val engineUpdating by viewModel.engineUpdating.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(sharedText) { sharedText?.takeIf { it.isNotBlank() }?.let(viewModel::analyzeShared) }
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
+            if (event is AnalyzeEvent.DownloadStarted) {
+                val result = snackbar.showSnackbar(
+                    message = context.getString(R.string.ytdl_download_started, event.label),
+                    actionLabel = context.getString(R.string.dl_cancel),
+                    duration = androidx.compose.material3.SnackbarDuration.Long,
+                )
+                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) viewModel.cancelDownload(event.key)
+                return@collect
+            }
             val text = when (event) {
-                is AnalyzeEvent.DownloadStarted -> context.getString(R.string.ytdl_download_started, event.label)
                 is AnalyzeEvent.EngineUpdated -> event.version?.let { context.getString(R.string.ytdl_engine_updated, it) }
                     ?: context.getString(R.string.ytdl_engine_current)
                 AnalyzeEvent.EngineUpdateFailed -> context.getString(R.string.ytdl_engine_update_failed)
+                is AnalyzeEvent.DownloadStarted -> return@collect // handled above, with its Cancel action
             }
             snackbar.showSnackbar(text)
         }
@@ -134,7 +144,7 @@ fun AnalyzeLinkScreen(
             Spacer(Modifier.height(12.dp))
             when (val phase = state.phase) {
                 AnalyzeUiState.Phase.Idle -> IdleHint()
-                AnalyzeUiState.Phase.Analyzing -> Analyzing()
+                AnalyzeUiState.Phase.Analyzing -> Analyzing(engineUpdating)
                 is AnalyzeUiState.Phase.Ready -> ReadyList(phase.media, viewModel::download)
                 is AnalyzeUiState.Phase.Error -> ErrorCard(
                     failure = phase.failure,
@@ -159,7 +169,7 @@ private fun IdleHint() {
 }
 
 @Composable
-private fun Analyzing() {
+private fun Analyzing(engineUpdating: Boolean) {
     Row(
         Modifier.fillMaxWidth().padding(24.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -167,7 +177,10 @@ private fun Analyzing() {
     ) {
         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         Spacer(Modifier.width(12.dp))
-        Text(stringResource(R.string.ytdl_analyzing), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            stringResource(if (engineUpdating) R.string.ytdl_engine_updating else R.string.ytdl_analyzing),
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
