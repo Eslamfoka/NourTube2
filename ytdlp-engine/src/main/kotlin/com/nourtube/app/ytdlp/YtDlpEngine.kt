@@ -9,7 +9,10 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlin.concurrent.thread
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -164,6 +167,8 @@ class YoutubeDlAndroidEngine @Inject constructor(
                 addOption("--no-playlist")
                 addOption("--no-mtime")
                 addOption("--continue")
+                // One progress update per line, so every update reaches the progress callback.
+                addOption("--newline")
                 addOption("--socket-timeout", "30")
                 addOption("--retries", "10")
                 addOption("--fragment-retries", "10")
@@ -177,13 +182,40 @@ class YoutubeDlAndroidEngine @Inject constructor(
                 }
                 request.rateLimitBytesPerSecond?.takeIf { it > 0 }?.let { addOption("-r", it.toString()) }
             }
-            runCatchingYtDlp {
-                YoutubeDL.getInstance().execute(ytRequest, processId) { percent, eta, _ ->
-                    onProgress(YtDlpProgress(percent, eta))
+            runKillable(processId) {
+                runCatchingYtDlp {
+                    YoutubeDL.getInstance().execute(ytRequest, processId) { percent, eta, _ ->
+                        onProgress(YtDlpProgress(percent, eta))
+                    }
                 }
             }
             finishedFile(workDir)
                 ?: throw YtDlpException(YtDlpFailure.UNKNOWN, "yt-dlp finished but no output file was found")
+        }
+    }
+
+    /**
+     * Runs a blocking yt-dlp call on its own thread and kills the process if this coroutine is
+     * cancelled (Pause, Cancel, Wi-Fi lost).
+     *
+     * `execute` blocks a thread until yt-dlp exits, and cancelling a coroutine does not interrupt
+     * a blocking call. Seen on device: after Pause the `.part` file kept growing, and a Resume would
+     * have started a second yt-dlp writing the same file.
+     */
+    private suspend fun <T> runKillable(processId: String, block: () -> T): T {
+        val result = CompletableDeferred<T>()
+        thread(name = "yt-dlp-$processId", isDaemon = true) {
+            try {
+                result.complete(block())
+            } catch (e: Throwable) {
+                result.completeExceptionally(e)
+            }
+        }
+        try {
+            return result.await()
+        } catch (e: CancellationException) {
+            cancel(processId)
+            throw e
         }
     }
 

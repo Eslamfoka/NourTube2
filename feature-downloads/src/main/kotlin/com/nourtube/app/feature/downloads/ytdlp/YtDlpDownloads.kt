@@ -51,6 +51,26 @@ class YtDlpDownloads @Inject constructor(
 
     private val workManager get() = WorkManager.getInstance(context)
 
+    init {
+        pruneOrphanJobDirs()
+    }
+
+    /**
+     * Deletes temp folders that belong to no known job: downloads that failed or were cancelled in
+     * older builds, which used the WorkManager id as the folder name. On the device this was about
+     * 100 MB of dead `.part` files.
+     */
+    private fun pruneOrphanJobDirs() {
+        // Off the main thread (this runs at injection), and only folders untouched for an hour, so a
+        // download that is starting right now can never lose its folder.
+        kotlin.concurrent.thread(name = "ytdlp-prune", isDaemon = true) {
+            val cutoff = System.currentTimeMillis() - ORPHAN_MIN_AGE_MS
+            File(context.cacheDir, "ytdlp-jobs").listFiles()
+                ?.filter { dir -> isOrphanJobDir(dir.name, dir.lastModified(), cutoff) { store.get(it)?.savedUri == null && store.get(it) != null } }
+                ?.forEach { it.deleteRecursively() }
+        }
+    }
+
     override fun enqueue(media: AnalyzedMedia, option: QualityOption): String {
         val audioOnly = option.kind == QualityOption.Kind.AUDIO
         val key = UUID.randomUUID().toString()
@@ -148,8 +168,13 @@ class YtDlpDownloads @Inject constructor(
 
     companion object {
         const val TAG = "ytdlp-download"
+        private const val ORPHAN_MIN_AGE_MS = 60 * 60 * 1000L
     }
 }
+
+/** A temp folder is an orphan when no unfinished job owns it and it has been idle past [cutoffMs]. */
+fun isOrphanJobDir(name: String, lastModifiedMs: Long, cutoffMs: Long, ownedByActiveJob: (String) -> Boolean): Boolean =
+    lastModifiedMs < cutoffMs && !ownedByActiveJob(name)
 
 /** The job's temp folder. Named after the job key so a resume finds the `.part` file. */
 fun jobDir(context: Context, key: String): File = File(context.cacheDir, "ytdlp-jobs/$key")

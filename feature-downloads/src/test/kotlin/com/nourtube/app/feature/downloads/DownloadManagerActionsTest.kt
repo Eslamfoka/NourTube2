@@ -72,4 +72,21 @@ class DownloadManagerActionsTest {
         assertEquals("512 KB/s", speedLimitLabel(512L * 1024))
         assertEquals("2 MB/s", speedLimitLabel(2L * 1024 * 1024))
     }
+
+    @Test
+    fun `quality rows do not repeat the format`() {
+        val mp3 = com.nourtube.app.ytdlp.QualityOption(com.nourtube.app.ytdlp.QualityOption.Kind.AUDIO, "MP3", "ba/b", "mp3", null)
+        val hd = com.nourtube.app.ytdlp.QualityOption(com.nourtube.app.ytdlp.QualityOption.Kind.VIDEO, "720p", "s", "mp4", null, 720)
+        assertEquals("MP3", com.nourtube.app.feature.downloads.ytdlp.qualityRowLabel(mp3))
+        assertEquals("720p · MP4", com.nourtube.app.feature.downloads.ytdlp.qualityRowLabel(hd))
+    }
+
+    @Test
+    fun `only old folders without an active job are cleaned`() {
+        val owned = setOf("active")
+        val isOrphan = { name: String, modified: Long -> com.nourtube.app.feature.downloads.ytdlp.isOrphanJobDir(name, modified, 1_000L) { it in owned } }
+        assertTrue(isOrphan("old-failed", 10L))
+        assertFalse(isOrphan("active", 10L))
+        assertFalse(isOrphan("just-started", 5_000L))
+    }
 }

@@ -227,7 +227,7 @@ private fun ReadyList(media: AnalyzedMedia, onDownload: (QualityOption) -> Unit,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("${option.label} · ${option.extension.uppercase()}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(qualityRowLabel(option), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     formatBytes(option.estimatedBytes)?.let {
                         Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

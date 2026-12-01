@@ -26,6 +26,12 @@ fun mimeForExtension(extension: String): String = when (extension.lowercase()) {
     else -> "application/octet-stream"
 }
 
+/** "720p · MP4", but just "MP3" when the label already is the format. */
+fun qualityRowLabel(option: com.nourtube.app.ytdlp.QualityOption): String {
+    val ext = option.extension.uppercase()
+    return if (option.label.equals(ext, ignoreCase = true)) option.label else "${option.label} · $ext"
+}
+
 /** "12.3 MB"-style size for the quality sheet. Null stays null (the sheet then shows no size). */
 fun formatBytes(bytes: Long?): String? {
     if (bytes == null || bytes <= 0) return null

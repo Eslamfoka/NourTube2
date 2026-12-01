@@ -249,6 +249,9 @@ fun DownloadManagerScreen(
                 stringResource(R.string.dl_manager_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                // Five icons share the bar now: one line with "…", never a letter-per-line wrap.
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MusicNote
@@ -56,6 +57,7 @@ import com.nourtube.app.feature.downloads.matchesSearch
 import com.nourtube.app.feature.downloads.ytdlp.LinkDownloadQueue
 import com.nourtube.app.feature.downloads.ytdlp.formatBytes
 import com.nourtube.app.feature.downloads.ytdlp.messageRes
+import com.nourtube.app.feature.downloads.ytdlp.qualityRowLabel
 import com.nourtube.app.ytdlp.QualityOption
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -176,7 +178,7 @@ fun FavoritesScreen(
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                             Spacer(Modifier.width(12.dp))
-                            Text("${option.label} · ${option.extension.uppercase()}", Modifier.weight(1f))
+                            Text(qualityRowLabel(option), Modifier.weight(1f))
                             formatBytes(option.estimatedBytes)?.let {
                                 Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -248,6 +250,6 @@ private fun FavoriteRow(item: FavoriteItem, onOpen: () -> Unit, onRemove: () -> 
         if (item.state == FavoriteItem.State.READY) {
             IconButton(onClick = onOpen) { Icon(Icons.Filled.Download, stringResource(R.string.ytdl_download)) }
         }
-        TextButton(onClick = onRemove) { Text(stringResource(R.string.dl_remove)) }
+        IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, stringResource(R.string.dl_remove)) }
     }
 }

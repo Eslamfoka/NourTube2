@@ -87,6 +87,9 @@ class YtDlpDownloadWorker @AssistedInject constructor(
                 workDir = workDir,
                 processId = processId,
             ) { progress ->
+                // The library calls back for EVERY output line and passes -1 when the line is not a
+                // progress line. Treating -1 as 0 reset the bar to 0% all the time (seen on device).
+                if (progress.percent < 0f) return@download
                 val percent = progress.percent.toInt().coerceIn(0, 100)
                 if (percent != lastPercent) {
                     lastPercent = percent
