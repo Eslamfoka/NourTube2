@@ -182,7 +182,12 @@ class NewPipeStreamResolver @Inject constructor(
     // "No usable progressive (muxed) video stream for videoId=…" failure text, which is now the
     // person-readable NO_MUXED_STREAM_MESSAGE.
     private fun optionsFromInfo(streamInfo: StreamInfo): AppResult<StreamOptions> {
-        var variants = toStreamVariants(streamInfo.videoStreams ?: emptyList())
+        val isLive = streamInfo.streamType == org.schabi.newpipe.extractor.stream.StreamType.LIVE_STREAM ||
+            streamInfo.streamType == org.schabi.newpipe.extractor.stream.StreamType.AUDIO_LIVE_STREAM
+        // A live broadcast must play its HLS manifest: its separate tracks are endless live
+        // segments that a merged progressive pair cannot follow (picture freezes on one frame).
+        var variants = if (isLive) liveVariants(streamInfo) else emptyList()
+        if (variants.isEmpty()) variants = toStreamVariants(streamInfo.videoStreams ?: emptyList())
         if (variants.isEmpty()) variants = mergedVariants(streamInfo)
         if (variants.isEmpty()) variants = liveVariants(streamInfo)
         return if (variants.isEmpty()) {

@@ -335,6 +335,9 @@ class MediaControllerPlayerConnection @Inject constructor(
                     .setArtist(channelName)
                     .build(),
             )
+        if (streamUrl.contains(".m3u8") || streamUrl.contains("/hls_")) {
+            builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+        }
         if (subtitles.isNotEmpty()) {
             builder.setSubtitleConfigurations(subtitles.map(::toSubtitleConfiguration))
         }
