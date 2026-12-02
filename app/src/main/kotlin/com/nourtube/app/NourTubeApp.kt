@@ -1860,13 +1860,14 @@ internal val BOTTOM_BAR_TAB_ROUTES = listOf(
 internal const val LEGACY_NOUR_TV_ROUTE = ROUTE_NOUR_TV
 
 private fun bottomBarIcon(route: String) = when (route) {
-    ROUTE_TIKTOK -> Icons.Rounded.MusicVideo
+    // NourTube2: letter-shaped icons that spell NOUR: N Home, O Browser, U Videos, R Live TV.
+    ROUTE_TIKTOK -> NourLetterIcons.U
     ROUTE_SUBSCRIPTIONS -> Icons.Rounded.Subscriptions
     ROUTE_LIBRARY -> Icons.Rounded.VideoLibrary
-    ROUTE_BROWSER -> Icons.Rounded.Public
-    ROUTE_IPTV -> Icons.Rounded.LiveTv
+    ROUTE_BROWSER -> NourLetterIcons.O
+    ROUTE_IPTV -> NourLetterIcons.R
     ROUTE_SERVICES -> Icons.Rounded.Apps
-    else -> Icons.Rounded.Home
+    else -> NourLetterIcons.N
 }
 
 private fun bottomBarLabelRes(route: String) = when (route) {
