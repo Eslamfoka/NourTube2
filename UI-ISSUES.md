@@ -29,3 +29,8 @@ Priority: IPTV credential issues first, then items 1 and 2, then Settings/Servic
 - [ ] 11a. Cinema sections ignore Light theme (two looks).
 - [ ] 11b. Language switch keeps old RTL/LTR until restart.
 - [ ] 11c. Nour TV still on Welcome screen.
+
+## Added from build-2/3 device testing
+- [~] 12. Related/Player video rows: bidi segments scrambled; Arabic titles ellipsize on the wrong side (fixed with isolates + TextDirection.Content).
+- [ ] 13. Pink/blue border around some thumbnails: no border code found in app; likely the thumbnail image itself (to verify with screenshot).
+- [x] 4f. Raw IPTV username line removed.

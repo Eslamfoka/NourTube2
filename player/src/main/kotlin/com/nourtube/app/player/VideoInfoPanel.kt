@@ -235,7 +235,8 @@ private fun viewsAndAgeText(videoDetails: VideoDetails): String {
     val parts = mutableListOf<String>()
     videoDetails.video.viewCount?.let { parts += stringResource(R.string.player_views, formatViewCount(it)) }
     videoDetails.video.uploadedText?.let { parts += it }
-    return parts.joinToString(" • ")
+    // NourTube2: bidi-isolate each part so Arabic and Latin segments keep their own order.
+    return parts.joinToString(" \u2022 ") { "\u2068$it\u2069" }
 }
 
 /**
@@ -617,11 +618,11 @@ private fun RelatedVideoRow(
                 text = video.title,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
             )
             Text(
                 text = relatedVideoSubtitle(video),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -640,5 +641,6 @@ private fun relatedVideoSubtitle(video: Video): String {
     val parts = mutableListOf(video.channelName)
     video.viewCount?.let { parts += stringResource(R.string.player_views, formatViewCount(it)) }
     video.uploadedText?.let { parts += it }
-    return parts.joinToString(" • ")
+    // NourTube2: bidi-isolate each part so Arabic and Latin segments keep their own order.
+    return parts.joinToString(" \u2022 ") { "\u2068$it\u2069" }
 }

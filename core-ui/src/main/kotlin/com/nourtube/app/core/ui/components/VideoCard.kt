@@ -137,11 +137,11 @@ fun VideoCard(
                     text = video.title,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                 )
                 Text(
                     text = videoCardSubtitle(video),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
