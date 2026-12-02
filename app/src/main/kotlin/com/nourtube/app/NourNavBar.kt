@@ -132,7 +132,7 @@ private fun NavItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 46.dp, height = 34.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 40.dp, height = 34.dp)) {
             behind(lit)
             Icon(
                 imageVector = tab.icon,
@@ -163,7 +163,7 @@ private fun NavTabRow(
     behind: @Composable BoxScope.(index: Int, lit: Float) -> Unit = { _, _ -> },
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(60.dp).selectableGroup(),
+        modifier = Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp).selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         tabs.forEachIndexed { i, tab ->
