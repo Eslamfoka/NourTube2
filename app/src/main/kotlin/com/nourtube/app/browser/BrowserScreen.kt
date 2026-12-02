@@ -1003,6 +1003,8 @@ private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
                     model = faviconUrl(resume.url),
                     contentDescription = null,
                     modifier = Modifier.size(30.dp),
+                    error = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Filled.Public),
+                    fallback = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Filled.Public),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(resume.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

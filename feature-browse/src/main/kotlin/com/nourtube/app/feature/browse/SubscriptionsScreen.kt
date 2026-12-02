@@ -2,6 +2,7 @@ package com.nourtube.app.feature.browse
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
@@ -368,6 +369,21 @@ private fun SubscribedChannelRow(channels: List<SubscribedChannel>, onChannelCli
                     .clickable { onChannelClick(channel.channelId) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (channel.avatarUrl.isNullOrBlank()) {
+                    // NourTube2: imported subscriptions often have no avatar; show the first letter.
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = channel.name.trim().take(1).uppercase(),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                } else {
                 AsyncImage(
                     model = channel.avatarUrl,
                     contentDescription = null,
@@ -376,9 +392,13 @@ private fun SubscribedChannelRow(channels: List<SubscribedChannel>, onChannelCli
                         .size(40.dp)
                         .clip(CircleShape),
                 )
+                }
                 Text(
                     text = channel.name,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        textDirection = androidx.compose.ui.text.style.TextDirection.Content,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 4.dp),

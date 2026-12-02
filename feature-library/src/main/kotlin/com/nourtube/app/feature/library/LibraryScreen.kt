@@ -217,7 +217,7 @@ private fun RecentVideoCard(video: Video, onClick: () -> Unit, modifier: Modifie
             text = if (rawId.matches(video.title.trim())) stringResource(R.string.lib_untitled_video) else video.title,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
             modifier = Modifier.padding(top = 4.dp),
         )
     }
