@@ -197,7 +197,7 @@
     <string name="iptv_refresh_section">Refresh %1$s</string>
     <string name="iptv_updating">Updating</string>
     <string name="iptv_waiting">Waiting</string>
-    <string name="iptv_ago_never">never</string>
+    <string name="iptv_ago_never">not refreshed yet</string>
     <string name="iptv_ago_just_now">just now</string>
     <string name="iptv_ago_minutes">%1$d min ago</string>
     <string name="iptv_ago_hours">%1$d h ago</string>

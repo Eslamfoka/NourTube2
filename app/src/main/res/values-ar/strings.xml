@@ -199,7 +199,7 @@
     <string name="iptv_refresh_section">تحديث %1$s</string>
     <string name="iptv_updating">جارٍ التحديث</string>
     <string name="iptv_waiting">في الانتظار</string>
-    <string name="iptv_ago_never">أبدًا</string>
+    <string name="iptv_ago_never">لم يتم التحديث بعد</string>
     <string name="iptv_ago_just_now">الآن</string>
     <string name="iptv_ago_minutes">قبل %1$d دقيقة</string>
     <string name="iptv_ago_hours">قبل %1$d ساعة</string>

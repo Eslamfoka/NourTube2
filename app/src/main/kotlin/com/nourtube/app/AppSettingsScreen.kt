@@ -106,26 +106,8 @@ fun AppSettingsScreen(
                 Text(stringResource(R.string.settings_open_dashboard))
             }
         }
-        if (showAll) {
-            // Both builds: a way for users to report an issue with a screenshot, straight to the owner.
-            androidx.compose.material3.TextButton(onClick = onReportProblem) {
-                Text(stringResource(R.string.settings_report_problem))
-            }
-            // Screen-to-camera transfer: share subscriptions (or any file) with no internet at all.
-            androidx.compose.material3.TextButton(onClick = onOpenQrTransfer) {
-                Text(stringResource(R.string.settings_share_qr))
-            }
-            // The permanent install code: one fixed QR anyone can scan to get the app.
-            androidx.compose.material3.TextButton(onClick = onOpenInstallQr) {
-                Text(stringResource(R.string.settings_share_install_qr))
-            }
-            // Manual update check — for anyone who never got the automatic prompt.
-            com.nourtube.app.update.CheckForUpdates { onClick ->
-                androidx.compose.material3.TextButton(onClick = onClick) {
-                    Text(stringResource(R.string.settings_check_updates))
-                }
-            }
-        }
+        // Item 9c (NourTube2): Report a problem / Share by QR / Share NourTube / Check for updates
+        // live only on the Services hub now; they were duplicated here.
 
         if (showAll || section == SettingsSection.Appearance) {
         SettingSectionHeader(Icons.Filled.DarkMode, stringResource(R.string.settings_theme))
