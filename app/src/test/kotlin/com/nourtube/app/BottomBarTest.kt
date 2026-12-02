@@ -40,8 +40,8 @@ class BottomBarTest {
     }
 
     @Test
-    fun `services took the freed slot, in last position`() {
-        assertEquals("services", BOTTOM_BAR_TAB_ROUTES.last())
+    fun `the bar has four tabs spelling NOUR`() {
+        assertEquals(listOf("home", "browser", "tiktok", "iptv"), BOTTOM_BAR_TAB_ROUTES)
     }
 
     /** Removing the tab must not orphan the route: old deep links still have somewhere to land. */
