@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.DispatcherProvider
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.model.isPlaceholder
 import com.nourtube.app.library.api.KidsModeSettings
 import com.nourtube.app.library.api.SubscribedChannel
 import com.nourtube.app.library.api.SubscriptionsRepository
@@ -226,7 +227,7 @@ class SubscriptionsViewModel @Inject constructor(
                 // Nothing is lost: an opened video remains in Library ▸ History, and in Watched once
                 // it earns it.
                 val seenIds = history.mapTo(HashSet()) { it.video.id }
-                val remaining = feed.filterNot { it.id in watchedIds || it.id in seenIds }
+                val remaining = feed.filterNot { it.id in watchedIds || it.id in seenIds || it.isPlaceholder() }
                 subscriptionsWindow(remaining, now) to newCategoryWindow(remaining, now)
             }.collect { (recent, new) ->
                 _feedVideos.value = recent

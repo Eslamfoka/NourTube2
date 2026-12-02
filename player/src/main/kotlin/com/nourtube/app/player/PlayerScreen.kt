@@ -1,5 +1,6 @@
 package com.nourtube.app.player
 
+import com.nourtube.app.core.model.isPlaceholder
 import android.view.SurfaceView
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -1077,7 +1078,7 @@ fun PlayerScreen(
                             )
                         }
 
-                        val relatedVideos = videoDetails?.relatedVideos.orEmpty()
+                        val relatedVideos = videoDetails?.relatedVideos.orEmpty().filterNot { it.isPlaceholder() }
                         if (!isFullscreen && relatedVideos.isNotEmpty()) {
                             RelatedVideosSection(
                                 relatedVideos = relatedVideos,

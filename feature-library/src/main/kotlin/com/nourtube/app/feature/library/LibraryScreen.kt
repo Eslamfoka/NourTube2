@@ -41,6 +41,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.model.withoutPlaceholders
 import com.nourtube.app.core.ui.components.formatVideoDuration
 import androidx.compose.ui.res.stringResource
 
@@ -83,7 +84,7 @@ fun LibraryScreen(
                     modifier = Modifier.padding(16.dp),
                 )
                 LazyRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    items(recentVideos.filterNot { it.durationSeconds == 0 && Regex("[A-Za-z0-9_-]{11}").matches(it.title) }, key = { it.id }) { video ->
+                    items(recentVideos.withoutPlaceholders(), key = { it.id }) { video ->
                         RecentVideoCard(
                             video = video,
                             onClick = { onVideoClick(video.id) },

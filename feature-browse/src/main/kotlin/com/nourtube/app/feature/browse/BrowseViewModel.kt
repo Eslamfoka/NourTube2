@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Video
+import com.nourtube.app.core.model.withoutPlaceholders
 import com.nourtube.app.extractor.api.ContentSource
 import com.nourtube.app.library.api.HiddenContentRepository
 import com.nourtube.app.library.api.KidsModeSettings
@@ -199,7 +200,7 @@ class BrowseViewModel @Inject constructor(
         ) { feed, watchedIds ->
             val now = System.currentTimeMillis()
             val unwatched = feed.filterNot { it.id in watchedIds }
-            _newCategoryVideos.value = newCategoryWindow(unwatched, now)
+            _newCategoryVideos.value = newCategoryWindow(unwatched, now).withoutPlaceholders()
             recencyShuffledFeed(subscriptionsWindow(unwatched, now))
         }
 
@@ -245,7 +246,7 @@ class BrowseViewModel @Inject constructor(
 
                 // Top block: newest uploads from subscribed channels (A1) -- already newest-first.
                 val subscriptionsVideos = subscriptionsFeed.filter(::isVisible)
-                _subscriptionsVideos.value = subscriptionsVideos
+                _subscriptionsVideos.value = subscriptionsVideos.withoutPlaceholders()
                 val subscriptionsFeedIds = subscriptionsVideos.mapTo(HashSet()) { it.id }
                 when (homeResult) {
                     is AppResult.Success -> {
@@ -256,7 +257,7 @@ class BrowseViewModel @Inject constructor(
                         val forYouCandidates = homeResult.value
                             .filter(::isVisible)
                             .filter { it.id !in subscriptionsFeedIds }
-                        _trendingVideos.value = rankByInterest(forYouCandidates, signals.keywords, signals.subscribedChannelIds, signals.watchedVideoIds)
+                        _trendingVideos.value = rankByInterest(forYouCandidates, signals.keywords, signals.subscribedChannelIds, signals.watchedVideoIds).withoutPlaceholders()
                         _isTrendingPersonalized.value = signals.keywords.isNotEmpty() || signals.subscribedChannelIds.isNotEmpty()
                         _errorMessage.value = null
                     }
@@ -298,7 +299,7 @@ class BrowseViewModel @Inject constructor(
             // v1.11.9: NEW is now the 48-hour category rather than a copy of the 24-hour Home
             // block -- a chip called "New" that showed exactly what was already above it was doing
             // no work. Hidden content is still filtered, matching the main sections.
-            HomeFilter.NEW -> _filterVideos.value = _newCategoryVideos.value
+            HomeFilter.NEW -> _filterVideos.value = _newCategoryVideos.value.withoutPlaceholders()
             // Round 21: "Continue watching" — videos the user started but hasn't finished. Purely
             // local: watch-history videos (newest first) whose id still has a saved resume position
             // (finished videos are cleared from the store, so every remaining id is resumable).

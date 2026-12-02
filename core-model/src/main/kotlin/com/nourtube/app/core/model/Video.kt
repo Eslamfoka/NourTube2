@@ -34,3 +34,12 @@ fun readableUploadText(raw: String?): String? {
         date.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))
     }.getOrDefault(raw)
 }
+
+/**
+ * NourTube2: a video whose metadata never loaded shows up with its raw 11-character id as the title
+ * and a 0:00 length (and no usable thumbnail). Such entries are unplayable noise in lists.
+ */
+fun Video.isPlaceholder(): Boolean =
+    durationSeconds == 0 && Regex("[A-Za-z0-9_-]{11}").matches(title)
+
+fun List<Video>.withoutPlaceholders(): List<Video> = filterNot { it.isPlaceholder() }

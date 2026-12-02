@@ -273,10 +273,13 @@ private fun ThreadBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate:
             fontSize = 46.sp,
         )
         NavTabRow(tabs, activeIdx, onNavigate)
-        // A small Latin "NOUR" at the leading edge for bilingual legibility.
+    }
+    // NourTube2: the NOUR word and the light bead live in their own strip BELOW the tabs, so they
+    // never sit on top of the labels.
+    Box(Modifier.fillMaxWidth().height(16.dp)) {
         Text(
             text = "NOUR",
-            modifier = Modifier.align(BiasAlignment(-0.92f, 0.92f)).padding(start = 8.dp),
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp),
             color = NourNavColors.Accent.copy(alpha = 0.7f),
             fontWeight = FontWeight.Black,
             fontSize = 9.sp,
@@ -285,7 +288,7 @@ private fun ThreadBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate:
         // The bead of light that pools under the active tab (doubles as the active indicator).
         Box(
             Modifier
-                .align(BiasAlignment(poolBias, 0.96f))
+                .align(BiasAlignment(poolBias, 0.6f))
                 .size(width = 46.dp, height = 4.dp)
                 .clip(RoundedCornerShape(3.dp))
                 .background(NavPoolBrush),
@@ -344,10 +347,11 @@ private fun EmberBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: 
     val activeIdx = activeIndex(tabs, currentRoute)
     val indBias by animateFloatAsState(tabBias(activeIdx, tabs.size), tween(340), label = "ind")
     Beam()
-    Box(Modifier.fillMaxWidth()) {
-        NavTabRow(tabs, activeIdx, onNavigate)
+    NavTabRow(tabs, activeIdx, onNavigate)
+    // NourTube2: the letter rail sits in its own strip below the tabs, not over the labels.
+    Box(Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 6.dp)) {
         // Faint NOUR baseline: one dim letter under each tab.
-        Row(Modifier.align(BiasAlignment(0f, 0.98f)).fillMaxWidth()) {
+        Row(Modifier.align(Alignment.Center).fillMaxWidth()) {
             EMBER_SEQ.forEach { l ->
                 Text(
                     text = l,
@@ -362,7 +366,7 @@ private fun EmberBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: 
         // The bright active letter, sliding to the selected tab.
         Text(
             text = EMBER_SEQ.getOrElse(activeIdx) { "N" },
-            modifier = Modifier.align(BiasAlignment(indBias, 0.92f)),
+            modifier = Modifier.align(BiasAlignment(indBias, 0f)),
             color = NourNavColors.Accent,
             fontWeight = FontWeight.Black,
             fontSize = 15.sp,
