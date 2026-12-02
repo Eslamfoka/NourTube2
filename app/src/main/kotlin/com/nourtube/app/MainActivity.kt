@@ -95,6 +95,9 @@ class MainActivity : ComponentActivity() {
      */
     private var pendingLinkDownload by mutableStateOf<String?>(null)
 
+    @javax.inject.Inject lateinit var linkDownloadSettings: com.nourtube.app.feature.downloads.ytdlp.LinkDownloadSettings
+    @javax.inject.Inject lateinit var bubbleControl: com.nourtube.app.feature.downloads.ytdlp.FloatingBubbleControl
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A real launch (not a rotation/config-change recreate): the browser should start over on
@@ -108,6 +111,8 @@ class MainActivity : ComponentActivity() {
         pendingLocalMedia = if (savedInstanceState == null) intent?.localMediaOrNull() else null
         pendingLinkDownload = if (pendingLocalMedia == null) intent?.linkDownloadTextOrNull() else null
         pendingSharedUrl = if (pendingLocalMedia == null && pendingLinkDownload == null) intent?.sharedUrlOrNull() else null
+        // The floating download bubble was on last time: bring it back (the service checks the permission).
+        if (linkDownloadSettings.bubbleEnabled.value && bubbleControl.canDrawOverlays()) bubbleControl.start()
         // If the last run died, this is the only place the reason survives (see [CrashReporter]).
         val lastCrash = CrashReporter.readAndClear(this)
         // First-run welcome (0.23.x): shown once, before anything else, so a new user (the owner is

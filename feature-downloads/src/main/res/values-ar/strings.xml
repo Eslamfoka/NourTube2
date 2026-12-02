@@ -103,4 +103,8 @@
     <string name="fav_remove_all">إزالة الكل</string>
     <string name="fav_remove_all_q">إزالة كل المفضلة؟</string>
     <string name="fav_remove_all_msg">ستتم إزالة كل الروابط المحفوظة من القائمة. الملفات التي حمّلتها تبقى على الهاتف.</string>
+    <!-- Floating download bubble (Phase 6). -->
+    <string name="dlm_bubble">فقاعة التحميل العائمة</string>
+    <string name="dlm_bubble_sub">زر صغير فوق التطبيقات الأخرى: انسخ رابط فيديو، اضغط عليه، واختر الجودة.</string>
+    <string name="dlm_bubble_permission">اسمح بـ «الظهور فوق التطبيقات الأخرى» لـ NourTube، ثم ارجع.</string>
 </resources>

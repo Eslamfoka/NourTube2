@@ -826,4 +826,11 @@
     <string name="br_download_quality_sub">أي فيديو في هذه الصفحة: يوتيوب، فيسبوك، إنستجرام، إكس…</string>
     <string name="br_ad_block">حجب الإعلانات</string>
     <string name="br_ad_block_sub">يمنع الإعلانات والنوافذ المنبثقة وأدوات التتبع من شبكات الإعلانات المعروفة</string>
+    <!-- Floating download bubble (Phase 6). -->
+    <string name="bubble_channel">فقاعة التحميل</string>
+    <string name="bubble_notification_title">فقاعة التحميل مفعّلة</string>
+    <string name="bubble_notification_text">انسخ رابط فيديو، ثم اضغط على الفقاعة لتحميله.</string>
+    <string name="bubble_turn_off">إيقاف</string>
+    <string name="bubble_no_link">انسخ رابط فيديو أولًا، ثم اضغط على الفقاعة.</string>
+    <string name="bubble_content_description">تحميل الرابط المنسوخ</string>
 </resources>

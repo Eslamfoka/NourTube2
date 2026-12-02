@@ -104,7 +104,16 @@ class DownloadManagerViewModel @Inject constructor(
     private val jobs: LinkJobStore,
     private val links: YtDlpDownloads,
     val settings: LinkDownloadSettings,
+    private val bubble: com.nourtube.app.feature.downloads.ytdlp.FloatingBubbleControl,
 ) : ViewModel() {
+
+    /** Turns the floating bubble on or off. Returns false when the overlay permission is still missing. */
+    fun setBubble(on: Boolean): Boolean {
+        if (on && !bubble.canDrawOverlays()) return false
+        settings.setBubbleEnabled(on)
+        if (on) bubble.start() else bubble.stop()
+        return true
+    }
 
     private val workManager get() = WorkManager.getInstance(context)
 
@@ -382,6 +391,12 @@ private fun DownloadSettingsDialog(viewModel: DownloadManagerViewModel, onDismis
     val wifiOnly by viewModel.settings.wifiOnly.collectAsStateWithLifecycle()
     val speed by viewModel.settings.speedLimit.collectAsStateWithLifecycle()
     val folder by viewModel.settings.folderUri.collectAsStateWithLifecycle()
+    val bubbleOn by viewModel.settings.bubbleEnabled.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // "Display over other apps" has no result code: re-check when the user comes back.
+    val askOverlay = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        viewModel.setBubble(true)
+    }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) viewModel.setFolder(uri)
     }
@@ -396,6 +411,21 @@ private fun DownloadSettingsDialog(viewModel: DownloadManagerViewModel, onDismis
                         Text(stringResource(R.string.dlm_wifi_only_sub), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = wifiOnly, onCheckedChange = viewModel.settings::setWifiOnly)
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.dlm_bubble), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.dlm_bubble_sub), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = bubbleOn, onCheckedChange = { on ->
+                        if (!viewModel.setBubble(on)) {
+                            Toast.makeText(context, context.getString(R.string.dlm_bubble_permission), Toast.LENGTH_LONG).show()
+                            askOverlay.launch(
+                                Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                            )
+                        }
+                    })
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text(stringResource(R.string.dlm_speed_limit), style = MaterialTheme.typography.bodyMedium)

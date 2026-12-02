@@ -113,6 +113,28 @@
             </intent-filter>
         </activity-alias>
 
+        <!--
+          Floating download bubble (off until turned on in Download settings). Overlay = the same
+          SYSTEM_ALERT_WINDOW the popup player already uses. There's no FGS type for an overlay
+          button, so it's specialUse, like the VPN service below.
+        -->
+        <service
+            android:name=".bubble.FloatingBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="floating_download_button" />
+        </service>
+        <!-- Reads the clipboard for the bubble (only a focused window may), then closes. -->
+        <activity
+            android:name=".bubble.BubbleClipboardActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".record.ScreenRecordService"
             android:exported="false"

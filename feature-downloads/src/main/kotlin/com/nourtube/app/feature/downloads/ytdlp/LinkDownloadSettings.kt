@@ -33,6 +33,15 @@ class LinkDownloadSettings @Inject constructor(@ApplicationContext context: Cont
     private val _folderUri = MutableStateFlow(prefs.getString(KEY_FOLDER, null))
     val folderUri: StateFlow<String?> = _folderUri.asStateFlow()
 
+    /** The floating download bubble over other apps (off until the user turns it on). */
+    private val _bubbleEnabled = MutableStateFlow(prefs.getBoolean(KEY_BUBBLE, false))
+    val bubbleEnabled: StateFlow<Boolean> = _bubbleEnabled.asStateFlow()
+
+    fun setBubbleEnabled(value: Boolean) {
+        _bubbleEnabled.value = value
+        prefs.edit().putBoolean(KEY_BUBBLE, value).apply()
+    }
+
     fun setWifiOnly(value: Boolean) {
         _wifiOnly.value = value
         prefs.edit().putBoolean(KEY_WIFI, value).apply()
@@ -52,5 +61,6 @@ class LinkDownloadSettings @Inject constructor(@ApplicationContext context: Cont
         const val KEY_WIFI = "wifiOnly"
         const val KEY_SPEED = "speedLimit"
         const val KEY_FOLDER = "folderUri"
+        const val KEY_BUBBLE = "bubble"
     }
 }

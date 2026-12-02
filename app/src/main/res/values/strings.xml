@@ -824,4 +824,11 @@
     <string name="br_download_quality_sub">Any video on this page: YouTube, Facebook, Instagram, X…</string>
     <string name="br_ad_block">Block ads</string>
     <string name="br_ad_block_sub">Stops ads, pop-ups and trackers from known ad networks</string>
+    <!-- Floating download bubble (Phase 6). -->
+    <string name="bubble_channel">Download bubble</string>
+    <string name="bubble_notification_title">Download bubble is on</string>
+    <string name="bubble_notification_text">Copy a video link, then tap the bubble to download it.</string>
+    <string name="bubble_turn_off">Turn off</string>
+    <string name="bubble_no_link">Copy a video link first, then tap the bubble.</string>
+    <string name="bubble_content_description">Download the copied link</string>
 </resources>

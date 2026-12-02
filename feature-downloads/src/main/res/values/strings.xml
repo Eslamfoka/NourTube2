@@ -103,4 +103,8 @@ Share a video link and choose “Save to favorites (NourTube)”, or tap “Add 
     <string name="fav_remove_all">Remove all</string>
     <string name="fav_remove_all_q">Remove all favorites?</string>
     <string name="fav_remove_all_msg">Every saved link is removed from the list. Files you already downloaded stay on the phone.</string>
+    <!-- Floating download bubble (Phase 6). -->
+    <string name="dlm_bubble">Floating download bubble</string>
+    <string name="dlm_bubble_sub">A small button over other apps: copy a video link, tap it, pick a quality.</string>
+    <string name="dlm_bubble_permission">Allow “Display over other apps” for NourTube, then come back.</string>
 </resources>
