@@ -35,6 +35,8 @@ data class LinkJob(
     val paused: Boolean = false,
     /** Content URI of the saved file (MediaStore or the chosen folder), once finished. */
     val savedUri: String? = null,
+    /** Sent to the server as the User-Agent (IPTV portals require their player's). */
+    val userAgent: String? = null,
 )
 
 /** Persists [LinkJob]s in SharedPreferences, as one JSON array. */
@@ -80,6 +82,7 @@ fun encodeLinkJobs(jobs: Collection<LinkJob>): String = buildJsonArray {
                 put("work", j.workId)
                 put("paused", j.paused)
                 j.savedUri?.let { put("saved", it) }
+                j.userAgent?.let { put("ua", it) }
             },
         )
     }
@@ -101,6 +104,7 @@ fun decodeLinkJobs(text: String?): List<LinkJob> {
             workId = o.s("work") ?: return@mapNotNull null,
             paused = (o["paused"] as? JsonPrimitive)?.booleanOrNull ?: false,
             savedUri = o.s("saved"),
+            userAgent = o.s("ua"),
         )
     }
 }

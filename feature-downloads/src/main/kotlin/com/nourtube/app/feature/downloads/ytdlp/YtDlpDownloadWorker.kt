@@ -83,6 +83,7 @@ class YtDlpDownloadWorker @AssistedInject constructor(
                     formatSelector = selector,
                     audioOnly = audioOnly,
                     rateLimitBytesPerSecond = rateLimit,
+                    userAgent = inputData.getString(KEY_USER_AGENT),
                 ),
                 workDir = workDir,
                 processId = processId,
@@ -191,6 +192,7 @@ class YtDlpDownloadWorker @AssistedInject constructor(
 
     companion object {
         const val KEY_JOB_KEY = "ytdlpJobKey"
+        const val KEY_USER_AGENT = "ytdlpUserAgent"
         const val KEY_RATE_LIMIT = "ytdlpRateLimit"
         const val KEY_FOLDER_URI = "ytdlpFolderUri"
         const val KEY_SAVED_URI = "ytdlpSavedUri"

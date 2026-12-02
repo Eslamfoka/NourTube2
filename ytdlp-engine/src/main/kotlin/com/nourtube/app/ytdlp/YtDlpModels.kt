@@ -67,4 +67,6 @@ data class YtDlpDownloadRequest(
     val audioOnly: Boolean,
     /** `-r` value in bytes/second; null = unlimited. */
     val rateLimitBytesPerSecond: Long? = null,
+    /** Sent as `--user-agent`. IPTV portals only serve their own players' agent (IPTVSmartersPro). */
+    val userAgent: String? = null,
 )

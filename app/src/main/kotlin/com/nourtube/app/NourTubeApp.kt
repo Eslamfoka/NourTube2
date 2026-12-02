@@ -668,6 +668,9 @@ private fun NourTubeScaffold(
                 // Round 25: a URL shared into NourTube auto-resolves here (see sharedUrlForTikTok).
                 com.nourtube.app.tiktok.TikTokScreen(
                     onOpenLinksAndShared = { navController.navigate(ROUTE_LINKS) },
+                    // "Videos & Downloads": the downloader lives in this tab too.
+                    onOpenLinkDownload = { navController.navigate(ROUTE_LINK_DOWNLOAD) },
+                    onOpenDownloadManager = { navController.navigate(ROUTE_DOWNLOAD_MANAGER) },
                     onOpenWhatsAppSaver = { navController.navigate(ROUTE_WHATSAPP) },
                     // v1.11.8: register the resolved stream under its STABLE id (derived from the
                     // page URL, not the expiring media URL) and open the shared player route. From
@@ -1444,6 +1447,11 @@ private fun NourTubeScaffold(
                     screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
                 }
 
+                var playerQualityRequest by remember { mutableStateOf<com.nourtube.app.feature.downloads.ytdlp.QualityRequest?>(null) }
+                playerQualityRequest?.let { req ->
+                    com.nourtube.app.feature.downloads.ytdlp.LinkQualitySheet(request = req, onDismiss = { playerQualityRequest = null })
+                }
+
                 PlayerScreen(
                     isFullscreen = isPlayerFullscreen,
                     onToggleFullscreen = { isPlayerFullscreen = !isPlayerFullscreen },
@@ -1452,9 +1460,11 @@ private fun NourTubeScaffold(
                     controlsAccent = com.nourtube.app.accent(ytPlayerSkin),
                     onSearch = { navController.navigate(ROUTE_SEARCH) },
                     isDownloadingFullVideo = isDownloadingFullVideo,
-                    onDownloadFullVideo = { videoId?.let { bridge.downloadFullVideo(it, it) } },
-                    onDownloadVideoQuality = { url -> videoId?.let { bridge.downloadVideoQuality(it, it, url) } },
-                    onDownloadAudio = { videoId?.let { bridge.downloadAudio(it, it) } },
+                    // Every player download goes through the quality sheet and the link-download engine
+                    // (all qualities incl. 1080p+, pause/resume, Download Manager).
+                    onDownloadFullVideo = { videoId?.let { playerQualityRequest = bridge.qualityRequestFor(it) } },
+                    onDownloadVideoQuality = { _ -> videoId?.let { playerQualityRequest = bridge.qualityRequestFor(it) } },
+                    onDownloadAudio = { videoId?.let { playerQualityRequest = bridge.qualityRequestFor(it) } },
                     onUpgradeClick = { navController.navigate(ROUTE_PAYWALL) },
                     isLiked = isLiked,
                     onToggleLike = libraryBridge::toggleLike,
@@ -1843,7 +1853,7 @@ private fun bottomBarLabelRes(route: String) = when (route) {
 
 /** English, and deliberately so: TalkBack reads this, and it must not depend on the UI locale. */
 internal fun bottomBarContentDescription(route: String) = when (route) {
-    ROUTE_TIKTOK -> "TikTok"
+    ROUTE_TIKTOK -> "Videos and Downloads"
     ROUTE_SUBSCRIPTIONS -> "Subscriptions"
     ROUTE_LIBRARY -> "Library"
     ROUTE_BROWSER -> "Browser"

@@ -152,6 +152,17 @@ class MainActivity : ComponentActivity() {
      * `Intent` carries `FLAG_ACTIVITY_SINGLE_TOP`, so with this Activity already on top of its own
      * task, the system reuses the running instance and calls this instead of [onCreate].
      */
+    // The floating download bubble hides while NourTube is on screen (see FloatingBubbleService).
+    override fun onStart() {
+        super.onStart()
+        com.nourtube.app.bubble.FloatingBubbleService.appInForeground.value = true
+    }
+
+    override fun onStop() {
+        com.nourtube.app.bubble.FloatingBubbleService.appInForeground.value = false
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

@@ -39,7 +39,7 @@ interface YtDlpEngine {
     suspend fun ensureReady()
 
     /** Reads a link without downloading. Throws [YtDlpException]. */
-    suspend fun analyze(url: String): AnalyzedMedia
+    suspend fun analyze(url: String, userAgent: String? = null): AnalyzedMedia
 
     /**
      * Downloads into [workDir] (created if needed) and returns the finished file. [processId] lets
@@ -113,7 +113,7 @@ class YoutubeDlAndroidEngine @Inject constructor(
         }
     }
 
-    override suspend fun analyze(url: String): AnalyzedMedia {
+    override suspend fun analyze(url: String, userAgent: String?): AnalyzedMedia {
         ensureReady()
         ensureFresh()
         return withContext(Dispatchers.IO) {
@@ -122,6 +122,7 @@ class YoutubeDlAndroidEngine @Inject constructor(
                 addOption("--no-playlist")
                 addOption("--no-warnings")
                 addOption("--socket-timeout", "15")
+                userAgent?.let { addOption("--user-agent", it) }
             }
             val output = runCatchingYtDlp { YoutubeDL.getInstance().execute(request).out }
             val infoFile = File(infoDir(), "${url.hashCode().toUInt()}-${System.currentTimeMillis()}.info.json")
@@ -181,6 +182,7 @@ class YoutubeDlAndroidEngine @Inject constructor(
                     addOption("--merge-output-format", "mp4")
                 }
                 request.rateLimitBytesPerSecond?.takeIf { it > 0 }?.let { addOption("-r", it.toString()) }
+                request.userAgent?.let { addOption("--user-agent", it) }
             }
             runKillable(processId) {
                 runCatchingYtDlp {

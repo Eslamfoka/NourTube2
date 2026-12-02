@@ -35,7 +35,7 @@ class AnalyzeLinkViewModelTest {
         override val updating = kotlinx.coroutines.flow.MutableStateFlow(false)
         val analyzed = mutableListOf<String>()
         override suspend fun ensureReady() = Unit
-        override suspend fun analyze(url: String): AnalyzedMedia {
+        override suspend fun analyze(url: String, userAgent: String?): AnalyzedMedia {
             analyzed += url
             return result()
         }
@@ -49,7 +49,7 @@ class AnalyzeLinkViewModelTest {
     private class FakeQueue : LinkDownloadQueue {
         val enqueued = mutableListOf<Pair<AnalyzedMedia, QualityOption>>()
         val cancelled = mutableListOf<String>()
-        override fun enqueue(media: AnalyzedMedia, option: QualityOption): String {
+        override fun enqueue(media: AnalyzedMedia, option: QualityOption, userAgent: String?): String {
             enqueued += media to option
             return "job-${enqueued.size}"
         }
@@ -178,5 +178,26 @@ class AnalyzeLinkViewModelTest {
         vm.analyzeShared("https://x/v")
         vm.analyzeShared("https://x/v")
         assertEquals(1, engine.analyzed.size)
+    }
+
+    @Test
+    fun `a typed but unchecked link is still checked when shared`() {
+        val engine = FakeEngine { media }
+        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), NoYoutube, favs)
+        vm.onInputChange("https://x/typed")
+        vm.analyzeShared("https://x/typed")
+        assertEquals(listOf("https://x/typed"), engine.analyzed)
+    }
+
+    @Test
+    fun `a link whose last check failed is checked again when shared again`() {
+        var fail = true
+        val engine = FakeEngine { if (fail) throw YtDlpException(YtDlpFailure.NETWORK, null) else media }
+        val vm = AnalyzeLinkViewModel(engine, FakeQueue(), NoYoutube, favs)
+        vm.analyzeShared("https://x/v")
+        fail = false
+        vm.analyzeShared("https://x/v")
+        assertEquals(2, engine.analyzed.size)
+        assertEquals(AnalyzeUiState.Phase.Ready(media), vm.state.value.phase)
     }
 }

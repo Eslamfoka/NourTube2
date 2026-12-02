@@ -81,6 +81,18 @@ fun LinksScreen(
     // it because it is raised inside a LaunchedEffect, which is not a composable scope.
     val context = LocalContext.current
     var pasted by remember { mutableStateOf("") }
+    // Download opens the quality sheet (all qualities, pause/resume in the Download Manager).
+    var qualityFor by remember { mutableStateOf<com.nourtube.app.tiktok.TikTokVideo?>(null) }
+    qualityFor?.let { item ->
+        com.nourtube.app.feature.downloads.ytdlp.LinkQualitySheet(
+            request = com.nourtube.app.feature.downloads.ytdlp.QualityRequest(
+                pageUrl = item.webUrl,
+                title = item.description.takeIf { it.isNotBlank() }?.take(120) ?: item.webUrl,
+                directUrl = item.playUrl,
+            ),
+            onDismiss = { qualityFor = null },
+        )
+    }
 
     // A URL arriving from the Android share sheet resolves straight away -- the user already chose
     // NourTube, so making them tap again would be pointless.
@@ -170,7 +182,7 @@ fun LinksScreen(
                 // the synchronous fast path inside and costs no request.
                 onPlay = { coroutineScope.launch { onOpenInPlayer(viewModel.freshPlayerIdFor(row.item)) } },
                 onQueue = { viewModel.addToQueue(row.item) },
-                onDownload = { viewModel.download(row.item) },
+                onDownload = { qualityFor = row.item },
                 partialSupport = { viewModel.partialSupportFor(row.item) },
                 onRemove = { viewModel.remove(row.item) },
                 onMarkUnwatched = { viewModel.markUnwatched(row.item) },

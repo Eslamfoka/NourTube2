@@ -63,6 +63,7 @@ class AnalyzeLinkViewModel @Inject constructor(
     val engineUpdating: StateFlow<Boolean> = engine.updating
 
     private var analyzeJob: Job? = null
+    private var lastAnalyzedUrl: String? = null
 
     init {
         // Unpack Python + FFmpeg while the user is still pasting, so the first analyze is quicker.
@@ -74,7 +75,12 @@ class AnalyzeLinkViewModel @Inject constructor(
     /** Entry from a share/paste: fill the field and analyze straight away. Repeated calls with the same link are ignored. */
     fun analyzeShared(text: String) {
         val url = extractFirstUrl(text) ?: text
-        if (url == _state.value.input && _state.value.phase !is AnalyzeUiState.Phase.Idle) return
+        // Skip only when this exact link is already being read or already showing its qualities.
+        // Comparing with the text box instead (as before) skipped a link the user had typed but
+        // never checked, and one whose last check failed (seen with the floating bubble).
+        val phase = _state.value.phase
+        val busyOrShown = phase is AnalyzeUiState.Phase.Analyzing || phase is AnalyzeUiState.Phase.Ready
+        if (url == lastAnalyzedUrl && busyOrShown) return
         _state.update { it.copy(input = url) }
         analyze()
     }
@@ -86,6 +92,7 @@ class AnalyzeLinkViewModel @Inject constructor(
             return
         }
         analyzeJob?.cancel()
+        lastAnalyzedUrl = url
         _state.update { it.copy(input = url, phase = AnalyzeUiState.Phase.Analyzing) }
         analyzeJob = viewModelScope.launch {
             val phase = try {

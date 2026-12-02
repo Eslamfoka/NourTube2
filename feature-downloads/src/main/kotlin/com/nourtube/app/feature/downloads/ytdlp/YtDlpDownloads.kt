@@ -27,7 +27,7 @@ import javax.inject.Singleton
 /** Starts and controls link downloads. An interface so the screens' ViewModels are testable without WorkManager. */
 interface LinkDownloadQueue {
     /** Starts a download and returns its job key (stable across pause and resume). */
-    fun enqueue(media: AnalyzedMedia, option: QualityOption): String
+    fun enqueue(media: AnalyzedMedia, option: QualityOption, userAgent: String? = null): String
     fun pause(key: String)
     fun resume(key: String)
     /** Stops the job, deletes its partial file and forgets it. */
@@ -71,7 +71,7 @@ class YtDlpDownloads @Inject constructor(
         }
     }
 
-    override fun enqueue(media: AnalyzedMedia, option: QualityOption): String {
+    override fun enqueue(media: AnalyzedMedia, option: QualityOption, userAgent: String?): String {
         val audioOnly = option.kind == QualityOption.Kind.AUDIO
         val key = UUID.randomUUID().toString()
         val job = LinkJob(
@@ -83,12 +83,36 @@ class YtDlpDownloads @Inject constructor(
             infoJsonPath = media.infoJsonPath,
             estimatedBytes = option.estimatedBytes,
             workId = "",
+            userAgent = userAgent,
         )
         val workId = startWork(job)
         store.upsert(job.copy(workId = workId.toString()))
         val label = if (audioOnly) media.title else "${media.title} (${option.label})"
         registry.record(workId, label, if (audioOnly) DownloadKind.AUDIO else DownloadKind.VIDEO)
         return key
+    }
+
+    /**
+     * Downloads one known media URL (an IPTV movie/episode, a resolved TikTok file) with no quality
+     * sheet: the best stream it offers. Returns the WorkManager id so existing callers can keep
+     * observing it. Pause/resume, speed limit, Wi-Fi only and the Download Manager all apply.
+     */
+    fun enqueueDirect(url: String, title: String, userAgent: String?, kind: DownloadKind): UUID {
+        val job = LinkJob(
+            key = UUID.randomUUID().toString(),
+            sourceUrl = url,
+            title = title,
+            formatSelector = "bv*+ba/b",
+            audioOnly = false,
+            infoJsonPath = null,
+            estimatedBytes = null,
+            workId = "",
+            userAgent = userAgent,
+        )
+        val workId = startWork(job)
+        store.upsert(job.copy(workId = workId.toString()))
+        registry.record(workId, title, kind)
+        return workId
     }
 
     override fun pause(key: String) {
@@ -156,6 +180,7 @@ class YtDlpDownloads @Inject constructor(
                     YtDlpDownloadWorker.KEY_ESTIMATED_BYTES to (job.estimatedBytes ?: -1L),
                     YtDlpDownloadWorker.KEY_RATE_LIMIT to (settings.speedLimit.value ?: -1L),
                     YtDlpDownloadWorker.KEY_FOLDER_URI to settings.folderUri.value,
+                    YtDlpDownloadWorker.KEY_USER_AGENT to job.userAgent,
                 ),
             )
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())

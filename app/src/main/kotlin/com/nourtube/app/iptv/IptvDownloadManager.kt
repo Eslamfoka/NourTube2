@@ -53,6 +53,7 @@ interface IptvDownloadManager {
 class WorkManagerIptvDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val registry: DownloadRegistry,
+    private val links: com.nourtube.app.feature.downloads.ytdlp.YtDlpDownloads,
 ) : IptvDownloadManager {
 
     private val workManager: WorkManager
@@ -62,6 +63,13 @@ class WorkManagerIptvDownloadManager @Inject constructor(
         enqueueDownload(url, title, startMs = 0, endMs = 0)
 
     override fun enqueueDownload(url: String, title: String, startMs: Long, endMs: Long): UUID {
+        // Whole movies/episodes go through the link-download engine (yt-dlp): pause/resume, speed
+        // limit, Wi-Fi only, the Download Manager's controls. Xtream portals only serve their
+        // player's User-Agent. A part download (a time range) stays on IptvDownloadWorker, which
+        // knows how to pick the HLS segments in that window.
+        if (startMs <= 0L && endMs <= 0L) {
+            return links.enqueueDirect(url, title, userAgent = IPTV_USER_AGENT, kind = DownloadKind.STREAM)
+        }
         val request = OneTimeWorkRequestBuilder<IptvDownloadWorker>()
             .setInputData(
                 workDataOf(
@@ -79,22 +87,9 @@ class WorkManagerIptvDownloadManager @Inject constructor(
         return request.id
     }
 
-    override fun enqueueDirectDownload(url: String, title: String): UUID {
-        val request = OneTimeWorkRequestBuilder<IptvDownloadWorker>()
-            .setInputData(
-                workDataOf(
-                    KEY_IPTV_DOWNLOAD_URL to url,
-                    KEY_IPTV_DOWNLOAD_TITLE to title,
-                    KEY_IPTV_DIRECT_FILE to true,
-                ),
-            )
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
-        workManager.enqueue(request)
-        // Round 21: a direct-file download (TikTok / external resolver) — remember it too.
-        registry.record(request.id, title, DownloadKind.FILE)
-        return request.id
-    }
+    // A direct file (TikTok / resolver / browser): also the link-download engine, so it can pause.
+    override fun enqueueDirectDownload(url: String, title: String): UUID =
+        links.enqueueDirect(url, title, userAgent = null, kind = DownloadKind.FILE)
 
     override fun observeDownload(workId: UUID): Flow<DownloadStatus> =
         workManager.getWorkInfoByIdFlow(workId).map { it.toDownloadStatus() }
@@ -112,6 +107,10 @@ private fun WorkInfo?.toDownloadStatus(): DownloadStatus {
 }
 
 private fun WorkInfo.segmentProgressFraction(): Float? {
+    // Link-download jobs report 0..1000 under the byte keys (YtDlpDownloadWorker).
+    val bytesTotal = progress.getLong("totalBytes", -1L)
+    val bytesDone = progress.getLong("bytesDownloaded", -1L)
+    if (bytesTotal > 0 && bytesDone >= 0) return (bytesDone.toFloat() / bytesTotal).coerceIn(0f, 1f)
     val total = progress.getInt(KEY_IPTV_TOTAL_SEGMENTS, -1)
     val completed = progress.getInt(KEY_IPTV_COMPLETED_SEGMENTS, -1)
     if (total <= 0 || completed < 0) return null
@@ -128,3 +127,6 @@ class InMemoryIptvDownloadManager : IptvDownloadManager {
     override fun enqueueDownload(url: String, title: String): UUID = UUID.randomUUID()
     override fun observeDownload(workId: UUID): Flow<DownloadStatus> = flowOf(DownloadStatus.Queued)
 }
+
+/** Xtream portals refuse other agents (the old worker sends the same one). */
+private const val IPTV_USER_AGENT = "IPTVSmartersPro"

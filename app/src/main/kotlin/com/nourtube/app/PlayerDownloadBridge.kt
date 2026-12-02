@@ -38,7 +38,30 @@ private const val ENQUEUE_DEBOUNCE_MS = 1_000L
 @HiltViewModel
 class PlayerDownloadBridge @Inject constructor(
     private val downloadManager: DownloadManager,
+    private val externalVideos: com.nourtube.app.extractor.impl.ExternalVideoRegistry,
 ) : ViewModel() {
+
+    /**
+     * What the quality sheet should download for the video in the player. A YouTube id becomes
+     * its watch URL, so every quality is offered (NewPipe reads them, yt-dlp downloads and merges).
+     * A pasted/shared video (external id) has one resolved media URL, which is downloaded as it is.
+     * Null when an external id is no longer known.
+     */
+    fun qualityRequestFor(videoId: String): com.nourtube.app.feature.downloads.ytdlp.QualityRequest? {
+        if (!com.nourtube.app.extractor.impl.ExternalVideoRegistry.isExternalId(videoId)) {
+            return com.nourtube.app.feature.downloads.ytdlp.QualityRequest(
+                pageUrl = "https://www.youtube.com/watch?v=$videoId",
+                title = videoId,
+            )
+        }
+        val external = externalVideos.resolve(videoId) ?: return null
+        return com.nourtube.app.feature.downloads.ytdlp.QualityRequest(
+            pageUrl = external.url,
+            title = external.title,
+            directUrl = external.url,
+            startIfSingle = true,
+        )
+    }
 
     private val _isDownloadingFullVideo = MutableStateFlow(false)
 

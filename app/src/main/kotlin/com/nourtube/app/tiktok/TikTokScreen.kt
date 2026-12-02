@@ -86,6 +86,10 @@ fun TikTokScreen(
     onOpenLinksAndShared: () -> Unit = {},
     /** Opens the WhatsApp status/chat-media saver — statuses expire, so it lives one tap away. */
     onOpenWhatsAppSaver: () -> Unit = {},
+    /** "Download from a link" (paste any public video link, pick a quality). */
+    onOpenLinkDownload: () -> Unit = {},
+    /** The Download Manager (pause/resume, favorites, settings). */
+    onOpenDownloadManager: () -> Unit = {},
     /**
      * v1.11.8: hands a feed video to the SHARED NourTube player, with the position the preview had
      * reached. The screen itself knows nothing about navigation or the external-video registry --
@@ -103,6 +107,18 @@ fun TikTokScreen(
     // keeps playing, it just stops reacting, which matters most here: this is a vertical pager, so
     // an accidental brush of the thumb normally skips to another video.
     var isLocked by remember { mutableStateOf(false) }
+    // Download opens the quality sheet (all qualities, pause/resume in the Download Manager).
+    var qualityFor by remember { mutableStateOf<TikTokVideo?>(null) }
+    qualityFor?.let { video ->
+        com.nourtube.app.feature.downloads.ytdlp.LinkQualitySheet(
+            request = com.nourtube.app.feature.downloads.ytdlp.QualityRequest(
+                pageUrl = video.webUrl,
+                title = listOf("TikTok", video.author.takeIf { it.isNotBlank() }?.let { "@$it" }).filterNotNull().joinToString(" "),
+                directUrl = video.playUrl,
+            ),
+            onDismiss = { qualityFor = null },
+        )
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when (val state = uiState) {
@@ -123,7 +139,7 @@ fun TikTokScreen(
                 videos = state.videos,
                 favoriteIds = favoriteIds,
                 onToggleFavorite = viewModel::toggleFavorite,
-                onDownload = viewModel::download,
+                onDownload = { qualityFor = it },
                 onOpenInPlayer = onOpenInPlayer,
             )
         }
@@ -159,6 +175,14 @@ fun TikTokScreen(
                         onClick = onOpenLinksAndShared,
                         text = { Text(stringResource(R.string.tiktok_links), color = Color.White) },
                     )
+                    Tab(
+                        selected = false,
+                        onClick = onOpenLinkDownload,
+                        text = { Text(stringResource(R.string.tiktok_download_tab), color = Color.White) },
+                    )
+                }
+                IconButton(onClick = onOpenDownloadManager) {
+                    Icon(Icons.Filled.Download, stringResource(R.string.tiktok_download_manager), tint = Color.White)
                 }
                 IconButton(onClick = onOpenWhatsAppSaver) {
                     Icon(

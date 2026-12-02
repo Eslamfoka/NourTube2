@@ -26,6 +26,8 @@ import com.nourtube.app.feature.downloads.ytdlp.LinkDownloadSettings
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlin.math.abs
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * The floating download bubble: a small round button drawn over other apps. Copy a video link
@@ -44,6 +46,7 @@ class FloatingBubbleService : Service() {
 
     private var windowManager: WindowManager? = null
     private var bubble: ImageView? = null
+    private val scope = kotlinx.coroutines.MainScope()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -64,6 +67,7 @@ class FloatingBubbleService : Service() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         bubble?.let { runCatching { windowManager?.removeView(it) } }
         bubble = null
         super.onDestroy()
@@ -163,9 +167,16 @@ class FloatingBubbleService : Service() {
         }
         wm.addView(view, params)
         bubble = view
+        // Hidden while NourTube itself is on screen: there it only covers the app's own buttons.
+        scope.launch {
+            appInForeground.collect { inApp -> view.visibility = if (inApp) android.view.View.GONE else android.view.View.VISIBLE }
+        }
     }
 
     companion object {
+        /** Set by MainActivity's onStart/onStop. Same process, so a plain flow is enough. */
+        val appInForeground = kotlinx.coroutines.flow.MutableStateFlow(false)
+
         const val ACTION_STOP = "com.nourtube.app.bubble.STOP"
         private const val CHANNEL_ID = "nourtube_download_bubble"
         private const val NOTIFICATION_ID = 7341

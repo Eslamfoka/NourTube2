@@ -107,4 +107,8 @@
     <string name="dlm_bubble">فقاعة التحميل العائمة</string>
     <string name="dlm_bubble_sub">زر صغير فوق التطبيقات الأخرى: انسخ رابط فيديو، اضغط عليه، واختر الجودة.</string>
     <string name="dlm_bubble_permission">اسمح بـ «الظهور فوق التطبيقات الأخرى» لـ NourTube، ثم ارجع.</string>
+    <!-- Quality sheet used across the app. -->
+    <string name="qs_started">بدأ التحميل. تابعه في مدير التنزيلات.</string>
+    <string name="qs_direct_only">تعذّر قراءة جودات أخرى لهذا الفيديو. يمكنك تحميله كما هو.</string>
+    <string name="qs_original">تحميل بالجودة الأصلية</string>
 </resources>

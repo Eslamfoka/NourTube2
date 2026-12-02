@@ -3,7 +3,7 @@
     <!-- Round 23: localizable strings (English defaults; Arabic in values-ar). Bottom-nav labels +
          the settings screen are the phase-1 localized surface. -->
     <string name="nav_home">Home</string>
-    <string name="nav_tiktok">TikTok</string>
+    <string name="nav_tiktok">Videos &amp; Downloads</string>
     <string name="nav_subs">Subs</string>
     <string name="nav_library">Library</string>
     <string name="nav_browser">Browser</string>
@@ -831,4 +831,7 @@
     <string name="bubble_turn_off">Turn off</string>
     <string name="bubble_no_link">Copy a video link first, then tap the bubble.</string>
     <string name="bubble_content_description">Download the copied link</string>
+    <!-- Videos & Downloads tab: downloader entries. -->
+    <string name="tiktok_download_tab">Download</string>
+    <string name="tiktok_download_manager">Download Manager</string>
 </resources>

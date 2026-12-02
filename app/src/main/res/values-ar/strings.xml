@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="nav_home">الرئيسية</string>
-    <string name="nav_tiktok">تيك توك</string>
+    <string name="nav_tiktok">الفيديوهات والتنزيلات</string>
     <string name="nav_subs">اشتراكاتي</string>
     <string name="nav_library">المكتبة</string>
     <string name="nav_browser">المتصفح</string>
@@ -833,4 +833,7 @@
     <string name="bubble_turn_off">إيقاف</string>
     <string name="bubble_no_link">انسخ رابط فيديو أولًا، ثم اضغط على الفقاعة.</string>
     <string name="bubble_content_description">تحميل الرابط المنسوخ</string>
+    <!-- Videos & Downloads tab: downloader entries. -->
+    <string name="tiktok_download_tab">تحميل</string>
+    <string name="tiktok_download_manager">مدير التنزيلات</string>
 </resources>

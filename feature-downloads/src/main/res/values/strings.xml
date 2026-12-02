@@ -107,4 +107,8 @@ Share a video link and choose “Save to favorites (NourTube)”, or tap “Add 
     <string name="dlm_bubble">Floating download bubble</string>
     <string name="dlm_bubble_sub">A small button over other apps: copy a video link, tap it, pick a quality.</string>
     <string name="dlm_bubble_permission">Allow “Display over other apps” for NourTube, then come back.</string>
+    <!-- Quality sheet used across the app. -->
+    <string name="qs_started">Download started. See it in the Download Manager.</string>
+    <string name="qs_direct_only">Couldn’t read other qualities for this video. You can still download it as it is.</string>
+    <string name="qs_original">Download original quality</string>
 </resources>

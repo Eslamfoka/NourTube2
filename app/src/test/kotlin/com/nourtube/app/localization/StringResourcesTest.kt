@@ -166,7 +166,8 @@ class StringResourcesTest {
             "iptv_bucket_recently_added" to "أضيفت حديثًا",
             "iptv_categories_header" to "التصنيفات",
             "nav_home" to "الرئيسية",
-            "nav_tiktok" to "تيك توك",
+            // Owner renamed the TikTok tab (2026-12-02): it now holds the feed, shared links and the downloader.
+            "nav_tiktok" to "الفيديوهات والتنزيلات",
             "nav_library" to "المكتبة",
             "nav_browser" to "المتصفح",
             "nav_live_tv" to "البث المباشر",

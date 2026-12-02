@@ -18,7 +18,8 @@ class LinkAnalyzer @Inject constructor(
     private val engine: YtDlpEngine,
     private val youtube: YoutubeDownloadProbe,
 ) {
-    suspend fun analyze(url: String): AnalyzedMedia = fastYoutube(url) ?: engine.analyze(url)
+    suspend fun analyze(url: String, userAgent: String? = null): AnalyzedMedia =
+        fastYoutube(url) ?: engine.analyze(url, userAgent)
 
     private suspend fun fastYoutube(url: String): AnalyzedMedia? {
         val id = youtube.youtubeVideoId(url) ?: return null
