@@ -151,8 +151,10 @@ android {
         debug {
             applicationIdSuffix = ".nourtube2"
             resValue("string", "app_name", "NourTube2")
-            // NourTube2 debug builds never self-update from the original app's update feed.
-            resValue("bool", "auto_update_enabled", "false")
+            // NourTube2 updates itself from its OWN public feed (never the original app's).
+            resValue("bool", "auto_update_enabled", "true")
+            resValue("string", "update_config_url",
+                "https://raw.githubusercontent.com/Eslamfoka/NourTube2-apk/main/update.json")
             signingConfigs.findByName("nt2ci")?.let { signingConfig = it }
         }
         release {
