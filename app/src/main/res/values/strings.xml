@@ -175,7 +175,7 @@
     <string name="iptv_section_movies">MOVIES</string>
     <string name="iptv_section_series">SERIES</string>
     <string name="iptv_pill_live_with_epg">LIVE WITH EPG</string>
-    <string name="iptv_pill_multi_screen">MULTI-SCREEN</string>
+    <string name="iptv_pill_multi_screen">MULTI SCREEN</string>
     <string name="iptv_pill_catch_up">CATCH UP</string>
     <string name="iptv_pill_play_queue">PLAY QUEUE</string>
     <string name="iptv_greeting_morning">Good morning</string>
@@ -193,7 +193,7 @@
     <string name="iptv_name_prompt_placeholder">Your name</string>
     <string name="iptv_logout_title">Log out?</string>
     <string name="iptv_logout_body">Your portal login and cached lists will be cleared.</string>
-    <string name="iptv_last_updated">Last updated: %1$s</string>
+    <string name="iptv_last_updated">Updated: %1$s</string>
     <string name="iptv_refresh_section">Refresh %1$s</string>
     <string name="iptv_updating">Updating</string>
     <string name="iptv_waiting">Waiting</string>

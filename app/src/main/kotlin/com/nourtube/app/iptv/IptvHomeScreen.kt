@@ -419,15 +419,7 @@ fun IptvHomeScreen(
                     color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.labelMedium,
                 )
-                Text(
-                    text = stringResource(
-                        R.string.iptv_logged_in,
-                        accountInfo?.username ?: credentials?.username ?: "",
-                    ),
-                    color = IptvPalette.TextPrimary,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                // Item 4f (NourTube2): the raw IPTV line username is no longer shown here.
             }
             }
 
@@ -607,6 +599,9 @@ private fun HomeSectionCard(
                     ),
                     color = IptvPalette.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 6.dp),
                 )
                 IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
                     Icon(
