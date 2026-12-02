@@ -941,6 +941,9 @@ private fun NewTabPage(viewModel: BrowserViewModel, onSearchClick: () -> Unit) {
                             model = faviconUrl(site.url),
                             contentDescription = site.title,
                             modifier = Modifier.size(26.dp),
+                            // Item 8 (NourTube2): a globe when the site's favicon is missing or fails.
+                            error = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Filled.Public),
+                            fallback = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Filled.Public),
                         )
                     }
                     Spacer(Modifier.height(6.dp))

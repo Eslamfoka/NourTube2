@@ -217,7 +217,15 @@ fun SubscriptionsScreen(
     }
 
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        // Item 1 (NourTube2): leave room for the refresh spinner so it never sits on the Kids Mode card.
+        val spinnerRoom by androidx.compose.animation.core.animateDpAsState(
+            targetValue = if (isRefreshing) 56.dp else 0.dp,
+            label = "refreshSpinnerRoom",
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = spinnerRoom),
+        ) {
             item {
                 KidsModeCard(
                     kidsMode = kidsMode,

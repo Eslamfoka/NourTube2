@@ -33,4 +33,5 @@
     <string name="lib_ok">حسنًا</string>
     <string name="lib_on_this_phone">على هذا الهاتف</string>
     <string name="lib_on_this_phone_note">فيديوهاتك وصوتياتك</string>
+    <string name="lib_untitled_video">فيديو (العنوان غير متاح)</string>
 </resources>

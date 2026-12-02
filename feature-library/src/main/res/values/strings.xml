@@ -33,4 +33,5 @@
     <string name="lib_ok">OK</string>
     <string name="lib_on_this_phone">On this phone</string>
     <string name="lib_on_this_phone_note">Your videos and audio</string>
+    <string name="lib_untitled_video">Video (title unavailable)</string>
 </resources>

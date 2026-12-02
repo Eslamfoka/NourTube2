@@ -211,8 +211,10 @@ private fun RecentVideoCard(video: Video, onClick: () -> Unit, modifier: Modifie
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
+        // Item 3 (NourTube2): an unresolved external video carries a raw id as its title.
+        val rawId = Regex("ext_[0-9a-fA-F]{6,}")
         Text(
-            text = video.title,
+            text = if (rawId.matches(video.title.trim())) stringResource(R.string.lib_untitled_video) else video.title,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall,
