@@ -105,6 +105,22 @@ fun NourTvScreen(
     // watch" banner) open the same dialog.
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
 
+    // NourTube2: one-time welcome, shown the first time Nour TV opens.
+    val welcomePrefs = remember { context.getSharedPreferences("nt2_nourtv", android.content.Context.MODE_PRIVATE) }
+    var showWelcome by remember { mutableStateOf(!welcomePrefs.getBoolean("welcome_seen", false)) }
+    if (showWelcome) {
+        AlertDialog(
+            onDismissRequest = { welcomePrefs.edit().putBoolean("welcome_seen", true).apply(); showWelcome = false },
+            title = { Text(stringResource(R.string.nourtv_welcome_title)) },
+            text = { Text(stringResource(R.string.nourtv_welcome_body)) },
+            confirmButton = {
+                TextButton(onClick = { welcomePrefs.edit().putBoolean("welcome_seen", true).apply(); showWelcome = false }) {
+                    Text(stringResource(R.string.nourtv_welcome_ok))
+                }
+            },
+        )
+    }
+
     // One-shot import result → Android toast.
     LaunchedEffect(toast) {
         toast?.let {

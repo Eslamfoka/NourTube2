@@ -34,3 +34,9 @@ Priority: IPTV credential issues first, then items 1 and 2, then Settings/Servic
 - [~] 12. Related/Player video rows: bidi segments scrambled; Arabic titles ellipsize on the wrong side (fixed with isolates + TextDirection.Content).
 - [ ] 13. Pink/blue border around some thumbnails: no border code found in app; likely the thumbnail image itself (to verify with screenshot).
 - [x] 4f. Raw IPTV username line removed.
+
+## Status update (builds 1014-1017)
+- Done in code, CI-verified only: items 1-9, Subscriptions avatars/RTL, R1 backup exclusion, fixed signing key + rising versionCode, in-app auto-update feed (NourTube2-apk), Videos tab quick actions + compact empty state, Arabic font + language-driven layout direction, bottom bar NOUR letters clipped, Subs spinner only on user pull, ISO upload dates formatted.
+- Build 1017: IPTV cinema palette follows Light theme; one-time Nour TV welcome dialog.
+- Not verified: R3 (saveBlocking deadlock), R4 (VPN). R2 (shared flavor IPTV account) left as is, owner decides.
+- Open: item 12 thumbnail border (no border code found, needs an example).

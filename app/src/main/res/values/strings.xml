@@ -837,4 +837,7 @@
     <!-- Bottom-bar label of the "Videos &amp; Downloads" tab (the full name does not fit). -->
     <string name="nav_tiktok_short">Videos</string>
     <string name="tiktok_paste_link">Paste link</string>
+    <string name="nourtv_welcome_title">Welcome to Nour TV</string>
+    <string name="nourtv_welcome_body">Free live channels from public playlists, sorted by category. Open a section, tap a channel to play. You can add your own playlist too.</string>
+    <string name="nourtv_welcome_ok">Got it</string>
 </resources>

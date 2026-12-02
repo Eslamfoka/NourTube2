@@ -44,20 +44,23 @@ import kotlin.math.roundToInt
  * (spec: docs/superpowers/specs/2026-07-17-iptv-nova-redesign-design.md §2) derives from here.
  */
 object IptvPalette {
+    /** NourTube2: true when the app is in Light theme. Snapshot state, so readers recompose on a switch. */
+    var light by androidx.compose.runtime.mutableStateOf(false)
+
     val AccentRed = Color(0xFFE50914)
     val AccentDeep = Color(0xFFB00610)
     /** Warm gold sibling accent (Round 12 polish): ratings, watched-progress, feature highlights. */
-    val AccentGold = Color(0xFFFFC107)
-    // Round 14 "Into the Theatre": true OLED near-blacks — the room goes dark, the content glows.
-    val BgTop = Color(0xFF050507)
-    val BgMid = Color(0xFF0B0B10)
-    val BgBottom = Color(0xFF000000)
-    val SidebarBlack = Color(0xFF000000)
-    val CardWhite = Color.White.copy(alpha = 0.10f)
+    val AccentGold: Color get() = if (light) Color(0xFF9A6700) else Color(0xFFFFC107)
+    // Round 14 "Into the Theatre": true OLED near-blacks. NourTube2: light variants for Light theme.
+    val BgTop: Color get() = if (light) Color(0xFFF7F5F3) else Color(0xFF050507)
+    val BgMid: Color get() = if (light) Color(0xFFF1EEEB) else Color(0xFF0B0B10)
+    val BgBottom: Color get() = if (light) Color(0xFFEBE7E3) else Color(0xFF000000)
+    val SidebarBlack: Color get() = if (light) Color(0xFFEFEBE7) else Color(0xFF000000)
+    val CardWhite: Color get() = if (light) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f)
     /** Hairline stroke that gives frosted surfaces their glass edge (Round 12 polish). */
-    val CardStroke = Color.White.copy(alpha = 0.14f)
-    val TextPrimary = Color.White
-    val TextSecondary = Color.White.copy(alpha = 0.7f)
+    val CardStroke: Color get() = if (light) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.14f)
+    val TextPrimary: Color get() = if (light) Color(0xFF15151B) else Color.White
+    val TextSecondary: Color get() = if (light) Color(0xFF15151B).copy(alpha = 0.68f) else Color.White.copy(alpha = 0.7f)
 }
 
 /**
@@ -79,7 +82,7 @@ fun IptvGradientBackground(
             )
             .background(
                 Brush.radialGradient(
-                    colors = listOf(IptvPalette.AccentRed.copy(alpha = 0.20f), Color.Transparent),
+                    colors = listOf(IptvPalette.AccentRed.copy(alpha = if (IptvPalette.light) 0.08f else 0.20f), Color.Transparent),
                     center = Offset(x = 540f, y = 0f),
                     radius = 1200f,
                 ),
@@ -87,7 +90,7 @@ fun IptvGradientBackground(
             .background(
                 Brush.verticalGradient(
                     0.70f to Color.Transparent,
-                    1.0f to Color.Black.copy(alpha = 0.55f),
+                    1.0f to Color.Black.copy(alpha = if (IptvPalette.light) 0f else 0.55f),
                 ),
             ),
         content = content,

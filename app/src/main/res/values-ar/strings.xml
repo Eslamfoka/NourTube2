@@ -839,4 +839,7 @@
     <!-- Bottom-bar label of the "Videos &amp; Downloads" tab (the full name does not fit). -->
     <string name="nav_tiktok_short">فيديوهات</string>
     <string name="tiktok_paste_link">الصق رابط</string>
+    <string name="nourtv_welcome_title">أهلاً بك في نور TV</string>
+    <string name="nourtv_welcome_body">قنوات مباشرة مجانية من قوائم تشغيل عامة، مرتبة حسب الفئة. افتح قسماً واضغط على قناة لتشغيلها. يمكنك أيضاً إضافة قائمتك الخاصة.</string>
+    <string name="nourtv_welcome_ok">تمام</string>
 </resources>

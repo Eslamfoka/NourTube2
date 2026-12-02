@@ -286,6 +286,8 @@ fun NourTubeApp(
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
+    // NourTube2: the IPTV cinema palette follows the app theme (it was hard-coded dark).
+    com.nourtube.app.iptv.IptvPalette.light = !darkTheme
     NourTubeTheme(darkTheme = darkTheme) {
         val appShellViewModel: AppShellViewModel = hiltViewModel()
         val profile by appShellViewModel.profile.collectAsStateWithLifecycle()
