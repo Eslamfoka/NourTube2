@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -131,26 +132,31 @@ fun TikTokScreen(
             // Round 12 polish: empty/error read as a designed state, not a bare wall of text.
             // Bottom-aligned: the top overlay (actions, tabs, search, hint) is tall now, and a
             // centred card ran under the hint text.
+            // NourTube2: keep clear of the tall top overlay (fixed top inset) and scroll if the phone is short.
             is TikTokUiState.Empty -> Column(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(top = 250.dp, bottom = 16.dp)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                verticalArrangement = Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 TikTokMessageCard(state.message.asString())
                 // NourTube2 (item 5): quick actions so the empty area is useful.
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier.padding(horizontal = 12.dp),
                 ) {
-                    androidx.compose.material3.OutlinedButton(onClick = {
+                    androidx.compose.material3.OutlinedButton(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp), onClick = {
                         val pasted = clipboard.getText()?.text?.trim().orEmpty()
                         if (pasted.isNotEmpty()) query = pasted
-                    }) { Text(stringResource(R.string.tiktok_paste_link)) }
-                    androidx.compose.material3.OutlinedButton(onClick = { viewModel.showFavorites() }) {
-                        Text(stringResource(R.string.tiktok_favorites))
+                    }) { Text(stringResource(R.string.tiktok_paste_link), maxLines = 1, softWrap = false) }
+                    androidx.compose.material3.OutlinedButton(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp), onClick = { viewModel.showFavorites() }) {
+                        Text(stringResource(R.string.tiktok_favorites), maxLines = 1, softWrap = false)
                     }
-                    androidx.compose.material3.OutlinedButton(onClick = { viewModel.loadTrending() }) {
-                        Text(stringResource(R.string.tiktok_for_you))
+                    androidx.compose.material3.OutlinedButton(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp), onClick = { viewModel.loadTrending() }) {
+                        Text(stringResource(R.string.tiktok_for_you), maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -294,15 +300,15 @@ fun TikTokScreen(
 private fun TikTokMessageCard(message: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .padding(24.dp)
+            .padding(16.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(Color.White.copy(alpha = 0.08f))
-            .padding(24.dp),
+            .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .background(Color(0xFFE50914).copy(alpha = 0.25f)),
             contentAlignment = Alignment.Center,
@@ -311,10 +317,10 @@ private fun TikTokMessageCard(message: String, modifier: Modifier = Modifier) {
                 Icons.Filled.MusicNote,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(26.dp),
             )
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             message,
             color = Color.White.copy(alpha = 0.9f),

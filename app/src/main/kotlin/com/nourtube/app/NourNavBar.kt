@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -132,7 +133,7 @@ private fun NavItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 40.dp, height = 34.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 40.dp, height = 34.dp).clipToBounds()) {
             behind(lit)
             Icon(
                 imageVector = tab.icon,
@@ -235,7 +236,7 @@ private fun LightboxBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigat
             // Outlined red letter: dim at rest, brightening with a neon glow as it lights.
             Text(
                 text = letter,
-                fontSize = 32.sp,
+                fontSize = 24.sp,
                 fontWeight = FontWeight.Black,
                 color = lerp(NourNavColors.Accent.copy(alpha = 0.45f), NourNavColors.Accent, lit),
                 style = TextStyle(

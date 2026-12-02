@@ -16,3 +16,21 @@ data class Video(
     /** Epoch millis when the upload date is parseable, else `null`. */
     val uploadedAtMillis: Long? = null,
 )
+
+/**
+ * NourTube2: some sources hand back a raw ISO timestamp ("2026-12-01T10:00:19-08:00") instead of
+ * "1 month ago". Show that as a short local date; leave any other text untouched.
+ */
+fun readableUploadText(raw: String?): String? {
+    if (raw.isNullOrBlank()) return raw
+    val t = raw.trim()
+    if (!Regex("^\\d{4}-\\d{2}-\\d{2}(T.*)?$").matches(t)) return raw
+    return runCatching {
+        val date = if (t.length > 10) {
+            java.time.OffsetDateTime.parse(t).atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDate()
+        } else {
+            java.time.LocalDate.parse(t)
+        }
+        date.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))
+    }.getOrDefault(raw)
+}

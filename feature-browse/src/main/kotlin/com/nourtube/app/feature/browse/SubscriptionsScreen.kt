@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -217,12 +218,30 @@ fun SubscriptionsScreen(
         return
     }
 
-    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
-        // Item 1 (NourTube2): leave room for the refresh spinner so it never sits on the Kids Mode card.
+    // NourTube2: the pull spinner shows only for a user pull. Background/auto refreshes use a thin
+    // progress line instead, so a circle never sits idle above the Kids Mode card.
+    var userPulled by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val refreshingNow by androidx.compose.runtime.rememberUpdatedState(isRefreshing)
+    androidx.compose.runtime.LaunchedEffect(userPulled) {
+        if (userPulled) {
+            kotlinx.coroutines.delay(400)
+            androidx.compose.runtime.snapshotFlow { refreshingNow }.first { !it }
+            userPulled = false
+        }
+    }
+    PullToRefreshBox(
+        isRefreshing = userPulled,
+        onRefresh = { userPulled = true; viewModel.refresh() },
+    ) {
         val spinnerRoom by androidx.compose.animation.core.animateDpAsState(
-            targetValue = if (isRefreshing) 56.dp else 0.dp,
+            targetValue = if (userPulled) 56.dp else 0.dp,
             label = "refreshSpinnerRoom",
         )
+        if (isRefreshing && !userPulled) {
+            androidx.compose.material3.LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+            )
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(top = spinnerRoom),

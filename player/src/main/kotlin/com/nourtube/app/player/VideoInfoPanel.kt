@@ -1,5 +1,6 @@
 package com.nourtube.app.player
 
+import com.nourtube.app.core.model.readableUploadText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -234,7 +235,7 @@ private fun TitleAndMetaSection(videoDetails: VideoDetails, modifier: Modifier =
 private fun viewsAndAgeText(videoDetails: VideoDetails): String {
     val parts = mutableListOf<String>()
     videoDetails.video.viewCount?.let { parts += stringResource(R.string.player_views, formatViewCount(it)) }
-    videoDetails.video.uploadedText?.let { parts += it }
+    videoDetails.readableUploadText(video.uploadedText)?.let { parts += it }
     // NourTube2: bidi-isolate each part so Arabic and Latin segments keep their own order.
     return parts.joinToString(" \u2022 ") { "\u2068$it\u2069" }
 }
@@ -640,7 +641,7 @@ private fun RelatedVideoRow(
 private fun relatedVideoSubtitle(video: Video): String {
     val parts = mutableListOf(video.channelName)
     video.viewCount?.let { parts += stringResource(R.string.player_views, formatViewCount(it)) }
-    video.uploadedText?.let { parts += it }
+    readableUploadText(video.uploadedText)?.let { parts += it }
     // NourTube2: bidi-isolate each part so Arabic and Latin segments keep their own order.
     return parts.joinToString(" \u2022 ") { "\u2068$it\u2069" }
 }
