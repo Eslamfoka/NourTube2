@@ -836,4 +836,6 @@
     <!-- Videos & Downloads tab: downloader entries. -->
     <string name="tiktok_download_tab">تحميل</string>
     <string name="tiktok_download_manager">مدير التنزيلات</string>
+    <!-- Bottom-bar label of the "Videos &amp; Downloads" tab (the full name does not fit). -->
+    <string name="nav_tiktok_short">فيديوهات</string>
 </resources>

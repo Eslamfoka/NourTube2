@@ -200,7 +200,7 @@ class DownloadManagerViewModel @Inject constructor(
  * WorkManager status for the manager list. A null [WorkInfo] means WorkManager has pruned the job —
  * which only happens after it finished — so we treat null as [DownloadStatus.Succeeded] ("Saved").
  */
-private fun WorkInfo?.toStatus(): DownloadStatus {
+internal fun WorkInfo?.toStatus(): DownloadStatus {
     val info = this ?: return DownloadStatus.Succeeded
     return when (info.state) {
         WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> DownloadStatus.Queued
@@ -457,7 +457,7 @@ private fun DownloadSettingsDialog(viewModel: DownloadManagerViewModel, onDismis
 }
 
 @Composable
-private fun actionLabel(action: RowAction): String = stringResource(
+internal fun actionLabel(action: RowAction): String = stringResource(
     when (action) {
         RowAction.PAUSE -> R.string.dlm_pause
         RowAction.RESUME -> R.string.dlm_resume
@@ -480,7 +480,7 @@ private fun kindLabel(kind: DownloadKind): String = when (kind) {
 
 /** `@Composable` for the same reason as [kindLabel]. */
 @Composable
-private fun statusLabel(status: DownloadStatus, job: LinkJob?, wifiOnly: Boolean): String {
+internal fun statusLabel(status: DownloadStatus, job: LinkJob?, wifiOnly: Boolean): String {
     if (job?.paused == true) return stringResource(R.string.dlm_status_paused)
     return when (status) {
         // A queued link download with Wi-Fi only on is almost always waiting for Wi-Fi.

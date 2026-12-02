@@ -952,6 +952,7 @@ private fun NourTubeScaffold(
                 // Nova movie detail (redesign T9).
                 IptvMovieDetailScreen(
                     onBack = { navController.popBackStack() },
+                    onOpenDownloadManager = { navController.navigate(ROUTE_DOWNLOAD_MANAGER) },
                     onPlayMovie = { streamId, ext, title ->
                         navController.navigate(iptvPlayerRoute("movie", streamId, ext, title))
                     },
@@ -1842,7 +1843,8 @@ private fun bottomBarIcon(route: String) = when (route) {
 }
 
 private fun bottomBarLabelRes(route: String) = when (route) {
-    ROUTE_TIKTOK -> R.string.nav_tiktok
+    // The tab is "Videos & Downloads"; the seven-tab bar only has room for "Videos".
+    ROUTE_TIKTOK -> R.string.nav_tiktok_short
     ROUTE_SUBSCRIPTIONS -> R.string.nav_subs
     ROUTE_LIBRARY -> R.string.nav_library
     ROUTE_BROWSER -> R.string.nav_browser

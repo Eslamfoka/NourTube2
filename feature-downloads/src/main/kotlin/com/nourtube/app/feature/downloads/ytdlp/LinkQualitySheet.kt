@@ -82,6 +82,12 @@ class LinkQualityViewModel @Inject constructor(
     fun load(req: QualityRequest) {
         if (request == req) return
         request = req
+        // The media file itself is already known and there is nothing to choose (a pasted video in
+        // the player): start at once instead of making yt-dlp re-read a single file (slow).
+        if (req.startIfSingle && req.directUrl != null && req.directUrl == req.pageUrl) {
+            downloadDirect()
+            return
+        }
         _state.value = QualitySheetState.Loading
         viewModelScope.launch {
             _state.value = try {

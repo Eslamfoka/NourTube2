@@ -150,6 +150,19 @@ private val SecureGreen = Color(0xFF2E9E5B)
  * back to the largest element that has any source — so on feed sites (Facebook, Instagram, …) each
  * newly-opened video is picked up rather than a stale off-screen first element.
  */
+/**
+ * The YouTube video embedded in the page (youglish.com and many blogs use the YouTube iframe
+ * player), or ''. The video inside a cross-origin iframe can't be pulled, but its id can be read
+ * from the iframe's src and handed to the link downloader, which offers every quality.
+ */
+private const val FIND_YOUTUBE_EMBED_JS =
+    "(function(){" +
+        "var f=document.querySelector('iframe[src*=\"youtube.com/embed/\"],iframe[src*=\"youtube-nocookie.com/embed/\"]');" +
+        "if(!f)return '';" +
+        "var m=f.src.match(/embed[/]([A-Za-z0-9_-]{11})/);" +
+        "return m?m[1]:'';" +
+        "})()"
+
 private const val GRAB_VIDEO_JS =
     "(function(){" +
         "var vids=Array.prototype.slice.call(document.querySelectorAll('video'));" +
@@ -332,15 +345,8 @@ fun BrowserScreen(
         }
     }
 
-    fun downloadCurrentVideo() {
-        val webView = activeTab?.webView
-        val pageUrl = webView?.url ?: currentUrl
-        if (youtubeVideoIdOrNull(pageUrl) != null) {
-            // YouTube: the link downloader reads every quality (NewPipe) and yt-dlp downloads it.
-            onOpenLinkDownload(pageUrl)
-            return
-        }
-        webView?.evaluateJavascript(GRAB_VIDEO_JS) { result ->
+    fun downloadPageVideo(webView: android.webkit.WebView, pageUrl: String) {
+        webView.evaluateJavascript(GRAB_VIDEO_JS) { result ->
             val src = parseEvaluatedJsString(result)
             val url = src.takeIf { isPullableVideoSrc(it) } ?: capturedMediaUrl
             if (url != null) {
@@ -357,6 +363,25 @@ fun BrowserScreen(
                     Toast.LENGTH_LONG,
                 ).show()
             }
+        }
+    }
+
+    fun downloadCurrentVideo() {
+        val webView = activeTab?.webView
+        val pageUrl = webView?.url ?: currentUrl
+        if (youtubeVideoIdOrNull(pageUrl) != null) {
+            // YouTube: the link downloader reads every quality (NewPipe) and yt-dlp downloads it.
+            onOpenLinkDownload(pageUrl)
+            return
+        }
+        // An embedded YouTube player (youglish…): the link downloader with every quality.
+        webView?.evaluateJavascript(FIND_YOUTUBE_EMBED_JS) { embedResult ->
+            val embedId = parseEvaluatedJsString(embedResult)
+            if (embedId.length == 11) {
+                onOpenLinkDownload("https://www.youtube.com/watch?v=$embedId")
+                return@evaluateJavascript
+            }
+            downloadPageVideo(webView, pageUrl)
         }
     }
 
@@ -473,7 +498,17 @@ fun BrowserScreen(
             onOpenVpn = { showVpnSheet = true },
             onOpenBookmarks = { showBookmarks = true },
             onLockScreen = { isLocked = true },
-            onDownloadWithQuality = { currentUrl.takeUnless(::isNewTabUrl)?.let(onOpenLinkDownload) },
+            onDownloadWithQuality = {
+                val page = currentUrl.takeUnless(::isNewTabUrl)
+                val view = activeTab?.webView
+                if (page != null && view != null) {
+                    // Prefer an embedded YouTube video (its page URL means nothing to yt-dlp).
+                    view.evaluateJavascript(FIND_YOUTUBE_EMBED_JS) { r ->
+                        val id = parseEvaluatedJsString(r)
+                        onOpenLinkDownload(if (id.length == 11) "https://www.youtube.com/watch?v=$id" else page)
+                    }
+                }
+            },
         )
     }
 

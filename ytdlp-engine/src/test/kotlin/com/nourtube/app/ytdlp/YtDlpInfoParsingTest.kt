@@ -105,3 +105,13 @@ class YtDlpUpdateScheduleTest {
         org.junit.Assert.assertTrue(updateDue(5_000L, 1_000L)) // clock moved backwards
     }
 }
+
+class PercentFromLineTest {
+    @org.junit.Test
+    fun `progress lines give their percent even without a clock ETA`() {
+        org.junit.Assert.assertEquals(20.3f, percentFromLine("[download]  20.3% of ~   1.25GiB at    7.01MiB/s ETA Unknown (frag 203/1000)"))
+        org.junit.Assert.assertEquals(100f, percentFromLine("[download] 100% of   48.10MiB in 00:00:05 at 9.1MiB/s"))
+        org.junit.Assert.assertEquals(null, percentFromLine("[hlsnative] Downloading m3u8 manifest"))
+        org.junit.Assert.assertEquals(null, percentFromLine(null))
+    }
+}

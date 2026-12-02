@@ -113,7 +113,9 @@ fun TikTokScreen(
         com.nourtube.app.feature.downloads.ytdlp.LinkQualitySheet(
             request = com.nourtube.app.feature.downloads.ytdlp.QualityRequest(
                 pageUrl = video.webUrl,
-                title = listOf("TikTok", video.author.takeIf { it.isNotBlank() }?.let { "@$it" }).filterNotNull().joinToString(" "),
+                // The description is the real title (Facebook/Instagram/X items have a site name as "author").
+                title = video.description.takeIf { it.isNotBlank() }?.take(120)
+                    ?: listOfNotNull("TikTok", video.author.takeIf { it.isNotBlank() }?.let { "@$it" }).joinToString(" "),
                 directUrl = video.playUrl,
             ),
             onDismiss = { qualityFor = null },
@@ -127,13 +129,15 @@ fun TikTokScreen(
                 color = Color.White,
             )
             // Round 12 polish: empty/error read as a designed state, not a bare wall of text.
+            // Bottom-aligned: the top overlay (actions, tabs, search, hint) is tall now, and a
+            // centred card ran under the hint text.
             is TikTokUiState.Empty -> TikTokMessageCard(
                 state.message.asString(),
-                Modifier.align(Alignment.Center),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
             )
             is TikTokUiState.Error -> TikTokMessageCard(
                 state.message.asString(),
-                Modifier.align(Alignment.Center),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
             )
             is TikTokUiState.Content -> TikTokPager(
                 videos = state.videos,
@@ -146,41 +150,9 @@ fun TikTokScreen(
 
         // Top overlay: feed switch + search. Hidden while locked, like every other player's chrome.
         if (!isLocked) Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TabRow(
-                    selectedTabIndex = when (feedKind) {
-                        TikTokFeedKind.Favorites -> 1
-                        TikTokFeedKind.Imported -> 2
-                        else -> 0
-                    },
-                    containerColor = Color.Transparent,
-                    contentColor = Color.White,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Tab(
-                        selected = feedKind != TikTokFeedKind.Favorites && feedKind != TikTokFeedKind.Imported,
-                        onClick = { viewModel.loadTrending() },
-                        text = { Text(stringResource(R.string.tiktok_for_you), color = Color.White) },
-                    )
-                    Tab(
-                        selected = feedKind == TikTokFeedKind.Favorites,
-                        onClick = { viewModel.showFavorites() },
-                        text = { Text(stringResource(R.string.tiktok_favorites), color = Color.White) },
-                    )
-                    // v1.11.8: "Links" opens the full Links & Shared section, where pasted and
-                    // shared links live as a proper list -- thumbnail, source, duration, watched
-                    // state -- and play in the SHARED NourTube player rather than this preview.
-                    Tab(
-                        selected = feedKind == TikTokFeedKind.Imported,
-                        onClick = onOpenLinksAndShared,
-                        text = { Text(stringResource(R.string.tiktok_links), color = Color.White) },
-                    )
-                    Tab(
-                        selected = false,
-                        onClick = onOpenLinkDownload,
-                        text = { Text(stringResource(R.string.tiktok_download_tab), color = Color.White) },
-                    )
-                }
+            // Two rows: the actions on top, the four tabs below with the full width. In one row the
+            // tabs were squeezed (one letter per line) or pushed off-screen on a 360dp phone.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
                 IconButton(onClick = onOpenDownloadManager) {
                     Icon(Icons.Filled.Download, stringResource(R.string.tiktok_download_manager), tint = Color.White)
                 }
@@ -195,6 +167,40 @@ fun TikTokScreen(
                     Icon(Icons.Filled.Search, stringResource(R.string.tiktok_search), tint = Color.White)
                 }
                 com.nourtube.app.core.ui.components.NourLockButton(onClick = { isLocked = true })
+            }
+            TabRow(
+                selectedTabIndex = when (feedKind) {
+                    TikTokFeedKind.Favorites -> 1
+                    TikTokFeedKind.Imported -> 2
+                    else -> 0
+                },
+                containerColor = Color.Transparent,
+                contentColor = Color.White,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Tab(
+                    selected = feedKind != TikTokFeedKind.Favorites && feedKind != TikTokFeedKind.Imported,
+                    onClick = { viewModel.loadTrending() },
+                    text = { TabLabel(stringResource(R.string.tiktok_for_you)) },
+                )
+                Tab(
+                    selected = feedKind == TikTokFeedKind.Favorites,
+                    onClick = { viewModel.showFavorites() },
+                    text = { TabLabel(stringResource(R.string.tiktok_favorites)) },
+                )
+                // v1.11.8: "Links" opens the full Links & Shared section, where pasted and
+                // shared links live as a proper list -- thumbnail, source, duration, watched
+                // state -- and play in the SHARED NourTube player rather than this preview.
+                Tab(
+                    selected = feedKind == TikTokFeedKind.Imported,
+                    onClick = onOpenLinksAndShared,
+                    text = { TabLabel(stringResource(R.string.tiktok_links)) },
+                )
+                Tab(
+                    selected = false,
+                    onClick = onOpenLinkDownload,
+                    text = { TabLabel(stringResource(R.string.tiktok_download_tab)) },
+                )
             }
             if (showSearch) {
                 // Round 13: searches run on the keyboard's Search action, not on every keystroke
@@ -525,4 +531,18 @@ private fun TikTokVideoPlayer(
                 ) { onOpenInPlayer(runCatching { exoPlayer.currentPosition }.getOrDefault(0L)) },
         )
     }
+}
+
+/** One line, never wrapped letter by letter; long words end in "…". */
+@Composable
+private fun TabLabel(text: String) {
+    // labelLarge (14sp): "Favorites" and "Download" fit a quarter of a 360dp row; 16sp cut them.
+    Text(
+        text,
+        color = Color.White,
+        style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        softWrap = false,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+    )
 }

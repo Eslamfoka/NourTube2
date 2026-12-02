@@ -323,13 +323,14 @@ internal fun IptvDetailHero(
 /** Shared "Label: value" metadata row; value falls back to "N/A" like the Nova reference. */
 @Composable
 internal fun IptvMetadataRow(label: String, value: String?, valueMaxLines: Int = 2) {
-    Row(Modifier.padding(vertical = 4.dp)) {
+    // Label above value. Side by side, the 110dp label column left the value ~14dp on a 360dp
+    // phone (poster + heart take the rest), so "N/A" wrapped one letter per line.
+    Column(Modifier.padding(vertical = 4.dp)) {
         Text(
-            text = "$label:",
+            text = label,
             color = IptvPalette.TextPrimary,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(110.dp),
         )
         Text(
             text = value ?: stringResource(R.string.iptv_detail_not_available),

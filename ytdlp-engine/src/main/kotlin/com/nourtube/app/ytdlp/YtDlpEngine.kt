@@ -186,8 +186,12 @@ class YoutubeDlAndroidEngine @Inject constructor(
             }
             runKillable(processId) {
                 runCatchingYtDlp {
-                    YoutubeDL.getInstance().execute(ytRequest, processId) { percent, eta, _ ->
-                        onProgress(YtDlpProgress(percent, eta))
+                    YoutubeDL.getInstance().execute(ytRequest, processId) { percent, eta, line ->
+                        // The library only recognises "… ETA mm:ss" lines. HLS/fragment downloads often
+                        // print "ETA Unknown", so read the percent from the line ourselves (seen on
+                        // device: an IPTV movie at 280 MB still showed 0%).
+                        val p = if (percent >= 0f) percent else percentFromLine(line) ?: -1f
+                        onProgress(YtDlpProgress(p, eta))
                     }
                 }
             }
@@ -255,6 +259,12 @@ class YoutubeDlAndroidEngine @Inject constructor(
         const val INFO_JSON_MAX_AGE_MS = 6 * 60 * 60 * 1000L
     }
 }
+
+private val DOWNLOAD_PERCENT = Regex("""^\[download\]\s+(\d{1,3}(?:\.\d+)?)%""")
+
+/** "[download]  20.3% of ~ 1.2GiB at 7MiB/s ETA Unknown (frag 203/1000)" -> 20.3. Other lines -> null. */
+internal fun percentFromLine(line: String?): Float? =
+    line?.let { DOWNLOAD_PERCENT.find(it.trim())?.groupValues?.get(1)?.toFloatOrNull() }?.takeIf { it in 0f..100f }
 
 /** How often the engine checks for a newer yt-dlp. */
 internal const val UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000L

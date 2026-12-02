@@ -73,6 +73,11 @@ class IptvMovieDetailViewModel @Inject constructor(
         .map { streamId in it }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** This movie's stream URL (needs the login), so the page can find its download job. */
+    val movieUrl: StateFlow<String?> = credentials
+        .map { creds -> creds?.let { sourceFactory.create(it).movieUrl(IptvMovie(streamId, name, null, null, ext)) } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     private val _downloadStatus = MutableStateFlow<DownloadStatus?>(null)
     val downloadStatus: StateFlow<DownloadStatus?> = _downloadStatus.asStateFlow()
 
@@ -106,11 +111,12 @@ class IptvMovieDetailViewModel @Inject constructor(
 fun IptvMovieDetailScreen(
     onBack: () -> Unit,
     onPlayMovie: (streamId: String, ext: String, title: String) -> Unit,
+    onOpenDownloadManager: () -> Unit = {},
 ) {
     val vm: IptvMovieDetailViewModel = hiltViewModel()
     val details by vm.details.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
-    val downloadStatus by vm.downloadStatus.collectAsStateWithLifecycle()
+    val movieUrl by vm.movieUrl.collectAsStateWithLifecycle()
     var showDownloadSheet by remember { mutableStateOf(false) }
 
     IptvGradientBackground {
@@ -140,45 +146,24 @@ fun IptvMovieDetailScreen(
                     },
                     enabled = !queued,
                 ) { Text(stringResource(if (queued) R.string.iptv_in_queue else R.string.iptv_add_to_queue)) }
-                when (val status = downloadStatus) {
-                    is DownloadStatus.Running -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = IptvPalette.AccentRed,
-                        )
-                        val fraction = status.fractionComplete
-                        if (fraction != null) {
-                            Spacer(Modifier.size(8.dp))
-                            Text(
-                                text = "${(fraction * 100).toInt()}%",
-                                color = IptvPalette.TextPrimary,
-                                style = MaterialTheme.typography.labelMedium,
+            }
+            // The download, as a Download Manager row (percent, Pause/Resume/Cancel, Open), found by
+            // this movie's stream URL so it is right every time the page opens. The Download button
+            // shows while there is none.
+            movieUrl?.let { url ->
+                com.nourtube.app.feature.downloads.DownloadControlCard(
+                    sourceUrl = url,
+                    onOpenManager = onOpenDownloadManager,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    whenNone = {
+                        Row(Modifier.padding(horizontal = 16.dp)) {
+                            IptvPrimaryButton(
+                                text = stringResource(R.string.iptv_detail_download),
+                                onClick = { showDownloadSheet = true },
                             )
                         }
-                    }
-                    DownloadStatus.Queued -> CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = IptvPalette.AccentRed,
-                    )
-                    DownloadStatus.Succeeded ->
-                        Icon(
-                            Icons.Filled.DownloadDone,
-                            stringResource(R.string.iptv_detail_downloaded),
-                            tint = IptvPalette.AccentRed,
-                        )
-                    else -> IptvPrimaryButton(
-                        text = stringResource(
-                            if (downloadStatus is DownloadStatus.Failed) {
-                                R.string.iptv_detail_retry_download
-                            } else {
-                                R.string.iptv_detail_download
-                            },
-                        ),
-                        onClick = { showDownloadSheet = true },
-                    )
-                }
+                    },
+                )
             }
         }
     }

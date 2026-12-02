@@ -97,13 +97,19 @@ class YtDlpDownloads @Inject constructor(
      * sheet: the best stream it offers. Returns the WorkManager id so existing callers can keep
      * observing it. Pause/resume, speed limit, Wi-Fi only and the Download Manager all apply.
      */
-    fun enqueueDirect(url: String, title: String, userAgent: String?, kind: DownloadKind): UUID {
+    fun enqueueDirect(
+        url: String,
+        title: String,
+        userAgent: String?,
+        kind: DownloadKind,
+        audioOnly: Boolean = false,
+    ): UUID {
         val job = LinkJob(
             key = UUID.randomUUID().toString(),
             sourceUrl = url,
             title = title,
-            formatSelector = "bv*+ba/b",
-            audioOnly = false,
+            formatSelector = if (audioOnly) "ba/b" else "bv*+ba/b",
+            audioOnly = audioOnly,
             infoJsonPath = null,
             estimatedBytes = null,
             workId = "",
