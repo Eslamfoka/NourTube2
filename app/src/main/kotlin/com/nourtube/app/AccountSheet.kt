@@ -28,6 +28,7 @@ fun AccountSheet(
     profile: UserProfile?,
     onVipSettingsClick: () -> Unit,
     onDownloadsClick: () -> Unit,
+    onServicesClick: () -> Unit = {},
     onBackupClick: () -> Unit,
     onRestoreClick: () -> Unit,
     onDismiss: () -> Unit,
@@ -49,6 +50,10 @@ fun AccountSheet(
                 }
             }
             HorizontalDivider()
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.nav_services)) },
+                modifier = Modifier.clickable(onClick = onServicesClick),
+            )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.account_vip_settings)) },
                 modifier = Modifier.clickable(onClick = onVipSettingsClick),

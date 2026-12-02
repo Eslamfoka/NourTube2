@@ -183,7 +183,7 @@ private fun NavTabRow(
 // ---- 1 · AURORA HORIZON ------------------------------------------------------------------------
 
 /** N,N,O,U,U,R,R — which NOUR letter the active tab is nearest to (reveals the word as you move). */
-private val AURORA_NEAREST = intArrayOf(0, 0, 1, 2, 2, 3, 3)
+private val AURORA_NEAREST = intArrayOf(0, 1, 2, 3)
 
 @Composable
 private fun AuroraBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
@@ -224,7 +224,7 @@ private fun AuroraBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate:
 // ---- 2 · LIGHTBOX LETTERS ----------------------------------------------------------------------
 
 /** The four flagship tabs carry a NOUR letter (earned mapping); the rest are quiet utilities. */
-private val HERO_LETTER = mapOf(0 to "N", 1 to "O", 5 to "U", 6 to "R")
+private val HERO_LETTER = mapOf(0 to "N", 1 to "O", 2 to "U", 3 to "R")
 
 @Composable
 private fun LightboxBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
@@ -299,7 +299,7 @@ private fun ThreadBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate:
 // ---- 4 · MARQUEE NOUR --------------------------------------------------------------------------
 
 /** Which overhead letter each tab sits under: N,N,O,O,U,R,R. */
-private val MARQUEE_GROUP = intArrayOf(0, 0, 1, 1, 2, 3, 3)
+private val MARQUEE_GROUP = intArrayOf(0, 1, 2, 3)
 
 @Composable
 private fun MarqueeBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
@@ -340,7 +340,7 @@ private fun MarqueeBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate
 // ---- 5 · EMBER UNDERLINE -----------------------------------------------------------------------
 
 /** The letter shown by the sliding indicator at each tab: the word cycling across 7 positions. */
-private val EMBER_SEQ = listOf("N", "O", "U", "R", "N", "O", "U")
+private val EMBER_SEQ = listOf("N", "O", "U", "R")
 
 @Composable
 private fun EmberBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {

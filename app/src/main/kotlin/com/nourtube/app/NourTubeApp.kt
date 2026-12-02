@@ -662,6 +662,30 @@ private fun NourTubeScaffold(
                     onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
+                    // NourTube2: Subscriptions and Library live under Home chips now.
+                    subscriptionsContent = {
+                        SubscriptionsScreen(
+                            snackbarHostState = snackbarHostState,
+                            onChannelClick = { channelId -> navController.navigate(channelRoute(channelId)) },
+                            onVideoClick = { videoId -> openVideo(videoId) },
+                            onVideoOptions = videoActionsViewModel::open,
+                            onReorderChannels = { navController.navigate(ROUTE_REORDER_CHANNELS) },
+                            onManageKidsChannels = { navController.navigate(ROUTE_KIDS_CHANNELS) },
+                        )
+                    },
+                    libraryContent = {
+                        LibraryScreen(
+                            onHistoryClick = { navController.navigate(ROUTE_HISTORY) },
+                            onWatchedClick = { navController.navigate(ROUTE_WATCHED) },
+                            onWatchLaterClick = { navController.navigate(ROUTE_WATCH_LATER) },
+                            onLikedClick = { navController.navigate(ROUTE_LIKED) },
+                            onDownloadsClick = { navController.navigate(ROUTE_DOWNLOADS) },
+                            onPlaylistsClick = { navController.navigate(ROUTE_PLAYLISTS) },
+                            onPlaylistClick = { playlistId -> navController.navigate(playlistRoute(playlistId)) },
+                            onVideoClick = { videoId -> openVideo(videoId) },
+                            onPhoneMediaClick = { navController.navigate(ROUTE_PHONE_MEDIA) },
+                        )
+                    },
                 )
             }
             composable(ROUTE_TIKTOK) {
@@ -697,7 +721,7 @@ private fun NourTubeScaffold(
                 // Same ViewModel as the Subscriptions tab, for the same reason as the reorder
                 // screen below: a channel switched off here has to be reflected in the feed on the
                 // way back, and a second hiltViewModel() here would be a second copy of the state.
-                val parentEntry = remember(backStackEntry) { navController.getBackStackEntry(ROUTE_SUBSCRIPTIONS) }
+                val parentEntry = remember(backStackEntry) { navController.getBackStackEntry(ROUTE_HOME) }
                 com.nourtube.app.feature.browse.KidsChannelsScreen(
                     viewModel = androidx.hilt.navigation.compose.hiltViewModel(parentEntry),
                 )
@@ -705,7 +729,7 @@ private fun NourTubeScaffold(
             composable(ROUTE_REORDER_CHANNELS) { backStackEntry ->
                 // Shares the Subscriptions tab's ViewModel so a reorder is reflected the moment the
                 // user goes back, rather than after the next refresh.
-                val parentEntry = remember(backStackEntry) { navController.getBackStackEntry(ROUTE_SUBSCRIPTIONS) }
+                val parentEntry = remember(backStackEntry) { navController.getBackStackEntry(ROUTE_HOME) }
                 ReorderChannelsScreen(
                     viewModel = androidx.hilt.navigation.compose.hiltViewModel(parentEntry),
                     onBack = { navController.popBackStack() },
@@ -1657,6 +1681,10 @@ private fun NourTubeScaffold(
                 showAccountSheet = false
                 navController.navigate(ROUTE_DOWNLOADS)
             },
+            onServicesClick = {
+                showAccountSheet = false
+                navController.navigate(ROUTE_SERVICES)
+            },
             onBackupClick = {
                 showAccountSheet = false
                 scaffoldCoroutineScope.launch {
@@ -1823,12 +1851,9 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
  */
 internal val BOTTOM_BAR_TAB_ROUTES = listOf(
     ROUTE_HOME,
-    ROUTE_TIKTOK,
-    ROUTE_SUBSCRIPTIONS,
-    ROUTE_LIBRARY,
     ROUTE_BROWSER,
+    ROUTE_TIKTOK,
     ROUTE_IPTV,
-    ROUTE_SERVICES,
 )
 
 /** The route Nour TV used to occupy, kept resolvable for old deep links. Asserted by `BottomBarTest`. */

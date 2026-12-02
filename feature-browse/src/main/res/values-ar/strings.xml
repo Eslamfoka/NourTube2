@@ -30,6 +30,8 @@
     <string name="browse_filter_all">الكل</string>
     <string name="browse_filter_continue">متابعة</string>
     <string name="browse_filter_new">جديد</string>
+    <string name="browse_filter_library">المكتبة</string>
+    <string name="browse_filter_subs">الاشتراكات</string>
     <string name="browse_filter_live">مباشر</string>
     <string name="browse_filter_podcasts">بودكاست</string>
     <string name="browse_filter_football">كرة القدم</string>

@@ -43,7 +43,7 @@ private const val MAX_INTEREST_KEYWORDS = 15
  * the newest subscription uploads; DOWNLOADS is handled by the screen (navigates to the Downloads
  * page); the rest run a category search and re-rank it by the user's interests + subscriptions.
  */
-enum class HomeFilter { ALL, CONTINUE, NEW, LIVE, PODCASTS, FOOTBALL, RELIGIOUS, DOWNLOADS }
+enum class HomeFilter { ALL, CONTINUE, NEW, LIVE, PODCASTS, FOOTBALL, RELIGIOUS, DOWNLOADS, LIBRARY, SUBS }
 
 /**
  * The Home chips a child may use (v1.14.0). Everything absent is refused by [BrowseViewModel.selectFilter].
@@ -55,7 +55,7 @@ enum class HomeFilter { ALL, CONTINUE, NEW, LIVE, PODCASTS, FOOTBALL, RELIGIOUS,
  * DOWNLOADS is deliberately **not** here: it navigates to a library of files saved before the mode
  * existed, which no channel filter on this screen governs.
  */
-private val KIDS_SAFE_HOME_FILTERS = setOf(HomeFilter.ALL, HomeFilter.NEW, HomeFilter.CONTINUE)
+private val KIDS_SAFE_HOME_FILTERS = setOf(HomeFilter.ALL, HomeFilter.NEW, HomeFilter.CONTINUE, HomeFilter.LIBRARY, HomeFilter.SUBS)
 
 /** The search query each category chip runs (bilingual terms so it works for Arabic + English content). */
 internal fun homeFilterQuery(filter: HomeFilter): String = when (filter) {
@@ -295,7 +295,7 @@ class BrowseViewModel @Inject constructor(
         filterJob?.cancel()
         _isFilterLoading.value = false
         when (filter) {
-            HomeFilter.ALL, HomeFilter.DOWNLOADS -> _filterVideos.value = emptyList()
+            HomeFilter.ALL, HomeFilter.DOWNLOADS, HomeFilter.LIBRARY, HomeFilter.SUBS -> _filterVideos.value = emptyList()
             // v1.11.9: NEW is now the 48-hour category rather than a copy of the 24-hour Home
             // block -- a chip called "New" that showed exactly what was already above it was doing
             // no work. Hidden content is still filtered, matching the main sections.
