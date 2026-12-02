@@ -123,6 +123,13 @@ class MainActivity : ComponentActivity() {
             var showWelcome by androidx.compose.runtime.remember {
                 androidx.compose.runtime.mutableStateOf(!welcomePrefs.getBoolean(KEY_WELCOME_SHOWN, false))
             }
+            // NourTube2 (item 11): force the layout direction from the chosen app language, so a
+            // language switch flips RTL/LTR immediately instead of keeping the old direction.
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides
+                    if (AppLocale.isRtl(this@MainActivity)) androidx.compose.ui.unit.LayoutDirection.Rtl
+                    else androidx.compose.ui.unit.LayoutDirection.Ltr,
+            ) {
             NourTubeApp(
                 pendingExpandVideoId = pendingExpandVideoId,
                 onExpandVideoIdConsumed = { pendingExpandVideoId = null },
@@ -135,6 +142,7 @@ class MainActivity : ComponentActivity() {
                 pendingLinkDownload = pendingLinkDownload,
                 onLinkDownloadConsumed = { pendingLinkDownload = null },
             )
+            }
             if (showWelcome) {
                 com.nourtube.app.core.ui.theme.NourTubeTheme {
                     WelcomeScreen(isArabic = isArabic, onStart = {

@@ -19,15 +19,15 @@ Priority: IPTV credential issues first, then items 1 and 2, then Settings/Servic
 - [x] 4c. "Last updated: never" on Live/Movies/Series.
 - [x] 4d. Expiration line cut off by the bottom bar.
 - [x] 4e. "LIVE WITH" label truncated.
-- [ ] 5. Videos tab: mostly empty space; header icons without labels; duplicate search (icon plus bar).
+- [~] 5. Videos tab: mostly empty space; header icons without labels; duplicate search (icon plus bar).
 - [~] 6. Bottom bar: 7 tabs crowded, "Services" touches the edge, red N behind icons unclear.
-- [ ] 7. English UI with Arabic content; no Arabic-tuned font; only 3 text styles.
+- [~] 7. English UI with Arabic content; no Arabic-tuned font; only 3 text styles.
 - [x] 8. Browser Top Sites: first tile has no icon.
 - [x] 9a. Services cards grey-violet, not brand red/gold.
 - [x] 9b. Settings: plain red text rows, no icons/dividers/grouping; oversized Theme radio spacing.
 - [x] 9c. Report a problem / Share by QR / Share NourTube / Check for updates duplicated in Services and Settings.
 - [ ] 11a. Cinema sections ignore Light theme (two looks).
-- [ ] 11b. Language switch keeps old RTL/LTR until restart.
+- [~] 11b. Language switch keeps old RTL/LTR until restart.
 - [ ] 11c. Nour TV still on Welcome screen.
 
 ## Added from build-2/3 device testing
