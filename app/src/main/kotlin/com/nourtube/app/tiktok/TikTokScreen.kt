@@ -181,26 +181,26 @@ fun TikTokScreen(
                 Tab(
                     selected = feedKind != TikTokFeedKind.Favorites && feedKind != TikTokFeedKind.Imported,
                     onClick = { viewModel.loadTrending() },
-                    text = { TabLabel(stringResource(R.string.tiktok_for_you)) },
-                )
+                    modifier = Modifier.height(48.dp),
+                ) { TabLabel(stringResource(R.string.tiktok_for_you)) }
                 Tab(
                     selected = feedKind == TikTokFeedKind.Favorites,
                     onClick = { viewModel.showFavorites() },
-                    text = { TabLabel(stringResource(R.string.tiktok_favorites)) },
-                )
+                    modifier = Modifier.height(48.dp),
+                ) { TabLabel(stringResource(R.string.tiktok_favorites)) }
                 // v1.11.8: "Links" opens the full Links & Shared section, where pasted and
                 // shared links live as a proper list -- thumbnail, source, duration, watched
                 // state -- and play in the SHARED NourTube player rather than this preview.
                 Tab(
                     selected = feedKind == TikTokFeedKind.Imported,
                     onClick = onOpenLinksAndShared,
-                    text = { TabLabel(stringResource(R.string.tiktok_links)) },
-                )
+                    modifier = Modifier.height(48.dp),
+                ) { TabLabel(stringResource(R.string.tiktok_links)) }
                 Tab(
                     selected = false,
                     onClick = onOpenLinkDownload,
-                    text = { TabLabel(stringResource(R.string.tiktok_download_tab)) },
-                )
+                    modifier = Modifier.height(48.dp),
+                ) { TabLabel(stringResource(R.string.tiktok_download_tab)) }
             }
             if (showSearch) {
                 // Round 13: searches run on the keyboard's Search action, not on every keystroke
@@ -536,7 +536,8 @@ private fun TikTokVideoPlayer(
 /** One line, never wrapped letter by letter; long words end in "…". */
 @Composable
 private fun TabLabel(text: String) {
-    // labelLarge (14sp): "Favorites" and "Download" fit a quarter of a 360dp row; 16sp cut them.
+    // Content-slot tabs (no 16dp side padding of the text slot) + labelLarge 14sp: "Favorites"
+    // and "Download" fit a quarter of a 360dp row. With the text slot they were cut to "Favorit…".
     Text(
         text,
         color = Color.White,
