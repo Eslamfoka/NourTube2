@@ -372,6 +372,7 @@ private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean
 
 @Composable
 private fun SettingSectionHeader(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
     androidx.compose.foundation.layout.Row(
         modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -388,7 +389,7 @@ private fun RadioRow(label: String, selected: Boolean, onSelect: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .selectable(selected = selected, onClick = onSelect)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = onSelect)
