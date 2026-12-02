@@ -4,7 +4,85 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-> ## 🔴 START HERE (2026-11-02 end of session) — all three tracks at v1.16.1 / 92, nothing pending
+> ## 🔴 START HERE (2026-12-02) — v1.17.0 / 93 forced on PERSONAL only; shared + plus stay at 92
+>
+> - **Live:** `update.json` = **93** (personal, forced). `update-shared.json` / `update-plus.json` stay
+>   **92** (not forced). Release `v1.17.0` is `latest` and carries the new personal APK plus the
+>   UNCHANGED live v1.16.1 shared/plus APKs, so `releases/latest/download/...` still resolves for them.
+>   Script: `scratchpad/publish_v1170.py` (message in `message_v1170.py`).
+> - **To promote shared/plus later:** build `assembleSharedRelease` / `assemblePlusRelease` at 93, attach
+>   them to v1.17.0, raise their two configs. Owner has not asked for that yet.
+> - **Git:** all of the work below is committed and pushed to `origin/master`.
+>
+> ## ⬇️ 2026-12-02 — v1.17.0 (93): ONE downloader for the whole app (yt-dlp), "Videos & Downloads" tab
+>
+> **Owner request:** add the download features the owner liked in a third-party app (VidLoad) to
+> NourTube, "pro" for free, then make every download in NourTube use them. **Written new for NourTube:
+> no VidLoad code or assets.** VidLoad was only inspected for its feature list and the standard yt-dlp
+> options it passes. Plan and history: `docs/VIDLOAD_FEATURES_PLAN.md`.
+>
+> - **`:ytdlp-engine` (new module)** wraps the open-source `io.github.junkfood02.youtubedl-android`
+>   **0.18.1** (yt-dlp + FFmpeg; adds ~30 MB). `YtDlpEngine`: analyze a link into a quality list
+>   (`buildQualityOptions`: one row per height + MP3), download with progress, cancel.
+>   - **Self-update is essential:** the bundled yt-dlp (2025.11.12) got HTTP 403 on every YouTube
+>     download. The engine updates yt-dlp at most once a day (`ensureFresh`) and once more on a 403
+>     (then re-reads the link without the stale info JSON).
+>   - **`runKillable`:** `execute()` blocks a thread and coroutine cancel does NOT stop it. yt-dlp runs on
+>     its own thread and the process is killed on cancel. Without this, Pause kept downloading.
+>   - **Progress:** the library calls back for EVERY line with -1 for non-progress lines (the worker
+>     must ignore -1), and only parses "ETA mm:ss". HLS prints "ETA Unknown", so `percentFromLine`
+>     reads the percent itself. `--newline` is passed.
+>   - Errors → 18 `YtDlpFailure` reasons (`classifyYtDlpError`), AR+EN text in `:feature-downloads`.
+>   - Optional `--user-agent` per request/job: Xtream portals only serve `IPTVSmartersPro`.
+> - **`:feature-downloads`:**
+>   - `YtDlpDownloads` + `LinkJobStore` + `YtDlpDownloadWorker` (foreground dataSync). A job has a
+>     stable **key**. The temp folder `cache/ytdlp-jobs/<key>` keeps `.part` files, so Pause = cancel
+>     the WorkManager request, Resume = new request for the same key (`DownloadRegistry.replaceWorkId`
+>     keeps the row). Orphan temp folders older than an hour are pruned off the main thread.
+>   - `LinkDownloadSettings`: Wi-Fi only (UNMETERED), speed limit (`-r`), SAF save folder, bubble on/off.
+>   - **Download Manager:** Pause/Resume/Retry/Open/Delete-from-phone per row (`rowActions`), Pause all,
+>     Resume all, Clear finished, search, Download settings. ⭐ Favorites, 🔗 Download from a link.
+>   - **Analyze screen** ("Download from a link") + **`LinkQualitySheet`** (the one quality sheet used
+>     everywhere) + `LinkAnalyzer`. YouTube links are read by **NewPipe** (`YoutubeDownloadProbe`,
+>     ~1–9 s) instead of yt-dlp (35 s+). yt-dlp still downloads them.
+>   - **Favorites:** share target "Save to favorites (NourTube)" (`FavoriteShareActivity`, invisible),
+>     read in the background (`FavoriteReadWorker`), list with download/retry/remove/search.
+>   - **`DownloadControlCard`:** a Download Manager row shown on the item's own page (IPTV movie page).
+>     It finds the job by source URL, so it is right every time the page opens.
+> - **Where downloads go now (all through the new engine):**
+>   - Videos & Downloads feed, Links & Shared, player (full/quality/audio) → `LinkQualitySheet`.
+>   - `WorkManagerDownloadManager` (Downloads screen, video options "Download") → best quality / MP3.
+>     `ext_` ids and an explicit stream URL keep the old `DownloadWorker`.
+>   - `WorkManagerIptvDownloadManager`: whole movies/episodes and direct files → `enqueueDirect`
+>     (pause/resume). **Part (time-range) IPTV downloads stay on `IptvDownloadWorker`.**
+>   - Browser: "Download – choose quality" menu item; the pill hands YouTube pages, embedded YouTube
+>     players (youglish…) and blob/stream pages to the link downloader. **Ad blocker** (`AdBlocker`,
+>     default on, menu switch): 48 → 90/100 on adblock-tester.com.
+> - **Share targets:** `.LinkDownloadShare` alias ("Download (NourTube)") and "Save to favorites".
+> - **Floating download bubble** (`bubble/`, off by default, Download settings): overlay with the popup
+>   player's existing SYSTEM_ALERT_WINDOW, FGS `specialUse` `floating_download_button`. A tap opens
+>   `BubbleClipboardActivity` (only a focused window may read the clipboard on Android 10+). It hides
+>   while NourTube is in front.
+> - **TikTok tab renamed "Videos & Downloads" / «الفيديوهات والتنزيلات»** (owner's pick). The bottom bar
+>   shows the short `nav_tiktok_short` "Videos"/«فيديوهات». Actions row + 4 tabs (For you, Favorites,
+>   Links, Download).
+> - **IPTV movie page:** download card; metadata label ABOVE value (the value had ~14dp on 360dp).
+> - **Debug builds are `com.nourtube.app.dev` "NourTube Dev" with a BLUE icon** (`src/debug`), so test
+>   builds install next to the owner's signed app. Releases are unchanged.
+> - **R8:** `proguard-rules.pro` keeps `com.yausername.**`, Jackson and commons-compress. The library
+>   has no consumer rules.
+> - **Verified on the owner's HONOR (NourTube Dev):** YouTube/TikTok/Facebook/IPTV/playphrase/youglish
+>   downloads saved; pause/resume (file frozen, resumed MP4 valid 14:48); speed limit; Wi-Fi-only
+>   "Waiting for Wi-Fi"; delete from phone; favorites share (ready in 9 s cold); bubble + Facebook link
+>   from the clipboard; IPTV card 9% → pause → resume from 101 MB → cancel.
+> - **Not verified:** Wi-Fi-only auto-continue (no known Wi-Fi was in range), the SAF folder picker,
+>   getyarn.io (Cloudflare human check, which the owner must tap), Vimeo (yt-dlp: "needs a login").
+> - **Known limits:** IPTV Xtream VOD is usually a single quality (best is taken). A pasted video in
+>   the player downloads its resolved file (no quality list: the page URL isn't kept). playphrase clips
+>   all get the page title. Two Wi-Fi-only switches exist (app data saver + Download settings).
+> - Tests: `:ytdlp-engine` 13, `:feature-downloads` 43, `:extractor-impl` 100, `:app` 892, green.
+>
+> ## ✅ PREVIOUS (2026-11-02 end of session) — all three tracks at v1.16.1 / 92, nothing pending
 >
 > - **Live:** `update.json` / `update-shared.json` / `update-plus.json` = **92**; release `v1.16.1` is
 >   `latest` with all three 92 APKs (verified from the server). Owner device-tested 91 and 92.

@@ -1,5 +1,11 @@
 # Plan — VidLoad-style features in NourTube (2026-12-01)
 
+> **Status 2026-12-02: all six phases DONE and shipped in v1.17.0 (93), forced on personal.**
+> The owner then extended the scope (same day). The TikTok tab became "Videos & Downloads", and every
+> download in the app (feed, Links, player, Downloads screen, IPTV movies/episodes, browser) goes
+> through the same engine and quality sheet. What was built, what was verified on the device, and
+> the known limits are in the 2026-12-02 block at the top of HANDOFF.md.
+
 Owner request: put the download features they liked in VidLoad (a third-party app) into NourTube.
 **Everything is written new for NourTube.** No VidLoad code, assets or strings are copied. VidLoad
 was only looked at to list its features (from its manifest and UI string names). Its download engine is the

@@ -54,3 +54,12 @@
 # Silence harmless missing-classes warnings from desugared/optional paths rather than failing
 # the build; anything genuinely missing at runtime would have to be added as a -keep above.
 -dontwarn java.lang.invoke.StringConcatFactory
+
+# v1.17.0 link downloads: youtubedl-android (yt-dlp + FFmpeg) ships no consumer rules. It maps
+# yt-dlp/GitHub JSON with Jackson (reflection) and unpacks Python/FFmpeg with commons-compress,
+# so R8 must keep them or the engine fails only in release builds.
+-keep class com.yausername.** { *; }
+-keep class com.fasterxml.jackson.** { *; }
+-dontwarn com.fasterxml.jackson.**
+-keep class org.apache.commons.compress.** { *; }
+-dontwarn org.apache.commons.compress.**

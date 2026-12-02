@@ -7,7 +7,18 @@
 
 ---
 
-## Current state (2026-11-02) — where a new-features conversation starts
+## Current state (2026-12-02) — where a new-features conversation starts
+
+**v1.17.0 / versionCode 93 forced on PERSONAL only** (`update.json` = 93). Shared and plus stay at 92
+(not forced). v1.17.0 = one downloader for the whole app on yt-dlp (`:ytdlp-engine`): download from
+any link with a quality choice, pause/resume, Wi-Fi only, speed limit, save folder, Favorites, share
+targets, floating bubble, browser ad blocker, IPTV movies/episodes through the same engine, and the
+TikTok tab renamed "Videos & Downloads". Full detail, verification and limits: the 2026-12-02 blocks
+at the top of `HANDOFF.md` and `docs/VIDLOAD_FEATURES_PLAN.md`.
+
+_Previous state (2026-11-02) below._
+
+## Previous state (2026-11-02)
 
 **Phone: v1.16.1 / versionCode 92, forced on ALL THREE TRACKS.** `update.json`, `update-shared.json`
 and `update-plus.json` all read **92**. New since 88: Facebook title entities decoded (v1.15.5/89),
