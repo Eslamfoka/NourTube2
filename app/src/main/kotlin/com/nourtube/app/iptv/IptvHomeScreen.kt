@@ -271,7 +271,7 @@ fun IptvHomeScreen(
                     val greeting = stringResource(greetingResForHour(nowMs))
                     // Shared build greets by the chosen name; the owner's build keeps the portal
                     // username it has always shown.
-                    val who = (if (iptvVm.isPreconfiguredAccount) displayName else accountInfo?.username)
+                    val who = displayName
                         ?.takeIf { it.isNotBlank() }
                     if (who == null) greeting else stringResource(R.string.iptv_greeting_with_name, greeting, who)
                 },

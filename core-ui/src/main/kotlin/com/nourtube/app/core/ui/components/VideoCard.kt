@@ -163,7 +163,9 @@ private fun videoCardSubtitle(video: Video): String {
     val parts = mutableListOf(video.channelName)
     video.viewCount?.let { parts += stringResource(R.string.cui_views, formatViewCount(it)) }
     video.uploadedText?.let { parts += it }
-    return parts.joinToString(" • ")
+    // Item 2 (NourTube2): isolate each part so an Arabic channel name next to "48K views" cannot
+    // reorder the digits and letters of its neighbours (bidi isolates FSI ... PDI).
+    return parts.joinToString(" \u2022 ") { "\u2068$it\u2069" }
 }
 
 /**

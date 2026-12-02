@@ -139,7 +139,9 @@ android {
         // test build never needs the owner's signed NourTube uninstalled. Releases are unaffected.
         debug {
             applicationIdSuffix = ".dev"
-            resValue("string", "app_name", "NourTube Dev")
+            resValue("string", "app_name", "NourTube2 Dev")
+            // NourTube2 debug builds never self-update from the original app's update feed.
+            resValue("bool", "auto_update_enabled", "false")
         }
         release {
             // R8 + resource shrinking: the debug APKs the user was installing were ~91 MB and

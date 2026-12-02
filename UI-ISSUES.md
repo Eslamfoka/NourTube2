@@ -12,10 +12,10 @@ Priority: IPTV credential issues first, then items 1 and 2, then Settings/Servic
 
 ## UI/UX
 - [ ] 1. Subscriptions: loading spinner overlaps the Kids Mode text; text truncated.
-- [ ] 2. Home: view count bidi bug ("Elhistery _ 48 - K views", should read 48K); mixed RTL/LTR in one line.
+- [~] 2. Home: view count bidi bug ("Elhistery _ 48 - K views", should read 48K); mixed RTL/LTR in one line.
 - [ ] 3. Library: Recent item shows raw id "ext_11b2d0979b6f", 00:00, no thumbnail.
-- [ ] 4a. Live TV: greeting shows the raw IPTV username as the name.
-- [ ] 4b. Live TV: "What do you want to watch tonight" shown at 1pm (time-aware text).
+- [~] 4a. Live TV: greeting shows the raw IPTV username as the name.
+- [~] 4b. Live TV: "What do you want to watch tonight" shown at 1pm (time-aware text).
 - [ ] 4c. "Last updated: never" on Live/Movies/Series.
 - [ ] 4d. Expiration line cut off by the bottom bar.
 - [ ] 4e. "LIVE WITH" label truncated.

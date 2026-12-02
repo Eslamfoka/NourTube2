@@ -171,7 +171,7 @@
     <string name="iptv_log_out">تسجيل الخروج</string>
     <string name="iptv_change_your_name">تغيير الاسم</string>
     <string name="iptv_now_showing">يُعرض الآن</string>
-    <string name="iptv_watch_tonight">ماذا تريد أن تشاهد الليلة؟</string>
+    <string name="iptv_watch_tonight">ماذا تريد أن تشاهد؟</string>
     <string name="iptv_master_search">البحث الشامل</string>
     <string name="iptv_section_live_tv">البث المباشر</string>
     <string name="iptv_section_movies">الأفلام</string>
