@@ -819,4 +819,9 @@
     <string name="phone_media_open_failed">Couldn’t open this file</string>
     <!-- Share-sheet label of the .LinkDownloadShare alias. -->
     <string name="share_label_link_download">Download (NourTube)</string>
+    <!-- Browser: download with quality choice + ad blocker. -->
+    <string name="br_download_quality">Download – choose quality</string>
+    <string name="br_download_quality_sub">Any video on this page: YouTube, Facebook, Instagram, X…</string>
+    <string name="br_ad_block">Block ads</string>
+    <string name="br_ad_block_sub">Stops ads, pop-ups and trackers from known ad networks</string>
 </resources>

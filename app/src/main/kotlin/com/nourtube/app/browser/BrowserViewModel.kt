@@ -58,6 +58,9 @@ object BrowserSession {
 /** What the browser is showing right now — the page, the tab grid, or the omnibox's suggestions. */
 enum class BrowserMode { PAGE, TABS, OMNIBOX }
 
+/** SharedPreferences key of the browser's ad-blocker switch. */
+private const val KEY_AD_BLOCK = "adBlock"
+
 /**
  * Backs the Browser tab. Owns a [BrowserTabManager] (many tabs, each with its own WebView) rather
  * than the single persistent WebView this used to hold, plus the omnibox, bookmarks, top sites,
@@ -414,6 +417,27 @@ class BrowserViewModel @Inject constructor(
      *
      * Sites the user explicitly removed stay removed (see [BrowserBookmarksStore.clearTopSites]).
      */
+    // ---- Ad blocker ----
+
+    private val browserPrefs = appContext.getSharedPreferences("nourtube_browser_prefs", Context.MODE_PRIVATE)
+    private val _adBlockEnabled = MutableStateFlow(browserPrefs.getBoolean(KEY_AD_BLOCK, true))
+
+    /** On by default: it only blocks known ad/tracker networks, never the page. */
+    val adBlockEnabled: StateFlow<Boolean> = _adBlockEnabled.asStateFlow()
+
+    init {
+        AdBlocker.enabled = _adBlockEnabled.value
+    }
+
+    fun toggleAdBlock() {
+        val next = !_adBlockEnabled.value
+        _adBlockEnabled.value = next
+        AdBlocker.enabled = next
+        browserPrefs.edit().putBoolean(KEY_AD_BLOCK, next).apply()
+        // Reload so the page drops (or gets back) the ads it already loaded.
+        tabManager.activeTab?.webView?.reload()
+    }
+
     fun clearBrowsingData() {
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()

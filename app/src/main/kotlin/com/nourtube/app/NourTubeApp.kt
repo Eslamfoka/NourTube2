@@ -744,6 +744,10 @@ private fun NourTubeScaffold(
                 // video into NourTube's real player (full download/clip/screenshot/queue features).
                 BrowserScreen(
                     onOpenVideo = { videoId -> openVideo(videoId) },
+                    onOpenLinkDownload = { pageUrl ->
+                        linkDownloadText = pageUrl
+                        navController.navigate(ROUTE_LINK_DOWNLOAD) { launchSingleTop = true }
+                    },
                 )
             }
             composable(ROUTE_IPTV) {

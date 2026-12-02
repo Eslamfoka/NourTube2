@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -176,6 +177,8 @@ private const val GRAB_VIDEO_JS =
 @Composable
 fun BrowserScreen(
     onOpenVideo: (videoId: String) -> Unit,
+    /** Opens "Download from a link" (yt-dlp) for this page: pick a quality, works for stream/blob pages. */
+    onOpenLinkDownload: (pageUrl: String) -> Unit = {},
     viewModel: BrowserViewModel = hiltViewModel(),
 ) {
     val mode by viewModel.mode.collectAsStateWithLifecycle()
@@ -333,11 +336,8 @@ fun BrowserScreen(
         val webView = activeTab?.webView
         val pageUrl = webView?.url ?: currentUrl
         if (youtubeVideoIdOrNull(pageUrl) != null) {
-            Toast.makeText(
-                context,
-                context.getString(R.string.br_youtube_use_player),
-                Toast.LENGTH_LONG,
-            ).show()
+            // YouTube: the link downloader reads every quality (NewPipe) and yt-dlp downloads it.
+            onOpenLinkDownload(pageUrl)
             return
         }
         webView?.evaluateJavascript(GRAB_VIDEO_JS) { result ->
@@ -346,6 +346,10 @@ fun BrowserScreen(
             if (url != null) {
                 viewModel.downloadDetectedVideo(url, webView.title ?: context.getString(R.string.br_default_download_title))
                 Toast.makeText(context, context.getString(R.string.br_downloading), Toast.LENGTH_SHORT).show()
+            } else if (!isNewTabUrl(pageUrl)) {
+                // No direct file (a blob:/stream page: Facebook, Instagram, X…). yt-dlp can usually
+                // still read the page itself, so hand it over instead of a dead end.
+                onOpenLinkDownload(pageUrl)
             } else {
                 Toast.makeText(
                     context,
@@ -469,6 +473,7 @@ fun BrowserScreen(
             onOpenVpn = { showVpnSheet = true },
             onOpenBookmarks = { showBookmarks = true },
             onLockScreen = { isLocked = true },
+            onDownloadWithQuality = { currentUrl.takeUnless(::isNewTabUrl)?.let(onOpenLinkDownload) },
         )
     }
 
@@ -1358,8 +1363,10 @@ private fun BrowserMenuSheet(
     onOpenVpn: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onLockScreen: () -> Unit,
+    onDownloadWithQuality: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val adBlock by viewModel.adBlockEnabled.collectAsStateWithLifecycle()
     val isBookmarked by viewModel.isCurrentPageBookmarked.collectAsStateWithLifecycle()
     val isDesktop by viewModel.isDesktopMode.collectAsStateWithLifecycle()
     val isPrivate by viewModel.isPrivate.collectAsStateWithLifecycle()
@@ -1401,6 +1408,17 @@ private fun BrowserMenuSheet(
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
+            MenuRow(
+                icon = Icons.Filled.Download,
+                label = stringResource(R.string.br_download_quality),
+                subtitle = stringResource(R.string.br_download_quality_sub),
+            ) { close(onDownloadWithQuality) }
+            MenuRow(
+                icon = Icons.Filled.Block,
+                label = stringResource(R.string.br_ad_block),
+                subtitle = stringResource(R.string.br_ad_block_sub),
+                trailing = { Switch(checked = adBlock, onCheckedChange = { viewModel.toggleAdBlock() }) },
+            ) { viewModel.toggleAdBlock() }
             MenuRow(Icons.Filled.Add, stringResource(R.string.br_new_tab)) { close { viewModel.newTab() } }
             MenuRow(Icons.Filled.Lock, stringResource(R.string.br_new_private_tab)) {
                 close { viewModel.newTab(isPrivate = true) }

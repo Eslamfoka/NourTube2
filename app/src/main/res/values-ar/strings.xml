@@ -821,4 +821,9 @@
     <string name="phone_media_open_failed">تعذّر فتح هذا الملف</string>
     <!-- Share-sheet label of the .LinkDownloadShare alias. -->
     <string name="share_label_link_download">تحميل (NourTube)</string>
+    <!-- Browser: download with quality choice + ad blocker. -->
+    <string name="br_download_quality">تحميل – اختيار الجودة</string>
+    <string name="br_download_quality_sub">أي فيديو في هذه الصفحة: يوتيوب، فيسبوك، إنستجرام، إكس…</string>
+    <string name="br_ad_block">حجب الإعلانات</string>
+    <string name="br_ad_block_sub">يمنع الإعلانات والنوافذ المنبثقة وأدوات التتبع من شبكات الإعلانات المعروفة</string>
 </resources>

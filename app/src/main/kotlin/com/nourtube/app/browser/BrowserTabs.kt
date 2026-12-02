@@ -389,6 +389,10 @@ class BrowserTabManager(
                 request: WebResourceRequest?,
             ): WebResourceResponse? {
                 val url = request?.url?.toString()
+                // Ad blocker: an empty response for ad/tracker sub-requests (never the page itself).
+                if (url != null && AdBlocker.shouldBlock(url, isMainFrame = request.isForMainFrame)) {
+                    return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                }
                 if (url != null && isLikelyVideoMediaUrl(url)) tab.setCapturedMediaUrl(url)
                 return null
             }
