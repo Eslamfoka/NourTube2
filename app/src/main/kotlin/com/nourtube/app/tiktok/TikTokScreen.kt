@@ -131,10 +131,29 @@ fun TikTokScreen(
             // Round 12 polish: empty/error read as a designed state, not a bare wall of text.
             // Bottom-aligned: the top overlay (actions, tabs, search, hint) is tall now, and a
             // centred card ran under the hint text.
-            is TikTokUiState.Empty -> TikTokMessageCard(
-                state.message.asString(),
+            is TikTokUiState.Empty -> Column(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                TikTokMessageCard(state.message.asString())
+                // NourTube2 (item 5): quick actions so the empty area is useful.
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                ) {
+                    androidx.compose.material3.OutlinedButton(onClick = {
+                        val pasted = clipboard.getText()?.text?.trim().orEmpty()
+                        if (pasted.isNotEmpty()) query = pasted
+                    }) { Text(stringResource(R.string.tiktok_paste_link)) }
+                    androidx.compose.material3.OutlinedButton(onClick = { viewModel.showFavorites() }) {
+                        Text(stringResource(R.string.tiktok_favorites))
+                    }
+                    androidx.compose.material3.OutlinedButton(onClick = { viewModel.loadTrending() }) {
+                        Text(stringResource(R.string.tiktok_for_you))
+                    }
+                }
+            }
             is TikTokUiState.Error -> TikTokMessageCard(
                 state.message.asString(),
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
