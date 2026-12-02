@@ -452,6 +452,8 @@ fun IptvHomeScreen(
                     fontWeight = if (atLimit) FontWeight.Bold else FontWeight.Normal,
                 )
             }
+            // Item 4d (NourTube2): keep the last lines clear of the bottom navigation bar.
+            Spacer(Modifier.height(112.dp))
         }
     }
 
@@ -683,7 +685,8 @@ private fun HomeFeaturePill(
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                maxLines = 2,
+                softWrap = true,
             )
         }
     }
