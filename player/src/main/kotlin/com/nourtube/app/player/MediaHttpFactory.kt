@@ -4,7 +4,10 @@ import android.content.Context
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 
 /**
  * The HTTP stack every ExoPlayer in the app uses (v1.11.12). **Hardening, not a proven fix.**
@@ -61,6 +64,34 @@ object MediaHttpFactory {
      * the app also plays `content://` and `file://` URIs (downloads, WhatsApp Status), which an
      * HTTP-only factory cannot open.
      */
-    fun mediaSourceFactory(context: Context): DefaultMediaSourceFactory =
-        DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpDataSourceFactory()))
+    fun mediaSourceFactory(context: Context): MediaSource.Factory =
+        MergingAwareFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpDataSourceFactory())))
+
+    /**
+     * Plays "ntmerge://x?v=<videoUrl>&a=<audioUrl>" (separate video-only and audio-only tracks) by
+     * merging them; every other URI goes straight to the default factory.
+     */
+    private class MergingAwareFactory(private val base: DefaultMediaSourceFactory) : MediaSource.Factory {
+        override fun setDrmSessionManagerProvider(p: androidx.media3.exoplayer.drm.DrmSessionManagerProvider): MediaSource.Factory {
+            base.setDrmSessionManagerProvider(p); return this
+        }
+        override fun setLoadErrorHandlingPolicy(p: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy): MediaSource.Factory {
+            base.setLoadErrorHandlingPolicy(p); return this
+        }
+        override fun getSupportedTypes(): IntArray = base.supportedTypes
+        override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+            val uri = mediaItem.localConfiguration?.uri
+            if (uri != null && uri.scheme == "ntmerge") {
+                val v = uri.getQueryParameter("v")
+                val a = uri.getQueryParameter("a")
+                if (v != null && a != null) {
+                    return MergingMediaSource(
+                        base.createMediaSource(MediaItem.fromUri(v)),
+                        base.createMediaSource(MediaItem.fromUri(a)),
+                    )
+                }
+            }
+            return base.createMediaSource(mediaItem)
+        }
+    }
 }
