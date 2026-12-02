@@ -5,7 +5,7 @@ Status key: [ ] open, [~] in progress, [x] done
 Priority: IPTV credential issues first, then items 1 and 2, then Settings/Services consistency.
 
 ## Security / risk
-- [ ] R1. "Backup my data" writes the IPTV login in a plain file in Downloads.
+- [x] R1. "Backup my data" writes the IPTV login in a plain file in Downloads.
 - [ ] R2. IPTV login is embedded in the shared build.
 - [ ] R3. Deadlock flagged earlier.
 - [ ] R4. Unobserved VPN flagged earlier.

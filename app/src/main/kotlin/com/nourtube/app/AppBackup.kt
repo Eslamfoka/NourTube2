@@ -28,6 +28,12 @@ object AppBackup {
 
     private const val BACKUP_PREFIX = "NourTube-backup-"
 
+    /**
+     * NourTube2 (R1): the IPTV login must never land in a plain file in Downloads. The credentials
+     * DataStore is excluded from backups, so after a restore the user signs in to IPTV again.
+     */
+    private const val CREDENTIALS_FILE = "iptv_credentials.preferences_pb"
+
     private fun datastoreDir(context: Context): File = File(context.filesDir, "datastore")
 
     /**
@@ -49,7 +55,7 @@ object AppBackup {
         }
         return runCatching {
             val dir = datastoreDir(context)
-            val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".preferences_pb") }.orEmpty()
+            val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".preferences_pb") && f.name != CREDENTIALS_FILE }.orEmpty()
             check(files.isNotEmpty()) { "Nothing to back up yet" }
 
             val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
@@ -97,6 +103,7 @@ object AppBackup {
                     val name = entry.name
                     val safe = !entry.isDirectory &&
                         name.endsWith(".preferences_pb") &&
+                        name != CREDENTIALS_FILE &&
                         !name.contains('/') && !name.contains('\\') && !name.contains("..")
                     if (safe) {
                         File(dir, name).outputStream().use { zip.copyTo(it) }
