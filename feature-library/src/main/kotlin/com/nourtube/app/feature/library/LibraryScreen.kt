@@ -83,7 +83,7 @@ fun LibraryScreen(
                     modifier = Modifier.padding(16.dp),
                 )
                 LazyRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    items(recentVideos, key = { it.id }) { video ->
+                    items(recentVideos.filterNot { it.durationSeconds == 0 && Regex("[A-Za-z0-9_-]{11}").matches(it.title) }, key = { it.id }) { video ->
                         RecentVideoCard(
                             video = video,
                             onClick = { onVideoClick(video.id) },
