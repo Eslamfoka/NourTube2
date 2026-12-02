@@ -20,8 +20,15 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
+      - name: Restore fixed signing key
+        env:
+          KS_B64: ${{ secrets.NT2_KEYSTORE_B64 }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/nt2.jks"
+          echo "NT2_KEYSTORE_FILE=$RUNNER_TEMP/nt2.jks" >> "$GITHUB_ENV"
+          echo "NT2_KEYSTORE_PASS=${{ secrets.NT2_KEYSTORE_PASS }}" >> "$GITHUB_ENV"
       - name: Assemble personal debug (arm64 + armv7)
-        run: ./gradlew --no-daemon :app:assemblePersonalDebug -x lint
+        run: ./gradlew --no-daemon :app:assemblePersonalDebug -PciVersionCode=$((1000 + ${{ github.run_number }})) -x lint
       - name: Unit tests (info only)
         continue-on-error: true
         run: ./gradlew --no-daemon :app:testPersonalDebugUnitTest :core-ui:testDebugUnitTest -x lint
@@ -29,6 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          keytool -printcert -jarfile app/build/outputs/apk/personal/debug/NourTubeV1-Personal-arm64-v8a.apk | grep -i 'SHA256'
           ls -la app/build/outputs/apk/personal/debug/
           gh release delete dev-apk-latest -y --cleanup-tag || true
           gh release create dev-apk-latest app/build/outputs/apk/personal/debug/*.apk \

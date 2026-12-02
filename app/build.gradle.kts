@@ -22,7 +22,7 @@ android {
          */
         resourceConfigurations += listOf("en", "ar")
 
-        versionCode = 93
+        versionCode = (project.findProperty("ciVersionCode") as String?)?.toIntOrNull() ?: 93
         versionName = "1.17.0"
     }
     buildFeatures { compose = true }
@@ -127,6 +127,17 @@ android {
     // keystore lives in-repo so any machine can rebuild an installable release; the passwords
     // protect nothing sensitive (the key only proves "same app" for upgrade installs).
     signingConfigs {
+        // NourTube2: ONE fixed key for every CI debug build, so a new APK upgrades the previous one
+        // in place. The keystore and its password live in GitHub Actions secrets, not in the repo.
+        val ciKeystore = System.getenv("NT2_KEYSTORE_FILE")
+        if (ciKeystore != null) {
+            create("nt2ci") {
+                storeFile = file(ciKeystore)
+                storePassword = System.getenv("NT2_KEYSTORE_PASS")
+                keyAlias = "nt2"
+                keyPassword = System.getenv("NT2_KEYSTORE_PASS")
+            }
+        }
         create("release") {
             storeFile = rootProject.file("keystore/nourtube-release.jks")
             storePassword = "nourtube2026"
@@ -142,6 +153,7 @@ android {
             resValue("string", "app_name", "NourTube2")
             // NourTube2 debug builds never self-update from the original app's update feed.
             resValue("bool", "auto_update_enabled", "false")
+            signingConfigs.findByName("nt2ci")?.let { signingConfig = it }
         }
         release {
             // R8 + resource shrinking: the debug APKs the user was installing were ~91 MB and
