@@ -235,7 +235,7 @@ private fun TitleAndMetaSection(videoDetails: VideoDetails, modifier: Modifier =
 private fun viewsAndAgeText(videoDetails: VideoDetails): String {
     val parts = mutableListOf<String>()
     videoDetails.video.viewCount?.let { parts += stringResource(R.string.player_views, formatViewCount(it)) }
-    videoDetails.readableUploadText(video.uploadedText)?.let { parts += it }
+    readableUploadText(videoDetails.video.uploadedText)?.let { parts += it }
     // NourTube2: bidi-isolate each part so Arabic and Latin segments keep their own order.
     return parts.joinToString(" \u2022 ") { "\u2068$it\u2069" }
 }
