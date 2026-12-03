@@ -31,13 +31,21 @@ fun brandLogoUrl(name: String): String? {
             has("educational", "education", "edu") || name.contains("\u062A\u0639\u0644\u064A\u0645") -> "nova-edu"
             has("music", "musik") || name.contains("\u0645\u0648\u0633\u064A\u0642") -> "nova-music"
             has("vip") -> "nova-vip"
+            has("stars", "star") -> "nova-stars"
             has("sport", "sports") -> "nova-sports"
             has("movies", "movie", "cinema", "films", "film") -> "nova-movies"
             has("kids", "kid", "junior") -> "nova-kids"
             has("news") -> "nova-news"
             else -> "nova-plain"
         }
+        // Shahid (public-domain logo from Wikimedia Commons).
+        has("shahid", "\u0634\u0627\u0647\u062F") -> "shahid"
         has("status") -> "status"
+        // Drawn wordmark tiles for provider bouquets that have no public logo.
+        has("mix") && has("live") && has("club") -> "wm-mix"
+        has("play") && has("channels", "channel") -> "wm-play"
+        has("max") && has("channels", "channel") -> "wm-max"
+        has("majestic") && has("channels", "channel") -> "wm-majestic"
         has("world") && has("sport", "sports") -> "world-sports"
         // Thmanyah (the Saudi league broadcaster): Saudi flag with an 8.
         has("thmanayh", "thmanyah", "thamanyah", "thmanya") || name.contains("\u0627\u0644\u062B\u0645\u0627\u0646\u064A\u0629") -> "thmanayh"
