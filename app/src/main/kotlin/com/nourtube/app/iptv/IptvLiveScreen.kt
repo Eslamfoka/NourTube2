@@ -485,6 +485,17 @@ private fun LivePreviewPlayer(url: String) {
             }
         }
     }
+    // Rotation keeps this composable (the activity handles configChanges), but the TextureView's
+    // surface can be lost in the relayout while libVLC keeps rendering to the dead one — black
+    // picture, audio carries on (emulator, Dec 4 2026). Re-attaching recreates the vout on the
+    // same media; dropping the output while the stream runs is a supported libVLC sequence.
+    val previewOrientation = LocalConfiguration.current.orientation
+    LaunchedEffect(previewOrientation) {
+        if (mediaPlayer.media != null) {
+            runCatching { mediaPlayer.detachViews() }
+            mediaPlayer.attachViews(videoLayout, null, false, true)
+        }
+    }
     // Round 12 (performance): the preview stops while the app is backgrounded — a hidden live
     // stream decoding forever is exactly the "app feels heavy" battery/CPU drain.
     val lifecycleOwner = LocalLifecycleOwner.current

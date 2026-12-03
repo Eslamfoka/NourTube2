@@ -447,6 +447,29 @@ fun IptvPlayerScreen(
         }
     }
 
+    // Rotation keeps this composable (the activity handles configChanges), but the TextureView's
+    // surface can be lost in the relayout while libVLC keeps rendering to the dead one — black
+    // picture, audio carries on. Re-attaching recreates the vout on the same media (the supported
+    // background-audio sequence), then the chosen aspect mode is re-asserted for the new size.
+    LaunchedEffect(orientation) {
+        if (mediaPlayer.media != null) {
+            runCatching { mediaPlayer.detachViews() }
+            mediaPlayer.attachViews(videoLayout, null, false, true)
+            mediaPlayer.applyAspectMode(aspectMode)
+        }
+    }
+
+    // The video layout resets the scale when the output actually starts; on a fast open (the
+    // bundled sample file) that reset lands AFTER Event.Playing, silently replacing the chosen
+    // mode with the layout default — the emulator's portrait movie played cropped full-bleed
+    // (Dec 4 2026). Re-assert once the output has settled.
+    LaunchedEffect(status) {
+        if (status == VlcStatus.Playing) {
+            delay(300)
+            mediaPlayer.applyAspectMode(aspectMode)
+        }
+    }
+
     // Round 15 audio focus: pause when another app takes the audio output (a Facebook video, a
     // call), auto-resume when it lets go (transient) — and see ON_RESUME below for the permanent
     // case. Acquired once playback actually starts.
