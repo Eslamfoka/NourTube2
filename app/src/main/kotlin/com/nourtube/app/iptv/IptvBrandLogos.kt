@@ -29,8 +29,14 @@ fun brandLogoUrl(name: String): String? {
         // NoVa (Wikimedia Commons logo) with a graduation-cap badge for the educational bouquet.
         has("nova") && (has("educational", "education", "edu") || name.contains("\u062A\u0639\u0644\u064A\u0645")) -> "nova-edu"
         has("status") -> "status"
+        has("world") && has("sport", "sports") -> "world-sports"
+        // Thmanyah (the Saudi league broadcaster): Saudi flag with an 8.
+        has("thmanayh", "thmanyah", "thamanyah", "thmanya") || name.contains("\u0627\u0644\u062B\u0645\u0627\u0646\u064A\u0629") -> "thmanayh"
+        has("sport", "sports") && has("mix") && has("it") && has("de") -> "sport-mix-it-de"
         // Any "Arabic" group without a better brand logo: Palestine + Jerusalem ringed by Arab flags.
         words.any { it.startsWith("arab") || it.startsWith("\u0639\u0631\u0628") } -> "arabic-palestine"
+        // Any other sports group: a ball on a pitch instead of the drawn red ball icon.
+        has("sport", "sports", "\u0631\u064A\u0627\u0636\u0629", "\u0631\u064A\u0627\u0636\u064A") -> "sports-ball"
         else -> null
     } ?: return null
     return "$LOGO_BASE$file.png"

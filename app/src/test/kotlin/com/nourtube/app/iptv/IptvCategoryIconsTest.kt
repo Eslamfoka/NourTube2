@@ -171,5 +171,10 @@ class IptvCategoryFlagsTest {
         assertEquals(base + "arabic-palestine.png", brandLogoUrl("Arabic Series"))
         assertEquals(base + "arabic-palestine.png", brandLogoUrl("\u0639\u0631\u0628\u064A \u0623\u0641\u0644\u0627\u0645"))
         assertEquals(base + "osn.png", brandLogoUrl("ARABIC OSN"))
+        assertEquals(base + "world-sports.png", brandLogoUrl("WORLD SPORTS"))
+        assertEquals(base + "thmanayh.png", brandLogoUrl("THMANAYH SPORTS"))
+        assertEquals(base + "sport-mix-it-de.png", brandLogoUrl("SPORT MIX IT&DE"))
+        assertEquals(base + "sports-ball.png", brandLogoUrl("SPORT MIX FR"))
+        assertEquals(base + "bein.png", brandLogoUrl("BEIN SPORTS XTRA"))
     }
 }
