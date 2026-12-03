@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -334,11 +335,20 @@ internal fun IptvDetailHero(
     /** When set, tapping the poster runs this (series: resume the last-watched episode). */
     onPosterClick: (() -> Unit)? = null,
 ) {
+    // Landscape: the 140dp poster plus metadata already fills the short viewport, pushing
+    // Play/Download below the fold (emulator report, Dec 4 2026) — shrink the poster there so
+    // the actions land on screen. Portrait keeps the full poster.
+    val posterWidth =
+        if (LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            84.dp
+        } else {
+            140.dp
+        }
     Row(Modifier.fillMaxWidth().padding(16.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .width(140.dp)
+                    .width(posterWidth)
                     .aspectRatio(2f / 3f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(IptvPalette.CardWhite)

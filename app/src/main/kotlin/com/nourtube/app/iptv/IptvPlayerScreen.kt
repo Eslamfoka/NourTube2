@@ -156,11 +156,14 @@ private fun AspectMode.next(): AspectMode {
 }
 
 private fun MediaPlayer.applyAspectMode(mode: AspectMode) {
-    // libVLC's ScaleType expresses every mode in one call, including FILL (crop-to-screen),
-    // which the old setAspectRatio/setScale pair cannot do. SURFACE_FIT_SCREEN equals the old
-    // setAspectRatio(null)+setScale(0f) behaviour; 16:9 / 4:3 equal the forced ratios.
+    // READ THE LIBRARY SOURCE BEFORE TOUCHING THIS (org.videolan.libvlc.VideoHelper, libvlc-all
+    // 3.6.5): SURFACE_BEST_FIT is the letterbox fit-inside mode — it is literally
+    // setAspectRatio(null)+setScale(0), the behaviour Fit wants. SURFACE_FIT_SCREEN is the
+    // OPPOSITE of what its name suggests: it uniformly scales the video to COVER the screen,
+    // cropping the overflow (a 16:9 movie in portrait went full-bleed, emulator Dec 4 2026).
+    // An earlier comment here claimed FIT_SCREEN equalled the old null/0 behaviour; it does not.
     when (mode) {
-        AspectMode.Fit -> setVideoScale(MediaPlayer.ScaleType.SURFACE_FIT_SCREEN)
+        AspectMode.Fit -> setVideoScale(MediaPlayer.ScaleType.SURFACE_BEST_FIT)
         AspectMode.Fill -> setVideoScale(MediaPlayer.ScaleType.SURFACE_FILL)
         AspectMode.Ratio16x9 -> setVideoScale(MediaPlayer.ScaleType.SURFACE_16_9)
         AspectMode.Ratio4x3 -> setVideoScale(MediaPlayer.ScaleType.SURFACE_4_3)
