@@ -748,7 +748,7 @@
     <string name="br_retry">Retry</string>
 
     <!-- Welcome tour (first launch) — the shared parts; the feature list itself is already bilingual. -->
-    <string name="whats_new_title">What's new in this version</string>
+    <string name="whats_new_title">What’s new in this version</string>
     <string name="whats_new_ok">Got it</string>
     <!-- One bullet per user-facing change in the newest build; updated each round. An empty array
          means "nothing user-facing changed" and the What's-new screen never shows. -->
