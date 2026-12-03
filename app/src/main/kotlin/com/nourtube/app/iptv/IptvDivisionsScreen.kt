@@ -1,5 +1,6 @@
 package com.nourtube.app.iptv
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,10 +71,27 @@ import com.nourtube.app.R
 class IptvDivisionsViewModel @Inject constructor(
     private val repository: IptvCatalogRepository,
     historyStore: IptvHistoryStore,
+    private val favoritesStore: IptvFavoritesStore,
+    private val qualityChoiceStore: IptvQualityChoiceStore,
     private val parentalStore: IptvParentalStore,
     savedStateHandle: SavedStateHandle,
     private val parentalSession: IptvParentalSession = IptvParentalSession(),
 ) : ViewModel() {
+
+    /** Last chosen quality per merged family (base-title key -> portal category id); see the store. */
+    val familyChoices: StateFlow<Map<String, String>> = qualityChoiceStore.choices
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** The remembered variant for [entry], if it is still one of the family's portal categories. */
+    fun rememberedVariantId(entry: DivisionEntry): String? {
+        val saved = familyChoices.value[entry.title.lowercase()] ?: return null
+        return saved.takeIf { savedId -> entry.variants.any { it.id == savedId } }
+    }
+
+    /** Records the variant picked inside a family so the next family-tile tap opens it directly. */
+    fun rememberVariant(family: DivisionEntry, categoryId: String) {
+        viewModelScope.launch { qualityChoiceStore.remember(family.title.lowercase(), categoryId) }
+    }
 
     val section: IptvSection = when (savedStateHandle.get<String>("section")) {
         "movies" -> IptvSection.Movies
@@ -81,7 +102,7 @@ class IptvDivisionsViewModel @Inject constructor(
     data class UiState(
         val loading: Boolean = true,
         val error: Boolean = false,
-        val divisions: List<IptvSidebarRow> = emptyList(),
+        val divisions: List<DivisionEntry> = emptyList(),
     )
 
     private val _uiState = MutableStateFlow(UiState())
@@ -111,7 +132,7 @@ class IptvDivisionsViewModel @Inject constructor(
             // a section this is instant, and the counts are a client-side projection — no extra
             // network per division.
             val result = runCatching {
-                when (section) {
+                val rows = when (section) {
                     IptvSection.Live -> repository.liveCatalog().let { catalog ->
                         catalog.categories.map { category ->
                             IptvSidebarRow(
@@ -144,6 +165,28 @@ class IptvDivisionsViewModel @Inject constructor(
                         }
                     }
                 }
+                // Zero-count rows are categories the portal lists but whose channels are absent
+                // from its own full listing — tapping one would open an empty grid, so they are
+                // not shown. Then merge multi-quality families (BEIN SPORT 512K/1M/SD/…) into one
+                // group tile per family.
+                val divisions = groupDivisions(rows.filter { it.count > 0 })
+                // Live only (owner request): a Favourites tile first, opening the same favourites
+                // bucket the live browser's sidebar has — only when there IS a favourite.
+                if (section == IptvSection.Live) {
+                    val favCount = favoritesStore.favorites.first().size
+                    if (favCount > 0) {
+                        listOf(
+                            DivisionEntry(
+                                title = "FAVOURITES",
+                                variants = listOf(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", favCount)),
+                            ),
+                        ) + divisions
+                    } else {
+                        divisions
+                    }
+                } else {
+                    divisions
+                }
             }
             _uiState.value = result.fold(
                 onSuccess = { UiState(loading = false, divisions = it) },
@@ -164,6 +207,7 @@ fun IptvDivisionsScreen(
     val vm: IptvDivisionsViewModel = hiltViewModel()
     val state by vm.uiState.collectAsStateWithLifecycle()
     val lastPlayed by vm.lastPlayed.collectAsStateWithLifecycle()
+    val familyChoices by vm.familyChoices.collectAsStateWithLifecycle()
 
     val titleRes = when (vm.section) {
         IptvSection.Live -> R.string.iptv_section_live_tv
@@ -171,13 +215,18 @@ fun IptvDivisionsScreen(
         IptvSection.Series -> R.string.iptv_section_series
     }
 
+    // Second level of the screen: the quality variants of one merged family (BEIN SPORT →
+    // 512K / 1M / SD / HD / …). Null shows the divisions grid itself.
+    var openFamily by remember { mutableStateOf<DivisionEntry?>(null) }
+    BackHandler(enabled = openFamily != null) { openFamily = null }
+
     IptvGradientBackground {
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = { if (openFamily != null) openFamily = null else onBack() }) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         stringResource(R.string.action_back),
@@ -185,7 +234,7 @@ fun IptvDivisionsScreen(
                     )
                 }
                 IptvMarqueeHeader(
-                    stringResource(titleRes),
+                    openFamily?.title ?: stringResource(titleRes),
                     modifier = Modifier.weight(1f),
                 )
                 // Balances the back button so the title stays centered.
@@ -260,15 +309,63 @@ fun IptvDivisionsScreen(
                         modifier = Modifier.clickable { vm.retry() },
                     )
                 }
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(bottom = 112.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(state.divisions, key = { it.id }) { row ->
-                        DivisionTile(row = row, onClick = { onOpenCategory(row.id) })
+                else -> {
+                    val family = openFamily
+                    if (family != null) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            contentPadding = PaddingValues(bottom = 112.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(family.variants, key = { it.id }) { row ->
+                                DivisionTile(
+                                    title = qualityVariantLabel(row.name),
+                                    count = row.count,
+                                    visualId = row.id,
+                                    visualName = qualityVariantLabel(row.name),
+                                    flag = null,
+                                    onClick = {
+                                        vm.rememberVariant(family, row.id)
+                                        onOpenCategory(row.id)
+                                    },
+                                )
+                            }
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            contentPadding = PaddingValues(bottom = 112.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(state.divisions, key = { it.title }) { entry ->
+                                DivisionTile(
+                                    title = entry.title,
+                                    count = entry.badgeCount,
+                                    visualId = entry.variants.first().id,
+                                    visualName = entry.title,
+                                    // Country groups show their flag; network bouquets never do.
+                                    flag = countryFlagEmoji(entry.title),
+                                    onClick = {
+                                        if (entry.isFamily) {
+                                            // Remembered quality wins: open it directly; otherwise
+                                            // show the family's variant picker.
+                                            val remembered = vm.rememberedVariantId(entry)
+                                            if (remembered != null) {
+                                                onOpenCategory(remembered)
+                                            } else {
+                                                openFamily = entry
+                                            }
+                                        } else {
+                                            onOpenCategory(entry.variants.first().id)
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -277,13 +374,23 @@ fun IptvDivisionsScreen(
 }
 
 /**
- * One division tile: the category's fitting line icon ([categoryVisual]) in a tinted medallion,
- * the portal's own category name, and a plainly readable item count — no letter tiles, no grey
- * placeholder pills.
+ * One division tile: the category's fitting line icon ([categoryVisual]) — or its country flag —
+ * in a tinted medallion, the tile title, and a plainly readable count (channels for a category,
+ * quality options for a merged family) — no letter tiles, no grey placeholder pills.
  */
 @Composable
-private fun DivisionTile(row: IptvSidebarRow, onClick: () -> Unit) {
-    val visual = categoryVisual(row.id, row.name)
+private fun DivisionTile(
+    title: String,
+    count: Int,
+    /** The underlying portal/special category id — drives [categoryVisual] for special buckets. */
+    visualId: String,
+    visualName: String,
+    flag: String?,
+    onClick: () -> Unit,
+) {
+    val visual = categoryVisual(visualId, visualName)
+    // Special buckets (Favourites) carry a raw uppercase id-name; show their localized label.
+    val displayTitle = iptvSidebarRowLabelRes(visualId)?.let { stringResource(it) } ?: title
     IptvFrostedCard(onClick = onClick, modifier = Modifier.height(128.dp)) {
         Column(
             modifier = Modifier.fillMaxSize().padding(10.dp),
@@ -304,17 +411,21 @@ private fun DivisionTile(row: IptvSidebarRow, onClick: () -> Unit) {
                         .background(visual.tint.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = visual.icon,
-                        contentDescription = null,
-                        tint = visual.tint,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    if (flag != null) {
+                        Text(flag, fontSize = 22.sp)
+                    } else {
+                        Icon(
+                            imageVector = visual.icon,
+                            contentDescription = null,
+                            tint = visual.tint,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = row.name,
+                text = displayTitle,
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
@@ -324,7 +435,7 @@ private fun DivisionTile(row: IptvSidebarRow, onClick: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                text = row.count.toString(),
+                text = count.toString(),
                 color = IptvPalette.TextSecondary,
                 style = MaterialTheme.typography.labelSmall,
             )

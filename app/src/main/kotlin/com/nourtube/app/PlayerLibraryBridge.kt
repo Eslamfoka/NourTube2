@@ -64,7 +64,7 @@ class PlayerLibraryBridge @Inject constructor(
     private val watchLaterRepository: WatchLaterRepository,
     private val playQueue: PlayQueue,
     private val playerPrefsRepository: PlayerPrefsRepository,
-    screenRecordController: ScreenRecordController,
+    private val screenRecordController: ScreenRecordController,
 ) : ViewModel() {
 
     private val _currentVideo = MutableStateFlow<Video?>(null)
@@ -91,6 +91,15 @@ class PlayerLibraryBridge @Inject constructor(
 
     /** Mirrors [ScreenRecordController.isRecording] -- drives [com.nourtube.app.player.PlayerScreen]'s "Record screen" button state. */
     val isRecording: StateFlow<Boolean> = screenRecordController.isRecording
+
+    /**
+     * Publishes the player page's on-screen video-surface bounds (absolute display pixels) so
+     * [ScreenRecordService] can crop a screen recording to just the video. `null` when the player
+     * leaves the screen -- the recording then falls back to a full-screen mirror.
+     */
+    fun setVideoRect(rect: android.graphics.Rect?) {
+        screenRecordController.videoRect.value = rect
+    }
 
     /** Mirrors [PlayQueue.items] -- drives [com.nourtube.app.player.PlayerScreen]'s "Queue" section. */
     val queuedVideos: StateFlow<List<Video>> = playQueue.items

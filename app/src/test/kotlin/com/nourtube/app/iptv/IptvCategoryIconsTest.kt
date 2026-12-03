@@ -100,3 +100,49 @@ class IptvCategoryIconsTest {
         assertEquals(3, setOf(sports, movies, kids).size)
     }
 }
+
+class IptvCategoryFlagsTest {
+
+    @Test
+    fun `country-named categories get their flag`() {
+        assertEquals(isoToFlagEmoji("KW"), countryFlagEmoji("KUWAIT CHANNELS"))
+        assertEquals(isoToFlagEmoji("IT"), countryFlagEmoji("ITALY CHANNELS"))
+        assertEquals(isoToFlagEmoji("DE"), countryFlagEmoji("Germany Channels"))
+        assertEquals(isoToFlagEmoji("US"), countryFlagEmoji("USA CHANNELS"))
+        assertEquals(isoToFlagEmoji("PT"), countryFlagEmoji("PORTUGAL CHANNELS"))
+        assertEquals(isoToFlagEmoji("ES"), countryFlagEmoji("SPANISH CHANNELS"))
+    }
+
+    @Test
+    fun `arabic country names get their flag`() {
+        assertEquals(isoToFlagEmoji("EG"), countryFlagEmoji("قنوات مصر"))
+        assertEquals(isoToFlagEmoji("SA"), countryFlagEmoji("قنوات السعودية"))
+    }
+
+    @Test
+    fun `portal spellings match too`() {
+        assertEquals(isoToFlagEmoji("SA"), countryFlagEmoji("SAUDIA CHANNELS"))
+        assertEquals(isoToFlagEmoji("YE"), countryFlagEmoji("YAMEN CHANNELS"))
+        assertEquals(isoToFlagEmoji("LB"), countryFlagEmoji("LEBANAN CHANNELS"))
+        assertEquals(isoToFlagEmoji("AE"), countryFlagEmoji("DUBAI CHANNELS"))
+    }
+
+    @Test
+    fun `network bouquets get no flag even with a country in the name`() {
+        assertEquals(null, countryFlagEmoji("ART AMERICA"))
+        assertEquals(null, countryFlagEmoji("MBC CHANNELS"))
+    }
+
+    @Test
+    fun `word matching does not trip on substrings`() {
+        // "ROMANIA" contains "oman" — it must stay Romania.
+        assertEquals(isoToFlagEmoji("RO"), countryFlagEmoji("ROMANIA CHANNELS"))
+        assertEquals(isoToFlagEmoji("OM"), countryFlagEmoji("OMAN CHANNELS"))
+    }
+
+    @Test
+    fun `non-country categories get no flag`() {
+        assertEquals(null, countryFlagEmoji("BEIN SPORT SD 2M"))
+        assertEquals(null, countryFlagEmoji("ARABIC KIDS CHANNELS"))
+    }
+}

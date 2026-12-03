@@ -893,10 +893,15 @@ private fun NourTubeScaffold(
                     onBack = { navController.popBackStack() },
                     onSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
                     onOpenCategory = { categoryId ->
-                        if (section == "live") {
-                            navController.navigate(iptvLiveRoute(categoryId))
-                        } else {
-                            navController.navigate(iptvBrowseRoute(section, categoryId))
+                        when {
+                            // Special buckets (Favourites) resolve in the browse screen's sidebar;
+                            // the live list screen only handles real portal categories.
+                            categoryId.startsWith("__") ->
+                                navController.navigate(iptvBrowseRoute(section, categoryId))
+                            section == "live" ->
+                                navController.navigate(iptvLiveRoute(categoryId))
+                            else ->
+                                navController.navigate(iptvBrowseRoute(section, categoryId))
                         }
                     },
                     onPlayChannel = { channel ->
@@ -1205,6 +1210,7 @@ private fun NourTubeScaffold(
                         }
                     },
                     isRecording = isIptvRecording,
+                    onVideoRectChanged = iptvLibraryBridge::setVideoRect,
                     onToggleScreenRecord = {
                         when {
                             isIptvRecording -> context.startService(
@@ -1551,6 +1557,7 @@ private fun NourTubeScaffold(
                     onToggleWatchLater = libraryBridge::toggleWatchLater,
                     isRecording = isRecording,
                     isStartingScreenRecord = isStartingScreenRecord,
+                    onVideoRectChanged = libraryBridge::setVideoRect,
                     queuedVideos = queuedVideos,
                     // Round 9: tapping a queued row plays it now — remove it from the queue, then
                     // reuse the same rich record-and-navigate path related videos use.

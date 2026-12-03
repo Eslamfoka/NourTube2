@@ -30,4 +30,7 @@ abstract class IptvModule {
 
     @Binds
     abstract fun bindIptvHistoryStore(impl: DataStoreIptvHistoryStore): IptvHistoryStore
+
+    @Binds
+    abstract fun bindIptvQualityChoiceStore(impl: DataStoreIptvQualityChoiceStore): IptvQualityChoiceStore
 }

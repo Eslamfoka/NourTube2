@@ -19,4 +19,13 @@ import javax.inject.Singleton
 @Singleton
 class ScreenRecordController @Inject constructor() {
     val isRecording = MutableStateFlow(false)
+
+    /**
+     * On-screen bounds (absolute display pixels) of the video surface on the player page that is
+     * currently visible, or null when no player page is on screen. Published by the player screens
+     * via their `onVideoRectChanged` callbacks and read by [ScreenRecordService] when a recording
+     * starts (and once per captured frame) so the recording can be cropped to just the playing
+     * video instead of mirroring the whole screen, UI included.
+     */
+    val videoRect = MutableStateFlow<android.graphics.Rect?>(null)
 }

@@ -50,3 +50,20 @@ Priority: IPTV credential issues first, then items 1 and 2, then Settings/Servic
 - VPN sheet stuck on "Fetching the server list...": the mirror api.vpngate.net is dead (TLS dies mid-handshake), removed; slow-trickle downloads of the 1.3 MB catalog could spin for minutes without tripping socket timeouts — added a 45s overall cap with chunked, cancellable reads so the sheet always ends in the list or a clear error + Retry.
 - Home channel circles: subscriptions imported/seeded store a blank avatar (import formats carry no image), hence letters. Added a backfill: avatars from the shared feed's per-video channelAvatarUrl first, then up to 8 channel fetches per session for the rest; stored URL refreshed when the feed shows a new one. Coil disk-caches by URL.
 - Not device-verified: logo loading after cleartext fix, divisions layout/RTL, VPN fetch timing on his network.
+
+## Round 29 — Divisions icons/flags/families + capture (build 1029)
+
+Fixed:
+- Live divisions: unified line-style icons with more rules (VIP crown, crescent for Islamic, church for Christian, satellite for network bouquets like MBC/ART/Rotana/Nova, comedy/drama/action/horror/news/kids/music/docs, language tiles) — replaces the grey TV fallback for the groups the owner flagged (ART America, MBC, Nova, Kuwait, Italy, Germany, USA).
+- Country groups show the country's flag emoji (~55 countries, English + Arabic + portal spellings like SAUDIA/YAMEN/LEBANAN; whole-word matching so OMAN doesn't hijack ROMANIA).
+- Multi-quality portal categories (BEIN SPORT MINI 512K / LOW 1M / SD 2M / HQ 4M / PURE / H265 …) merge into ONE family tile that opens to its quality variants as cards; variants sorted low→high quality. Only categories sharing an exact base name merge — nothing invented.
+- Zero-count categories hidden (the portal lists them but its own stream listing has no channels for them — tapping opened an empty grid).
+- Live divisions: Favourites tile (only when favourites exist) opening the favourites bucket.
+- The last chosen quality per family is remembered: tapping the family again opens that quality directly; the variant picker still appears when no choice is remembered (or the remembered one vanished from the portal).
+- Screen recording from a player page (YouTube player and IPTV player) now captures ONLY the playing video instead of the whole screen incl. app UI: the capture is cropped to the video surface's on-screen bounds via a new OpenGL pipeline (VideoRegionRenderer), following the rect live so rotating to fullscreen mid-recording keeps the crop on the video. Outside a player page the recorder still mirrors the full screen.
+
+Verified: unit tests (quality merge, icon/flag rules, crop UV math, encode sizes) + CI build. NOT device-tested: GL crop pipeline (vertical axis convention of the SurfaceTexture transform is the one assumption to check on device), flag emoji rendering on the owner's phone font, favourites tile navigation, remembered-quality flow, layout/RTL.
+
+Known limits (recording crop): the crop rect is fixed per frame to the video surface; if the surface moves for a reason other than rotation (very rare), one frame may lag. If GL setup fails, recording falls back to the old full-screen mirror rather than failing. Screenshot (لقطة) already captured the video frame only (direct surface capture) — unchanged. IPTV player has no screenshot button (record only), as before.
+
+Deferred: real channel-logo art on group tiles (portal API exposes no category logos; bundling broadcaster logos has trademark implications — reported, awaiting owner call).

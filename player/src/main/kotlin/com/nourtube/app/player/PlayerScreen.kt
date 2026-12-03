@@ -167,6 +167,12 @@ fun PlayerScreen(
     isRecording: Boolean = false,
     isStartingScreenRecord: Boolean = false,
     onToggleScreenRecord: () -> Unit = {},
+    /**
+     * Reports the video surface's on-screen bounds (absolute display pixels) whenever they change,
+     * and null when the surface leaves composition. Wired app-side into ScreenRecordController so a
+     * screen recording started here is cropped to just the playing video.
+     */
+    onVideoRectChanged: (android.graphics.Rect?) -> Unit = {},
     queuedVideos: List<Video> = emptyList(),
     onPlayQueued: (Video) -> Unit = {},
     onRemoveQueued: (String) -> Unit = {},
@@ -641,6 +647,18 @@ fun PlayerScreen(
                                         PlayerView(androidContext).apply {
                                             player = viewModel.playerConnection.player
                                             playerView = this
+                                            // Publish this surface's on-screen bounds so a screen
+                                            // recording started here crops to just the video (the
+                                            // service falls back to a full-screen mirror without it).
+                                            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                                                val loc = IntArray(2)
+                                                v.getLocationOnScreen(loc)
+                                                onVideoRectChanged(
+                                                    android.graphics.Rect(
+                                                        loc[0], loc[1], loc[0] + v.width, loc[1] + v.height,
+                                                    ),
+                                                )
+                                            }
                                             // Keep the screen awake while watching (user complaint:
                                             // the phone dimmed/locked during YouTube playback).
                                             keepScreenOn = true
@@ -668,7 +686,10 @@ fun PlayerScreen(
                                     // from the disposed PlayerView rather than leaving it bound to a
                                     // View that's about to be thrown away. The underlying
                                     // Player/session itself is untouched.
-                                    onRelease = { view -> view.player = null },
+                                    onRelease = { view ->
+                                        view.player = null
+                                        onVideoRectChanged(null)
+                                    },
                                 )
                             }
 

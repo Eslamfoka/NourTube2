@@ -87,6 +87,27 @@ fun cappedCaptureSize(width: Int, height: Int, maxLongEdge: Int = VIDEO_MAX_LONG
 fun captureBitrateBps(width: Int, height: Int): Int =
     (width.toLong() * height * 6).toInt().coerceIn(2_000_000, 8_000_000)
 
+/**
+ * Encoder output size for a recording cropped to [region] (display px): the region scaled by the
+ * same factor the full display is scaled by for the capture, rounded to even dimensions (H.264)
+ * and clamped into the capture bounds. Pure + unit-testable.
+ */
+fun regionEncodeSize(
+    regionLeft: Int,
+    regionTop: Int,
+    regionRight: Int,
+    regionBottom: Int,
+    displayWidth: Int,
+    displayHeight: Int,
+    captureWidth: Int,
+    captureHeight: Int,
+): Pair<Int, Int> {
+    fun even(v: Int) = v.let { if (it % 2 == 0) it else it - 1 }.coerceAtLeast(2)
+    val w = if (displayWidth > 0) even((regionRight - regionLeft) * captureWidth / displayWidth) else captureWidth
+    val h = if (displayHeight > 0) even((regionBottom - regionTop) * captureHeight / displayHeight) else captureHeight
+    return w.coerceIn(16, captureWidth) to h.coerceIn(16, captureHeight)
+}
+
 private const val AUDIO_MIME = "audio/mp4a-latm"
 private const val AUDIO_SAMPLE_RATE = 44_100
 private const val AUDIO_CHANNEL_COUNT = 2
@@ -117,8 +138,17 @@ fun screenRecordingFileName(timestampMillis: Long): String = "NourTube_$timestam
  * matters most for live streams and other videos that can't be downloaded as a file, where recording
  * is the only way to keep them. Audio is best-effort: if `RECORD_AUDIO` isn't granted, or the audio
  * encoder/`AudioRecord` can't be set up, the recording silently falls back to **video-only** rather
- * than failing -- so it never regresses the pre-B7 behavior. (The MediaProjection capture is still a
- * full-screen mirror; playing the video fullscreen yields a recording that is just the video.)
+ * than failing -- so it never regresses the pre-B7 behavior.
+ *
+ * Round 28 (owner request): when a recording is started from a player page, the capture is cropped
+ * to just the playing video instead of mirroring the whole screen with the app's UI in it.
+ * MediaProjection has no crop API, so the virtual display mirrors into a [VideoRegionRenderer]
+ * (SurfaceTexture + OpenGL) which re-renders only the video region onto the encoder's input
+ * surface; the player pages publish the video surface's on-screen bounds through
+ * [ScreenRecordController.videoRect], re-read per frame so rotating to fullscreen mid-recording
+ * keeps the crop on the video. Outside a player page (no published rect) the capture stays the
+ * plain full-screen mirror it always was, and any renderer-setup failure falls back to that same
+ * mirror rather than losing the recording.
  *
  * Started via [ACTION_START_SCREEN_RECORD] with the consent [Intent] + result code from
  * `MediaProjectionManager.createScreenCaptureIntent()`'s `ActivityResult`, obtained app-side (this
@@ -149,6 +179,9 @@ class ScreenRecordService : Service() {
     private var audioEncoder: MediaCodec? = null
     private var inputSurface: Surface? = null
     private var audioRecord: AudioRecord? = null
+
+    /** Active [VideoRegionRenderer] when the recording is cropped to the player page's video. */
+    private var regionRenderer: VideoRegionRenderer? = null
 
     private var videoThread: Thread? = null
     private var audioThread: Thread? = null
@@ -322,20 +355,50 @@ class ScreenRecordService : Service() {
         expectedTrackCount = if (audioReady) 2 else 1
 
         // Required video path: a surface-input encoder fed by the projection's virtual display.
-        val videoFormat = MediaFormat.createVideoFormat(VIDEO_MIME, captureWidth, captureHeight).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, captureBitrateBps(captureWidth, captureHeight))
-            setInteger(MediaFormat.KEY_FRAME_RATE, VIDEO_FRAME_RATE)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, VIDEO_I_FRAME_INTERVAL)
-            // Ask the encoder to run in real-time priority so it keeps pace with live playback
-            // (0 = realtime) rather than best-quality-but-slow.
-            setInteger(MediaFormat.KEY_PRIORITY, 0)
+        // When a player page has published its video-surface bounds (ScreenRecordController
+        // .videoRect) the recording is cropped to just the video: the virtual display mirrors into
+        // a VideoRegionRenderer and only the video region reaches the encoder, whose output size
+        // is the region's (at the same capture scale). Otherwise -- and on any renderer-setup
+        // failure -- the virtual display feeds the encoder directly (full-screen mirror).
+        val regionRect = controller.videoRect.value
+        val cropping = regionRect != null && regionRect.width() >= 16 && regionRect.height() >= 16
+        val (encodeWidth, encodeHeight) = if (cropping && regionRect != null) {
+            regionEncodeSize(
+                regionRect.left, regionRect.top, regionRect.right, regionRect.bottom,
+                metrics.widthPixels, metrics.heightPixels, captureWidth, captureHeight,
+            )
+        } else {
+            captureWidth to captureHeight
         }
-        val vEncoder = MediaCodec.createEncoderByType(VIDEO_MIME)
-        vEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        inputSurface = vEncoder.createInputSurface()
-        vEncoder.start()
-        videoEncoder = vEncoder
+
+        var vEncoder = createStartedVideoEncoder(encodeWidth, encodeHeight)
+        var regionSurface: Surface? = null
+        if (cropping) {
+            regionSurface = runCatching {
+                val renderer = VideoRegionRenderer(
+                    encoderSurface = inputSurface!!,
+                    outputWidth = encodeWidth,
+                    outputHeight = encodeHeight,
+                    textureWidth = captureWidth,
+                    textureHeight = captureHeight,
+                    displayWidth = metrics.widthPixels,
+                    displayHeight = metrics.heightPixels,
+                    cropRectProvider = { controller.videoRect.value },
+                )
+                val surface = renderer.start()
+                regionRenderer = renderer
+                surface
+            }.getOrNull()
+            if (regionSurface == null) {
+                // Crop setup failed -- rebuild the encoder at the full mirror size rather than
+                // squashing the full-screen mirror into the crop-sized encoder.
+                runCatching { vEncoder.stop() }
+                runCatching { vEncoder.release() }
+                inputSurface?.release()
+                regionRenderer = null
+                vEncoder = createStartedVideoEncoder(captureWidth, captureHeight)
+            }
+        }
 
         virtualDisplay = projection.createVirtualDisplay(
             VIRTUAL_DISPLAY_NAME,
@@ -343,7 +406,7 @@ class ScreenRecordService : Service() {
             captureHeight,
             captureDensity,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            inputSurface,
+            regionSurface ?: inputSurface,
             null,
             null,
         )
@@ -356,6 +419,28 @@ class ScreenRecordService : Service() {
 
         recording = true
         controller.isRecording.value = true
+    }
+
+    /**
+     * Configures and starts the surface-input H.264 video encoder at [width]x[height], storing its
+     * input surface in [inputSurface] and the encoder itself in [videoEncoder].
+     */
+    private fun createStartedVideoEncoder(width: Int, height: Int): MediaCodec {
+        val videoFormat = MediaFormat.createVideoFormat(VIDEO_MIME, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, captureBitrateBps(width, height))
+            setInteger(MediaFormat.KEY_FRAME_RATE, VIDEO_FRAME_RATE)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, VIDEO_I_FRAME_INTERVAL)
+            // Ask the encoder to run in real-time priority so it keeps pace with live playback
+            // (0 = realtime) rather than best-quality-but-slow.
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+        }
+        val encoder = MediaCodec.createEncoderByType(VIDEO_MIME)
+        encoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        inputSurface = encoder.createInputSurface()
+        encoder.start()
+        videoEncoder = encoder
+        return encoder
     }
 
     /**
@@ -526,6 +611,11 @@ class ScreenRecordService : Service() {
             return
         }
         stopRequested = true
+
+        // Stop the crop renderer (if any) before signalling EOS, so no frame is mid-flight into a
+        // surface the encoder is about to close.
+        runCatching { regionRenderer?.release() }
+        regionRenderer = null
 
         // Signal end-of-stream on the surface encoder so drainVideo can flush and exit.
         runCatching { videoEncoder?.signalEndOfInputStream() }

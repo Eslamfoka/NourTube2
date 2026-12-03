@@ -181,6 +181,12 @@ fun IptvPlayerScreen(
     onBack: () -> Unit,
     isRecording: Boolean = false,
     onToggleScreenRecord: () -> Unit = {},
+    /**
+     * Reports the video surface's on-screen bounds (absolute display pixels) whenever they change,
+     * and null when the player leaves the screen. Wired into ScreenRecordController so a screen
+     * recording started here is cropped to just the playing video.
+     */
+    onVideoRectChanged: (android.graphics.Rect?) -> Unit = {},
     isFullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
     /** Round 26: left-half vertical swipe adjusts the hosting Activity's screen brightness (0..1). */
@@ -223,7 +229,17 @@ fun IptvPlayerScreen(
     // desync fix lives in its args now). Never released here; only the MediaPlayer is.
     val libVLC = remember { SharedLibVlc.get(context) }
     val mediaPlayer = remember { MediaPlayer(libVLC) }
-    val videoLayout = remember { VLCVideoLayout(context) }
+    val videoLayout = remember {
+        VLCVideoLayout(context).apply {
+            // Publish this surface's on-screen bounds so a screen recording started here crops to
+            // just the playing video (the service falls back to a full-screen mirror without it).
+            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                val loc = IntArray(2)
+                v.getLocationOnScreen(loc)
+                onVideoRectChanged(android.graphics.Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height))
+            }
+        }
+    }
     // v1.15.2: open/stop/release go through here, never inline on the main thread. Each of those
     // joins libVLC's demux thread, which a portal that has stopped answering leaves stuck in a
     // network read for tens of seconds — that block is what produced the "isn't responding" dialog
@@ -373,6 +389,7 @@ fun IptvPlayerScreen(
             }
         }
         onDispose {
+            onVideoRectChanged(null)
             // Persist the leave-off point before tearing the player down (Continue Watching).
             // From the 500ms poll, not from the player: asking libVLC here would wait on the lock a
             // stop/open already in flight is holding — and mid-teardown it reports 0 anyway, which
