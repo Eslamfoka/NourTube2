@@ -18,16 +18,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.MusicOff
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.PictureInPicture
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.MusicOff
-import androidx.compose.material.icons.filled.PictureInPicture
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
@@ -125,6 +125,7 @@ fun VideoInfoPanel(
     isMusicPlayerMode: Boolean,
     onToggleMusicPlayerMode: () -> Unit,
     modifier: Modifier = Modifier,
+    extraActions: @Composable () -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         when {
@@ -149,6 +150,7 @@ fun VideoInfoPanel(
                     onAddToPlaylist = onAddToPlaylist,
                     isMusicPlayerMode = isMusicPlayerMode,
                     onToggleMusicPlayerMode = onToggleMusicPlayerMode,
+                    extraActions = extraActions,
                 )
                 ChannelRow(
                     details = videoDetails,
@@ -285,12 +287,12 @@ private fun ActionRow(
                 if (isDownloadingFullVideo) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Filled.Download, contentDescription = stringResource(R.string.player_download))
+                    Icon(Icons.Outlined.Download, contentDescription = stringResource(R.string.player_download))
                 }
             }
         }
         IconButton(onClick = onShare) {
-            Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.player_share))
+            Icon(Icons.Outlined.Share, contentDescription = stringResource(R.string.player_share))
         }
     }
 }
@@ -319,32 +321,34 @@ private fun SecondaryActionRow(
     isMusicPlayerMode: Boolean,
     onToggleMusicPlayerMode: () -> Unit,
     modifier: Modifier = Modifier,
+    extraActions: @Composable () -> Unit = {},
 ) {
     Row(
         modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {
+        extraActions()
         PanelActionButton(
-            icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+            icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
             label = stringResource(R.string.player_add_to),
             onClick = onAddToPlaylist,
         )
         LockedFeatureGate(unlocked = isBackgroundPlaybackUnlocked, onLockedClick = onUpgradeClick) {
             PanelActionButton(
-                icon = Icons.Filled.Headphones,
+                icon = Icons.Outlined.Headphones,
                 label = stringResource(R.string.player_background),
                 onClick = onBackground,
             )
         }
         LockedFeatureGate(unlocked = isPopupPlayerUnlocked, onLockedClick = onUpgradeClick) {
             PanelActionButton(
-                icon = Icons.Filled.PictureInPicture,
+                icon = Icons.Outlined.PictureInPicture,
                 label = stringResource(R.string.player_popup),
                 onClick = onPopup,
             )
         }
         PanelActionButton(
-            icon = if (isMusicPlayerMode) Icons.Filled.MusicOff else Icons.Filled.MusicNote,
+            icon = if (isMusicPlayerMode) Icons.Outlined.MusicOff else Icons.Outlined.MusicNote,
             label = stringResource(
                 if (isMusicPlayerMode) R.string.player_video_player else R.string.player_music_player,
             ),
@@ -355,7 +359,7 @@ private fun SecondaryActionRow(
 
 /** A single icon-over-label button used by [SecondaryActionRow] -- matches the reference UI's compact action-chip shape (icon, small label below), distinct from [ActionRow]'s plain [IconButton]s. */
 @Composable
-private fun PanelActionButton(
+fun PanelActionButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,

@@ -74,4 +74,6 @@
     <string name="browse_tab_with_count">%1$s (%2$d)</string>
     <string name="browse_tab_recent">آخر 24 ساعة</string>
     <string name="browse_tab_new">جديد · 48 ساعة</string>
+    <string name="browse_continue_watching">كمّل مشاهدة</string>
+    <string name="browse_add_channel">إضافة</string>
 </resources>

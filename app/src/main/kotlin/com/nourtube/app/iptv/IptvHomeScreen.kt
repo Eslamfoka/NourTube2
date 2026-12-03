@@ -2,6 +2,8 @@ package com.nourtube.app.iptv
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -113,6 +115,19 @@ class IptvHomeViewModel @Inject constructor(
 
     val lastUpdated: StateFlow<Map<IptvSection, Long>> = repository.lastUpdated
 
+    private val _liveCatalog = MutableStateFlow<LiveCatalog?>(null)
+
+    /** Live channels + categories for the Home Live section; null until loaded (or if it failed). */
+    val liveCatalog: StateFlow<LiveCatalog?> = _liveCatalog.asStateFlow()
+
+    init {
+        viewModelScope.launch { _liveCatalog.value = runCatching { repository.liveCatalog() }.getOrNull() }
+    }
+
+    fun reloadLive() {
+        viewModelScope.launch { _liveCatalog.value = runCatching { repository.liveCatalog() }.getOrNull() }
+    }
+
     private val _refreshStates = MutableStateFlow(
         mapOf(
             IptvSection.Live to SectionRefreshState.Idle,
@@ -185,6 +200,7 @@ fun IptvHomeScreen(
     onMultiScreen: () -> Unit,
     onCatchUp: () -> Unit,
     onOpenQueue: () -> Unit = {},
+    onPlayChannel: (IptvChannel) -> Unit = {},
 ) {
     val homeVm: IptvHomeViewModel = hiltViewModel()
     val iptvVm: IptvViewModel = hiltViewModel()
@@ -192,6 +208,7 @@ fun IptvHomeScreen(
     val credentials by iptvVm.credentials.collectAsStateWithLifecycle()
     val lastUpdated by homeVm.lastUpdated.collectAsStateWithLifecycle()
     val refreshStates by homeVm.refreshStates.collectAsStateWithLifecycle()
+    val liveCatalog by homeVm.liveCatalog.collectAsStateWithLifecycle()
 
     val displayName by homeVm.displayName.collectAsStateWithLifecycle()
     var showLogoutConfirm by remember { mutableStateOf(false) }
@@ -258,64 +275,19 @@ fun IptvHomeScreen(
                 }
             }
 
-            // Round 14 "Into the Theatre": the lobby's marquee sign above the greeting.
-            Spacer(Modifier.height(14.dp))
-            IptvMarqueeHeader(stringResource(R.string.iptv_now_showing))
-            // Round 12 polish: a personal greeting hero — the dashboard says hello instead of
-            // dropping straight into cards.
-            Spacer(Modifier.height(10.dp))
-            Text(
-                // The greeting is ours (translated); the NAME beside it is the user's own or the
-                // portal's username, and is never touched.
-                text = run {
-                    val greeting = stringResource(greetingResForHour(nowMs))
-                    // Shared build greets by the chosen name; the owner's build keeps the portal
-                    // username it has always shown.
-                    val who = displayName
-                        ?.takeIf { it.isNotBlank() }
-                    if (who == null) greeting else stringResource(R.string.iptv_greeting_with_name, greeting, who)
-                },
-                color = IptvPalette.TextPrimary,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = stringResource(R.string.iptv_watch_tonight),
-                color = IptvPalette.TextSecondary,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-
             Spacer(Modifier.height(12.dp))
-            IptvFrostedCard(onClick = onMasterSearch, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Search, null, tint = IptvPalette.TextPrimary)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        stringResource(R.string.iptv_master_search),
-                        color = IptvPalette.TextPrimary,
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                }
-            }
+            LiveHomeSection(
+                catalog = liveCatalog,
+                onPlayChannel = onPlayChannel,
+                onSeeAll = { onOpenSection("live") },
+                onSearch = onMasterSearch,
+            )
 
             Spacer(Modifier.height(16.dp))
             BoxWithConstraints {
                 val isWide = maxWidth >= 600.dp
                 if (isWide) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        HomeSectionCard(
-                            icon = Icons.Filled.LiveTv,
-                            label = stringResource(R.string.iptv_section_live_tv),
-                            tint = IptvPalette.AccentRed,
-                            lastUpdatedMs = lastUpdated[IptvSection.Live], nowMs = nowMs,
-                            refreshState = refreshStates[IptvSection.Live] ?: SectionRefreshState.Idle,
-                            onClick = { onOpenSection("live") },
-                            onRefresh = { homeVm.refreshAll() },
-                            modifier = Modifier.weight(1.1f).height(220.dp),
-                        )
                         HomeSectionCard(
                             icon = Icons.Filled.Movie,
                             label = stringResource(R.string.iptv_section_movies),
@@ -339,16 +311,6 @@ fun IptvHomeScreen(
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        HomeSectionCard(
-                            icon = Icons.Filled.LiveTv,
-                            label = stringResource(R.string.iptv_section_live_tv),
-                            tint = IptvPalette.AccentRed,
-                            lastUpdatedMs = lastUpdated[IptvSection.Live], nowMs = nowMs,
-                            refreshState = refreshStates[IptvSection.Live] ?: SectionRefreshState.Idle,
-                            onClick = { onOpenSection("live") },
-                            onRefresh = { homeVm.refreshAll() },
-                            modifier = Modifier.fillMaxWidth().height(150.dp),
-                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             HomeSectionCard(
                                 icon = Icons.Filled.Movie,
@@ -682,6 +644,182 @@ private fun HomeFeaturePill(
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 softWrap = true,
+            )
+        }
+    }
+}
+
+
+/** Live TV home: search box, category chips, "now showing" card and a 3-column channel grid. */
+@Composable
+private fun LiveHomeSection(
+    catalog: LiveCatalog?,
+    onPlayChannel: (IptvChannel) -> Unit,
+    onSeeAll: () -> Unit,
+    onSearch: () -> Unit,
+) {
+    var selectedCat by remember { mutableStateOf<String?>(null) }
+    // Search box: opens Master Search (the real search lives there).
+    IptvFrostedCard(onClick = onSearch, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Search, null, tint = IptvPalette.TextSecondary)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                stringResource(R.string.iptv_master_search),
+                color = IptvPalette.TextSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+    if (catalog == null) {
+        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = IptvPalette.AccentRed)
+        }
+        return
+    }
+    val chips = catalog.categories.take(8)
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item { LiveChip("\u0627\u0644\u0643\u0644", selectedCat == null) { selectedCat = null } }
+        items(chips.size) { i ->
+            val c = chips[i]
+            LiveChip(c.name, selectedCat == c.id) { selectedCat = c.id }
+        }
+    }
+    val channels = remember(catalog, selectedCat) {
+        (if (selectedCat == null) catalog.channels else catalog.channels.filter { it.categoryId == selectedCat }).take(24)
+    }
+    val featured = channels.firstOrNull()
+    if (featured != null) {
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "\u064a\u064f\u0639\u0631\u0636 \u0627\u0644\u0622\u0646",
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(170.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF5E0F14), IptvPalette.AccentRed)))
+                .clickable { onPlayChannel(featured) },
+        ) {
+            Box(
+                modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+                    .clip(RoundedCornerShape(8.dp)).background(Color.White)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) { Text("\u25cf LIVE", color = IptvPalette.AccentRed, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+            ChannelLogo(featured, Modifier.align(Alignment.Center).size(72.dp))
+            Text(
+                featured.name,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.BottomStart).padding(14.dp),
+            )
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "\u0627\u0644\u0642\u0646\u0648\u0627\u062a",
+            color = IptvPalette.TextPrimary,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onSeeAll) { Text("See all", color = IptvPalette.AccentRed) }
+    }
+    channels.drop(1).chunked(3).forEach { rowItems ->
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            rowItems.forEach { ch ->
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(IptvPalette.CardWhite)
+                        .clickable { onPlayChannel(ch) }
+                        .padding(vertical = 12.dp, horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ChannelLogo(ch, Modifier.size(52.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        ch.name,
+                        color = IptvPalette.TextPrimary,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "\u25cf \u0645\u0628\u0627\u0634\u0631",
+                        color = IptvPalette.AccentRed,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+@Composable
+private fun LiveChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) IptvPalette.AccentRed.copy(alpha = 0.22f) else Color.Transparent)
+            .border(1.dp, if (selected) IptvPalette.AccentRed else IptvPalette.CardStroke, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(
+            label,
+            color = if (selected) IptvPalette.AccentRed else IptvPalette.TextPrimary,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+        )
+    }
+}
+
+/** The channel's own logo from the stream data, with a coloured letter tile when it is missing or fails to load. */
+@Composable
+private fun ChannelLogo(channel: IptvChannel, modifier: Modifier = Modifier) {
+    val url = channel.iconUrl
+    var loaded by remember(url) { mutableStateOf(false) }
+    val tiles = listOf(0xFFE53935, 0xFF1E88E5, 0xFF8E24AA, 0xFF43A047, 0xFFFB8C00, 0xFF546E7A)
+    val tile = Color(tiles[(channel.name.hashCode() and 0x7fffffff) % tiles.size])
+    Box(
+        modifier = modifier.clip(RoundedCornerShape(14.dp)).background(if (loaded) Color.White.copy(alpha = 0.92f) else tile),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!loaded) {
+            Text(
+                channel.name.trim().take(1).uppercase(),
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge,
+            )
+        }
+        if (!url.isNullOrBlank()) {
+            coil3.compose.AsyncImage(
+                model = url,
+                contentDescription = channel.name,
+                modifier = Modifier.fillMaxSize().padding(if (loaded) 4.dp else 0.dp),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                onSuccess = { loaded = true },
             )
         }
     }

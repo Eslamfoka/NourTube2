@@ -114,6 +114,24 @@ class BrowseViewModel @Inject constructor(
     val kidsMode: StateFlow<Boolean> = kidsModeSettings.kidsModeEnabled
         .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
 
+    /** Home header: subscribed channels, shown as red-ringed circles. */
+    val homeChannels: StateFlow<List<com.nourtube.app.library.api.SubscribedChannel>> =
+        subscriptionsRepository.subscriptions
+            .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
+
+    /** Home header: started-but-unfinished videos with their watched fraction (0..1). */
+    val continueItems: StateFlow<List<Pair<Video, Float>>> =
+        combine(watchHistoryRepository.history, watchProgressStore.progress) { history, positions ->
+            history.map { it.video }
+                .filter { it.id in positions.keys && it.durationSeconds > 0 }
+                .distinctBy { it.id }
+                .take(12)
+                .map { v ->
+                    val frac = ((positions[v.id] ?: 0L).toFloat() / (v.durationSeconds * 1000f)).coerceIn(0.03f, 1f)
+                    v to frac
+                }
+        }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
+
     private val _subscriptionsVideos = MutableStateFlow<List<Video>>(emptyList())
     val subscriptionsVideos: StateFlow<List<Video>> = _subscriptionsVideos.asStateFlow()
 

@@ -28,24 +28,26 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.FiberManualRecord
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Videocam
@@ -133,7 +135,7 @@ private val TOP_BAR_SCRIM = Color.Black.copy(alpha = 0.35f)
 private const val SEEK_INCREMENT_MS = 10_000L
 
 /** How long the tap-revealed overlay chrome stays up before hiding itself again. 10s (v1.9.4). */
-private const val CONTROLS_AUTO_HIDE_MS = 10_000L
+private const val CONTROLS_AUTO_HIDE_MS = 2_500L
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -259,7 +261,6 @@ fun PlayerScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val frameCapture = remember { FrameCapture() }
     val screenshotSaver = remember { ScreenshotSaver(context.applicationContext) }
-    val clipExporter = remember { ClipExporter(context.applicationContext) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     // Round 20: the custom overlay controls (top quality/CC/speed/settings/fullscreen row + the
     // right-side action icons) used to always show. Now they follow the PlayerView's own
@@ -719,8 +720,8 @@ fun PlayerScreen(
                                     isPlaying = nourIsPlaying,
                                     positionMs = nourPositionMs,
                                     durationMs = durationMs,
-                                    onPlayPause = { connectedPlayer?.let { if (it.isPlaying) it.pause() else it.play() } },
-                                    onSeekTo = { pos -> connectedPlayer?.seekTo(pos) },
+                                    onPlayPause = { controlsInteractionTick++; connectedPlayer?.let { if (it.isPlaying) it.pause() else it.play() } },
+                                    onSeekTo = { pos -> controlsInteractionTick++; connectedPlayer?.seekTo(pos) },
                                     onSkipPrevious = { connectedPlayer?.seekTo(0) },
                                     onSkipNext = { nextQueued?.let(onPlayQueued) },
                                     hasNext = nextQueued != null,
@@ -798,116 +799,6 @@ fun PlayerScreen(
                                     modifier = Modifier.align(Alignment.TopStart),
                                 )
                             }
-
-                            if (overlayControlsVisible) {
-                                Column(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        // Top-padded below PlayerControlsTopBar's row so the two
-                                        // overlays don't visually collide in the top-right corner.
-                                        .padding(top = 56.dp, end = 16.dp),
-                                    horizontalAlignment = Alignment.End,
-                                ) {
-                                IconButton(
-                                    onClick = {
-                                        val surfaceView = playerView?.videoSurfaceView as? SurfaceView
-                                        if (surfaceView != null) {
-                                            viewModel.captureScreenshot(
-                                                frameCapture = frameCapture,
-                                                screenshotSaver = screenshotSaver,
-                                                surfaceView = surfaceView,
-                                                width = surfaceView.width,
-                                                height = surfaceView.height,
-                                            )
-                                        } else {
-                                            viewModel.onScreenshotSurfaceNotReady()
-                                        }
-                                    },
-                                ) {
-                                    Icon(Icons.Filled.CameraAlt, contentDescription = "Take screenshot")
-                                }
-
-                                LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
-                                    IconButton(
-                                        // Round 6 Task 3: opens the "Full video" / "Download part"
-                                        // chooser instead of downloading the full video directly --
-                                        // see showDownloadChooser's doc above.
-                                        onClick = { showDownloadChooser = true },
-                                        // Guards against rapid repeat taps enqueueing more than one
-                                        // WorkManager job, the same way the "Download segment" button
-                                        // below is guarded by isExportingClip.
-                                        enabled = !isDownloadingFullVideo,
-                                    ) {
-                                        if (isDownloadingFullVideo) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(20.dp),
-                                                strokeWidth = 2.dp,
-                                            )
-                                        } else {
-                                            Icon(Icons.Filled.Download, contentDescription = "Download")
-                                        }
-                                    }
-                                }
-
-                                // Round 6 A4: a direct "clip a segment" button opening the clip/segment
-                                // editor immediately, rather than only via the Download chooser's
-                                // "Download part" (T3). Same isDownloadsUnlocked gate as the clip export
-                                // it leads to (the screenshot button above is always available).
-                                LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
-                                    IconButton(onClick = { showClipEditor = true }) {
-                                        Icon(Icons.Filled.ContentCut, contentDescription = "Clip a segment")
-                                    }
-                                }
-
-                                // Screen lock — same as the Live TV player's (v1.9.3).
-                                com.nourtube.app.core.ui.components.NourLockButton(
-                                    onClick = {
-                                        isLocked = true
-                                        controlsVisible = false
-                                    },
-                                    tint = LocalContentColor.current,
-                                )
-
-                                IconButton(onClick = onToggleLike) {
-                                    Icon(
-                                        if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
-                                        contentDescription = if (isLiked) "Unlike" else "Like",
-                                    )
-                                }
-
-                                IconButton(onClick = onToggleWatchLater) {
-                                    Icon(
-                                        if (isInWatchLater) Icons.Filled.WatchLater else Icons.Outlined.WatchLater,
-                                        contentDescription = if (isInWatchLater) "Remove from Watch Later" else "Add to Watch Later",
-                                    )
-                                }
-
-                                LockedFeatureGate(unlocked = isScreenRecordUnlocked, onLockedClick = onUpgradeClick) {
-                                    IconButton(
-                                        onClick = onToggleScreenRecord,
-                                        // Guards against a second consent dialog / start firing from a
-                                        // rapid repeat tap while the first tap's consent flow is still in
-                                        // flight -- the same debounce role isDownloadingFullVideo /
-                                        // isExportingClip play for their own buttons.
-                                        enabled = !isStartingScreenRecord,
-                                    ) {
-                                        if (isStartingScreenRecord) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(20.dp),
-                                                strokeWidth = 2.dp,
-                                            )
-                                        } else {
-                                            Icon(
-                                                Icons.Filled.FiberManualRecord,
-                                                contentDescription = if (isRecording) "Stop screen recording" else "Record screen",
-                                                tint = if (isRecording) Color.Red else LocalContentColor.current,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            }
-
 
                             // LAST child of the video Box, so it covers every control above and
                             // swallows the touches that would otherwise reach them.
@@ -1035,6 +926,53 @@ fun PlayerScreen(
                         // Box above fills the screen, so there's nothing to scroll to anyway.
                         if (!isFullscreen) {
                             VideoInfoPanel(
+                                extraActions = {
+                                    PanelActionButton(
+                                        icon = Icons.Outlined.CameraAlt,
+                                        label = "\u0644\u0642\u0637\u0629",
+                                        onClick = {
+                                            val surfaceView = playerView?.videoSurfaceView as? SurfaceView
+                                            if (surfaceView != null) {
+                                                viewModel.captureScreenshot(
+                                                    frameCapture = frameCapture,
+                                                    screenshotSaver = screenshotSaver,
+                                                    surfaceView = surfaceView,
+                                                    width = surfaceView.width,
+                                                    height = surfaceView.height,
+                                                )
+                                            } else {
+                                                viewModel.onScreenshotSurfaceNotReady()
+                                            }
+                                        },
+                                    )
+                                    LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
+                                        PanelActionButton(
+                                            icon = Icons.Outlined.ContentCut,
+                                            label = "\u0642\u0635",
+                                            onClick = { showClipEditor = true },
+                                        )
+                                    }
+                                    PanelActionButton(
+                                        icon = if (isInWatchLater) Icons.Filled.WatchLater else Icons.Outlined.WatchLater,
+                                        label = "\u0644\u0627\u062d\u0642\u0627\u064b",
+                                        onClick = onToggleWatchLater,
+                                    )
+                                    LockedFeatureGate(unlocked = isScreenRecordUnlocked, onLockedClick = onUpgradeClick) {
+                                        PanelActionButton(
+                                            icon = Icons.Outlined.FiberManualRecord,
+                                            label = if (isRecording) "\u0625\u064a\u0642\u0627\u0641" else "\u062a\u0633\u062c\u064a\u0644",
+                                            onClick = onToggleScreenRecord,
+                                        )
+                                    }
+                                    PanelActionButton(
+                                        icon = Icons.Outlined.Lock,
+                                        label = "\u0642\u0641\u0644",
+                                        onClick = {
+                                            isLocked = true
+                                            controlsVisible = false
+                                        },
+                                    )
+                                },
                                 videoDetails = videoDetails,
                                 isDetailsLoading = isDetailsLoading,
                                 detailsErrorMessage = detailsErrorMessage,
@@ -1124,6 +1062,11 @@ fun PlayerScreen(
                             onToggleZoomGesture = onToggleZoomGesture,
                             holdSpeed = holdSpeed,
                             onSelectHoldSpeed = onSelectHoldSpeed,
+                            variants = controlsUiState.variants,
+                            selectedVariantIndex = controlsUiState.selectedVariantIndex,
+                            onSelectVariant = viewModel::selectVariant,
+                            speed = controlsUiState.speed,
+                            onSelectSpeed = viewModel::selectSpeed,
                         )
                     }
 
@@ -1266,7 +1209,7 @@ private fun DownloadChooserSheet(
             )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.player_download_part)) },
-                leadingContent = { Icon(Icons.Filled.ContentCut, contentDescription = null) },
+                leadingContent = { Icon(Icons.Outlined.ContentCut, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onSelectDownloadPart),
             )
         }
@@ -1357,55 +1300,27 @@ private fun PlayerControlsTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(TOP_BAR_SCRIM)
-            .padding(start = 8.dp, end = 4.dp),
+            .padding(start = 8.dp, end = 8.dp, top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState())
-                .padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Spacer(modifier = Modifier.weight(1f))
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.45f)),
         ) {
-            if (controlsUiState.subtitles.isNotEmpty()) {
-                CaptionChip(
-                    subtitles = controlsUiState.subtitles,
-                    selected = controlsUiState.selectedSubtitleTrack,
-                    onSelect = onSelectSubtitle,
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-            if (controlsUiState.variants.isNotEmpty()) {
-                QualityChip(
-                    variants = controlsUiState.variants,
-                    selectedIndex = controlsUiState.selectedVariantIndex,
-                    onSelect = onSelectVariant,
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-            SpeedChip(speed = controlsUiState.speed, onSelect = onSelectSpeed)
-        }
-
-        if (hasQueue) {
-            IconButton(onClick = onQueueClick) {
-                Icon(
-                    Icons.AutoMirrored.Filled.PlaylistPlay,
-                    contentDescription = stringResource(R.string.player_jump_to_queue),
-                    tint = Color.White,
-                )
-            }
-        }
-        IconButton(onClick = onOpenSettings) {
             Icon(
-                Icons.Filled.Settings,
+                Icons.Outlined.Settings,
                 contentDescription = stringResource(R.string.player_settings),
                 tint = Color.White,
             )
         }
-        IconButton(onClick = onToggleFullscreen) {
+        Spacer(modifier = Modifier.width(8.dp))
+        IconButton(
+            onClick = onToggleFullscreen,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.45f)),
+        ) {
             Icon(
-                if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
                 contentDescription = stringResource(
                 if (isFullscreen) R.string.player_exit_fullscreen else R.string.player_enter_fullscreen,
             ),

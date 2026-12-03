@@ -662,6 +662,7 @@ private fun NourTubeScaffold(
                     onVideoClick = { videoId -> openVideo(videoId) },
                     onVideoOptions = videoActionsViewModel::open,
                     onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
+                    onChannelClick = { channelId -> navController.navigate(channelRoute(channelId)) },
                     // NourTube2: Subscriptions and Library live under Home chips now.
                     subscriptionsContent = {
                         SubscriptionsScreen(
@@ -809,6 +810,14 @@ private fun NourTubeScaffold(
                         onMultiScreen = { navController.navigate(ROUTE_IPTV_MULTI) },
                         onCatchUp = { navController.navigate(ROUTE_IPTV_CATCH_UP) },
                         onOpenQueue = { navController.navigate(ROUTE_IPTV_QUEUE) },
+                        onPlayChannel = { channel ->
+                            val categoryId = channel.categoryId
+                            if (categoryId != null) {
+                                navController.navigate(iptvLiveRoute(categoryId, channel.streamId))
+                            } else {
+                                navController.navigate(iptvPlayerRoute("live", channel.streamId, "ts", channel.name))
+                            }
+                        },
                     )
                 }
             }

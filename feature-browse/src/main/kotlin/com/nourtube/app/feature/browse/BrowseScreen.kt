@@ -1,6 +1,13 @@
 package com.nourtube.app.feature.browse
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +50,7 @@ fun BrowseScreen(
     subscriptionsContent: @Composable () -> Unit = {},
     /** NourTube2: the full Library screen, shown under the Library chip. */
     libraryContent: @Composable () -> Unit = {},
+    onChannelClick: (String) -> Unit = {},
 ) {
     val subscriptionsVideos by viewModel.subscriptionsVideos.collectAsStateWithLifecycle()
     val trendingVideos by viewModel.trendingVideos.collectAsStateWithLifecycle()
@@ -56,6 +64,8 @@ fun BrowseScreen(
     // general Trending feed is not fetched at all -- what is left here is hiding the controls that
     // reach outside the mode.
     val kidsMode by viewModel.kidsMode.collectAsStateWithLifecycle()
+    val homeChannels by viewModel.homeChannels.collectAsStateWithLifecycle()
+    val continueItems by viewModel.continueItems.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.autoRefresh() }
 
@@ -104,6 +114,19 @@ fun BrowseScreen(
                 else -> PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = viewModel::refresh) {
                     LazyColumn {
                 if (selectedFilter == HomeFilter.ALL) {
+                    if (!kidsMode) {
+                        item {
+                            ChannelCirclesRow(
+                                channels = homeChannels,
+                                onChannelClick = onChannelClick,
+                                onAdd = { viewModel.selectFilter(HomeFilter.SUBS) },
+                            )
+                        }
+                        if (continueItems.isNotEmpty()) {
+                            item { SectionHeader(stringResource(R.string.browse_continue_watching)) }
+                            item { ContinueRow(continueItems, onVideoClick) }
+                        }
+                    }
                     val message = errorMessage
                     if (message != null) {
                         item {
@@ -232,3 +255,122 @@ private fun SectionHeader(title: String) {
         modifier = Modifier.padding(16.dp),
     )
 }
+
+
+/** Home header row: subscribed channels as red-ringed circles, then a "+ add" circle. */
+@Composable
+private fun ChannelCirclesRow(
+    channels: List<com.nourtube.app.library.api.SubscribedChannel>,
+    onChannelClick: (String) -> Unit,
+    onAdd: () -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        items(channels.take(30)) { ch ->
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .width(68.dp)
+                    .androidx_clickable { onChannelClick(ch.channelId) },
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .border(2.dp, androidx.compose.ui.graphics.Color(0xFFE53935), androidx.compose.foundation.shape.CircleShape)
+                        .padding(4.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    Text(ch.name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
+                    if (ch.avatarUrl.isNotBlank()) {
+                        coil3.compose.AsyncImage(
+                            model = ch.avatarUrl,
+                            contentDescription = ch.name,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        )
+                    }
+                }
+                Text(
+                    ch.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+        item {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier.width(68.dp).androidx_clickable { onAdd() },
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .border(2.dp, androidx.compose.ui.graphics.Color(0xFFE53935), androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    Text("+", style = MaterialTheme.typography.headlineSmall, color = androidx.compose.ui.graphics.Color(0xFFE53935))
+                }
+                Text(
+                    stringResource(R.string.browse_add_channel),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** "Continue watching": thumbnails with a red progress bar showing how far each one got. */
+@Composable
+private fun ContinueRow(items: List<Pair<Video, Float>>, onVideoClick: (String) -> Unit) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(items) { (video, fraction) ->
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier.width(150.dp).androidx_clickable { onVideoClick(video.id) },
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(84.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    coil3.compose.AsyncImage(
+                        model = video.thumbnailUrl,
+                        contentDescription = video.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    )
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .align(androidx.compose.ui.Alignment.BottomStart)
+                            .fillMaxWidth(fraction)
+                            .height(4.dp)
+                            .background(androidx.compose.ui.graphics.Color(0xFFE53935)),
+                    )
+                }
+                Text(
+                    video.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun Modifier.androidx_clickable(onClick: () -> Unit): Modifier =
+    this.then(Modifier.clickable(onClick = onClick))

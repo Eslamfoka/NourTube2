@@ -71,6 +71,11 @@ fun PlayerSettingsSheet(
     onToggleZoomGesture: () -> Unit,
     holdSpeed: HoldSpeedOption,
     onSelectHoldSpeed: (HoldSpeedOption) -> Unit,
+    variants: List<com.nourtube.app.core.model.StreamVariant> = emptyList(),
+    selectedVariantIndex: Int = 0,
+    onSelectVariant: (Int) -> Unit = {},
+    speed: Float = 1f,
+    onSelectSpeed: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(),
 ) {
@@ -81,6 +86,64 @@ fun PlayerSettingsSheet(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+
+            if (variants.isNotEmpty()) {
+                var qExpanded by remember { mutableStateOf(false) }
+                SettingsListItem(
+                    icon = Icons.Filled.AspectRatio,
+                    label = "Quality",
+                    onClick = { qExpanded = true },
+                    trailingContent = {
+                        Text(
+                            variants.getOrNull(selectedVariantIndex)?.qualityLabel ?: "",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        DropdownMenu(expanded = qExpanded, onDismissRequest = { qExpanded = false }) {
+                            variants.forEachIndexed { index, v ->
+                                DropdownMenuItem(
+                                    text = { Text(v.qualityLabel) },
+                                    leadingIcon = if (index == selectedVariantIndex) {
+                                        { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        onSelectVariant(index)
+                                        qExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+            run {
+                var sExpanded by remember { mutableStateOf(false) }
+                SettingsListItem(
+                    icon = Icons.Filled.FastForward,
+                    label = "Speed",
+                    onClick = { sExpanded = true },
+                    trailingContent = {
+                        Text(formatSpeedLabel(speed), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        DropdownMenu(expanded = sExpanded, onDismissRequest = { sExpanded = false }) {
+                            PLAYBACK_SPEED_OPTIONS.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(formatSpeedLabel(option)) },
+                                    leadingIcon = if (option == speed) {
+                                        { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        onSelectSpeed(option)
+                                        sExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    },
+                )
+            }
 
             // Tap-to-cycle (Fit -> Fill -> Zoom -> Fit), GreenTuber-style -- unlike every other
             // selectable row below, this one has no menu of its own.
