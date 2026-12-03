@@ -348,6 +348,7 @@ fun IptvDivisionsScreen(
                                     visualName = entry.title,
                                     // Country groups show their flag; network bouquets never do.
                                     flag = countryFlagEmoji(entry.title),
+                                    posterUrl = entry.variants.firstNotNullOfOrNull { it.coverUrl },
                                     onClick = {
                                         if (entry.isFamily) {
                                             // Remembered quality wins: open it directly; otherwise
@@ -385,6 +386,7 @@ private fun DivisionTile(
     visualId: String,
     visualName: String,
     flag: String?,
+    posterUrl: String? = null,
     onClick: () -> Unit,
 ) {
     val visual = categoryVisual(visualId, visualName)
@@ -410,31 +412,12 @@ private fun DivisionTile(
                         .background(visual.tint.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val logoUrl = if (flag == null) brandLogoUrl(title) else null
-                    if (logoUrl != null) {
-                        Box(
-                            Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.92f)).padding(4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SubcomposeAsyncImage(
-                                model = logoUrl,
-                                contentDescription = null,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize(),
-                                loading = { Icon(visual.icon, null, tint = visual.tint, modifier = Modifier.size(24.dp)) },
-                                error = { Icon(visual.icon, null, tint = visual.tint, modifier = Modifier.size(24.dp)) },
-                            )
-                        }
-                    } else if (flag != null) {
-                        Text(flag, fontSize = 22.sp)
-                    } else {
-                        Icon(
-                            imageVector = visual.icon,
-                            contentDescription = null,
-                            tint = visual.tint,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
+                    TileMedallionContent(
+                        visual = visual,
+                        logoUrl = if (flag == null) brandLogoUrl(title) else null,
+                        flag = flag,
+                        posterUrl = posterUrl,
+                    )
                 }
             }
             Spacer(Modifier.height(8.dp))

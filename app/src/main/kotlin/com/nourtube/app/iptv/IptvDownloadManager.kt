@@ -12,6 +12,8 @@ import com.nourtube.app.feature.downloads.DownloadRegistry
 import com.nourtube.app.feature.downloads.DownloadStatus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -47,13 +49,36 @@ interface IptvDownloadManager {
 
     /** Observes the status of the job previously returned by [enqueueDownload]. */
     fun observeDownload(workId: UUID): Flow<DownloadStatus>
+
+    // Round 32: pause / resume / cancel for whole-file downloads (the Download Manager's link-download
+    // jobs). The defaults are no-ops so test fakes need no update.
+
+    /** The Download Manager job key behind [workId], or null for a download that has no resumable job. */
+    fun jobKeyForWork(workId: UUID): String? = null
+
+    /** The job key of an existing, still-listed download with exactly this [title], if any. */
+    fun jobKeyForTitle(title: String): String? = null
+
+    /** Live state of a job; emits null once the job is gone (cancelled or removed from the manager). */
+    fun observeJob(key: String): Flow<IptvJobState?> = flowOf(null)
+
+    fun pauseJob(key: String) {}
+    fun resumeJob(key: String) {}
+    fun cancelJob(key: String) {}
+
+    /** Stops a download that has no resumable job (a part download on the old worker). */
+    fun cancelWork(workId: UUID) {}
 }
+
+/** [status] of a Download Manager job plus whether the user paused it. */
+data class IptvJobState(val status: DownloadStatus, val paused: Boolean)
 
 @Singleton
 class WorkManagerIptvDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val registry: DownloadRegistry,
     private val links: com.nourtube.app.feature.downloads.ytdlp.YtDlpDownloads,
+    private val jobStore: com.nourtube.app.feature.downloads.ytdlp.LinkJobStore,
 ) : IptvDownloadManager {
 
     private val workManager: WorkManager
@@ -93,6 +118,34 @@ class WorkManagerIptvDownloadManager @Inject constructor(
 
     override fun observeDownload(workId: UUID): Flow<DownloadStatus> =
         workManager.getWorkInfoByIdFlow(workId).map { it.toDownloadStatus() }
+
+    override fun jobKeyForWork(workId: UUID): String? = jobStore.byWorkId(workId.toString())?.key
+
+    override fun jobKeyForTitle(title: String): String? =
+        jobStore.jobs.value.values.firstOrNull { it.title == title }?.key
+
+    // Follows the JOB, not one WorkManager id: pause cancels the work and resume starts a new work
+    // id for the same job, so a work-id observer would show a paused download as "cancelled".
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun observeJob(key: String): Flow<IptvJobState?> =
+        jobStore.jobs.map { it[key] }.distinctUntilChanged().flatMapLatest { job ->
+            when {
+                job == null -> flowOf(null)
+                job.paused -> flowOf(IptvJobState(DownloadStatus.Queued, paused = true))
+                job.workId.isBlank() -> flowOf(IptvJobState(DownloadStatus.Queued, paused = false))
+                else -> workManager.getWorkInfoByIdFlow(UUID.fromString(job.workId))
+                    .map { IptvJobState(it.toDownloadStatus(), paused = false) }
+            }
+        }
+
+    override fun pauseJob(key: String) = links.pause(key)
+    override fun resumeJob(key: String) = links.resume(key)
+    override fun cancelJob(key: String) = links.cancel(key)
+
+    override fun cancelWork(workId: UUID) {
+        workManager.cancelWorkById(workId)
+        registry.remove(workId.toString())
+    }
 }
 
 private fun WorkInfo?.toDownloadStatus(): DownloadStatus {

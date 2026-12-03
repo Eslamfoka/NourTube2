@@ -75,6 +75,7 @@ fun IptvSeriesDetailScreen(
     val detailState by vm.detailState.collectAsStateWithLifecycle()
     val selectedSeason by vm.selectedSeasonNumber.collectAsStateWithLifecycle()
     val downloadStatusByEpisodeId by vm.episodeDownloadStatusByEpisodeId.collectAsStateWithLifecycle()
+    val pausedEpisodeIds by vm.pausedEpisodeIds.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
     val episodeProgress by vm.episodeProgress.collectAsStateWithLifecycle()
     val episodePositions by vm.episodePositions.collectAsStateWithLifecycle()
@@ -248,7 +249,11 @@ fun IptvSeriesDetailScreen(
                                         isWatched = episode.id in finishedEpisodeIds,
                                         isNextUp = episode.id == nextUpId,
                                         downloadStatus = downloadStatusByEpisodeId[episode.id],
+                                        isDownloadPaused = episode.id in pausedEpisodeIds,
                                         onDownload = { downloadSheetEpisode = episode },
+                                        onPauseDownload = { vm.pauseDownload(episode) },
+                                        onResumeDownload = { vm.resumeDownload(episode) },
+                                        onCancelDownload = { vm.cancelDownload(episode) },
                                         onClick = {
                                             onPlayEpisode(
                                                 episode.id,
@@ -462,7 +467,11 @@ private fun EpisodeCard(
     isWatched: Boolean = false,
     isNextUp: Boolean = false,
     downloadStatus: DownloadStatus?,
+    isDownloadPaused: Boolean,
     onDownload: () -> Unit,
+    onPauseDownload: () -> Unit,
+    onResumeDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
     onClick: () -> Unit,
 ) {
     Row(
@@ -556,20 +565,54 @@ private fun EpisodeCard(
             }
         }
         when {
-            downloadStatus is DownloadStatus.Running && downloadStatus.fractionComplete != null ->
-                Text(
-                    // fractionComplete is declared in :feature-downloads, so the smart-cast doesn't
-                    // cross the module boundary -- !! is safe (just checked).
-                    text = "${(downloadStatus.fractionComplete!! * 100).toInt()}%",
-                    color = IptvPalette.TextPrimary,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            downloadStatus == DownloadStatus.Queued || downloadStatus is DownloadStatus.Running ->
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = IptvPalette.AccentRed,
-                )
+            // Round 32: the Download Manager's controls on the row -- pause / resume / cancel.
+            isDownloadPaused -> Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.IconButton(onClick = onResumeDownload) {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Filled.PlayArrow,
+                        contentDescription = stringResource(R.string.action_resume),
+                        tint = IptvPalette.AccentRed,
+                    )
+                }
+                androidx.compose.material3.IconButton(onClick = onCancelDownload) {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.action_cancel),
+                        tint = IptvPalette.TextPrimary,
+                    )
+                }
+            }
+            downloadStatus is DownloadStatus.Running || downloadStatus == DownloadStatus.Queued ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val fraction = (downloadStatus as? DownloadStatus.Running)?.fractionComplete
+                    if (fraction != null) {
+                        Text(
+                            text = "${(fraction * 100).toInt()}%",
+                            color = IptvPalette.TextPrimary,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = IptvPalette.AccentRed,
+                        )
+                    }
+                    androidx.compose.material3.IconButton(onClick = onPauseDownload) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.Pause,
+                            contentDescription = stringResource(R.string.action_pause),
+                            tint = IptvPalette.TextPrimary,
+                        )
+                    }
+                    androidx.compose.material3.IconButton(onClick = onCancelDownload) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.action_cancel),
+                            tint = IptvPalette.TextPrimary,
+                        )
+                    }
+                }
             downloadStatus == DownloadStatus.Succeeded ->
                 Icon(
                     Icons.Filled.DownloadDone,

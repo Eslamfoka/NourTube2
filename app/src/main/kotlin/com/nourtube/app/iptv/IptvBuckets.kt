@@ -18,7 +18,13 @@ package com.nourtube.app.iptv
  * unit tests and the ordering logic here depend on, and it is what stops a provider category like
  * "Arabic Movies 2026" from being "translated" into something the provider never sent.
  */
-data class IptvSidebarRow(val id: String, val name: String, val count: Int)
+data class IptvSidebarRow(
+    val id: String,
+    val name: String,
+    val count: Int,
+    /** A representative poster from the category's own content (movies/series), for the tile picture. */
+    val coverUrl: String? = null,
+)
 
 const val SPECIAL_ALL = "__all__"
 const val SPECIAL_FAVOURITES = "__fav__"
@@ -67,8 +73,10 @@ fun movieSidebarRows(
         add(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", visible.count { it.streamId in favoriteMovieIds }))
         add(IptvSidebarRow(SPECIAL_CONTINUE, "CONTINUE WATCHING", continueIds.count { it in visibleIds }))
         add(IptvSidebarRow(SPECIAL_RECENT, "RECENTLY ADDED", recentlyAddedMovies(visible).size))
+        val byCategory = visible.groupBy { it.categoryId }
         catalog.categories.forEach { category ->
-            add(IptvSidebarRow(category.id, category.name, visible.count { it.categoryId == category.id }))
+            val items = byCategory[category.id].orEmpty()
+            add(IptvSidebarRow(category.id, category.name, items.size, items.firstNotNullOfOrNull { it.iconUrl?.takeIf { u -> u.isNotBlank() } }))
         }
     }
 }
@@ -110,8 +118,10 @@ fun seriesSidebarRows(
         add(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", all.count { it.seriesId in favoriteSeriesIds }))
         add(IptvSidebarRow(SPECIAL_CONTINUE, "CONTINUE WATCHING", continueIds.count { it in allIds }))
         add(IptvSidebarRow(SPECIAL_RECENT, "RECENTLY ADDED", recentlyAddedSeries(all).size))
+        val byCategory = all.groupBy { it.categoryId }
         catalog.categories.forEach { category ->
-            add(IptvSidebarRow(category.id, category.name, all.count { it.categoryId == category.id }))
+            val items = byCategory[category.id].orEmpty()
+            add(IptvSidebarRow(category.id, category.name, items.size, items.firstNotNullOfOrNull { it.coverUrl?.takeIf { u -> u.isNotBlank() } }))
         }
     }
 }

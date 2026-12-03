@@ -108,12 +108,68 @@ class IptvSeriesDetailViewModel @Inject constructor(
     val episodeDownloadStatusByEpisodeId: StateFlow<Map<String, DownloadStatus>> =
         _episodeDownloadStatusByEpisodeId.asStateFlow()
 
+    /** Episodes whose download the user paused (Round 32); drives Resume vs Pause on the row. */
+    private val _pausedEpisodeIds = MutableStateFlow<Set<String>>(emptySet())
+    val pausedEpisodeIds: StateFlow<Set<String>> = _pausedEpisodeIds.asStateFlow()
+
+    private val jobKeyByEpisodeId = HashMap<String, String>()
+    private val workIdByEpisodeId = HashMap<String, java.util.UUID>()
+    private val watchers = HashMap<String, kotlinx.coroutines.Job>()
+
+    private fun downloadTitleFor(episode: IptvEpisode): String =
+        listOf(seriesName, episode.title).filter { it.isNotBlank() }.joinToString(" ")
+
+    /**
+     * Follows a Download Manager job for [episode]: status + paused flag live, and the row goes back
+     * to "Download" when the job disappears (cancelled / removed in the manager).
+     */
+    private fun watchJob(episode: IptvEpisode, key: String) {
+        jobKeyByEpisodeId[episode.id] = key
+        watchers.remove(episode.id)?.cancel()
+        watchers[episode.id] = viewModelScope.launch {
+            downloadManager.observeJob(key).collect { state ->
+                if (state == null) {
+                    _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value - episode.id
+                    _pausedEpisodeIds.value = _pausedEpisodeIds.value - episode.id
+                    jobKeyByEpisodeId.remove(episode.id)
+                } else {
+                    _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value + (episode.id to state.status)
+                    _pausedEpisodeIds.value = if (state.paused) _pausedEpisodeIds.value + episode.id else _pausedEpisodeIds.value - episode.id
+                }
+            }
+        }
+    }
+
+    /** Re-attaches rows to downloads that were started earlier (leaving and re-opening the page). */
+    private fun restoreDownloads(info: IptvSeriesInfo) {
+        info.episodesBySeason.values.flatten().forEach { ep ->
+            downloadManager.jobKeyForTitle(downloadTitleFor(ep))?.let { watchJob(ep, it) }
+        }
+    }
+
+    fun pauseDownload(episode: IptvEpisode) { jobKeyByEpisodeId[episode.id]?.let(downloadManager::pauseJob) }
+    fun resumeDownload(episode: IptvEpisode) { jobKeyByEpisodeId[episode.id]?.let(downloadManager::resumeJob) }
+
+    /** Stops the download and deletes its partial file; the row returns to "Download". */
+    fun cancelDownload(episode: IptvEpisode) {
+        val key = jobKeyByEpisodeId[episode.id]
+        if (key != null) {
+            downloadManager.cancelJob(key)
+        } else {
+            workIdByEpisodeId[episode.id]?.let(downloadManager::cancelWork)
+            watchers.remove(episode.id)?.cancel()
+            _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value - episode.id
+        }
+    }
+
     /**
      * Downloads [episode] via [IptvDownloadWorker] (fetches its HLS stream, concatenates segments,
      * saves into Movies/NourTubeDownloads). Mirrors [IptvViewModel.downloadMovie]'s exact shape.
      */
     fun downloadEpisode(episode: IptvEpisode, startMs: Long = 0, endMs: Long = 0) {
         val creds = credentials.value ?: return
+        // A retry after a failure replaces the old job instead of leaving a dead one in the manager.
+        jobKeyByEpisodeId[episode.id]?.let(downloadManager::cancelJob)
         val url = sourceFactory.create(creds).episodeUrl(episode)
         _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value + (episode.id to DownloadStatus.Queued)
         // "SeriesName EpisodeTitle" so the saved filename identifies the show, not just "E1";
@@ -121,7 +177,15 @@ class IptvSeriesDetailViewModel @Inject constructor(
         val downloadTitle = listOf(seriesName, episode.title).filter { it.isNotBlank() }.joinToString(" ") +
             if (startMs > 0 || endMs > 0) partSuffix(startMs, endMs) else ""
         val workId = downloadManager.enqueueDownload(url, downloadTitle, startMs, endMs)
-        viewModelScope.launch {
+        workIdByEpisodeId[episode.id] = workId
+        val jobKey = downloadManager.jobKeyForWork(workId)
+        if (jobKey != null) {
+            // A whole-episode download is a Download Manager job: pausable, resumable, cancellable.
+            watchJob(episode, jobKey)
+            return
+        }
+        watchers.remove(episode.id)?.cancel()
+        watchers[episode.id] = viewModelScope.launch {
             downloadManager.observeDownload(workId).collect { status ->
                 _episodeDownloadStatusByEpisodeId.value = _episodeDownloadStatusByEpisodeId.value + (episode.id to status)
             }
@@ -136,6 +200,7 @@ class IptvSeriesDetailViewModel @Inject constructor(
                         SeriesDetailState.Error("Couldn't load episodes.")
                     } else {
                         _selectedSeasonNumber.value = info.seasons.first().seasonNumber
+                        restoreDownloads(info)
                         SeriesDetailState.Content(info)
                     }
                 },

@@ -352,7 +352,11 @@ private fun CategoryDoorTile(
     onClick: () -> Unit,
 ) {
     val visual = categoryVisual(row.id, row.name)
-    IptvFrostedCard(onClick = onClick, modifier = Modifier.aspectRatio(1.45f)) {
+    val rowTitleForPic = iptvSidebarRowLabel(row)
+    val isSpecialRow = row.id.startsWith("__")
+    // A real poster gets a bigger medallion than a small line icon.
+    val bigPic = !isSpecialRow && row.coverUrl != null && countryFlagEmoji(rowTitleForPic) == null && brandLogoUrl(rowTitleForPic) == null
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.height(160.dp)) {
         if (selected) {
             Box(
                 Modifier
@@ -376,24 +380,26 @@ private fun CategoryDoorTile(
                 // Soft glow ring behind the medallion — the door's little marquee light.
                 Box(
                     Modifier
-                        .size(56.dp)
+                        .size(if (bigPic) 70.dp else 56.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(visual.tint.copy(alpha = 0.12f)),
                 )
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(if (bigPic) 60.dp else 44.dp)
                         .clip(RoundedCornerShape(13.dp))
                         .background(
                             if (selected) IptvPalette.AccentRed else visual.tint.copy(alpha = 0.22f),
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = visual.icon,
-                        contentDescription = null,
-                        tint = if (selected) IptvPalette.TextPrimary else visual.tint,
-                        modifier = Modifier.size(24.dp),
+                    val rowTitle = iptvSidebarRowLabel(row)
+                    val flag = if (row.id.startsWith("__")) null else countryFlagEmoji(rowTitle)
+                    TileMedallionContent(
+                        visual = visual,
+                        logoUrl = if (row.id.startsWith("__") || flag != null) null else brandLogoUrl(rowTitle),
+                        flag = flag,
+                        posterUrl = if (row.id.startsWith("__")) null else row.coverUrl,
                     )
                 }
             }
@@ -403,7 +409,7 @@ private fun CategoryDoorTile(
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
