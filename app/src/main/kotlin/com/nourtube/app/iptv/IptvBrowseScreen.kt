@@ -402,7 +402,8 @@ private fun CategoryDoorTile(
                         else brandLogoUrl(rowTitle)?.takeUnless { row.coverUrl != null && (it.endsWith("arabic-palestine.png") || it.endsWith("sports-ball.png") || it.endsWith("status.png")) },
                         flag = flag,
                         posterUrl = if (row.id.startsWith("__") && row.id != SPECIAL_RECENT) null else row.coverUrl,
-                        yearLabel = Regex("(?<![0-9])(20[0-9]{2})(?![0-9])").find(rowTitle)?.value?.takeLast(2),
+                        yearLabel = tileBadgeText(rowTitle),
+                        grayscale = isClassicGroup(rowTitle),
                     )
                 }
             }
