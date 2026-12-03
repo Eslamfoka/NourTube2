@@ -166,6 +166,7 @@
 
     <!-- Home / lobby. -->
     <string name="iptv_settings">Settings</string>
+    <string name="iptv_app_settings">App settings</string>
     <string name="iptv_log_out">Log out</string>
     <string name="iptv_change_your_name">Change your name</string>
     <string name="iptv_now_showing">Now Showing</string>
@@ -194,10 +195,11 @@
     <string name="iptv_logout_title">Log out?</string>
     <string name="iptv_logout_body">Your portal login and cached lists will be cleared.</string>
     <string name="iptv_last_updated">Updated: %1$s</string>
+    <string name="iptv_updated_label">Updated</string>
     <string name="iptv_refresh_section">Refresh %1$s</string>
     <string name="iptv_updating">Updating</string>
     <string name="iptv_waiting">Waiting</string>
-    <string name="iptv_ago_never">not refreshed yet</string>
+    <string name="iptv_ago_never">not yet</string>
     <string name="iptv_ago_just_now">just now</string>
     <string name="iptv_ago_minutes">%1$d min ago</string>
     <string name="iptv_ago_hours">%1$d h ago</string>

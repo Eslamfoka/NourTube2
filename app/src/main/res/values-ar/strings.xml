@@ -179,6 +179,7 @@
 
     <!-- Home / lobby. -->
     <string name="iptv_settings">الإعدادات</string>
+    <string name="iptv_app_settings">إعدادات التطبيق</string>
     <string name="iptv_log_out">تسجيل الخروج</string>
     <string name="iptv_change_your_name">تغيير الاسم</string>
     <string name="iptv_now_showing">يُعرض الآن</string>
@@ -207,10 +208,11 @@
     <string name="iptv_logout_title">تسجيل الخروج؟</string>
     <string name="iptv_logout_body">سيتم مسح بيانات دخولك إلى الخادم والقوائم المحفوظة.</string>
     <string name="iptv_last_updated">آخر تحديث: %1$s</string>
+    <string name="iptv_updated_label">آخر تحديث</string>
     <string name="iptv_refresh_section">تحديث %1$s</string>
     <string name="iptv_updating">جارٍ التحديث</string>
     <string name="iptv_waiting">في الانتظار</string>
-    <string name="iptv_ago_never">لم يتم التحديث بعد</string>
+    <string name="iptv_ago_never">لم تُحدَّث</string>
     <string name="iptv_ago_just_now">الآن</string>
     <string name="iptv_ago_minutes">قبل %1$d دقيقة</string>
     <string name="iptv_ago_hours">قبل %1$d ساعة</string>

@@ -67,6 +67,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import androidx.compose.ui.res.stringResource
+import com.nourtube.app.core.common.cleanProviderName
 import com.nourtube.app.R
 
 /**
@@ -137,7 +138,12 @@ fun IptvBrowseScreen(
             }
         } else {
             var showGrid by rememberSaveable { mutableStateOf(initialShowGrid) }
-            BackHandler(enabled = showGrid) { showGrid = false }
+            // When the screen opened ON the grid (initialShowGrid, e.g. Movies from a division
+            // tile), the sidebar page underneath is a second, different category picker - showing
+            // it on Back stacked two pickers (divisions page + this sidebar page) and the owner
+            // had to press Back ~5 times to leave Movies/Series. Only unwind to the sidebar when
+            // the grid was opened FROM it; a grid opened from divisions backs straight out.
+            BackHandler(enabled = showGrid && !initialShowGrid) { showGrid = false }
             if (showGrid) {
                 GridPane(
                     vm = vm,
@@ -374,8 +380,32 @@ private fun CategoryDoorTile(
         Column(
             modifier = Modifier.fillMaxSize().padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = if (bigPic) Arrangement.Top else Arrangement.Center,
         ) {
+            if (bigPic) {
+                // Owner feedback (Dec 3): a real poster deserves the tile, not a 108dp medallion.
+                // It takes every spare bit of space; the title keeps its own strip below.
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (selected) IptvPalette.AccentRed else visual.tint.copy(alpha = 0.22f),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TileMedallionContent(
+                        visual = visual,
+                        iconSize = 56,
+                        logoUrl = null,
+                        flag = null,
+                        posterUrl = row.coverUrl,
+                        yearLabel = tileBadgeText(rowTitleForPic),
+                        grayscale = isClassicGroup(rowTitleForPic),
+                    )
+                }
+            } else {
             Box(contentAlignment = Alignment.Center) {
                 // Soft glow ring behind the medallion — the door's little marquee light.
                 Box(
@@ -407,6 +437,7 @@ private fun CategoryDoorTile(
                         grayscale = isClassicGroup(rowTitle),
                     )
                 }
+            }
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -662,7 +693,9 @@ private fun LiveTile(
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             Text(
-                text = channel.name,
+                // Provider channel names carry quality tags; show the clean name (raw name is
+                // still stored and used for matching).
+                text = cleanProviderName(channel.name),
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,

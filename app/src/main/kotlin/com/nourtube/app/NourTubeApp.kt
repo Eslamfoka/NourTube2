@@ -819,6 +819,7 @@ private fun NourTubeScaffold(
                         onMultiScreen = { navController.navigate(ROUTE_IPTV_MULTI) },
                         onCatchUp = { navController.navigate(ROUTE_IPTV_CATCH_UP) },
                         onOpenQueue = { navController.navigate(ROUTE_IPTV_QUEUE) },
+                        onOpenAppSettings = { navController.navigate(ROUTE_SETTINGS) },
                         onPlayChannel = { channel ->
                             val categoryId = channel.categoryId
                             if (categoryId != null) {
@@ -1884,9 +1885,25 @@ private fun NourTubeBottomBar(navController: NavHostController, currentRoute: St
     } else {
         BOTTOM_BAR_TAB_ROUTES
     }
+    // A secondary screen lights the tab it belongs to, never Home: every IPTV screen (browse,
+    // divisions, live, player...) belongs to Live TV; the download manager and its sub-screens
+    // (WhatsApp saver, link download, favourites) belong to Videos. Anything else (Settings,
+    // search, feedback...) lights nothing. Root cause of "Home glows on every screen": an
+    // unmatched route fell through to tab 0 in NourNavBar.activeIndex; now unmatched = no tab lit.
+    val tabRoute = when (currentRoute) {
+        null -> null
+        in BOTTOM_BAR_TAB_ROUTES -> currentRoute
+        else -> when {
+            currentRoute.startsWith(ROUTE_IPTV) -> ROUTE_IPTV
+            currentRoute == ROUTE_DOWNLOAD_MANAGER || currentRoute == ROUTE_WHATSAPP ||
+                currentRoute == ROUTE_LINK_DOWNLOAD || currentRoute == ROUTE_LINK_FAVORITES ||
+                currentRoute == ROUTE_DOWNLOADS -> ROUTE_TIKTOK
+            else -> null
+        }
+    }
     NourNavBar(
         style = navStyle,
-        currentRoute = currentRoute,
+        currentRoute = tabRoute,
         onNavigate = { navigateToTab(it) },
         tabs = visibleTabs.map { route ->
             NourNavTab(

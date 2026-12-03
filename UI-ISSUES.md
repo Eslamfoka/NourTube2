@@ -109,3 +109,104 @@ NOT device-tested. Open question: item 3 is my reading of "the style approved on
 ## Round 34: more group pictures (Netflix, Marvel & DC, WWE, Tom & Jerry, Ramadan, theatre)
 Owner ask: real pictures for the remaining big groups. Added runtime-fetched tiles (public feed repo logos/): netflix, marvel, dc, marvel-dc (combined), wwe, tom-jerry (all public-domain logos per Wikimedia Commons), ramadan (lantern photo, CC BY-SA 4.0 by Pshahma), theatre (comedy/tragedy masks, copyrighted free use). Matching is whole-word for Latin names and substring for Arabic (توم وجيري، رمضان، مسرح). Sources in NourTube2-apk/logos/CREDITS.md.
 Verified: unit tests for the new mappings + CI. NOT device-tested: actual tile rendering and network fetch on his phone.
+
+## Feature backlog (requested, NOT started - owner embargo until his current test round is finished)
+- [ ] F1 (requested 2026-12-03 ~9:07pm, Home screenshot on file): Day-bucketed feeds. Home and
+  Subscriptions feeds must be built ONLY from the channels he is subscribed to, ordered by day
+  buckets across ALL subscribed channels: first every subscribed channel's videos from the last
+  day, then all of day 2, then day 3, and so on - so he follows what is new day by day. Within a
+  day, newest first (default; to confirm). Open questions: does this replace the "For you"/mixed
+  Home content entirely or live beside it; how far back (lazy-load older buckets on scroll?);
+  calendar day vs rolling 24h. NOT implemented, NOT pushed (owner embargo).
+
+## From owner's real-phone screenshots (Dec 3, 9:11pm) - fixes IMPLEMENTED Dec 3 ~9:33pm, pending CI
+- [x] S1. Live TV hub: the three section cards show "Updated : not r..." - the "Last updated"
+  text is truncated (ellipsis) instead of fitting the card (related to fixed 4c; the text now
+  exists but does not fit).
+- [x] S2. Live TV hub: large empty area below the buttons row (Live with EPG / Multi Screen /
+  Catch Up / Play Queue) - the page ends after the account footer line and the rest of the
+  screen is blank.
+- [x] S3. Live TV hub: page renders in a light pink theme while the bottom bar stays dark -
+  theme mismatch (connected to open item 11a: cinema sections ignore the Light theme).
+  FIXED (owner picked theme-aware bar, Dec 3): the NOUR bottom bar now follows the app theme -
+  dark glyphs on the theme surface in Light, unchanged in Dark - across all six nav styles
+  (background, icon/label tints, ghost letters, hairlines, glass/filament accents).
+- [x] S4. Live TV playback, portrait: video letterboxed in the middle with large black bands
+  above and below; the bottom bar stays visible and still highlights HOME while a Live TV
+  channel is playing; no playback controls visible in portrait.
+- [x] S5. Live TV playback, landscape: top title shows the raw provider channel name with plus
+  signs and quality tags (e.g. "BEIN+SPORT+2+H265+POWER+8M") instead of a cleaned name; a plain
+  white dot icon (unlabeled) sits in the top-right icon row next to fullscreen/headphones/
+  music/lock. Playback itself works (owner-confirmed, real phone).
+- [x] S6. Movies: duplicated Movies pages stack in the back stack (owner screen recording on
+  file). Entering Movies shows one page; after opening a movie and coming back, a DIFFERENT
+  Movies page appears with new sections (Favorites, Continue watching, All). Back then walks
+  through the earlier movie pages (~5 Back presses) before reaching the Live TV hub. Expected:
+  one Movies page with a consistent layout, one Back to the hub.
+- [x] S7. Series: same back-stack bug as Movies (S6) - duplicated Series pages stack up, the
+  return page has a different layout than first entry, ~5 Back presses to reach the Live TV hub
+  (owner screen recording on file).
+- [x] S8. Downloads screen (owner screenshots): toolbar title truncated to "Downl..."; IPTV item
+  names are raw provider strings with plus signs (e.g. "SD+..."); bottom bar highlights Home
+  while in Downloads; large empty area below the list. (First screenshot's "clipped buttons" was
+  only the OPEN overflow menu covering the rows - second screenshot with the menu closed shows
+  the buttons are fine; not a row layout bug.)
+- [x] S9. Settings discoverability only (owner: "no settings in services"; screen recording on
+  file). Settings IS reachable: Home top-right avatar opens a bottom sheet (Services, VIP
+  settings, Downloads, Backup my data...) containing Settings (Theme, Language, Player design,
+  Notifications, Link resolver, Data saver, Kids mode - screen itself looks fine). The gap: it is
+  hidden behind the avatar, absent from the bottom bar, and not reachable from the Live TV area
+  (the Live TV gear, IptvHomeScreen.kt:245, is only a logout dropdown). Small note from the same
+  recording: the Notifications row's "Last checked 3 min ago" secondary text is small.
+- [x] S10. Movies/Series list tiles: the poster image is small inside its tile. Owner wants the
+  poster to fill the largest possible area of the tile WITHOUT breaking or overlapping the item's
+  title text.
+  FIXED: when a group has a real poster (and no country flag), the poster fills all spare tile space (weight 1f) with the title in its own strip below - on both the divisions grid and the browse category doors.
+
+## Build-1050 follow-up fixes (S3 build)
+- [x] S4 (player, owner 30s video): portrait default WAS Fill in intent but Fit in practice -
+  the early setVideoScale call ran before the video output attached and the layout reset it,
+  so portrait actually showed Fit-with-bands; rotating picked up the portrait Fill default and
+  cropped hard. Fix: Fit is the default in BOTH orientations; the aspect mode is (re)applied
+  on MediaPlayer.Event.Playing so it always survives video start; portrait top-bar title gets
+  2 lines (was "BEIN S..."). Fill stays the explicit opt-in (same aggressive crop as other
+  players' fill mode); a gentler pan-able zoom can be added later if wanted.
+- [x] S5 (cleaner coverage, owner screenshot): quality tags still showed on the Live list
+  screen: category strip title, preview subtitle under the player, and list rows
+  ("BEIN SPORT 2 H265 POWER 8M"). cleanProviderName now applied to all three surfaces in
+  IptvLiveScreen.kt; unit tests added for the exact strings from his screenshot.
+- [x] S3 bottom bar: theme-aware across all 6 styles (was dark-only): CompositionLocal
+  LocalNavBarDark detects theme brightness; Surface/navOnBar/navInactive/navGhost helpers.
+- [x] Hub build-1050 feedback: "Updated :" freshness no longer truncated (stacked lines);
+  refresh icon moved to card corner (no more clipping at card edge); Updating/Waiting shown
+  inline in the freshness row (scrim gone); cards fill the screen height on tall phones
+  (no more dead space under Expiration).
+- [x] S6/S7 + item 10 (Movies/Series, owner video + screenshot): the build-1050 back-stack fix
+  removed the page that carried the FAVORITES / CONTINUE WATCHING / ALL sections, so the grids
+  lost them entirely. Restored as the top tiles of the Movies and Series division grids, from
+  the first open: CONTINUE WATCHING (kind=movie/series positions, visible items only),
+  FAVOURITES, ALL - same translated labels as the browse sidebar, same bucket ids the
+  navigation already routes. Continue/Favourites appear only when they have content (same rule
+  as the Live Favourites tile); ALL is always present.
+- [x] S8 (Downloads): PASS per owner's screenshots - no changes.
+- [x] S9 (Settings discoverability): PASS per owner's screenshots - no changes.
+
+## Build-1055 follow-up fixes (overnight build)
+- [x] Hub dead space below Expiration STILL present on owner's phone (1055 screenshot): the
+  600.dp fill-screen gate was too high for his usable height (display zoom / insets). Threshold
+  lowered to 480.dp, derived from the content minimum (~470dp), and cards keep a 170.dp floor.
+- [x] Player title raw on VOD ("SD+<arabic>+S01E01", 1055 screenshot): cleanProviderName was
+  only applied to live titles; now applied to every kind.
+- [x] Landscape Fit pillarboxed small while controls visible, full-screen when hidden (1055
+  screenshots, series episode): VLC video layout can keep a stale size across stream variant
+  switches. Aspect mode is now re-asserted on MediaPlayer.Event.Vout and on every controls
+  toggle. Needs on-device retest; if it persists, next step is a forced layout pass.
+- [x] Movies FAVOURITES tile count stale (1 vs 5, owner 10:29): bucket counts were computed
+  once at screen load; favouriting mid-session never refreshed them. Buckets now recompute
+  live from the favourites/positions flows (same source the grid uses), on every change.
+- [x] Movies CONTINUE WATCHING missing (owner 10:31): same one-shot computation; now live.
+  Note: the tile appears only when a resumable movie position exists (watched >=95% or under
+  the minimum threshold is not "continue"); verified the position store and player save
+  kind="movie" correctly - if it still doesn't appear after watching part of a movie, that is
+  a data bug to chase with device logs.
+- [x] Series: no favourites -> no FAVOURITES tile (count 0 hides it; owner confirmed correct).

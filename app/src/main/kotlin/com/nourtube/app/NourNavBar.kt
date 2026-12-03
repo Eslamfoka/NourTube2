@@ -24,6 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -48,6 +51,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.annotation.StringRes
+
+/**
+ * Owner decision (Dec 3): the bar follows the app theme instead of staying dark on light pages.
+ * True when the app is in a dark theme; every dark-only colour below reads this and swaps to its
+ * light-theme counterpart (dark glyphs on a light bar). Detection is the ambient colorScheme's
+ * background luminance, so no plumbing from the theme setting is needed.
+ */
+private val LocalNavBarDark = compositionLocalOf { true }
+
+/** Fully-lit content colour on the bar (icon at lit=1, dim letters, hairlines). */
+@Composable
+private fun navOnBar(): Color = if (LocalNavBarDark.current) Color.White else Color.Black
+
+/** Resting (unlit) icon/label colour. */
+@Composable
+private fun navInactive(): Color =
+    if (LocalNavBarDark.current) NourNavColors.Inactive else Color.Black.copy(alpha = 0.58f)
+
+/** Watermark/ghost colour (aurora letters). */
+@Composable
+private fun navGhost(): Color =
+    if (LocalNavBarDark.current) NourNavColors.Ghost else Color.Black.copy(alpha = 0.10f)
 
 /**
  * Round 26 — the NOUR bottom bar, now with SIX switchable "light" styles (owner picks one in
@@ -83,7 +108,9 @@ fun NourNavBar(
     style: NavStyle,
     modifier: Modifier = Modifier,
 ) {
-    Surface(color = NourNavColors.Bar, modifier = modifier.fillMaxWidth()) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    Surface(color = if (dark) NourNavColors.Bar else MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
+        CompositionLocalProvider(LocalNavBarDark provides dark) {
         Column(Modifier.navigationBarsPadding()) {
             when (style) {
                 NavStyle.AURORA -> AuroraBar(tabs, currentRoute, onNavigate)
@@ -94,13 +121,17 @@ fun NourNavBar(
                 NavStyle.FILAMENT -> FilamentBar(tabs, currentRoute, onNavigate)
             }
         }
+        }
     }
 }
 
 // ---- shared building blocks --------------------------------------------------------------------
 
+// No coerce here: a route with no tab (a secondary screen like Settings) must light NOTHING.
+// The old coerceAtLeast(0) turned "no match" (-1) into tab 0, which is why Home lit up on every
+// screen outside the four tabs. Callers that index by the result guard with getOrElse/coerce.
 private fun activeIndex(tabs: List<NourNavTab>, route: String?): Int =
-    tabs.indexOfFirst { it.route == route }.coerceAtLeast(0)
+    tabs.indexOfFirst { it.route == route }
 
 /** Bias (-1..1, left..right) of tab [i]'s centre within a full-width [Row] of [n] tabs. */
 private fun tabBias(i: Int, n: Int): Float = ((i + 0.5f) / n) * 2f - 1f
@@ -138,7 +169,7 @@ private fun NavItem(
             Icon(
                 imageVector = tab.icon,
                 contentDescription = tab.contentDescription,
-                tint = lerp(NourNavColors.Inactive, Color.White, lit),
+                tint = lerp(navInactive(), navOnBar(), lit),
                 modifier = Modifier.size(23.dp),
             )
         }
@@ -150,7 +181,7 @@ private fun NavItem(
             style = MaterialTheme.typography.labelSmall,
             fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = lerp(NourNavColors.Inactive, activeLabelColor, lit),
+            color = lerp(navInactive(), activeLabelColor, lit),
         )
     }
 }
@@ -198,7 +229,7 @@ private fun AuroraBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate:
             Text(
                 text = ch.toString(),
                 modifier = Modifier.align(BiasAlignment(anchors[i], -0.5f)),
-                color = if (on) NourNavColors.AmberHot else NourNavColors.Ghost,
+                color = if (on) NourNavColors.AmberHot else navGhost(),
                 fontWeight = FontWeight.Black,
                 fontSize = 26.sp,
                 style = if (on) {
@@ -261,7 +292,8 @@ private fun LightboxBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigat
 @Composable
 private fun ThreadBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
     val activeIdx = activeIndex(tabs, currentRoute)
-    val poolBias by animateFloatAsState(tabBias(activeIdx, tabs.size), tween(340), label = "pool")
+    // No active tab (secondary screen): park the glow under tab 0; nothing is lit anyway.
+    val poolBias by animateFloatAsState(tabBias(activeIdx.coerceAtLeast(0), tabs.size), tween(340), label = "pool")
     Beam()
     Box(Modifier.fillMaxWidth()) {
         // The Arabic word نور glows dim behind the whole row — one connected light, not 4 letters.
@@ -313,7 +345,7 @@ private fun MarqueeBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate
             Text(
                 text = ch.toString(),
                 modifier = Modifier.align(BiasAlignment(biases[i], 0f)),
-                color = if (on) NourNavColors.Accent else Color.White.copy(alpha = 0.16f),
+                color = if (on) NourNavColors.Accent else navOnBar().copy(alpha = 0.16f),
                 fontWeight = FontWeight.Black,
                 fontSize = 15.sp,
                 letterSpacing = 2.sp,
@@ -321,7 +353,7 @@ private fun MarqueeBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate
             )
         }
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(navOnBar().copy(alpha = 0.08f)))
     NavTabRow(tabs, activeIdx, onNavigate) { _, lit ->
         // A red tick under the active tab.
         if (lit > 0f) {
@@ -345,7 +377,7 @@ private val EMBER_SEQ = listOf("N", "O", "U", "R")
 @Composable
 private fun EmberBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
     val activeIdx = activeIndex(tabs, currentRoute)
-    val indBias by animateFloatAsState(tabBias(activeIdx, tabs.size), tween(340), label = "ind")
+    val indBias by animateFloatAsState(tabBias(activeIdx.coerceAtLeast(0), tabs.size), tween(340), label = "ind")
     Beam()
     NavTabRow(tabs, activeIdx, onNavigate)
     // NourTube2: the letter rail sits in its own strip below the tabs, not over the labels.
@@ -356,7 +388,7 @@ private fun EmberBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: 
                 Text(
                     text = l,
                     modifier = Modifier.weight(1f),
-                    color = Color.White.copy(alpha = 0.10f),
+                    color = navOnBar().copy(alpha = 0.10f),
                     fontWeight = FontWeight.Black,
                     fontSize = 12.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -396,7 +428,11 @@ private fun FilamentBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigat
                 text = letter,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Black,
-                color = lerp(NourNavColors.FilamentCold, NourNavColors.Amber, lit),
+                color = lerp(
+                    if (LocalNavBarDark.current) NourNavColors.FilamentCold else Color(0xFFE8C9BF),
+                    NourNavColors.Amber,
+                    lit,
+                ),
                 style = TextStyle(
                     drawStyle = Stroke(width = 1.6f),
                     shadow = if (lit > 0.05f) Shadow(NourNavColors.Amber.copy(alpha = lit * 0.9f), Offset.Zero, 16f) else null,
@@ -464,8 +500,13 @@ private val NavDawnBrush = Brush.radialGradient(
 private val NavPoolBrush = Brush.horizontalGradient(
     listOf(Color.Transparent, NourNavColors.Accent, Color.Transparent),
 )
-private val NavGlassBrush = Brush.verticalGradient(
-    listOf(Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.01f)),
+private val NavGlassBrush: Brush
+    @Composable get() = Brush.verticalGradient(
+        if (LocalNavBarDark.current) {
+            listOf(Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.01f))
+        } else {
+            listOf(Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.01f))
+        },
 )
 private val NavEmberGlowBrush = Brush.radialGradient(
     listOf(NourNavColors.Amber.copy(alpha = 0.28f), Color.Transparent),

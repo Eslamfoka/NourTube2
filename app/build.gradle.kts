@@ -158,6 +158,16 @@ android {
             signingConfigs.findByName("nt2ci")?.let { signingConfig = it }
         }
         release {
+            // NourTube2 identity, same as debug: a release build must install OVER the feed's
+            // debug builds (same package + same CI key) and keep updating from NourTube2's own
+            // feed - never the original app's package or feed. The first R8 smoke test caught
+            // the miss: the release APK installed as com.nourtube.app and could not be launched
+            // as NourTube2 at all.
+            applicationIdSuffix = ".nourtube2"
+            resValue("string", "app_name", "NourTube2")
+            resValue("bool", "auto_update_enabled", "true")
+            resValue("string", "update_config_url",
+                "https://raw.githubusercontent.com/Eslamfoka/NourTube2-apk/main/update.json")
             // R8 + resource shrinking: the debug APKs the user was installing were ~91 MB and
             // felt slow — most of that is unminified debug dex + uncompressed native libs.
             isMinifyEnabled = true

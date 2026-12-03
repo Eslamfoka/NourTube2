@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -78,6 +79,7 @@ class IptvDivisionsViewModel @Inject constructor(
     private val repository: IptvCatalogRepository,
     historyStore: IptvHistoryStore,
     private val favoritesStore: IptvFavoritesStore,
+    private val positionStore: IptvPositionStore,
     private val qualityChoiceStore: IptvQualityChoiceStore,
     private val parentalStore: IptvParentalStore,
     savedStateHandle: SavedStateHandle,
@@ -125,11 +127,107 @@ class IptvDivisionsViewModel @Inject constructor(
         .map { it.firstOrNull() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** The portal divisions, without the special buckets; buckets are (re)prepended on top. */
+    private var baseDivisions: List<DivisionEntry> = emptyList()
+
+    /** Catalog snapshots the bucket counts project from (kept for live recounts). */
+    private var movieVisible: List<IptvMovie> = emptyList()
+    private var seriesAll: List<IptvSeries> = emptyList()
+
     init {
         load()
+        // Bucket counts must follow favourites / playback positions LIVE: computing them once in
+        // load() left the tiles stale after the owner favourited movies mid-session (build 1055
+        // feedback: tile said 1, the grid showed 5) and hid CONTINUE WATCHING for anything
+        // started after the screen opened.
+        viewModelScope.launch {
+            when (section) {
+                IptvSection.Live -> favoritesStore.favorites.collect { favs ->
+                    publish(
+                        if (favs.isEmpty()) {
+                            emptyList()
+                        } else {
+                            listOf(DivisionEntry("FAVOURITES", listOf(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", favs.size))))
+                        },
+                    )
+                }
+                IptvSection.Movies ->
+                    combine(favoritesStore.movieIds, positionStore.positions, ::Pair).collect { (favIds, positions) ->
+                        val ids = movieVisible.mapTo(mutableSetOf()) { it.streamId }
+                        publish(
+                            vodBucketEntries(
+                                allCount = movieVisible.size,
+                                favCount = movieVisible.count { it.streamId in favIds },
+                                continueCount = positions.filter { it.kind == "movie" }.count { it.contentId in ids },
+                            ),
+                        )
+                    }
+                IptvSection.Series ->
+                    combine(favoritesStore.seriesIds, positionStore.positions, ::Pair).collect { (favIds, positions) ->
+                        val ids = seriesAll.mapTo(mutableSetOf()) { it.seriesId }
+                        publish(
+                            vodBucketEntries(
+                                allCount = seriesAll.size,
+                                favCount = seriesAll.count { it.seriesId in favIds },
+                                continueCount = positions.filter { it.kind == "series" }.map { it.seriesId }
+                                    .filter { it.isNotBlank() }.distinct().count { it in ids },
+                            ),
+                        )
+                    }
+            }
+        }
+    }
+
+    /** One bucket pass using the stores' current values (the collectors re-run it on change). */
+    private suspend fun applyBucketsOnce() {
+        when (section) {
+            IptvSection.Live -> {
+                val favs = favoritesStore.favorites.first()
+                publish(
+                    if (favs.isEmpty()) {
+                        emptyList()
+                    } else {
+                        listOf(DivisionEntry("FAVOURITES", listOf(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", favs.size))))
+                    },
+                )
+            }
+            IptvSection.Movies -> {
+                val favIds = favoritesStore.movieIds.first()
+                val positions = positionStore.positions.first()
+                val ids = movieVisible.mapTo(mutableSetOf()) { it.streamId }
+                publish(
+                    vodBucketEntries(
+                        allCount = movieVisible.size,
+                        favCount = movieVisible.count { it.streamId in favIds },
+                        continueCount = positions.filter { it.kind == "movie" }.count { it.contentId in ids },
+                    ),
+                )
+            }
+            IptvSection.Series -> {
+                val favIds = favoritesStore.seriesIds.first()
+                val positions = positionStore.positions.first()
+                val ids = seriesAll.mapTo(mutableSetOf()) { it.seriesId }
+                publish(
+                    vodBucketEntries(
+                        allCount = seriesAll.size,
+                        favCount = seriesAll.count { it.seriesId in favIds },
+                        continueCount = positions.filter { it.kind == "series" }.map { it.seriesId }
+                            .filter { it.isNotBlank() }.distinct().count { it in ids },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Republishes the divisions list with a fresh bucket prefix (no-op until load finishes). */
+    private fun publish(buckets: List<DivisionEntry>) {
+        val current = _uiState.value
+        if (current.loading || current.error) return // load() publishes the first buckets itself
+        _uiState.value = current.copy(divisions = buckets + baseDivisions)
     }
 
     fun retry() = load()
+
 
     private fun load() {
         viewModelScope.launch {
@@ -153,6 +251,7 @@ class IptvDivisionsViewModel @Inject constructor(
                         // configured and the session hasn't been unlocked.
                         val hideAdult = parentalStore.pin.first() != null && !parentalSession.adultUnlocked.value
                         val visible = if (hideAdult) catalog.movies.filterNot { it.isAdult } else catalog.movies
+                        movieVisible = visible
                         val byCat = visible.groupBy { it.categoryId }
                         catalog.categories.map { category ->
                             val items = byCat[category.id].orEmpty()
@@ -162,6 +261,7 @@ class IptvDivisionsViewModel @Inject constructor(
                         }
                     }
                     IptvSection.Series -> repository.seriesCatalog().let { catalog ->
+                        seriesAll = catalog.series
                         val byCat = catalog.series.groupBy { it.categoryId }
                         catalog.categories.map { category ->
                             val items = byCat[category.id].orEmpty()
@@ -175,30 +275,37 @@ class IptvDivisionsViewModel @Inject constructor(
                 // not shown. Then merge multi-quality families (BEIN SPORT 512K/1M/SD/…) into one
                 // group tile per family.
                 val divisions = groupDivisions(rows.filter { it.count > 0 })
-                // Live only (owner request): a Favourites tile first, opening the same favourites
-                // bucket the live browser's sidebar has — only when there IS a favourite.
-                if (section == IptvSection.Live) {
-                    val favCount = favoritesStore.favorites.first().size
-                    if (favCount > 0) {
-                        listOf(
-                            DivisionEntry(
-                                title = "FAVOURITES",
-                                variants = listOf(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", favCount)),
-                            ),
-                        ) + divisions
-                    } else {
-                        divisions
-                    }
-                } else {
-                    divisions
-                }
+                // Buckets are prepended by the live collectors in init (they own the counts);
+                // load publishes the base divisions and one initial bucket pass.
+                baseDivisions = divisions
+                divisions
             }
-            _uiState.value = result.fold(
-                onSuccess = { UiState(loading = false, divisions = it) },
-                onFailure = { UiState(loading = false, error = true) },
+            result.fold(
+                onSuccess = {
+                    _uiState.value = UiState(loading = false, divisions = it)
+                    // First bucket pass right after load; the collectors keep them fresh.
+                    applyBucketsOnce()
+                },
+                onFailure = { _uiState.value = UiState(loading = false, error = true) },
             )
         }
     }
+}
+
+/**
+ * The special buckets for the Movies/Series grids (owner build-1050 feedback): CONTINUE WATCHING,
+ * FAVOURITES, ALL. The ALL door is always present; the other two appear only when they have
+ * content (same rule as the Live Favourites tile). Tapping one opens the browse grid on that
+ * bucket — the navigation already routes `__`-prefixed ids to the sidebar buckets.
+ */
+private fun vodBucketEntries(allCount: Int, favCount: Int, continueCount: Int): List<DivisionEntry> = buildList {
+    if (continueCount > 0) {
+        add(DivisionEntry("CONTINUE WATCHING", listOf(IptvSidebarRow(SPECIAL_CONTINUE, "CONTINUE WATCHING", continueCount))))
+    }
+    if (favCount > 0) {
+        add(DivisionEntry("FAVOURITES", listOf(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", favCount))))
+    }
+    add(DivisionEntry("ALL", listOf(IptvSidebarRow(SPECIAL_ALL, "ALL", allCount))))
 }
 
 /** The divisions grid for one IPTV section — search box, the (real-content-only) hero, then tiles. */
@@ -413,12 +520,36 @@ private fun DivisionTile(
     val visual = categoryVisual(visualId, visualName)
     // Special buckets (Favourites) carry a raw uppercase id-name; show their localized label.
     val displayTitle = iptvSidebarRowLabelRes(visualId)?.let { stringResource(it) } ?: title
+    // Owner feedback (Dec 3): a group's real poster was squeezed into a 108dp medallion while
+    // the tile around it sat empty. With a poster (and no country flag to honour), the picture
+    // takes every spare bit of the tile; the title keeps its own strip below, never overlapped.
+    val bigPoster = posterUrl != null && flag == null
     IptvFrostedCard(onClick = onClick, modifier = Modifier.height(210.dp)) {
         Column(
             modifier = Modifier.fillMaxSize().padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = if (bigPoster) Arrangement.Top else Arrangement.Center,
         ) {
+            if (bigPoster) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(visual.tint.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TileMedallionContent(
+                        visual = visual,
+                        iconSize = 56,
+                        logoUrl = null,
+                        flag = null,
+                        posterUrl = posterUrl,
+                        yearLabel = tileBadgeText(title),
+                        grayscale = isClassicGroup(title),
+                    )
+                }
+            } else {
             Box(contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
@@ -447,6 +578,7 @@ private fun DivisionTile(
                         grayscale = posterUrl != null && isClassicGroup(title),
                     )
                 }
+            }
             }
             Spacer(Modifier.height(8.dp))
             Text(
