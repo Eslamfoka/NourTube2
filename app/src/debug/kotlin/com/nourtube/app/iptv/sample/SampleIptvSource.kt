@@ -55,6 +55,11 @@ class SampleIptvSource(private val context: Context) : IptvSource {
 
     override fun liveStreamUrl(channel: IptvChannel): String = sampleVideoFile().absolutePath
 
+    // The player's nav-arg path: sample credentials are synthetic, so the Xtream URL builders
+    // would point at a portal that does not exist ("Couldn't play ..." on every sample item,
+    // emulator report Dec 3 2026). Answer with the bundled sample video for every kind.
+    override fun playUrl(kind: String, id: String, ext: String): String = sampleVideoFile().absolutePath
+
     override suspend fun vodCategories(): List<IptvCategory> = MOVIE_CATEGORIES
 
     override suspend fun vodStreams(categoryId: String?): List<IptvMovie> =
