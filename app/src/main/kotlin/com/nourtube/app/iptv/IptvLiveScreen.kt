@@ -336,13 +336,14 @@ private fun LiveChannelRow(
             contentAlignment = Alignment.Center,
         ) {
             // Portals often ship no stream_icon (or a dead logo URL): a TV glyph reads better than
-            // the empty grey box the owner's screenshots showed for every channel.
+            // the empty grey box the owner's screenshots showed for every channel. Owner's rule:
+            // the logo/glyph fills about 75% of its frame (27dp of this 36dp box).
             val logoPlaceholder: @Composable () -> Unit = {
                 Icon(
                     Icons.Filled.Tv,
                     contentDescription = null,
                     tint = IptvPalette.TextSecondary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(27.dp),
                 )
             }
             if (channel.iconUrl != null) {
@@ -350,7 +351,7 @@ private fun LiveChannelRow(
                     model = channel.iconUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(4.dp),
+                    modifier = Modifier.fillMaxSize().padding(4.5.dp),
                     loading = { logoPlaceholder() },
                     error = { logoPlaceholder() },
                 )

@@ -163,7 +163,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            // Owner-approved R8 trial (2026-12-03): CI release builds must keep the FIXED CI key
+            // (nt2ci) — the in-repo release key is a different signature, and his phone would
+            // refuse the upgrade install over a CI-keyed build. The in-repo key is the local
+            // fallback only.
+            signingConfig = signingConfigs.findByName("nt2ci") ?: signingConfigs.getByName("release")
         }
     }
     packaging {
