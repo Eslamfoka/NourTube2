@@ -46,6 +46,7 @@ fun brandLogoUrl(name: String): String? {
         has("fifa") -> "fifa-2026"
         has("islamic", "islam", "\u0627\u0633\u0644\u0627\u0645\u064A", "\u0625\u0633\u0644\u0627\u0645\u064A") -> "islamic"
         has("christian", "christians", "\u0645\u0633\u064A\u062D\u064A") -> "christian"
+        has("news", "\u0627\u062E\u0628\u0627\u0631", "\u0623\u062E\u0628\u0627\u0631") -> "news"
         has("status") -> "status"
         // Drawn wordmark tiles for provider bouquets that have no public logo.
         has("mix") && has("live") && has("club") -> "wm-mix"
