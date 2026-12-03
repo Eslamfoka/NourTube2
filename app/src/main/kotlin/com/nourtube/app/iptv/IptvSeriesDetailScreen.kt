@@ -1,6 +1,7 @@
 package com.nourtube.app.iptv
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -74,6 +77,8 @@ fun IptvSeriesDetailScreen(
     val downloadStatusByEpisodeId by vm.episodeDownloadStatusByEpisodeId.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
     val episodeProgress by vm.episodeProgress.collectAsStateWithLifecycle()
+    val episodePositions by vm.episodePositions.collectAsStateWithLifecycle()
+    val finishedEpisodeIds by vm.finishedEpisodeIds.collectAsStateWithLifecycle()
     // T12: the Download button opens the Full/Part chooser for this episode.
     var downloadSheetEpisode by remember { mutableStateOf<IptvEpisode?>(null) }
 
@@ -92,6 +97,23 @@ fun IptvSeriesDetailScreen(
                     val info = state.info
                     val season = selectedSeason
                     val episodes = info.episodesBySeason[season].orEmpty()
+                    // Round 29 (owner request): the last episode he watched (newest saved
+                    // position, this season) pins to the TOP with its progress bar; the remaining
+                    // episodes keep the portal's order below it. The next thing to watch — that
+                    // pinned episode while it's still partial, else the first episode with no
+                    // position and no finished mark — gets the gold next-up ring.
+                    val lastWatchedId = episodePositions.values
+                        .filter { p -> episodes.any { it.id == p.contentId } }
+                        .maxByOrNull { it.updatedAt }
+                        ?.contentId
+                    val orderedEpisodes = if (lastWatchedId == null) {
+                        episodes
+                    } else {
+                        episodes.sortedByDescending { it.id == lastWatchedId }
+                    }
+                    val nextUpId = lastWatchedId ?: episodes.firstOrNull { ep ->
+                        ep.id !in finishedEpisodeIds && episodePositions[ep.id] == null
+                    }?.id
                     var selectedTab by rememberSaveable { mutableStateOf(0) }
 
                     LazyColumn(Modifier.fillMaxSize()) {
@@ -202,7 +224,7 @@ fun IptvSeriesDetailScreen(
                                     }
                                 }
                             } else {
-                                items(episodes, key = { it.id }) { episode ->
+                                items(orderedEpisodes, key = { it.id }) { episode ->
                                     EpisodeCard(
                                         seriesName = vm.seriesName,
                                         seasonNumber = season.orEmpty(),
@@ -210,6 +232,8 @@ fun IptvSeriesDetailScreen(
                                         fallbackImageUrl = vm.coverUrl.ifBlank { null },
                                         rating5 = info.details?.rating5,
                                         watchedProgress = episodeProgress[episode.id],
+                                        isWatched = episode.id in finishedEpisodeIds,
+                                        isNextUp = episode.id == nextUpId,
                                         downloadStatus = downloadStatusByEpisodeId[episode.id],
                                         onDownload = { downloadSheetEpisode = episode },
                                         onClick = {
@@ -397,6 +421,8 @@ private fun EpisodeCard(
     fallbackImageUrl: String?,
     rating5: Float?,
     watchedProgress: Float?,
+    isWatched: Boolean = false,
+    isNextUp: Boolean = false,
     downloadStatus: DownloadStatus?,
     onDownload: () -> Unit,
     onClick: () -> Unit,
@@ -413,7 +439,15 @@ private fun EpisodeCard(
                 .width(120.dp)
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(IptvPalette.CardWhite),
+                .background(IptvPalette.CardWhite)
+                // Gold ring on the next episode to watch (Round 29).
+                .then(
+                    if (isNextUp) {
+                        Modifier.border(2.dp, Color(0xFFFFC107), RoundedCornerShape(10.dp))
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             AsyncImage(
                 model = episode.imageUrl ?: fallbackImageUrl,
@@ -427,6 +461,19 @@ private fun EpisodeCard(
                 tint = Color.White.copy(alpha = 0.9f),
                 modifier = Modifier.align(Alignment.Center).size(32.dp),
             )
+            // Watched-to-the-end mark (Round 29; IptvPositionStore.finishedKeys).
+            if (isWatched) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = Color(0xFFFFC107),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .size(20.dp)
+                        .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                )
+            }
             // Round 11: a yellow "watched" progress bar along the bottom of the thumbnail, like
             // Nova — only when this episode has a saved position (see IptvPositionStore).
             if (watchedProgress != null && watchedProgress > 0f) {

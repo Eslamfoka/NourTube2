@@ -67,3 +67,14 @@ Verified: unit tests (quality merge, icon/flag rules, crop UV math, encode sizes
 Known limits (recording crop): the crop rect is fixed per frame to the video surface; if the surface moves for a reason other than rotation (very rare), one frame may lag. If GL setup fails, recording falls back to the old full-screen mirror rather than failing. Screenshot (لقطة) already captured the video frame only (direct surface capture) — unchanged. IPTV player has no screenshot button (record only), as before.
 
 Deferred: real channel-logo art on group tiles (portal API exposes no category logos; bundling broadcaster logos has trademark implications — reported, awaiting owner call).
+
+## Round 30 — IPTV continue watching polish (owner request, build 1030)
+
+Already shipped earlier (verified in code): movie tiles show a gold progress line when partly watched; a CONTINUE WATCHING row exists for movies and series; playback resumes from the saved position automatically; episode thumbnails already had progress bars.
+
+Added:
+- Series page: the last episode he watched (newest saved position in the visible season) pins to the TOP of the episode list with its progress bar; other episodes keep portal order below.
+- Series page: episodes watched to the end (≥95% or natural playback end) get a gold watched check mark on the thumbnail. New finished-keys record in IptvPositionStore (previously a finished episode was indistinguishable from an untouched one); a partial re-watch clears the mark.
+- Series page: the next episode to watch — the pinned partial one, else the first episode with no position and no finished mark — gets a gold ring on its thumbnail.
+
+Verified: unit tests (position-store finished bookkeeping) + CI. NOT device-tested: pinning/ring/mark visuals, RTL layout, store persistence across app restarts.

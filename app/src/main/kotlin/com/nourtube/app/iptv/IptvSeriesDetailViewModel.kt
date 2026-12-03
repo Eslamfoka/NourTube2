@@ -52,6 +52,19 @@ class IptvSeriesDetailViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    /**
+     * Full saved positions for THIS series' episodes (Round 29): drives the pinned last-watched
+     * episode card — the one with the newest [IptvPlaybackPosition.updatedAt].
+     */
+    val episodePositions: StateFlow<Map<String, IptvPlaybackPosition>> = positionStore.positions
+        .map { list -> list.filter { it.kind == "series" && it.seriesId == seriesId }.associateBy { it.contentId } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** Episode ids watched to the end (see IptvPositionStore.finishedKeys) — the watched marks. */
+    val finishedEpisodeIds: StateFlow<Set<String>> = positionStore.finishedKeys
+        .map { keys -> keys.filter { it.startsWith("series:") }.map { k -> k.removePrefix("series:") }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
     // Read raw -- Navigation already URI-decodes route args (see IptvPlayerViewModel/ChannelViewModel).
     val seriesName: String = savedStateHandle["name"] ?: ""
 
