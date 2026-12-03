@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -497,11 +498,22 @@ private fun GridPane(
                 IptvMarqueeHeader(
                     // The row's own name: OUR translated bucket label for a special row, the
                     // portal's untouched category name for a portal row (see IptvLabels).
-                    text = selectedRow?.let {
-                        stringResource(R.string.iptv_selected_row_count, iptvSidebarRowLabel(it), it.count)
-                    } ?: "",
+                    text = selectedRow?.let { iptvSidebarRowLabel(it) } ?: "",
                     modifier = Modifier.weight(1f).padding(start = 48.dp),
                 )
+                // The item count rides as a small chip next to the title instead of inside the
+                // marquee string ("name · 3"): the count can never wrap or ellipsize away.
+                selectedRow?.let {
+                    Text(
+                        text = it.count.toString(),
+                        color = IptvPalette.AccentGold,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .border(1.dp, IptvPalette.AccentGold.copy(alpha = 0.6f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
                 IconButton(onClick = { showGridSearch = !showGridSearch }) {
                     Icon(
                         Icons.Filled.Search,

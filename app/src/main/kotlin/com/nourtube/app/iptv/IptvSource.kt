@@ -50,6 +50,14 @@ interface IptvSource {
     suspend fun seriesInfo(seriesId: String): IptvSeriesInfo
     fun movieUrl(movie: IptvMovie): String
     fun episodeUrl(episode: IptvEpisode): String
+
+    /**
+     * Playable URL for the player's nav-arg triple (kind live|movie|series, id, ext), or null to
+     * let the player fall back to the Xtream URL builders. The sample source overrides this: its
+     * credentials are synthetic, so the Xtream builders would produce URLs at a portal that does
+     * not exist ("Couldn't play ..." on every sample item, emulator report Dec 3 2026).
+     */
+    fun playUrl(kind: String, id: String, ext: String): String? = null
 }
 
 /** Builds an [IptvSource] for a set of credentials. Injected into the ViewModel so tests can fake it. */

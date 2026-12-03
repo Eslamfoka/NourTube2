@@ -117,7 +117,6 @@ import com.nourtube.app.record.ScreenRecordService
 import com.nourtube.app.startup.StartupWebsiteLauncher
 import com.nourtube.app.update.RemoteUpdateGate
 import com.nourtube.app.vip.ui.VipPaywallScreen
-import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -216,7 +215,7 @@ private val TAB_ROUTES = setOf(ROUTE_HOME, ROUTE_TIKTOK, ROUTE_SUBSCRIPTIONS, RO
 private fun playerRoute(videoId: String) = "player/$videoId"
 
 /** `channelId` is the canonical channel URL -- URL-encoded here per the plan's channel-id convention, decoded by `ChannelViewModel`. */
-private fun channelRoute(channelId: String) = "channel/" + URLEncoder.encode(channelId, "UTF-8")
+private fun channelRoute(channelId: String) = "channel/" + Uri.encode(channelId)
 
 /** `playlistId` is a plain UUID string (see [com.nourtube.app.library.api.PlaylistsRepository.create]) -- no URL-encoding needed. */
 private fun playlistRoute(playlistId: String) = "playlist/$playlistId"
@@ -233,7 +232,7 @@ internal fun iptvPlayerRoute(
     title: String,
     seriesId: String = "",
     season: String = "",
-) = "iptvPlayer/$kind/$id/$ext/" + URLEncoder.encode(title, "UTF-8") +
+) = "iptvPlayer/$kind/$id/$ext/" + Uri.encode(title) +
     "?seriesId=$seriesId&season=$season"
 
 /**
@@ -246,13 +245,13 @@ private fun iptvCatchupRoute(streamId: String, startUnixSeconds: Long, durationM
 
 /** `seriesId` is path-safe; `name`/`cover` are URL-encoded (the detail VM reads them raw). */
 private fun iptvSeriesRoute(seriesId: String, name: String, cover: String = "") =
-    "iptvSeries/$seriesId/" + URLEncoder.encode(name, "UTF-8") +
-        "?cover=" + URLEncoder.encode(cover, "UTF-8")
+    "iptvSeries/$seriesId/" + Uri.encode(name) +
+        "?cover=" + Uri.encode(cover)
 
 /** Nova movie detail route (redesign T9); `poster` rides along for the hero image. */
 private fun iptvMovieDetailRoute(streamId: String, ext: String, name: String, poster: String = "") =
-    "iptvMovie/$streamId/$ext/" + URLEncoder.encode(name, "UTF-8") +
-        "?poster=" + URLEncoder.encode(poster, "UTF-8")
+    "iptvMovie/$streamId/$ext/" + Uri.encode(name) +
+        "?poster=" + Uri.encode(poster)
 
 /** `section` is "live" | "movies" | "series"; [rowId] preselects a division (portal category id). */
 private fun iptvBrowseRoute(section: String, rowId: String = "") =
