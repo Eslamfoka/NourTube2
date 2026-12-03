@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.nourtube.app.core.common.cleanProviderName
 import com.nourtube.app.feature.downloads.ytdlp.LinkDownloadSettings
 import com.nourtube.app.feature.downloads.ytdlp.LinkJob
 import com.nourtube.app.feature.downloads.ytdlp.LinkJobStore
@@ -283,24 +284,18 @@ fun DownloadManagerScreen(
                 showSearch = !showSearch
                 if (!showSearch) viewModel.query.value = ""
             }) { Icon(Icons.Filled.Search, stringResource(R.string.dlm_search)) }
-            IconButton(onClick = onOpenFavorites) {
-                Icon(Icons.Filled.Star, contentDescription = stringResource(R.string.fav_title))
-            }
-            IconButton(onClick = onOpenLinkDownload) {
-                Icon(Icons.Filled.Link, contentDescription = stringResource(R.string.ytdl_open_link))
-            }
-            // The WhatsApp saver writes into this same folder, so it belongs here as well as on the
-            // TikTok tab — this is where the owner comes looking for saved media.
-            IconButton(onClick = onOpenWhatsAppSaver) {
-                Icon(
-                    Icons.Filled.Bookmark,
-                    contentDescription = stringResource(R.string.dl_whatsapp_saver),
-                    tint = androidx.compose.ui.graphics.Color(0xFF25D366),
-                )
-            }
             Box {
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.dlm_options)) }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    // The three navigation entries (favourites / link download / WhatsApp saver)
+                    // moved into this menu: five icons in the bar left the title ~70dp, so it
+                    // rendered as "Downl...". Only Search stays in the bar. The WhatsApp saver
+                    // writes into this same folder, so it stays reachable here as well as on the
+                    // TikTok tab.
+                    DropdownMenuItem(text = { Text(stringResource(R.string.fav_title)) }, onClick = { menuOpen = false; onOpenFavorites() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.ytdl_open_link)) }, onClick = { menuOpen = false; onOpenLinkDownload() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.dl_whatsapp_saver)) }, onClick = { menuOpen = false; onOpenWhatsAppSaver() })
+                    HorizontalDivider()
                     DropdownMenuItem(text = { Text(stringResource(R.string.dlm_pause_all)) }, onClick = { menuOpen = false; viewModel.pauseAll() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.dlm_resume_all)) }, onClick = { menuOpen = false; viewModel.resumeAll() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.dlm_clear_completed)) }, onClick = { menuOpen = false; viewModel.clearCompleted() })
@@ -369,7 +364,10 @@ private fun DownloadManagerRow(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(
-            text = item.entry.title,
+            // IPTV recordings keep the provider's raw channel name ("SD+BEIN+..."). Clean it
+            // for display; the "+" sniff keeps YouTube/site titles (never stuffed with tags)
+            // untouched.
+            text = if ('+' in item.entry.title) cleanProviderName(item.entry.title) else item.entry.title,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

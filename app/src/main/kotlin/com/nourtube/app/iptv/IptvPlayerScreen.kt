@@ -71,6 +71,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -79,6 +81,7 @@ import com.nourtube.app.R
 import androidx.annotation.StringRes
 import com.nourtube.app.core.ui.text.asString
 import com.nourtube.app.core.ui.text.UiText
+import com.nourtube.app.core.common.cleanProviderName
 
 /**
  * UI-side playback status for the overlays (buffering spinner / error + retry / finished /
@@ -142,6 +145,7 @@ private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 /** Aspect-ratio/zoom cycle for the video surface. Each mode maps directly to a libVLC call pair. */
 private enum class AspectMode(@StringRes val labelRes: Int) {
     Fit(R.string.iptv_player_scale_fit),
+    Fill(R.string.iptv_player_scale_fill),
     Ratio16x9(R.string.iptv_player_scale_16_9),
     Ratio4x3(R.string.iptv_player_scale_4_3),
 }
@@ -152,19 +156,14 @@ private fun AspectMode.next(): AspectMode {
 }
 
 private fun MediaPlayer.applyAspectMode(mode: AspectMode) {
+    // libVLC's ScaleType expresses every mode in one call, including FILL (crop-to-screen),
+    // which the old setAspectRatio/setScale pair cannot do. SURFACE_FIT_SCREEN equals the old
+    // setAspectRatio(null)+setScale(0f) behaviour; 16:9 / 4:3 equal the forced ratios.
     when (mode) {
-        AspectMode.Fit -> {
-            setAspectRatio(null)
-            setScale(0f)
-        }
-        AspectMode.Ratio16x9 -> {
-            setAspectRatio("16:9")
-            setScale(0f)
-        }
-        AspectMode.Ratio4x3 -> {
-            setAspectRatio("4:3")
-            setScale(0f)
-        }
+        AspectMode.Fit -> setVideoScale(MediaPlayer.ScaleType.SURFACE_FIT_SCREEN)
+        AspectMode.Fill -> setVideoScale(MediaPlayer.ScaleType.SURFACE_FILL)
+        AspectMode.Ratio16x9 -> setVideoScale(MediaPlayer.ScaleType.SURFACE_16_9)
+        AspectMode.Ratio4x3 -> setVideoScale(MediaPlayer.ScaleType.SURFACE_4_3)
     }
 }
 
@@ -285,6 +284,15 @@ fun IptvPlayerScreen(
     // Bumped on every tap/interaction so the auto-hide LaunchedEffect restarts its countdown.
     var interactionTick by remember { mutableStateOf(0) }
     var aspectMode by remember { mutableStateOf(AspectMode.Fit) }
+    // Owner feedback (Dec 3): in portrait a 16:9 stream letterboxed into a small strip with
+    // black bands above and below. Portrait defaults to FILL (crops the sides, uses the whole
+    // screen); landscape stays FIT. The aspect button still cycles modes, and the default
+    // re-applies on rotation.
+    val orientation = LocalConfiguration.current.orientation
+    LaunchedEffect(orientation) {
+        aspectMode = if (orientation == Configuration.ORIENTATION_LANDSCAPE) AspectMode.Fit else AspectMode.Fill
+        mediaPlayer.applyAspectMode(aspectMode)
+    }
     var playbackRate by remember { mutableStateOf(1f) }
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
@@ -1040,7 +1048,10 @@ fun IptvPlayerScreen(
                     )
                 }
                 Text(
-                    text = vm.title,
+                    // Live channel names arrive stuffed with quality tags
+                    // ("BEIN+SPORT+2+H265+POWER+8M"); show the clean name. Movies/series
+                    // titles are already clean and pass through unchanged.
+                    text = if (vm.kind == "live") cleanProviderName(vm.title) else vm.title,
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,

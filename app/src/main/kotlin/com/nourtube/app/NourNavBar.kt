@@ -99,8 +99,11 @@ fun NourNavBar(
 
 // ---- shared building blocks --------------------------------------------------------------------
 
+// No coerce here: a route with no tab (a secondary screen like Settings) must light NOTHING.
+// The old coerceAtLeast(0) turned "no match" (-1) into tab 0, which is why Home lit up on every
+// screen outside the four tabs. Callers that index by the result guard with getOrElse/coerce.
 private fun activeIndex(tabs: List<NourNavTab>, route: String?): Int =
-    tabs.indexOfFirst { it.route == route }.coerceAtLeast(0)
+    tabs.indexOfFirst { it.route == route }
 
 /** Bias (-1..1, left..right) of tab [i]'s centre within a full-width [Row] of [n] tabs. */
 private fun tabBias(i: Int, n: Int): Float = ((i + 0.5f) / n) * 2f - 1f
@@ -261,7 +264,8 @@ private fun LightboxBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigat
 @Composable
 private fun ThreadBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
     val activeIdx = activeIndex(tabs, currentRoute)
-    val poolBias by animateFloatAsState(tabBias(activeIdx, tabs.size), tween(340), label = "pool")
+    // No active tab (secondary screen): park the glow under tab 0; nothing is lit anyway.
+    val poolBias by animateFloatAsState(tabBias(activeIdx.coerceAtLeast(0), tabs.size), tween(340), label = "pool")
     Beam()
     Box(Modifier.fillMaxWidth()) {
         // The Arabic word نور glows dim behind the whole row — one connected light, not 4 letters.
@@ -345,7 +349,7 @@ private val EMBER_SEQ = listOf("N", "O", "U", "R")
 @Composable
 private fun EmberBar(tabs: List<NourNavTab>, currentRoute: String?, onNavigate: (String) -> Unit) {
     val activeIdx = activeIndex(tabs, currentRoute)
-    val indBias by animateFloatAsState(tabBias(activeIdx, tabs.size), tween(340), label = "ind")
+    val indBias by animateFloatAsState(tabBias(activeIdx.coerceAtLeast(0), tabs.size), tween(340), label = "ind")
     Beam()
     NavTabRow(tabs, activeIdx, onNavigate)
     // NourTube2: the letter rail sits in its own strip below the tabs, not over the labels.

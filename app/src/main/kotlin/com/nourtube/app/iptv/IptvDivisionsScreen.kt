@@ -413,12 +413,36 @@ private fun DivisionTile(
     val visual = categoryVisual(visualId, visualName)
     // Special buckets (Favourites) carry a raw uppercase id-name; show their localized label.
     val displayTitle = iptvSidebarRowLabelRes(visualId)?.let { stringResource(it) } ?: title
+    // Owner feedback (Dec 3): a group's real poster was squeezed into a 108dp medallion while
+    // the tile around it sat empty. With a poster (and no country flag to honour), the picture
+    // takes every spare bit of the tile; the title keeps its own strip below, never overlapped.
+    val bigPoster = posterUrl != null && flag == null
     IptvFrostedCard(onClick = onClick, modifier = Modifier.height(210.dp)) {
         Column(
             modifier = Modifier.fillMaxSize().padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = if (bigPoster) Arrangement.Top else Arrangement.Center,
         ) {
+            if (bigPoster) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(visual.tint.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TileMedallionContent(
+                        visual = visual,
+                        iconSize = 56,
+                        logoUrl = null,
+                        flag = null,
+                        posterUrl = posterUrl,
+                        yearLabel = tileBadgeText(title),
+                        grayscale = isClassicGroup(title),
+                    )
+                }
+            } else {
             Box(contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
@@ -447,6 +471,7 @@ private fun DivisionTile(
                         grayscale = posterUrl != null && isClassicGroup(title),
                     )
                 }
+            }
             }
             Spacer(Modifier.height(8.dp))
             Text(

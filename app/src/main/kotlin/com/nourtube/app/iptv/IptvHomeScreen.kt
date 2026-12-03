@@ -73,6 +73,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.nourtube.app.R
 import androidx.annotation.StringRes
@@ -194,6 +195,10 @@ fun IptvHomeScreen(
     onCatchUp: () -> Unit,
     onOpenQueue: () -> Unit = {},
     onPlayChannel: (IptvChannel) -> Unit = {},
+    // Opens the app's own Settings screen (theme, language, notifications...). Owner feedback
+    // (Dec 3): Settings was only reachable through the Home avatar bottom sheet, so from Live TV
+    // it read as "no settings in services".
+    onOpenAppSettings: () -> Unit = {},
 ) {
     val homeVm: IptvHomeViewModel = hiltViewModel()
     val iptvVm: IptvViewModel = hiltViewModel()
@@ -245,6 +250,13 @@ fun IptvHomeScreen(
                         Icon(Icons.Filled.Settings, stringResource(R.string.iptv_settings), tint = IptvPalette.TextPrimary)
                     }
                     DropdownMenu(expanded = settingsExpanded, onDismissRequest = { settingsExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.iptv_app_settings)) },
+                            onClick = {
+                                settingsExpanded = false
+                                onOpenAppSettings()
+                            },
+                        )
                         if (!iptvVm.isPreconfiguredAccount) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.iptv_log_out)) },
@@ -288,6 +300,10 @@ fun IptvHomeScreen(
             }
 
             Spacer(Modifier.height(16.dp))
+            // Owner feedback (Dec 3): the three cards ended mid-screen and everything below the
+            // feature pills was blank on a tall phone. Give the cards a share of the screen
+            // height (never below the old 170.dp) so the page fills the screen.
+            val cardHeight = (LocalConfiguration.current.screenHeightDp * 0.26f).dp.coerceAtLeast(170.dp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HomeSectionCard(
                     icon = Icons.Filled.LiveTv,
@@ -297,7 +313,7 @@ fun IptvHomeScreen(
                     refreshState = refreshStates[IptvSection.Live] ?: SectionRefreshState.Idle,
                     onClick = { onOpenSection("live") },
                     onRefresh = { homeVm.refreshAll() },
-                    modifier = Modifier.weight(1f).height(170.dp),
+                    modifier = Modifier.weight(1f).height(cardHeight),
                 )
                 HomeSectionCard(
                     icon = Icons.Filled.Movie,
@@ -307,7 +323,7 @@ fun IptvHomeScreen(
                     refreshState = refreshStates[IptvSection.Movies] ?: SectionRefreshState.Idle,
                     onClick = { onOpenSection("movies") },
                     onRefresh = { homeVm.refreshAll() },
-                    modifier = Modifier.weight(1f).height(170.dp),
+                    modifier = Modifier.weight(1f).height(cardHeight),
                 )
                 HomeSectionCard(
                     icon = Icons.Filled.Theaters,
@@ -317,7 +333,7 @@ fun IptvHomeScreen(
                     refreshState = refreshStates[IptvSection.Series] ?: SectionRefreshState.Idle,
                     onClick = { onOpenSection("series") },
                     onRefresh = { homeVm.refreshAll() },
-                    modifier = Modifier.weight(1f).height(170.dp),
+                    modifier = Modifier.weight(1f).height(cardHeight),
                 )
             }
 
