@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -139,7 +141,12 @@ fun IptvMarqueeHeader(text: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             letterSpacing = 3.sp,
-            modifier = Modifier.padding(horizontal = 12.dp),
+            // One line, centred in a bounded slot: long portal/sample names ellipsize instead of
+            // wrapping into a cramped two-line header (emulator report, Dec 3 2026).
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(4f, fill = false).padding(horizontal = 12.dp),
         )
         Box(
             Modifier

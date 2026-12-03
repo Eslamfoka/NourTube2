@@ -132,7 +132,9 @@ class IptvPlayerViewModel @Inject constructor(
             when {
                 kind == "direct" -> decodeDirectStreamId(id)
                 creds == null -> null
-                else -> when (kind) {
+                // A source that knows its own URLs (the sample catalogue, whose credentials are
+                // synthetic) answers first; everyone else keeps the Xtream builders.
+                else -> sourceFactory?.create(creds)?.playUrl(kind, id, ext) ?: when (kind) {
                     "movie" -> xtreamMovieUrl(creds, id, ext)
                     "series" -> xtreamSeriesEpisodeUrl(creds, id, ext)
                     "catchup" -> catchupUrlFromEncodedId(creds)
