@@ -79,8 +79,7 @@ class DataStoreIptvPositionStore @Inject constructor(
             val finishedNow = current.applying(position).none { it.key == position.key }
             val finished = (prefs[KEY_FINISHED]?.let { parseFinishedKeys(it) } ?: emptySet()).toMutableSet()
             if (finishedNow) finished.add(position.key) else finished.remove(position.key)
-            prefs[KEY_FINISHED] = finished.toList().takeLast(FINISHED_CAP).joinToString("
-")
+            prefs[KEY_FINISHED] = finished.toList().takeLast(FINISHED_CAP).joinToString("\n")
         }
     }
 
@@ -91,8 +90,7 @@ class DataStoreIptvPositionStore @Inject constructor(
             // A natural playback end is a finish — remember it for the watched marks.
             val finished = (prefs[KEY_FINISHED]?.let { parseFinishedKeys(it) } ?: emptySet()).toMutableSet()
             finished.add(key)
-            prefs[KEY_FINISHED] = finished.toList().takeLast(FINISHED_CAP).joinToString("
-")
+            prefs[KEY_FINISHED] = finished.toList().takeLast(FINISHED_CAP).joinToString("\n")
         }
     }
 
@@ -111,8 +109,7 @@ class DataStoreIptvPositionStore @Inject constructor(
 
 /** Defensive reader for the finished-keys preference (newline-joined); malformed → empty. */
 private fun parseFinishedKeys(raw: String): Set<String> =
-    raw.split("
-").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+    raw.split("\n").map { it.trim() }.filter { it.isNotBlank() }.toSet()
 
 /** In-memory [IptvPositionStore] for ViewModel constructor defaults / tests (see [InMemoryIptvFavoritesStore]). */
 class InMemoryIptvPositionStore : IptvPositionStore {

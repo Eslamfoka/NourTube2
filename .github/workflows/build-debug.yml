@@ -67,3 +67,53 @@ jobs:
             -f message="update.json for build $CODE" \
             -f content="$(base64 -w0 update.json)" \
             ${SHA:+-f sha="$SHA"}
+
+  # Owner-approved (12:09) emulator smoke test: installs the just-built x86_64 APK on a KVM
+  # emulator, launches it, screenshots the home screen, records a short clip, and pulls logcat.
+  # It can show: the app launches, first-run/home UI renders, no FATAL crash in logcat.
+  # It cannot show: real IPTV content (no portal credentials in CI), smooth video playback
+  # (software codecs), or on-device RTL nuance beyond what the emulator renders.
+  # continue-on-error so emulator flakiness never blocks the release signal.
+  emulator-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Download the built x86_64 APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download dev-apk-latest -p "NourTubeV1-Personal-x86_64.apk" --clobber
+      - name: Emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          profile: Nexus 6
+          script: |
+            adb wait-for-device
+            adb install -r NourTubeV1-Personal-x86_64.apk
+            adb shell monkey -p com.nourtube.app.nourtube2 -c android.intent.category.LAUNCHER 1
+            sleep 25
+            mkdir -p smoke
+            adb exec-out screencap -p > smoke/home.png
+            adb shell input swipe 500 1500 500 600
+            sleep 4
+            adb exec-out screencap -p > smoke/home_after_swipe.png
+            adb shell screenrecord --time-limit 15 /sdcard/smoke.mp4
+            adb pull /sdcard/smoke.mp4 smoke/smoke.mp4
+            adb logcat -d > smoke/logcat.txt
+            echo "--- FATAL check ---"
+            grep -i "FATAL EXCEPTION" smoke/logcat.txt && exit 1 || echo "no fatal exceptions"
+      - name: Upload smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-smoke
+          path: smoke/
+          if-no-files-found: warn
