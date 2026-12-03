@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -126,11 +127,107 @@ class IptvDivisionsViewModel @Inject constructor(
         .map { it.firstOrNull() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** The portal divisions, without the special buckets; buckets are (re)prepended on top. */
+    private var baseDivisions: List<DivisionEntry> = emptyList()
+
+    /** Catalog snapshots the bucket counts project from (kept for live recounts). */
+    private var movieVisible: List<IptvMovie> = emptyList()
+    private var seriesAll: List<IptvSeries> = emptyList()
+
     init {
         load()
+        // Bucket counts must follow favourites / playback positions LIVE: computing them once in
+        // load() left the tiles stale after the owner favourited movies mid-session (build 1055
+        // feedback: tile said 1, the grid showed 5) and hid CONTINUE WATCHING for anything
+        // started after the screen opened.
+        viewModelScope.launch {
+            when (section) {
+                IptvSection.Live -> favoritesStore.favorites.collect { favs ->
+                    publish(
+                        if (favs.isEmpty()) {
+                            emptyList()
+                        } else {
+                            listOf(DivisionEntry("FAVOURITES", listOf(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", favs.size))))
+                        },
+                    )
+                }
+                IptvSection.Movies ->
+                    combine(favoritesStore.movieIds, positionStore.positions, ::Pair).collect { (favIds, positions) ->
+                        val ids = movieVisible.mapTo(mutableSetOf()) { it.streamId }
+                        publish(
+                            vodBucketEntries(
+                                allCount = movieVisible.size,
+                                favCount = movieVisible.count { it.streamId in favIds },
+                                continueCount = positions.filter { it.kind == "movie" }.count { it.contentId in ids },
+                            ),
+                        )
+                    }
+                IptvSection.Series ->
+                    combine(favoritesStore.seriesIds, positionStore.positions, ::Pair).collect { (favIds, positions) ->
+                        val ids = seriesAll.mapTo(mutableSetOf()) { it.seriesId }
+                        publish(
+                            vodBucketEntries(
+                                allCount = seriesAll.size,
+                                favCount = seriesAll.count { it.seriesId in favIds },
+                                continueCount = positions.filter { it.kind == "series" }.map { it.seriesId }
+                                    .filter { it.isNotBlank() }.distinct().count { it in ids },
+                            ),
+                        )
+                    }
+            }
+        }
+    }
+
+    /** One bucket pass using the stores' current values (the collectors re-run it on change). */
+    private suspend fun applyBucketsOnce() {
+        when (section) {
+            IptvSection.Live -> {
+                val favs = favoritesStore.favorites.first()
+                publish(
+                    if (favs.isEmpty()) {
+                        emptyList()
+                    } else {
+                        listOf(DivisionEntry("FAVOURITES", listOf(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", favs.size))))
+                    },
+                )
+            }
+            IptvSection.Movies -> {
+                val favIds = favoritesStore.movieIds.first()
+                val positions = positionStore.positions.first()
+                val ids = movieVisible.mapTo(mutableSetOf()) { it.streamId }
+                publish(
+                    vodBucketEntries(
+                        allCount = movieVisible.size,
+                        favCount = movieVisible.count { it.streamId in favIds },
+                        continueCount = positions.filter { it.kind == "movie" }.count { it.contentId in ids },
+                    ),
+                )
+            }
+            IptvSection.Series -> {
+                val favIds = favoritesStore.seriesIds.first()
+                val positions = positionStore.positions.first()
+                val ids = seriesAll.mapTo(mutableSetOf()) { it.seriesId }
+                publish(
+                    vodBucketEntries(
+                        allCount = seriesAll.size,
+                        favCount = seriesAll.count { it.seriesId in favIds },
+                        continueCount = positions.filter { it.kind == "series" }.map { it.seriesId }
+                            .filter { it.isNotBlank() }.distinct().count { it in ids },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Republishes the divisions list with a fresh bucket prefix (no-op until load finishes). */
+    private fun publish(buckets: List<DivisionEntry>) {
+        val current = _uiState.value
+        if (current.loading || current.error) return // load() publishes the first buckets itself
+        _uiState.value = current.copy(divisions = buckets + baseDivisions)
     }
 
     fun retry() = load()
+
 
     private fun load() {
         viewModelScope.launch {
@@ -142,7 +239,6 @@ class IptvDivisionsViewModel @Inject constructor(
                 // Counts come from ONE grouping pass per section, not a full scan per category:
                 // with a large portal (tens of thousands of channels across hundreds of
                 // categories) the per-category count is O(categories x items) — a visible stall.
-                var buckets: List<DivisionEntry> = emptyList()
                 val rows = when (section) {
                     IptvSection.Live -> repository.liveCatalog().let { catalog ->
                         val counts = catalog.channels.groupingBy { it.categoryId }.eachCount()
@@ -155,15 +251,7 @@ class IptvDivisionsViewModel @Inject constructor(
                         // configured and the session hasn't been unlocked.
                         val hideAdult = parentalStore.pin.first() != null && !parentalSession.adultUnlocked.value
                         val visible = if (hideAdult) catalog.movies.filterNot { it.isAdult } else catalog.movies
-                        val visibleIds = visible.mapTo(mutableSetOf()) { it.streamId }
-                        val favIds = favoritesStore.movieIds.first()
-                        val continueIds = positionStore.positions.first()
-                            .filter { it.kind == "movie" }.map { it.contentId }
-                        buckets = vodBucketEntries(
-                            allCount = visible.size,
-                            favCount = visible.count { it.streamId in favIds },
-                            continueCount = continueIds.count { it in visibleIds },
-                        )
+                        movieVisible = visible
                         val byCat = visible.groupBy { it.categoryId }
                         catalog.categories.map { category ->
                             val items = byCat[category.id].orEmpty()
@@ -173,16 +261,7 @@ class IptvDivisionsViewModel @Inject constructor(
                         }
                     }
                     IptvSection.Series -> repository.seriesCatalog().let { catalog ->
-                        val allIds = catalog.series.mapTo(mutableSetOf()) { it.seriesId }
-                        val favIds = favoritesStore.seriesIds.first()
-                        val continueIds = positionStore.positions.first()
-                            .filter { it.kind == "series" }.map { it.seriesId }
-                            .filter { it.isNotBlank() }.distinct()
-                        buckets = vodBucketEntries(
-                            allCount = catalog.series.size,
-                            favCount = catalog.series.count { it.seriesId in favIds },
-                            continueCount = continueIds.count { it in allIds },
-                        )
+                        seriesAll = catalog.series
                         val byCat = catalog.series.groupBy { it.categoryId }
                         catalog.categories.map { category ->
                             val items = byCat[category.id].orEmpty()
@@ -196,29 +275,18 @@ class IptvDivisionsViewModel @Inject constructor(
                 // not shown. Then merge multi-quality families (BEIN SPORT 512K/1M/SD/…) into one
                 // group tile per family.
                 val divisions = groupDivisions(rows.filter { it.count > 0 })
-                // Special buckets first (same rows the browse sidebar has). Live: Favourites
-                // (owner request), only when there IS a favourite. Movies/Series (owner build-1050
-                // feedback): Continue watching / Favourites / All, shown from the first open —
-                // the back-stack fix in build 1050 removed the page they used to appear on.
-                if (section == IptvSection.Live) {
-                    val favCount = favoritesStore.favorites.first().size
-                    if (favCount > 0) {
-                        listOf(
-                            DivisionEntry(
-                                title = "FAVOURITES",
-                                variants = listOf(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", favCount)),
-                            ),
-                        ) + divisions
-                    } else {
-                        divisions
-                    }
-                } else {
-                    buckets + divisions
-                }
+                // Buckets are prepended by the live collectors in init (they own the counts);
+                // load publishes the base divisions and one initial bucket pass.
+                baseDivisions = divisions
+                divisions
             }
-            _uiState.value = result.fold(
-                onSuccess = { UiState(loading = false, divisions = it) },
-                onFailure = { UiState(loading = false, error = true) },
+            result.fold(
+                onSuccess = {
+                    _uiState.value = UiState(loading = false, divisions = it)
+                    // First bucket pass right after load; the collectors keep them fresh.
+                    applyBucketsOnce()
+                },
+                onFailure = { _uiState.value = UiState(loading = false, error = true) },
             )
         }
     }

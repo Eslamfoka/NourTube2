@@ -366,6 +366,10 @@ fun IptvPlayerScreen(
                     // chosen aspect mode now that the video is actually rendering.
                     mediaPlayer.applyAspectMode(aspectMode)
                 }
+                // Vout fires when the video output (re)starts - including mid-stream variant
+                // switches, which can leave the layout with a stale size and a pillarboxed
+                // picture (build 1055 landscape feedback). Re-assert the aspect mode.
+                MediaPlayer.Event.Vout -> if (event.voutCount > 0) mediaPlayer.applyAspectMode(aspectMode)
                 MediaPlayer.Event.Paused -> isPlaying = false
                 MediaPlayer.Event.Buffering ->
                     // Only cover the screen with the loading spinner during the INITIAL buffer.
@@ -741,6 +745,10 @@ fun IptvPlayerScreen(
                                     unlockVisible = !unlockVisible
                                 } else {
                                     controlsVisible = !controlsVisible
+                                    // Build 1055: the picture could stay pillarboxed until the
+                                    // next relayout; toggling controls re-asserts the mode so
+                                    // the video layout recomputes against its current size.
+                                    mediaPlayer.applyAspectMode(aspectMode)
                                 }
                                 interactionTick++
                             }
@@ -1051,7 +1059,9 @@ fun IptvPlayerScreen(
                     // Live channel names arrive stuffed with quality tags
                     // ("BEIN+SPORT+2+H265+POWER+8M"); show the clean name. Movies/series
                     // titles are already clean and pass through unchanged.
-                    text = if (vm.kind == "live") cleanProviderName(vm.title) else vm.title,
+                    // Clean names on every kind: series/movie titles carry the same provider
+                    // tags ("SD+<arabic>+S01E01" - build 1055 feedback).
+                    text = cleanProviderName(vm.title),
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,

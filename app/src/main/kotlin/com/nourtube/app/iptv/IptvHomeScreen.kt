@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -235,7 +236,11 @@ fun IptvHomeScreen(
         // row take weight(1f) so the cards absorb every spare pixel; small screens keep the
         // scrolling layout.
         BoxWithConstraints(Modifier.fillMaxSize()) {
-        val fillScreen = maxHeight >= 600.dp
+        // Threshold derived from the content minimum (header + search + min cards + EPG row +
+        // queue + footer ~= 470dp), not an arbitrary "tall phone" guess: on phones whose usable
+        // height lands between 480 and 600dp (display zoom, gesture insets) the 600.dp gate kept
+        // the scrolling layout and the dead area the owner reported on build 1055.
+        val fillScreen = maxHeight >= 480.dp
         Column(
             modifier = (if (fillScreen) Modifier.fillMaxSize()
             else Modifier.fillMaxSize().verticalScroll(rememberScrollState())).padding(16.dp),
@@ -313,7 +318,7 @@ fun IptvHomeScreen(
             // and the cards fill it.
             val cardHeight = (LocalConfiguration.current.screenHeightDp * 0.26f).dp.coerceAtLeast(170.dp)
             val cardModifier = Modifier.weight(1f).then(
-                if (fillScreen) Modifier.fillMaxHeight() else Modifier.height(cardHeight),
+                if (fillScreen) Modifier.fillMaxHeight().heightIn(min = 170.dp) else Modifier.height(cardHeight),
             )
             Row(
                 if (fillScreen) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),

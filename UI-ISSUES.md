@@ -190,3 +190,23 @@ Verified: unit tests for the new mappings + CI. NOT device-tested: actual tile r
   as the Live Favourites tile); ALL is always present.
 - [x] S8 (Downloads): PASS per owner's screenshots - no changes.
 - [x] S9 (Settings discoverability): PASS per owner's screenshots - no changes.
+
+## Build-1055 follow-up fixes (overnight build)
+- [x] Hub dead space below Expiration STILL present on owner's phone (1055 screenshot): the
+  600.dp fill-screen gate was too high for his usable height (display zoom / insets). Threshold
+  lowered to 480.dp, derived from the content minimum (~470dp), and cards keep a 170.dp floor.
+- [x] Player title raw on VOD ("SD+<arabic>+S01E01", 1055 screenshot): cleanProviderName was
+  only applied to live titles; now applied to every kind.
+- [x] Landscape Fit pillarboxed small while controls visible, full-screen when hidden (1055
+  screenshots, series episode): VLC video layout can keep a stale size across stream variant
+  switches. Aspect mode is now re-asserted on MediaPlayer.Event.Vout and on every controls
+  toggle. Needs on-device retest; if it persists, next step is a forced layout pass.
+- [x] Movies FAVOURITES tile count stale (1 vs 5, owner 10:29): bucket counts were computed
+  once at screen load; favouriting mid-session never refreshed them. Buckets now recompute
+  live from the favourites/positions flows (same source the grid uses), on every change.
+- [x] Movies CONTINUE WATCHING missing (owner 10:31): same one-shot computation; now live.
+  Note: the tile appears only when a resumable movie position exists (watched >=95% or under
+  the minimum threshold is not "continue"); verified the position store and player save
+  kind="movie" correctly - if it still doesn't appear after watching part of a movie, that is
+  a data bug to chase with device logs.
+- [x] Series: no favourites -> no FAVOURITES tile (count 0 hides it; owner confirmed correct).
