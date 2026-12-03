@@ -46,7 +46,7 @@ internal fun TileMedallionContent(
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
-                loading = { fallbackIcon() },
+                loading = { Box(Modifier.fillMaxSize()) },
                 error = { fallbackIcon() },
             )
         }
@@ -59,7 +59,7 @@ internal fun TileMedallionContent(
                 androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) },
             ) else null,
             modifier = Modifier.fillMaxSize(),
-            loading = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { fallbackIcon() } },
+            loading = { Box(Modifier.fillMaxSize()) },
             error = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { fallbackIcon() } },
         )
         else -> fallbackIcon()
