@@ -11,6 +11,14 @@ class CleanProviderNameTest {
     }
 
     @Test
+    fun `owner build-1050 strings - spaced tags drop too`() {
+        // Exact strings from the owner's Live list screenshot (Dec 3, build 1050).
+        assertEquals("BEIN SPORT 2", cleanProviderName("BEIN SPORT 2 H265 POWER 8M"))
+        assertEquals("BEIN SPORT 3", cleanProviderName("BEIN SPORT 3 H265 POWER 8M"))
+        assertEquals("BEIN SPORT", cleanProviderName("BEIN SPORT POWER 8M"))
+    }
+
+    @Test
     fun `clean names pass through untouched`() {
         assertEquals("Al Jazeera", cleanProviderName("Al Jazeera"))
         assertEquals("MBC 1", cleanProviderName("MBC 1"))

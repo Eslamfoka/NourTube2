@@ -162,3 +162,22 @@ Verified: unit tests for the new mappings + CI. NOT device-tested: actual tile r
   poster to fill the largest possible area of the tile WITHOUT breaking or overlapping the item's
   title text.
   FIXED: when a group has a real poster (and no country flag), the poster fills all spare tile space (weight 1f) with the title in its own strip below - on both the divisions grid and the browse category doors.
+
+## Build-1050 follow-up fixes (S3 build)
+- [x] S4 (player, owner 30s video): portrait default WAS Fill in intent but Fit in practice -
+  the early setVideoScale call ran before the video output attached and the layout reset it,
+  so portrait actually showed Fit-with-bands; rotating picked up the portrait Fill default and
+  cropped hard. Fix: Fit is the default in BOTH orientations; the aspect mode is (re)applied
+  on MediaPlayer.Event.Playing so it always survives video start; portrait top-bar title gets
+  2 lines (was "BEIN S..."). Fill stays the explicit opt-in (same aggressive crop as other
+  players' fill mode); a gentler pan-able zoom can be added later if wanted.
+- [x] S5 (cleaner coverage, owner screenshot): quality tags still showed on the Live list
+  screen: category strip title, preview subtitle under the player, and list rows
+  ("BEIN SPORT 2 H265 POWER 8M"). cleanProviderName now applied to all three surfaces in
+  IptvLiveScreen.kt; unit tests added for the exact strings from his screenshot.
+- [x] S3 bottom bar: theme-aware across all 6 styles (was dark-only): CompositionLocal
+  LocalNavBarDark detects theme brightness; Surface/navOnBar/navInactive/navGhost helpers.
+- [x] Hub build-1050 feedback: "Updated :" freshness no longer truncated (stacked lines);
+  refresh icon moved to card corner (no more clipping at card edge); Updating/Waiting shown
+  inline in the freshness row (scrim gone); cards fill the screen height on tall phones
+  (no more dead space under Expiration).

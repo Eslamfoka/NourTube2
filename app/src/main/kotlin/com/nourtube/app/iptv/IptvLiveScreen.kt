@@ -64,6 +64,7 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 import androidx.compose.ui.res.stringResource
+import com.nourtube.app.core.common.cleanProviderName
 import com.nourtube.app.R
 
 /**
@@ -182,7 +183,7 @@ fun IptvLiveScreen(
                             }
                             // Round 14: the selected tier reads as the hall's gold marquee sign.
                             Text(
-                                text = currentCategory?.name ?: "",
+                                text = currentCategory?.name?.let { cleanProviderName(it) } ?: "",
                                 color = IptvPalette.AccentGold,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
@@ -288,7 +289,9 @@ private fun LivePreviewPane(
             fontWeight = FontWeight.Bold,
         )
         Text(
-            channel.name,
+            // Provider names carry quality tags ("BEIN SPORT 2 H265 POWER 8M"); show the clean
+            // name. The raw name is still stored and used for matching.
+            cleanProviderName(channel.name),
             color = IptvPalette.TextPrimary,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
@@ -362,7 +365,7 @@ private fun LiveChannelRow(
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = channel.name,
+                text = cleanProviderName(channel.name),
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,

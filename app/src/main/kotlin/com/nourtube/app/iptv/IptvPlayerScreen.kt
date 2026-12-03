@@ -284,15 +284,12 @@ fun IptvPlayerScreen(
     // Bumped on every tap/interaction so the auto-hide LaunchedEffect restarts its countdown.
     var interactionTick by remember { mutableStateOf(0) }
     var aspectMode by remember { mutableStateOf(AspectMode.Fit) }
-    // Owner feedback (Dec 3): in portrait a 16:9 stream letterboxed into a small strip with
-    // black bands above and below. Portrait defaults to FILL (crops the sides, uses the whole
-    // screen); landscape stays FIT. The aspect button still cycles modes, and the default
-    // re-applies on rotation.
+    // Owner feedback (Dec 3, build 1050): FILL as the portrait default cropped a 16:9 stream to
+    // a zoomed slice (scoreboard cut) - unusable as a default. FIT (fit to width, centered) is
+    // the default in both orientations now; FILL stays an explicit pick on the aspect button.
+    // NOTE: the mode is applied on Event.Playing below - setting it before the video output
+    // starts has no effect (the layout resets it), which is why build 1050's default never showed.
     val orientation = LocalConfiguration.current.orientation
-    LaunchedEffect(orientation) {
-        aspectMode = if (orientation == Configuration.ORIENTATION_LANDSCAPE) AspectMode.Fit else AspectMode.Fill
-        mediaPlayer.applyAspectMode(aspectMode)
-    }
     var playbackRate by remember { mutableStateOf(1f) }
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
@@ -365,6 +362,9 @@ fun IptvPlayerScreen(
                     hasStarted = true
                     status = VlcStatus.Playing
                     isPlaying = true
+                    // The video layout resets the scale when the output starts; (re)apply the
+                    // chosen aspect mode now that the video is actually rendering.
+                    mediaPlayer.applyAspectMode(aspectMode)
                 }
                 MediaPlayer.Event.Paused -> isPlaying = false
                 MediaPlayer.Event.Buffering ->
@@ -1055,7 +1055,9 @@ fun IptvPlayerScreen(
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    // Portrait crowds the top bar with icons; two lines keep the name readable
+                    // (build 1050 feedback: "BEIN S...").
+                    maxLines = if (orientation == Configuration.ORIENTATION_LANDSCAPE) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
