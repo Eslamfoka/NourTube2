@@ -210,3 +210,11 @@ Verified: unit tests for the new mappings + CI. NOT device-tested: actual tile r
   kind="movie" correctly - if it still doesn't appear after watching part of a movie, that is
   a data bug to chase with device logs.
 - [x] Series: no favourites -> no FAVOURITES tile (count 0 hides it; owner confirmed correct).
+
+## 1055 follow-up batch (build 1057, Dec 3 2026)
+- [x] Hub dead space under Expiration on his phone: fillScreen gate 600.dp was above his usable height; lowered to 480.dp (derived from ~470dp content minimum), cards heightIn(min=170.dp). Needs on-device retest.
+- [x] Player title cleaner was live-only; now applied to VOD/series titles too (raw 'SD+...S01E01' cleaned).
+- [x] Landscape Fit pillarboxed while controls visible: aspectMode re-asserted on MediaPlayer.Event.Vout and on every controls toggle. Needs on-device retest.
+- [x] Movies/Series bucket tiles computed once at load (stale counts: FAVOURITES 1 vs 5 inside, no Continue tile): now recompute live from favourites/positions flows; Series FAVOURITES hides at 0.
+- [x] (sample-mode branch) Bottom bar lit Home on iptvDivisions: branch predated the tabRoute mapping (unmatched route coerced to tab 0). Fixed by merging main@1ff2176 into sample-mode; sample CI run 47188750239.
+- [ ] Resume after max_duration (his series-player note, 10:28): needs exact repro from his video before touching resume logic. Queued for next batch.
