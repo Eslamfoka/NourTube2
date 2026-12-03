@@ -206,7 +206,7 @@ class IptvPlaybackService : Service() {
         // opens the new one, so on a stalled hand-off this is a blocking call too — and this one
         // runs inside onStartCommand, the very callback whose startForeground Android is timing.
         vlcQueue.post("open") {
-            val media = Media(vlc, Uri.parse(url)).apply {
+            val media = Media(vlc, Uri.parse(playableMrl(url))).apply {
                 setHWDecoderEnabled(true, false)
                 addOption(":network-caching=1500")
                 addOption(":http-user-agent=IPTVSmartersPro")

@@ -51,6 +51,16 @@ fun iptvMediaOptions(isLiveChannel: Boolean, url: String = ""): List<String> = b
     }
 }
 
+/**
+ * The MRL handed to libVLC for [url]. libVLC's input_item_SetURI rejects a bare file path
+ * ("file path instead of URL") and the open then fails outright — the sample catalogue serves
+ * its bundled video as a raw internal-storage path, which was the emulator's "Couldn't play"
+ * report (Dec 4 2026 logcat). A scheme-less path becomes a file:// URL; anything already
+ * carrying a scheme passes through unchanged. Pure string work so it stays unit-testable.
+ */
+fun playableMrl(url: String): String =
+    if (url.contains("://")) url else "file://" + (if (url.startsWith("/")) url else "/$url")
+
 /** Network buffer, in milliseconds. The value every player in the app already agreed on. */
 const val NETWORK_CACHING_OPTION = ":network-caching=1500"
 
