@@ -78,6 +78,9 @@ import com.nourtube.app.R
  */
 @Composable
 fun IptvBrowseScreen(
+    // When a divisions tile opened this screen with a preselected category, the phone's two-step
+    // flow starts on that category's grid instead of the category wall.
+    initialShowGrid: Boolean = false,
     onBack: () -> Unit,
     // Round 12: hands back the whole channel (not just streamId/title) so the live section can
     // route a tap to the Nova list+preview layout with the channel's own category preselected.
@@ -133,7 +136,7 @@ fun IptvBrowseScreen(
                 )
             }
         } else {
-            var showGrid by rememberSaveable { mutableStateOf(false) }
+            var showGrid by rememberSaveable { mutableStateOf(initialShowGrid) }
             BackHandler(enabled = showGrid) { showGrid = false }
             if (showGrid) {
                 GridPane(

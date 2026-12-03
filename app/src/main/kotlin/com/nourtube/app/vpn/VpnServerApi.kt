@@ -1,7 +1,12 @@
 package com.nourtube.app.vpn
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import javax.inject.Inject
@@ -43,34 +48,47 @@ class VpnServerApi @Inject constructor() {
         if (!forceRefresh && cached.isNotEmpty() && age < CACHE_TTL_MS) {
             return@withContext VpnServerResult(cached)
         }
+        // Hard wall-clock cap (owner report: the sheet sat on "Fetching the server list…"). The
+        // per-connection timeouts below only bound a STALLED read; a connection that trickles the
+        // 1.3 MB catalog a few KB at a time never trips them and could keep the spinner up for
+        // minutes. Past the cap the fetch is abandoned (the chunked reader polls cancellation
+        // between chunks) and the sheet gets its error + Retry instead of spinning forever.
+        val result = withTimeoutOrNull(FETCH_TIMEOUT_MS) { fetchFresh() }
+        when {
+            result != null -> result
+            // A stale list beats no list: the servers in it are probably still up.
+            cached.isNotEmpty() -> VpnServerResult(cached)
+            else -> VpnServerResult(emptyList(), "The server list took too long to download. Check the connection and try again.")
+        }
+    }
+
+    private suspend fun fetchFresh(): VpnServerResult {
         var lastError: String? = null
         for (endpoint in ENDPOINTS) {
+            currentCoroutineContext().ensureActive()
             when (val outcome = fetchFrom(endpoint)) {
                 is Outcome.Ok -> {
                     val countries = parseVpnGateCsv(outcome.body)
                     if (countries.isNotEmpty()) {
                         cached = countries
                         cachedAtMs = System.currentTimeMillis()
-                        return@withContext VpnServerResult(countries)
+                        return VpnServerResult(countries)
                     }
                     lastError = "The server list came back empty. Try again in a minute."
                 }
                 is Outcome.Err -> lastError = outcome.reason
             }
         }
-        // A stale list beats no list: the servers in it are probably still up, and the alternative
-        // is an empty picker.
-        if (cached.isNotEmpty()) return@withContext VpnServerResult(cached)
-        VpnServerResult(emptyList(), lastError ?: "Couldn't reach the server list.")
+        if (cached.isNotEmpty()) return VpnServerResult(cached)
+        return VpnServerResult(emptyList(), lastError ?: "Couldn't reach the server list.")
     }
 
-    private fun fetchFrom(endpoint: String): Outcome {
+    private suspend fun fetchFrom(endpoint: String): Outcome {
         val connection = runCatching {
             (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                // Tightened from 15s/25s: with two mirrors tried in sequence, the old values meant
-                // a dead primary could leave the sheet spinning for 40 seconds before the second
-                // one was even attempted.
+                // Tightened from 15s/25s so a dead endpoint fails fast; the overall
+                // FETCH_TIMEOUT_MS cap above is what bounds a slow-trickle download.
                 connectTimeout = 8_000
                 readTimeout = 15_000
                 // The catalog is ~1.3 MB of text and gzips to a fraction of that.
@@ -95,13 +113,36 @@ class VpnServerApi @Inject constructor() {
                 } else {
                     raw
                 }
-                Outcome.Ok(stream.bufferedReader().use { it.readText() })
+                Outcome.Ok(readBody(stream))
             }
+        } catch (e: CancellationException) {
+            // The overall fetch cap fired — let it cancel fetchFresh instead of masquerading as an
+            // endpoint error that would just start the next mirror.
+            throw e
         } catch (e: Exception) {
             Outcome.Err(e.message?.takeIf { it.isNotBlank() } ?: "No connection.")
         } finally {
             runCatching { connection.disconnect() }
         }
+    }
+
+    /**
+     * Reads the catalog in chunks, checking for cancellation between them. A single blocking
+     * `readText()` can't be interrupted mid-read, which is what let a slow-trickle download
+     * outlive the sheet's patience; between-chunk checks bound the cancellation latency to one
+     * socket read (≤ the read timeout).
+     */
+    private suspend fun readBody(stream: InputStream): String {
+        val reader = stream.bufferedReader()
+        val buffer = CharArray(16_384)
+        val text = StringBuilder()
+        while (true) {
+            val read = reader.read(buffer)
+            if (read < 0) break
+            text.appendRange(buffer, 0, read)
+            currentCoroutineContext().ensureActive()
+        }
+        return text.toString()
     }
 
     private sealed interface Outcome {
@@ -113,10 +154,17 @@ class VpnServerApi @Inject constructor() {
         /** How long a fetched catalog stays good. The volunteer list barely moves minute to minute. */
         private const val CACHE_TTL_MS = 15 * 60 * 1000L
 
-        /** VPN Gate's catalog, primary then mirror. Both serve the same CSV shape. */
+        /** Overall cap for one catalog download across all endpoints — see fetchServers. */
+        private const val FETCH_TIMEOUT_MS = 45_000L
+
+        /**
+         * VPN Gate's catalog endpoint. The former second entry, `api.vpngate.net`, was dropped:
+         * its TLS handshake dies mid-stream (verified 2026-12-03), so it only ever added a dead
+         * 23-second detour before this one was tried. HTTPS only — the response carries ready-made
+         * .ovpn configs, which a plaintext mirror could tamper with.
+         */
         val ENDPOINTS = listOf(
             "https://www.vpngate.net/api/iphone/",
-            "https://api.vpngate.net/api/iphone/",
         )
     }
 }

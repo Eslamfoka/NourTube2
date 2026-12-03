@@ -35,6 +35,12 @@ import javax.inject.Inject
  */
 private const val MAX_SUBSCRIPTIONS_SECTION_VIDEOS = 15
 
+/**
+ * Cap on per-session channel fetches when backfilling subscription avatars (NourTube2): enough to
+ * cover the channels the feed didn't, without turning one Home open into dozens of network calls.
+ */
+private const val MAX_AVATAR_CHANNEL_FETCHES = 8
+
 /** Cap on how many interest keywords drive the "For you" ranking (Round 6 Task 8) -- enough to cover a user's top topics without long-tail noise. */
 private const val MAX_INTEREST_KEYWORDS = 15
 
@@ -250,6 +256,8 @@ class BrowseViewModel @Inject constructor(
         // initial value of 0 has already started.
         viewModelScope.launch { feedRefresher.refreshIfStale() }
 
+        viewModelScope.launch { backfillSubscriptionAvatars() }
+
         viewModelScope.launch {
             combine(
                 homeResultFlow,
@@ -357,6 +365,51 @@ class BrowseViewModel @Inject constructor(
     fun refresh() {
         _isRefreshing.value = true
         refreshSignal.value += 1
+    }
+
+    /**
+     * NourTube2 (owner request): the Home channel circles should show each channel's real profile
+     * picture, fetched once and kept steady, not a letter. Imported/seeded subscriptions are
+     * stored with a blank avatarUrl (the Takeout/seed formats carry no image), so blanks are
+     * backfilled here from data Home already has -- the shared feed's per-video channelAvatarUrl
+     * -- and, for channels the feed doesn't cover, a bounded number of fetchChannel calls per
+     * session. A stored URL is also refreshed when the feed shows a different non-blank one (the
+     * channel changed its picture). Coil disk-caches images by URL, so a filled avatar costs no
+     * repeat network on redraw.
+     */
+    private suspend fun backfillSubscriptionAvatars() {
+        val subscriptions = subscriptionsRepository.subscriptions.first()
+        if (subscriptions.isEmpty()) return
+        val feedVideos = runCatching { feedRefresher.feed.first() }.getOrDefault(emptyList())
+        val avatarByChannel = HashMap<String, String>()
+        for (video in feedVideos + _trendingVideos.value) {
+            val channelId = video.channelId ?: continue
+            val avatar = video.channelAvatarUrl ?: continue
+            if (avatar.isNotBlank() && !avatarByChannel.containsKey(channelId)) {
+                avatarByChannel[channelId] = avatar
+            }
+        }
+        val stillBlank = mutableListOf<com.nourtube.app.library.api.SubscribedChannel>()
+        for (sub in subscriptions) {
+            val fromFeed = avatarByChannel[sub.channelId]
+            when {
+                fromFeed != null && fromFeed != sub.avatarUrl ->
+                    // subscribe() is idempotent-by-channelId; the copy keeps name and
+                    // subscribedAtMillis, so the list order is untouched.
+                    subscriptionsRepository.subscribe(sub.copy(avatarUrl = fromFeed))
+                sub.avatarUrl.isBlank() -> stillBlank.add(sub)
+            }
+        }
+        var fetched = 0
+        for (sub in stillBlank) {
+            if (fetched >= MAX_AVATAR_CHANNEL_FETCHES) break
+            fetched++
+            val avatar = (runCatching { contentSource.fetchChannel(sub.channelId) }.getOrNull()
+                as? AppResult.Success)?.value?.channel?.avatarUrl
+            if (!avatar.isNullOrBlank()) {
+                subscriptionsRepository.subscribe(sub.copy(avatarUrl = avatar))
+            }
+        }
     }
 
     /**

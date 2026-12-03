@@ -1,17 +1,20 @@
 package com.nourtube.app.iptv
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChildCare
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Mosque
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Newspaper
-import androidx.compose.material.icons.filled.Sd
-import androidx.compose.material.icons.filled.SportsMma
-import androidx.compose.material.icons.filled.SportsSoccer
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Theaters
-import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.outlined.ChildCare
+import androidx.compose.material.icons.outlined.FiberNew
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Mosque
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.NightsStay
+import androidx.compose.material.icons.outlined.Sd
+import androidx.compose.material.icons.outlined.SportsMma
+import androidx.compose.material.icons.outlined.SportsSoccer
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Theaters
+import androidx.compose.material.icons.outlined.Tv
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -19,49 +22,73 @@ class IptvCategoryIconsTest {
 
     @Test
     fun `special buckets match by id regardless of name`() {
-        assertEquals(Icons.Filled.GridView, categoryVisual(SPECIAL_ALL, "ALL").icon)
-        assertEquals(Icons.Filled.Star, categoryVisual(SPECIAL_FAVOURITES, "FAVOURITES").icon)
+        assertEquals(Icons.Outlined.GridView, categoryVisual(SPECIAL_ALL, "ALL").icon)
+        assertEquals(Icons.Outlined.Star, categoryVisual(SPECIAL_FAVOURITES, "FAVOURITES").icon)
     }
 
     @Test
     fun `english sports categories get the soccer icon`() {
-        assertEquals(Icons.Filled.SportsSoccer, categoryVisual("12", "BEIN SPORT HD").icon)
+        assertEquals(Icons.Outlined.SportsSoccer, categoryVisual("12", "BEIN SPORT HD").icon)
     }
 
     @Test
     fun `sports beats the quality tier in mixed names`() {
         // "BEIN SPORT SD 2M" carries both — content type must win over tier.
-        assertEquals(Icons.Filled.SportsSoccer, categoryVisual("12", "BEIN SPORT SD 2M").icon)
+        assertEquals(Icons.Outlined.SportsSoccer, categoryVisual("12", "BEIN SPORT SD 2M").icon)
     }
 
     @Test
     fun `wwe is combat sports, not soccer`() {
-        assertEquals(Icons.Filled.SportsMma, categoryVisual("13", "WWE + UFC").icon)
+        assertEquals(Icons.Outlined.SportsMma, categoryVisual("13", "WWE + UFC").icon)
     }
 
     @Test
     fun `arabic movie categories match`() {
-        assertEquals(Icons.Filled.Movie, categoryVisual("20", "أفلام رمضان").icon)
-        assertEquals(Icons.Filled.Movie, categoryVisual("21", "افلام اجنبي").icon)
+        assertEquals(Icons.Outlined.Movie, categoryVisual("20", "أفلام رمضان").icon)
+        assertEquals(Icons.Outlined.Movie, categoryVisual("21", "افلام اجنبي").icon)
     }
 
     @Test
     fun `arabic series kids news and religious categories match`() {
-        assertEquals(Icons.Filled.Theaters, categoryVisual("30", "مسلسلات عربية").icon)
-        assertEquals(Icons.Filled.ChildCare, categoryVisual("31", "قنوات الأطفال").icon)
-        assertEquals(Icons.Filled.Newspaper, categoryVisual("32", "قنوات الأخبار").icon)
-        assertEquals(Icons.Filled.Mosque, categoryVisual("33", "قنوات إسلامية").icon)
+        assertEquals(Icons.Outlined.Theaters, categoryVisual("30", "مسلسلات عربية").icon)
+        assertEquals(Icons.Outlined.ChildCare, categoryVisual("31", "قنوات الأطفال").icon)
+        assertEquals(Icons.Outlined.Newspaper, categoryVisual("32", "قنوات الأخبار").icon)
+        assertEquals(Icons.Outlined.Mosque, categoryVisual("33", "قنوات إسلامية").icon)
+    }
+
+    @Test
+    fun `genre beats language in mixed names`() {
+        // The owner's real portal categories: "ENGLISH HORROR 2026" is horror, not English.
+        assertEquals(Icons.Outlined.NightsStay, categoryVisual("60", "ENGLISH HORROR 2026").icon)
+        assertEquals(Icons.Outlined.LocalFireDepartment, categoryVisual("61", "ENGLISH ACTION 2026").icon)
+    }
+
+    @Test
+    fun `content type beats language in mixed names`() {
+        assertEquals(Icons.Outlined.Movie, categoryVisual("62", "ENGLISH MOVIES 2026").icon)
+    }
+
+    @Test
+    fun `recency shelves match before content types`() {
+        assertEquals(Icons.Outlined.FiberNew, categoryVisual("63", "أفلام اضيفت حديثا").icon)
+        assertEquals(Icons.Outlined.FiberNew, categoryVisual("64", "Recently Added").icon)
+    }
+
+    @Test
+    fun `news is not misread as a recency shelf`() {
+        // "NOVA NEWS" contains " new" as a substring — it must stay news.
+        assertEquals(Icons.Outlined.Newspaper, categoryVisual("65", "NOVA NEWS").icon)
     }
 
     @Test
     fun `pure quality tiers get tier icons`() {
-        assertEquals(Icons.Filled.Sd, categoryVisual("40", "GENERAL LOW 1M").icon)
+        assertEquals(Icons.Outlined.Sd, categoryVisual("40", "GENERAL LOW 1M").icon)
     }
 
     @Test
     fun `unknown categories fall back to the tv icon and neutral tint`() {
         val visual = categoryVisual("50", "SOMETHING ODD")
-        assertEquals(Icons.Filled.Tv, visual.icon)
+        assertEquals(Icons.Outlined.Tv, visual.icon)
         assertEquals(IptvPalette.TextSecondary, visual.tint)
     }
 

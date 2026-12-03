@@ -1,0 +1,333 @@
+package com.nourtube.app.iptv
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import com.nourtube.app.R
+
+/**
+ * One section's category divisions (owner feedback on build 1027): the IPTV home's three
+ * partitions (Live / Movies / Series) each open HERE — a grid of the portal's OWN categories as
+ * named tiles, one fitting line icon each, never a flat wall of every channel and never invented
+ * groupings. Tapping a tile opens that division's contents (Live: the list+preview layout;
+ * Movies/Series: the poster grid for that category).
+ */
+@HiltViewModel
+class IptvDivisionsViewModel @Inject constructor(
+    private val repository: IptvCatalogRepository,
+    historyStore: IptvHistoryStore,
+    private val parentalStore: IptvParentalStore,
+    savedStateHandle: SavedStateHandle,
+    private val parentalSession: IptvParentalSession = IptvParentalSession(),
+) : ViewModel() {
+
+    val section: IptvSection = when (savedStateHandle.get<String>("section")) {
+        "movies" -> IptvSection.Movies
+        "series" -> IptvSection.Series
+        else -> IptvSection.Live
+    }
+
+    data class UiState(
+        val loading: Boolean = true,
+        val error: Boolean = false,
+        val divisions: List<IptvSidebarRow> = emptyList(),
+    )
+
+    private val _uiState = MutableStateFlow(UiState())
+    val uiState: StateFlow<UiState> = _uiState.asStateFlow()
+
+    /**
+     * Live only: the most recently played channel. The old home hero showed the catalog's first
+     * channel as "now showing" — but the app has no real now-playing data without EPG, so it
+     * showcased whatever the portal happened to list first (the owner's portal leads with a junk
+     * "STATUS" channel). The last-played channel is the only honest hero content available; when
+     * there is no history, the hero is hidden.
+     */
+    val lastPlayed: StateFlow<IptvChannel?> = historyStore.channels
+        .map { it.firstOrNull() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    init {
+        load()
+    }
+
+    fun retry() = load()
+
+    private fun load() {
+        viewModelScope.launch {
+            _uiState.value = UiState(loading = true)
+            // The catalog is app-scoped and cached (IptvCatalogRepository): after the first load of
+            // a section this is instant, and the counts are a client-side projection — no extra
+            // network per division.
+            val result = runCatching {
+                when (section) {
+                    IptvSection.Live -> repository.liveCatalog().let { catalog ->
+                        catalog.categories.map { category ->
+                            IptvSidebarRow(
+                                category.id,
+                                category.name,
+                                catalog.channels.count { it.categoryId == category.id },
+                            )
+                        }
+                    }
+                    IptvSection.Movies -> repository.movieCatalog().let { catalog ->
+                        // Same adult-content rule as the browse screen: hidden whenever a PIN is
+                        // configured and the session hasn't been unlocked.
+                        val hideAdult = parentalStore.pin.first() != null && !parentalSession.adultUnlocked.value
+                        val visible = if (hideAdult) catalog.movies.filterNot { it.isAdult } else catalog.movies
+                        catalog.categories.map { category ->
+                            IptvSidebarRow(
+                                category.id,
+                                category.name,
+                                visible.count { it.categoryId == category.id },
+                            )
+                        }
+                    }
+                    IptvSection.Series -> repository.seriesCatalog().let { catalog ->
+                        catalog.categories.map { category ->
+                            IptvSidebarRow(
+                                category.id,
+                                category.name,
+                                catalog.series.count { it.categoryId == category.id },
+                            )
+                        }
+                    }
+                }
+            }
+            _uiState.value = result.fold(
+                onSuccess = { UiState(loading = false, divisions = it) },
+                onFailure = { UiState(loading = false, error = true) },
+            )
+        }
+    }
+}
+
+/** The divisions grid for one IPTV section — search box, the (real-content-only) hero, then tiles. */
+@Composable
+fun IptvDivisionsScreen(
+    onBack: () -> Unit,
+    onSearch: () -> Unit,
+    onOpenCategory: (String) -> Unit,
+    onPlayChannel: (IptvChannel) -> Unit,
+) {
+    val vm: IptvDivisionsViewModel = hiltViewModel()
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    val lastPlayed by vm.lastPlayed.collectAsStateWithLifecycle()
+
+    val titleRes = when (vm.section) {
+        IptvSection.Live -> R.string.iptv_section_live_tv
+        IptvSection.Movies -> R.string.iptv_section_movies
+        IptvSection.Series -> R.string.iptv_section_series
+    }
+
+    IptvGradientBackground {
+        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        stringResource(R.string.action_back),
+                        tint = IptvPalette.TextPrimary,
+                    )
+                }
+                IptvMarqueeHeader(
+                    stringResource(titleRes),
+                    modifier = Modifier.weight(1f),
+                )
+                // Balances the back button so the title stays centered.
+                Spacer(Modifier.width(48.dp))
+            }
+
+            // Search box: opens Master Search (the real search lives there).
+            IptvFrostedCard(onClick = onSearch, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Search, null, tint = IptvPalette.TextSecondary)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        stringResource(R.string.iptv_master_search),
+                        color = IptvPalette.TextSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+
+            // Live hero: only when there is a real last-played channel to continue.
+            if (vm.section == IptvSection.Live) {
+                lastPlayed?.let { channel ->
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        stringResource(R.string.iptv_bucket_continue_watching),
+                        color = IptvPalette.TextPrimary,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(150.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFF5E0F14), IptvPalette.AccentRed)))
+                            .clickable { onPlayChannel(channel) },
+                    ) {
+                        Box(
+                            modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+                                .clip(RoundedCornerShape(8.dp)).background(Color.White)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) { Text("● LIVE", color = IptvPalette.AccentRed, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                        ChannelLogo(channel, Modifier.align(Alignment.Center).size(72.dp))
+                        Text(
+                            channel.name,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.BottomStart).padding(14.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            when {
+                state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = IptvPalette.AccentRed)
+                }
+                state.error -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        // Same wording the browse screen uses for its cold-cache load failure.
+                        "Couldn't load. Tap to retry.",
+                        color = IptvPalette.TextPrimary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.clickable { vm.retry() },
+                    )
+                }
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(bottom = 112.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(state.divisions, key = { it.id }) { row ->
+                        DivisionTile(row = row, onClick = { onOpenCategory(row.id) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One division tile: the category's fitting line icon ([categoryVisual]) in a tinted medallion,
+ * the portal's own category name, and a plainly readable item count — no letter tiles, no grey
+ * placeholder pills.
+ */
+@Composable
+private fun DivisionTile(row: IptvSidebarRow, onClick: () -> Unit) {
+    val visual = categoryVisual(row.id, row.name)
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.height(128.dp)) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(visual.tint.copy(alpha = 0.12f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(visual.tint.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = visual.icon,
+                        contentDescription = null,
+                        tint = visual.tint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = row.name,
+                color = IptvPalette.TextPrimary,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = row.count.toString(),
+                color = IptvPalette.TextSecondary,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+    }
+}

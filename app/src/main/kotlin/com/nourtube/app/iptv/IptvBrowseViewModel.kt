@@ -70,7 +70,11 @@ class IptvBrowseViewModel @Inject constructor(
 
     private val _catalogs = MutableStateFlow<Catalogs?>(null)
     private val _error = MutableStateFlow<String?>(null)
-    private val _selectedRowId = MutableStateFlow(SPECIAL_ALL)
+    // A divisions tile can open this screen with its portal category preselected (`rowId` nav
+    // arg); the plain section entry starts on ALL as before.
+    private val _selectedRowId = MutableStateFlow(
+        savedStateHandle.get<String>("rowId")?.takeIf { it.isNotBlank() } ?: SPECIAL_ALL,
+    )
 
     private val _sidebarQuery = MutableStateFlow("")
     val sidebarQuery: StateFlow<String> = _sidebarQuery.asStateFlow()

@@ -144,7 +144,9 @@ private const val ROUTE_BROWSER = "browser"
 private const val ROUTE_IPTV = "iptv"
 // Round 16: free/open live TV (iptv-org playlists, no accounts) — separate from the Xtream section.
 private const val ROUTE_NOUR_TV = "nourTv"
-private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}"
+private const val ROUTE_IPTV_BROWSE = "iptvBrowse/{section}?rowId={rowId}"
+// The three partitions' category-divisions screen (owner feedback on build 1027).
+private const val ROUTE_IPTV_DIVISIONS = "iptvDivisions/{section}"
 private const val ROUTE_IPTV_LIVE = "iptvLive?categoryId={categoryId}&streamId={streamId}"
 private const val ROUTE_IPTV_MASTER_SEARCH = "iptvMasterSearch"
 private const val ROUTE_IPTV_EPG = "iptvEpg"
@@ -252,8 +254,12 @@ private fun iptvMovieDetailRoute(streamId: String, ext: String, name: String, po
     "iptvMovie/$streamId/$ext/" + URLEncoder.encode(name, "UTF-8") +
         "?poster=" + URLEncoder.encode(poster, "UTF-8")
 
-/** `section` is "live" | "movies" | "series" — the Nova browse screen's nav arg (redesign T7). */
-private fun iptvBrowseRoute(section: String) = "iptvBrowse/$section"
+/** `section` is "live" | "movies" | "series"; [rowId] preselects a division (portal category id). */
+private fun iptvBrowseRoute(section: String, rowId: String = "") =
+    "iptvBrowse/$section" + if (rowId.isBlank()) "" else "?rowId=$rowId"
+
+/** `section` is "live" | "movies" | "series" — the divisions grid for one IPTV partition. */
+private fun iptvDivisionsRoute(section: String) = "iptvDivisions/$section"
 
 private fun settingsSectionRoute(section: com.nourtube.app.SettingsSection) = "settingsSection/${section.name}"
 
@@ -804,7 +810,10 @@ private fun NourTubeScaffold(
                         // Round 12 (user feedback, photos 29-31): Live matches Nova's flow — the
                         // card opens the two-pane category browser; tapping a channel THERE opens
                         // the list+preview layout on that channel's category.
-                        onOpenSection = { section -> navController.navigate(iptvBrowseRoute(section)) },
+                        // Owner feedback (build 1027): each partition card opens that section's
+                        // category divisions (a grid of the portal's own categories), not the
+                        // old flat browser.
+                        onOpenSection = { section -> navController.navigate(iptvDivisionsRoute(section)) },
                         onMasterSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
                         onEpg = { navController.navigate(ROUTE_IPTV_EPG) },
                         onMultiScreen = { navController.navigate(ROUTE_IPTV_MULTI) },
@@ -873,12 +882,46 @@ private fun NourTubeScaffold(
                 )
             }
             composable(
-                route = ROUTE_IPTV_BROWSE,
+                route = ROUTE_IPTV_DIVISIONS,
                 arguments = listOf(navArgument("section") { type = NavType.StringType }),
-            ) {
+            ) { backStackEntry ->
+                // One partition's category divisions (owner feedback on build 1027). Live tiles
+                // open the list+preview layout on that category; Movies/Series tiles open the
+                // poster grid with that category preselected.
+                val section = backStackEntry.arguments?.getString("section").orEmpty()
+                com.nourtube.app.iptv.IptvDivisionsScreen(
+                    onBack = { navController.popBackStack() },
+                    onSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
+                    onOpenCategory = { categoryId ->
+                        if (section == "live") {
+                            navController.navigate(iptvLiveRoute(categoryId))
+                        } else {
+                            navController.navigate(iptvBrowseRoute(section, categoryId))
+                        }
+                    },
+                    onPlayChannel = { channel ->
+                        val categoryId = channel.categoryId
+                        if (categoryId != null) {
+                            navController.navigate(iptvLiveRoute(categoryId, channel.streamId))
+                        } else {
+                            navController.navigate(iptvPlayerRoute("live", channel.streamId, "ts", channel.name))
+                        }
+                    },
+                )
+            }
+            composable(
+                route = ROUTE_IPTV_BROWSE,
+                arguments = listOf(
+                    navArgument("section") { type = NavType.StringType },
+                    navArgument("rowId") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) { backStackEntry ->
                 // Nova-style two-pane browser (redesign T7); movie/series taps open the Nova
-                // detail pages (T9), carrying the poster along for the hero.
+                // detail pages (T9), carrying the poster along for the hero. A non-blank rowId
+                // (from a divisions tile) preselects that category and lands on its grid.
+                val initialRowId = backStackEntry.arguments?.getString("rowId").orEmpty()
                 IptvBrowseScreen(
+                    initialShowGrid = initialRowId.isNotBlank(),
                     onBack = { navController.popBackStack() },
                     onPlayChannel = { channel ->
                         // Round 12 Nova flow: a live channel tap opens the list+preview layout on

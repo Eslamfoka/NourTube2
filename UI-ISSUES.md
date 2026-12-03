@@ -40,3 +40,13 @@ Priority: IPTV credential issues first, then items 1 and 2, then Settings/Servic
 - Build 1017: IPTV cinema palette follows Light theme; one-time Nour TV welcome dialog.
 - Not verified: R3 (saveBlocking deadlock), R4 (VPN). R2 (shared flavor IPTV account) left as is, owner decides.
 - Open: item 12 thumbnail border (no border code found, needs an example).
+
+## Status update (build 1028, from build-1027 device feedback)
+- Live TV home flat channel grid removed. The IPTV lobby now opens on three equal partitions (Live / Movies / Series); each partition opens a category-divisions screen built from the portal's OWN categories (no invented groupings), each tile with a fitting outlined Material icon + readable count. Live division tiles open the list+preview layout; Movies/Series tiles open the poster grid with that category preselected.
+- Live hero: the old "now showing" card showcased the catalog's first channel (the owner's portal leads with a junk "STATUS" channel). Now the hero is the last-played channel from history, hidden when there is none.
+- Category icons: unified to the outlined Material set; new keyword rules for horror/action/drama/comedy/recently-added/languages so e.g. ENGLISH HORROR 2026, ENGLISH ACTION 2026 and أفلام اضيفت حديثا get fitting icons. Portal supplies NO category logos (Xtream categories are id+name only) — channel logos exist but category logos do not.
+- Channel/movie poster images not loading (letter tiles everywhere): the app targets SDK 34 with no cleartext permission, so http:// image URLs from the portal were blocked while the https API worked. Enabled usesCleartextTraffic (IPTV streams/logos are commonly http). If a channel still shows a letter tile after this, the portal supplies no icon for it.
+- IPTV lobby load time: the home no longer fetches the full live catalog on every cold start; each partition loads its section on demand (app-scoped cache after first load).
+- VPN sheet stuck on "Fetching the server list...": the mirror api.vpngate.net is dead (TLS dies mid-handshake), removed; slow-trickle downloads of the 1.3 MB catalog could spin for minutes without tripping socket timeouts — added a 45s overall cap with chunked, cancellable reads so the sheet always ends in the list or a clear error + Retry.
+- Home channel circles: subscriptions imported/seeded store a blank avatar (import formats carry no image), hence letters. Added a backfill: avatars from the shared feed's per-video channelAvatarUrl first, then up to 8 channel fetches per session for the rest; stored URL refreshed when the feed shows a new one. Coil disk-caches by URL.
+- Not device-verified: logo loading after cleartext fix, divisions layout/RTL, VPN fetch timing on his network.
