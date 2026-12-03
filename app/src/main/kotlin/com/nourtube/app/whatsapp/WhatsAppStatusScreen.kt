@@ -513,11 +513,8 @@ private fun FullScreenPreview(
                     onClick = {
                         ocrRunning = true; ocrResult = null; ocrShow = true
                         ocrScope.launch {
-                            // Cloud OCR first (much better on Arabic); fall back to on-device if it
-                            // fails or there's no network, so it still works offline for printed text.
-                            val cloud = CloudOcr.extractText(ocrContext, current.uri)
-                            val text = if (!cloud.isNullOrBlank()) cloud
-                                else OcrEngine.extractText(ocrContext, current.uri)
+                            // On-device OCR only: the photo never leaves the phone.
+                            val text = OcrEngine.extractText(ocrContext, current.uri)
                             ocrRunning = false
                             ocrResult = text
                         }

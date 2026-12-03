@@ -30,7 +30,12 @@ interface IptvCredentialStore {
 
 private val Context.iptvDataStore: DataStore<Preferences> by preferencesDataStore(name = "iptv_credentials")
 
-/** DataStore-backed [IptvCredentialStore] — readable only by NourTube (Android per-app sandbox). */
+/**
+ * DataStore-backed [IptvCredentialStore]. The password is AES/GCM-encrypted with an Android
+ * Keystore key (see [IptvCredentialCipher]) before it touches disk; server and username are
+ * non-secret identifiers. Legacy plaintext passwords are read transparently and re-encrypted on
+ * the next save.
+ */
 @Singleton
 class DataStoreIptvCredentialStore @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -40,16 +45,18 @@ class DataStoreIptvCredentialStore @Inject constructor(
     override val credentials: Flow<IptvCredentials?> = store.data.map { prefs ->
         val server = prefs[KEY_SERVER]
         val username = prefs[KEY_USERNAME]
-        val password = prefs[KEY_PASSWORD]
-        if (server.isNullOrBlank() || username.isNullOrBlank()) null
-        else IptvCredentials(server, username, password ?: "")
+        // Encrypted at rest via the Android Keystore (IptvCredentialCipher); a decrypt failure
+        // (invalidated key) is treated as no usable password so the user is asked to log in again.
+        val password = prefs[KEY_PASSWORD]?.let { IptvCredentialCipher.decryptIfNeeded(it) }
+        if (server.isNullOrBlank() || username.isNullOrBlank() || password == null) null
+        else IptvCredentials(server, username, password)
     }
 
     override suspend fun save(credentials: IptvCredentials) {
         store.edit { prefs ->
             prefs[KEY_SERVER] = credentials.serverUrl
             prefs[KEY_USERNAME] = credentials.username
-            prefs[KEY_PASSWORD] = credentials.password
+            prefs[KEY_PASSWORD] = IptvCredentialCipher.encrypt(credentials.password)
         }
     }
 
