@@ -78,3 +78,13 @@ Added:
 - Series page: the next episode to watch — the pinned partial one, else the first episode with no position and no finished mark — gets a gold ring on its thumbnail.
 
 Verified: unit tests (position-store finished bookkeeping) + CI. NOT device-tested: pinning/ring/mark visuals, RTL layout, store persistence across app restarts.
+
+## Round 30b — What's-new screen after updates (owner bug report)
+
+Found: the app never had a per-update What's-new screen — only the first-run Welcome (flag welcome_shown_v3), in both this repo and the original it was copied from. Nothing was broken; the screen didn't exist.
+
+Built: WhatsNewScreen shows once per new versionCode (PackageInfo-read, since this module doesn't generate BuildConfig), listing the build's changes from the whats_new_items string array (Arabic + English), dismissed with one button; the seen-version stamp lives in the shared settings prefs (last_seen_version_code_v1). Fresh installs keep seeing only the Welcome; both paths stamp the same key so they never stack. A build whose round leaves the array empty never shows the screen.
+
+Maintenance note: each build that ships user-facing changes updates whats_new_items (values + values-ar) to that build's changes.
+
+NOT device-tested: first-update appearance, Arabic layout.

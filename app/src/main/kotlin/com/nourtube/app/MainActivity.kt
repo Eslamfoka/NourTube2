@@ -119,9 +119,27 @@ class MainActivity : ComponentActivity() {
         // launching to friends) gets a tour of every feature. Flag in the shared settings prefs.
         val welcomePrefs = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE)
         val isArabic = resources.configuration.locales[0].language == "ar"
+        // What's-new (owner request, Round 30): shown once per update — the running versionCode is
+        // newer than the last stamped one and this build lists changes. Read from PackageInfo (not
+        // BuildConfig: this module doesn't generate it), same as CrashReporter.
+        val pkgInfo = packageManager.getPackageInfo(packageName, 0)
+        val currentVersionCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            pkgInfo.longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION") pkgInfo.versionCode
+        }
+        val lastSeenVersion = welcomePrefs.getInt(KEY_LAST_SEEN_VERSION, 0)
+        val whatsNewItems = resources.getStringArray(R.array.whats_new_items).toList()
         setContent {
             var showWelcome by androidx.compose.runtime.remember {
                 androidx.compose.runtime.mutableStateOf(!welcomePrefs.getBoolean(KEY_WELCOME_SHOWN, false))
+            }
+            var showWhatsNew by androidx.compose.runtime.remember {
+                // `lastSeenVersion in 1 until current`: a fresh install (0) counts as covered by the
+                // first-run welcome, so only real updates trigger this.
+                androidx.compose.runtime.mutableStateOf(
+                    lastSeenVersion in 1 until currentVersionCode && whatsNewItems.isNotEmpty(),
+                )
             }
             // NourTube2 (item 11): force the layout direction from the chosen app language, so a
             // language switch flips RTL/LTR immediately instead of keeping the old direction.
@@ -146,8 +164,20 @@ class MainActivity : ComponentActivity() {
             if (showWelcome) {
                 com.nourtube.app.core.ui.theme.NourTubeTheme {
                     WelcomeScreen(isArabic = isArabic, onStart = {
-                        welcomePrefs.edit().putBoolean(KEY_WELCOME_SHOWN, true).apply()
+                        welcomePrefs.edit()
+                            .putBoolean(KEY_WELCOME_SHOWN, true)
+                            .putInt(KEY_LAST_SEEN_VERSION, currentVersionCode)
+                            .apply()
                         showWelcome = false
+                        // The welcome covers everything new; don't stack What's-new on top of it.
+                        showWhatsNew = false
+                    })
+                }
+            } else if (showWhatsNew) {
+                com.nourtube.app.core.ui.theme.NourTubeTheme {
+                    WhatsNewScreen(items = whatsNewItems, onDone = {
+                        welcomePrefs.edit().putInt(KEY_LAST_SEEN_VERSION, currentVersionCode).apply()
+                        showWhatsNew = false
                     })
                 }
             }

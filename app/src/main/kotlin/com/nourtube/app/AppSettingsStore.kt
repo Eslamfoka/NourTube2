@@ -37,6 +37,9 @@ const val KEY_LANGUAGE = AppLocaleWrapper.KEY_LANGUAGE
 // whole app rather than the earlier summary -- existing installs have the v2 flag set, so without a
 // new key they would never see it.
 const val KEY_WELCOME_SHOWN = "welcome_shown_v3"
+
+/** Last versionCode whose What's-new screen was shown (0 = never; see WhatsNewScreen's doc). */
+const val KEY_LAST_SEEN_VERSION = "last_seen_version_code_v1"
 const val KEY_NEW_VIDEO_NOTIFICATIONS = "new_video_notifications"
 const val KEY_IPTV_ALERTS = "iptv_alerts"
 const val KEY_NAV_STYLE = "nav_style"

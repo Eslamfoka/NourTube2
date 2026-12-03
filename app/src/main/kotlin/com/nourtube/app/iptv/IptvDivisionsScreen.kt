@@ -132,14 +132,14 @@ class IptvDivisionsViewModel @Inject constructor(
             // a section this is instant, and the counts are a client-side projection — no extra
             // network per division.
             val result = runCatching {
+                // Counts come from ONE grouping pass per section, not a full scan per category:
+                // with a large portal (tens of thousands of channels across hundreds of
+                // categories) the per-category count is O(categories x items) — a visible stall.
                 val rows = when (section) {
                     IptvSection.Live -> repository.liveCatalog().let { catalog ->
+                        val counts = catalog.channels.groupingBy { it.categoryId }.eachCount()
                         catalog.categories.map { category ->
-                            IptvSidebarRow(
-                                category.id,
-                                category.name,
-                                catalog.channels.count { it.categoryId == category.id },
-                            )
+                            IptvSidebarRow(category.id, category.name, counts[category.id] ?: 0)
                         }
                     }
                     IptvSection.Movies -> repository.movieCatalog().let { catalog ->
@@ -147,21 +147,15 @@ class IptvDivisionsViewModel @Inject constructor(
                         // configured and the session hasn't been unlocked.
                         val hideAdult = parentalStore.pin.first() != null && !parentalSession.adultUnlocked.value
                         val visible = if (hideAdult) catalog.movies.filterNot { it.isAdult } else catalog.movies
+                        val counts = visible.groupingBy { it.categoryId }.eachCount()
                         catalog.categories.map { category ->
-                            IptvSidebarRow(
-                                category.id,
-                                category.name,
-                                visible.count { it.categoryId == category.id },
-                            )
+                            IptvSidebarRow(category.id, category.name, counts[category.id] ?: 0)
                         }
                     }
                     IptvSection.Series -> repository.seriesCatalog().let { catalog ->
+                        val counts = catalog.series.groupingBy { it.categoryId }.eachCount()
                         catalog.categories.map { category ->
-                            IptvSidebarRow(
-                                category.id,
-                                category.name,
-                                catalog.series.count { it.categoryId == category.id },
-                            )
+                            IptvSidebarRow(category.id, category.name, counts[category.id] ?: 0)
                         }
                     }
                 }
@@ -341,7 +335,10 @@ fun IptvDivisionsScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(state.divisions, key = { it.title }) { entry ->
+                            // Keyed by the first variant's portal category id (unique), not the
+                            // title — a portal category genuinely named "FAVOURITES" would collide
+                            // with the Favourites tile's title key and crash the grid.
+                            items(state.divisions, key = { it.variants.first().id }) { entry ->
                                 DivisionTile(
                                     title = entry.title,
                                     count = entry.badgeCount,
