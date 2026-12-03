@@ -50,7 +50,7 @@ internal fun TileMedallionContent(
                 error = { fallbackIcon() },
             )
         }
-        flag != null -> Text(flag, fontSize = 22.sp)
+        flag != null -> Text(flag, fontSize = 60.sp)
         posterUrl != null -> SubcomposeAsyncImage(
             model = posterUrl,
             contentDescription = null,

@@ -413,7 +413,7 @@ private fun DivisionTile(
     val visual = categoryVisual(visualId, visualName)
     // Special buckets (Favourites) carry a raw uppercase id-name; show their localized label.
     val displayTitle = iptvSidebarRowLabelRes(visualId)?.let { stringResource(it) } ?: title
-    IptvFrostedCard(onClick = onClick, modifier = Modifier.height(150.dp)) {
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.height(210.dp)) {
         Column(
             modifier = Modifier.fillMaxSize().padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -422,19 +422,20 @@ private fun DivisionTile(
             Box(contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .size(120.dp)
+                        .clip(RoundedCornerShape(22.dp))
                         .background(visual.tint.copy(alpha = 0.12f)),
                 )
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(13.dp))
+                        .size(108.dp)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(visual.tint.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     TileMedallionContent(
                         visual = visual,
+                        iconSize = 56,
                         // A brand/Arabic picture beats the generic globe; a specific country flag beats a brand.
                         logoUrl = if (flag == null || flag == "\uD83C\uDF0D") {
                             // A group's own poster beats the generic Arabic/sports/status pictures (same rule as the browse sidebar).

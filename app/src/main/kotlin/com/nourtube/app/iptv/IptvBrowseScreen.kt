@@ -356,7 +356,7 @@ private fun CategoryDoorTile(
     val isSpecialRow = row.id.startsWith("__")
     // A real poster gets a bigger medallion than a small line icon.
     val bigPic = !isSpecialRow && row.coverUrl != null && (countryFlagEmoji(rowTitleForPic) ?: "\uD83C\uDF0D") == "\uD83C\uDF0D" && brandLogoUrl(rowTitleForPic) == null
-    IptvFrostedCard(onClick = onClick, modifier = Modifier.height(160.dp)) {
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.height(210.dp)) {
         if (selected) {
             Box(
                 Modifier
@@ -380,14 +380,14 @@ private fun CategoryDoorTile(
                 // Soft glow ring behind the medallion — the door's little marquee light.
                 Box(
                     Modifier
-                        .size(if (bigPic) 70.dp else 56.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .size(120.dp)
+                        .clip(RoundedCornerShape(22.dp))
                         .background(visual.tint.copy(alpha = 0.12f)),
                 )
                 Box(
                     modifier = Modifier
-                        .size(if (bigPic) 60.dp else 44.dp)
-                        .clip(RoundedCornerShape(13.dp))
+                        .size(108.dp)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(
                             if (selected) IptvPalette.AccentRed else visual.tint.copy(alpha = 0.22f),
                         ),
@@ -397,6 +397,7 @@ private fun CategoryDoorTile(
                     val flag = if (row.id.startsWith("__")) null else countryFlagEmoji(rowTitle)
                     TileMedallionContent(
                         visual = visual,
+                        iconSize = 56,
                         // Movies/Series: the group's own poster beats the generic Arabic/sports pictures.
                         logoUrl = if (row.id.startsWith("__") || (flag != null && flag != "\uD83C\uDF0D")) null
                         else brandLogoUrl(rowTitle)?.takeUnless { row.coverUrl != null && (it.endsWith("arabic-palestine.png") || it.endsWith("sports-ball.png") || it.endsWith("status.png")) },
