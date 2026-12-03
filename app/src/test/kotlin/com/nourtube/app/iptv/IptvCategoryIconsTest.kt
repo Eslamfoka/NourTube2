@@ -173,6 +173,7 @@ class IptvCategoryFlagsTest {
         assertEquals(base + "wm-max.png", brandLogoUrl("MAX CHANNELS"))
         assertEquals(base + "wm-majestic.png", brandLogoUrl("MAJESTIC CHANNELS"))
         assertEquals(base + "watchit.png", brandLogoUrl("WATCH CHANNELS H265"))
+        assertEquals(base + "wm-gobox.png", brandLogoUrl("GO BOX CINEMA"))
         assertEquals(base + "news.png", brandLogoUrl("NEWS CHANNELS"))
         assertEquals(base + "stc.png", brandLogoUrl("STC TV"))
         assertEquals(base + "discovery.png", brandLogoUrl("DISCOVERY CHANNELS"))
