@@ -57,6 +57,14 @@ fun brandLogoUrl(name: String): String? {
         has("world") && has("sport", "sports") -> "world-sports"
         // Thmanyah (the Saudi league broadcaster): Saudi flag with an 8.
         has("thmanayh", "thmanyah", "thamanyah", "thmanya") || name.contains("\u0627\u0644\u062B\u0645\u0627\u0646\u064A\u0629") -> "thmanayh"
+        has("netflix") || name.contains("\u0646\u062A\u0641\u0644\u064A\u0643\u0633") -> "netflix"
+        has("marvel") && has("dc") -> "marvel-dc"
+        has("marvel") -> "marvel"
+        has("dc") -> "dc"
+        (has("tom") && has("jerry")) || (name.contains("\u062A\u0648\u0645") && name.contains("\u062C\u064A\u0631\u064A")) -> "tom-jerry"
+        has("wwe") -> "wwe"
+        has("ramadan") || name.contains("\u0631\u0645\u0636\u0627\u0646") -> "ramadan"
+        has("theatre", "theater", "masrah", "masrahiyat") || name.contains("\u0645\u0633\u0631\u062D") -> "theatre"
         has("sport", "sports") && has("mix") && has("it") && has("de") -> "sport-mix-it-de"
         // Kids groups (also Arabic ones) get the kid-friendly picture: Arab flags, balloons, a smiley.
         has("kids", "kid", "children", "\u0627\u0637\u0641\u0627\u0644", "\u0623\u0637\u0641\u0627\u0644") && words.any { it.startsWith("arab") || it.startsWith("\u0639\u0631\u0628") } -> "arabic-kids"

@@ -105,3 +105,7 @@ NOT device-tested. Residual risk: the encoder itself needs a moment to produce i
 2. The hero poster is now the resume button: tap plays the last-watched episode (its saved position resumes it), or the first episode if none watched. A small play badge sits on the poster.
 3. Episode Download: replaced the red text button with the icon-style Download action used on the YouTube-style player page (outlined icon, same Full/Part chooser, same progress / done states).
 NOT device-tested. Open question: item 3 is my reading of "the style approved on the YouTube-style page" (the outlined Download icon in its action row); needs his confirmation, a screenshot of the style he means would settle it.
+
+## Round 34: more group pictures (Netflix, Marvel & DC, WWE, Tom & Jerry, Ramadan, theatre)
+Owner ask: real pictures for the remaining big groups. Added runtime-fetched tiles (public feed repo logos/): netflix, marvel, dc, marvel-dc (combined), wwe, tom-jerry (all public-domain logos per Wikimedia Commons), ramadan (lantern photo, CC BY-SA 4.0 by Pshahma), theatre (comedy/tragedy masks, copyrighted free use). Matching is whole-word for Latin names and substring for Arabic (توم وجيري، رمضان، مسرح). Sources in NourTube2-apk/logos/CREDITS.md.
+Verified: unit tests for the new mappings + CI. NOT device-tested: actual tile rendering and network fetch on his phone.

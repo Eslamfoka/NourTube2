@@ -759,6 +759,7 @@
         <item>Recording from a player now captures only the playing video instead of the whole screen.</item>
         <item>Live TV: real logos for OSN, MBC, ROTANA, ART, Al Majd and beIN groups, more country flags, and the channel counts are no longer cut off.</item>
         <item>Series: episodes stay in order (E01, E02...), the poster resumes where you stopped, and the episode Download button matches the player page style.</item>
+        <item>Live TV: real logos for the Netflix, Marvel &amp; DC, WWE and Tom &amp; Jerry groups, a Ramadan lantern and a theatre masks picture.</item>
     </string-array>
     <string name="welcome_title">Welcome to NourTube</string>
     <string name="welcome_subtitle">Everything you watch, in one app — no ads, no accounts.</string>
