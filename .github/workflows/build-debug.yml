@@ -30,7 +30,7 @@ jobs:
           echo "NT2_KEYSTORE_FILE=$RUNNER_TEMP/nt2.jks" >> "$GITHUB_ENV"
           echo "NT2_KEYSTORE_PASS=${{ secrets.NT2_KEYSTORE_PASS }}" >> "$GITHUB_ENV"
       - name: Assemble personal debug (arm64 + armv7)
-        run: ./gradlew --no-daemon :app:assemblePersonalDebug -PciVersionCode=$((1000 + ${{ github.run_number }})) -x lint
+        run: ./gradlew --no-daemon :app:assemblePersonalDebug -PciVersionCode=$((9000 + ${{ github.run_number }})) -x lint
       - name: Unit tests (info only)
         continue-on-error: true
         run: ./gradlew --no-daemon :app:testPersonalDebugUnitTest :core-ui:testDebugUnitTest -x lint
@@ -51,7 +51,7 @@ jobs:
           APK_TOKEN: ${{ secrets.NT2_APK_TOKEN }}
           GH_TOKEN: ${{ secrets.NT2_APK_TOKEN }}
         run: |
-          CODE=$((1000 + ${{ github.run_number }}))
+          CODE=$((9000 + ${{ github.run_number }}))
           APK=app/build/outputs/apk/personal/debug/NourTubeV1-Personal-arm64-v8a.apk
           gh release create "build-$CODE" "$APK" -R Eslamfoka/NourTube2-apk \
             --title "NourTube2 build $CODE" --notes "Commit ${GITHUB_SHA}" --latest
