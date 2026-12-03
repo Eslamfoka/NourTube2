@@ -145,4 +145,24 @@ class IptvCategoryFlagsTest {
         assertEquals(null, countryFlagEmoji("BEIN SPORT SD 2M"))
         assertEquals(null, countryFlagEmoji("ARABIC KIDS CHANNELS"))
     }
+
+    @Test
+    fun `owner portal spellings get flags and Arabic mix gets the globe`() {
+        assertEquals(isoToFlagEmoji("TR"), countryFlagEmoji("TURKY CHANNELS"))
+        assertEquals(isoToFlagEmoji("NL"), countryFlagEmoji("Nederland CHANNELS"))
+        assertEquals("\uD83C\uDF0D", countryFlagEmoji("ARABIC MIX CHANNELS"))
+    }
+
+    @Test
+    fun `brand groups map to their logo and look-alikes do not`() {
+        val base = "https://raw.githubusercontent.com/Eslamfoka/NourTube2-apk/main/logos/"
+        assertEquals(base + "bein-movies.png", brandLogoUrl("BEIN MOVIES 4K H265"))
+        assertEquals(base + "osn.png", brandLogoUrl("OSN 4K H265"))
+        assertEquals(base + "art.png", brandLogoUrl("ART AMERICA"))
+        assertEquals(base + "almajd.png", brandLogoUrl("Al MAJD TV"))
+        assertEquals(base + "rotana.png", brandLogoUrl("ROTANA CHANNELS"))
+        assertEquals(base + "mbc.png", brandLogoUrl("MBC CHANNELS"))
+        assertEquals(null, brandLogoUrl("SMART TV"))
+        assertEquals(null, brandLogoUrl("ARTE FRANCE"))
+    }
 }

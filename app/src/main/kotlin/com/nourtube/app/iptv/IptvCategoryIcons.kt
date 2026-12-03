@@ -207,16 +207,16 @@ private val COUNTRY_FLAG_RULES = listOf(
     CountryFlagRule(listOf("tunisia", "تونس"), "TN"),
     CountryFlagRule(listOf("mauritania", "موريتانيا"), "MR"),
     CountryFlagRule(listOf("somalia", "صومال", "الصومال"), "SO"),
-    CountryFlagRule(listOf("turkey", "turkish", "turk", "تركيا", "ترك"), "TR"),
+    CountryFlagRule(listOf("turkey", "turky", "turkiye", "turkish", "turk", "تركيا", "ترك"), "TR"),
     CountryFlagRule(listOf("italy", "italia", "italian", "إيطاليا", "ايطاليا"), "IT"),
-    CountryFlagRule(listOf("germany", "german", "ألمانيا", "المانيا"), "DE"),
+    CountryFlagRule(listOf("germany", "deutschland", "german", "ألمانيا", "المانيا"), "DE"),
     CountryFlagRule(listOf("france", "french", "فرنسا"), "FR"),
-    CountryFlagRule(listOf("spain", "spanish", "إسبانيا", "اسبانيا"), "ES"),
+    CountryFlagRule(listOf("spain", "espana", "spanish", "إسبانيا", "اسبانيا"), "ES"),
     CountryFlagRule(listOf("portugal", "portuguese", "برتغال", "البرتغال"), "PT"),
     CountryFlagRule(listOf("uk", "british", "britain", "england", "بريطانيا"), "GB"),
     CountryFlagRule(listOf("usa", "america", "american", "أمريكا", "امريكا"), "US"),
     CountryFlagRule(listOf("canada", "كندا"), "CA"),
-    CountryFlagRule(listOf("netherlands", "holland", "هولندا"), "NL"),
+    CountryFlagRule(listOf("netherlands", "nederland", "nederlands", "dutch", "holland", "هولندا"), "NL"),
     CountryFlagRule(listOf("belgium", "بلجيكا"), "BE"),
     CountryFlagRule(listOf("sweden", "سويد", "السويد"), "SE"),
     CountryFlagRule(listOf("norway", "نرويج", "النرويج"), "NO"),
@@ -258,6 +258,9 @@ fun countryFlagEmoji(name: String): String? {
     val n = name.lowercase()
     if (NETWORK_KEYWORDS.any { it in n }) return null
     val words = n.split(WORD_SPLIT).filter { it.isNotBlank() }.toSet()
+    // A plain "ARABIC MIX CHANNELS" group is the whole Arab world, not one country: globe flag.
+    val meaningful = words - setOf("channels", "channel", "tv", "mix", "all", "قنوات")
+    if (meaningful.isNotEmpty() && meaningful.all { it == "arabic" || it == "arab" || it == "عربي" || it == "عرب" }) return "\uD83C\uDF0D"
     val iso = COUNTRY_FLAG_RULES.firstOrNull { rule -> rule.words.any { it in words } }?.iso
         ?: return null
     return isoToFlagEmoji(iso)

@@ -757,6 +757,7 @@
         <item>Live TV: a Favourites tile on the categories page, and the app remembers the quality you picked for each group.</item>
         <item>Series: the last episode you watched pins to the top with its progress, finished episodes get a watched mark, and the next episode to watch is highlighted.</item>
         <item>Recording from a player now captures only the playing video instead of the whole screen.</item>
+        <item>Live TV: real logos for OSN, MBC, ROTANA, ART, Al Majd and beIN groups, more country flags, and the channel counts are no longer cut off.</item>
     </string-array>
     <string name="welcome_title">Welcome to NourTube</string>
     <string name="welcome_subtitle">Everything you watch, in one app — no ads, no accounts.</string>

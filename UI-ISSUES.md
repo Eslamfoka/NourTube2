@@ -88,3 +88,8 @@ Built: WhatsNewScreen shows once per new versionCode (PackageInfo-read, since th
 Maintenance note: each build that ships user-facing changes updates whats_new_items (values + values-ar) to that build's changes.
 
 NOT device-tested: first-update appearance, Arabic layout.
+
+## Round 31 (build after 1032): divisions logos, flags, counts
+Owner feedback on build 1032: brand groups (OSN, ART, ROTANA, MBC, Al MAJD, beIN Movies) showed generic icons; Turkey/Netherlands/Arabic Mix had no flag; counts were cut off on tiles with two-line titles.
+Built: real brand logos fetched at runtime from Eslamfoka/NourTube2-apk/logos (cached by Coil; icon fallback if the fetch fails); flags for TURKY/Nederland spellings and a globe for Arabic Mix; tile height 128 to 150 dp so the count is never clipped.
+NOT device-tested: logo appearance on the real tile, network fetch on the phone, count clipping on his screen size.

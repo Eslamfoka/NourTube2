@@ -37,7 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import coil3.compose.SubcomposeAsyncImage
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -388,7 +390,7 @@ private fun DivisionTile(
     val visual = categoryVisual(visualId, visualName)
     // Special buckets (Favourites) carry a raw uppercase id-name; show their localized label.
     val displayTitle = iptvSidebarRowLabelRes(visualId)?.let { stringResource(it) } ?: title
-    IptvFrostedCard(onClick = onClick, modifier = Modifier.height(128.dp)) {
+    IptvFrostedCard(onClick = onClick, modifier = Modifier.height(150.dp)) {
         Column(
             modifier = Modifier.fillMaxSize().padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -408,7 +410,22 @@ private fun DivisionTile(
                         .background(visual.tint.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (flag != null) {
+                    val logoUrl = if (flag == null) brandLogoUrl(title) else null
+                    if (logoUrl != null) {
+                        Box(
+                            Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.92f)).padding(4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SubcomposeAsyncImage(
+                                model = logoUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
+                                loading = { Icon(visual.icon, null, tint = visual.tint, modifier = Modifier.size(24.dp)) },
+                                error = { Icon(visual.icon, null, tint = visual.tint, modifier = Modifier.size(24.dp)) },
+                            )
+                        }
+                    } else if (flag != null) {
                         Text(flag, fontSize = 22.sp)
                     } else {
                         Icon(
