@@ -239,6 +239,7 @@ fun PlayerScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val controlsUiState by viewModel.controlsUiState.collectAsStateWithLifecycle()
     val isExportingClip by viewModel.isExportingClip.collectAsStateWithLifecycle()
+    val clipProgress by viewModel.clipProgress.collectAsStateWithLifecycle()
     val isDownloadsUnlocked by viewModel.isDownloadsUnlocked.collectAsStateWithLifecycle()
     val isScreenRecordUnlocked by viewModel.isScreenRecordUnlocked.collectAsStateWithLifecycle()
     // Session-only settings-sheet state (never persisted -- see PlayerViewModel.sleepTimerMinutes'
@@ -1003,10 +1004,18 @@ fun PlayerScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         if (isExportingClip) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(20.dp),
-                                                strokeWidth = 2.dp,
-                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = "\u062c\u0627\u0631\u064a \u0627\u0644\u062a\u062d\u0645\u064a\u0644 $clipProgress%",
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                            }
                                         } else {
                                             Text("Download this part")
                                         }

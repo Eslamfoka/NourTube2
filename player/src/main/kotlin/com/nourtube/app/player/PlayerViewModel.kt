@@ -144,6 +144,11 @@ class PlayerViewModel @Inject constructor(
     /** Whether a clip export is currently in progress — drives an indeterminate progress indicator. */
     val isExportingClip: StateFlow<Boolean> = _isExportingClip.asStateFlow()
 
+    private val _clipProgress = MutableStateFlow(0)
+
+    /** Clip export progress 0..100 (0 until the exporter reports one). */
+    val clipProgress: StateFlow<Int> = _clipProgress.asStateFlow()
+
     private val _controlsUiState = MutableStateFlow(PlayerControlsUiState())
 
     /**
@@ -692,6 +697,7 @@ class PlayerViewModel @Inject constructor(
         if (_isExportingClip.value) return
 
         _isExportingClip.value = true
+        _clipProgress.value = 0
         viewModelScope.launch {
             try {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -705,7 +711,7 @@ class PlayerViewModel @Inject constructor(
                     return@launch
                 }
 
-                val uri = clipExporter.exportClip(streamUrl, videoId, startMs, endMs)
+                val uri = clipExporter.exportClip(streamUrl, videoId, startMs, endMs) { _clipProgress.value = it.coerceIn(0, 100) }
                 _events.emit(
                     if (uri != null) {
                         PlayerUiEvent.Message(R.string.player_msg_clip_saved)

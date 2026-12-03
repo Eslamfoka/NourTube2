@@ -64,7 +64,13 @@ class ClipExporter @Inject constructor(
      * (e.g. a cancelled `viewModelScope`) needs to see it propagate, not observe an ordinary `null`
      * result.
      */
-    suspend fun exportClip(streamUrl: String, videoTitle: String, startMs: Long, endMs: Long): Uri? {
+    suspend fun exportClip(
+        streamUrl: String,
+        videoTitle: String,
+        startMs: Long,
+        endMs: Long,
+        onProgress: (Int) -> Unit = {},
+    ): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return null
         }
@@ -81,7 +87,7 @@ class ClipExporter @Inject constructor(
                 )
                 .build()
 
-            val exported = runTransform(mediaItem, tempFile.absolutePath)
+            val exported = runTransform(mediaItem, tempFile.absolutePath, onProgress)
             if (!exported) {
                 null
             } else {
@@ -104,7 +110,7 @@ class ClipExporter @Inject constructor(
      * called from a thread with a [android.os.Looper] (e.g. `viewModelScope`'s default
      * `Dispatchers.Main.immediate`) since [Transformer] requires one to schedule its callbacks.
      */
-    private suspend fun runTransform(mediaItem: MediaItem, outputFilePath: String): Boolean =
+    private suspend fun runTransform(mediaItem: MediaItem, outputFilePath: String, onProgress: (Int) -> Unit): Boolean =
         suspendCancellableCoroutine { continuation ->
             val transformer = Transformer.Builder(context)
                 .addListener(object : Transformer.Listener {
@@ -122,7 +128,20 @@ class ClipExporter @Inject constructor(
                 })
                 .build()
 
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            val holder = androidx.media3.transformer.ProgressHolder()
+            val poll = object : Runnable {
+                override fun run() {
+                    if (!continuation.isActive) return
+                    val state = runCatching { transformer.getProgress(holder) }.getOrNull()
+                    if (state == Transformer.PROGRESS_STATE_AVAILABLE) onProgress(holder.progress)
+                    handler.postDelayed(this, 300L)
+                }
+            }
+            handler.postDelayed(poll, 300L)
+
             continuation.invokeOnCancellation {
+                handler.removeCallbacks(poll)
                 runCatching { transformer.cancel() }
             }
 
