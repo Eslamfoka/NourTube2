@@ -106,11 +106,14 @@ fun IptvSeriesDetailScreen(
                         .filter { p -> episodes.any { it.id == p.contentId } }
                         .maxByOrNull { it.updatedAt }
                         ?.contentId
-                    val orderedEpisodes = if (lastWatchedId == null) {
-                        episodes
-                    } else {
-                        episodes.sortedByDescending { it.id == lastWatchedId }
-                    }
+                    // Round 32 (owner feedback on 1032): the list ALWAYS stays in natural order
+                    // (E01, E02, ...); watching an episode never moves it. Watched / partial / next-up
+                    // are shown as marks on the row only.
+                    val orderedEpisodes = episodes.sortedBy { it.episodeNum }
+                    // The hero poster is the resume button: the last-watched episode (its saved
+                    // position resumes it), or the first episode when nothing was watched yet.
+                    val resumeEpisode = episodes.firstOrNull { it.id == lastWatchedId }
+                        ?: episodes.minByOrNull { it.episodeNum }
                     val nextUpId = lastWatchedId ?: episodes.firstOrNull { ep ->
                         ep.id !in finishedEpisodeIds && episodePositions[ep.id] == null
                     }?.id
@@ -123,6 +126,16 @@ fun IptvSeriesDetailScreen(
                                 details = info.details,
                                 isFavorite = isFavorite,
                                 onToggleFavorite = vm::toggleFavorite,
+                                onPosterClick = resumeEpisode?.let { ep ->
+                                    {
+                                        onPlayEpisode(
+                                            ep.id,
+                                            ep.containerExtension,
+                                            episodeDisplayTitle(vm.seriesName, season.orEmpty(), ep),
+                                            season.orEmpty(),
+                                        )
+                                    }
+                                },
                             )
                         }
                         item {
@@ -306,6 +319,8 @@ internal fun IptvDetailHero(
     details: IptvContentDetails?,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    /** When set, tapping the poster runs this (series: resume the last-watched episode). */
+    onPosterClick: (() -> Unit)? = null,
 ) {
     Row(Modifier.fillMaxWidth().padding(16.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -314,7 +329,15 @@ internal fun IptvDetailHero(
                     .width(140.dp)
                     .aspectRatio(2f / 3f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(IptvPalette.CardWhite),
+                    .background(IptvPalette.CardWhite)
+                    .then(
+                        if (onPosterClick != null) {
+                            Modifier.clickable(onClick = onPosterClick)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
                 AsyncImage(
                     model = posterUrl,
@@ -322,6 +345,21 @@ internal fun IptvDetailHero(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (onPosterClick != null) {
+                    // A play badge so the poster reads as a button.
+                    Box(
+                        Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(8.dp))
             IptvStarRating(details?.rating5)
@@ -538,16 +576,21 @@ private fun EpisodeCard(
                     stringResource(R.string.iptv_detail_downloaded),
                     tint = IptvPalette.AccentRed,
                 )
-            else -> IptvPrimaryButton(
-                text = stringResource(
-                    if (downloadStatus is DownloadStatus.Failed) {
-                        R.string.action_retry
-                    } else {
-                        R.string.iptv_detail_download
-                    },
-                ),
-                onClick = onDownload,
-            )
+            // Round 32: same icon-style Download action as the YouTube-style player page's action
+            // row (outlined icon, opens the Full/Part chooser) instead of the old red text button.
+            else -> androidx.compose.material3.IconButton(onClick = onDownload) {
+                Icon(
+                    androidx.compose.material.icons.Icons.Outlined.Download,
+                    contentDescription = stringResource(
+                        if (downloadStatus is DownloadStatus.Failed) {
+                            R.string.action_retry
+                        } else {
+                            R.string.iptv_detail_download
+                        },
+                    ),
+                    tint = if (downloadStatus is DownloadStatus.Failed) IptvPalette.AccentRed else IptvPalette.TextPrimary,
+                )
+            }
         }
     }
 }

@@ -99,3 +99,9 @@ Owner report on build 1032: a 1-2 s stutter in the player right after starting a
 Cause (code reading): ScreenRecordService did all its heavy work on the MAIN thread, and the service runs in the app process so the player froze with it: MediaStore insert, encoder + muxer + projection setup, the GL renderer handshake (up to a 5 s latch wait) on start; two thread joins (up to 2 s each), encoder stop/release, muxer finalize and the MediaStore update on stop.
 Fix: all of it now runs on one dedicated worker thread (serialized, a stop can never overtake a start). Only startForeground and stopSelf stay on the main thread.
 NOT device-tested. Residual risk: the encoder itself needs a moment to produce its first keyframes, so the first fraction of a second of the recorded file can still look uneven; that is not on the main thread.
+
+## Round 33: series page feedback on 1032
+1. Episode list pinned the last-watched episode on top (E02 above E01). Fixed: the list is always in natural order (sorted by episode number); watching only changes the row marks (progress bar / watched check / next-up ring).
+2. The hero poster is now the resume button: tap plays the last-watched episode (its saved position resumes it), or the first episode if none watched. A small play badge sits on the poster.
+3. Episode Download: replaced the red text button with the icon-style Download action used on the YouTube-style player page (outlined icon, same Full/Part chooser, same progress / done states).
+NOT device-tested. Open question: item 3 is my reading of "the style approved on the YouTube-style page" (the outlined Download icon in its action row); needs his confirmation, a screenshot of the style he means would settle it.
