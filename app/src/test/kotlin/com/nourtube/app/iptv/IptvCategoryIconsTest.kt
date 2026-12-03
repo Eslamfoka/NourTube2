@@ -164,5 +164,12 @@ class IptvCategoryFlagsTest {
         assertEquals(base + "mbc.png", brandLogoUrl("MBC CHANNELS"))
         assertEquals(null, brandLogoUrl("SMART TV"))
         assertEquals(null, brandLogoUrl("ARTE FRANCE"))
+        assertEquals(base + "nova-edu.png", brandLogoUrl("NoVa Educational"))
+        assertEquals(null, brandLogoUrl("NoVa Sports"))
+        assertEquals(base + "status.png", brandLogoUrl("STATUS"))
+        assertEquals(base + "arabic-palestine.png", brandLogoUrl("ARABIC SPORTS"))
+        assertEquals(base + "arabic-palestine.png", brandLogoUrl("Arabic Series"))
+        assertEquals(base + "arabic-palestine.png", brandLogoUrl("\u0639\u0631\u0628\u064A \u0623\u0641\u0644\u0627\u0645"))
+        assertEquals(base + "osn.png", brandLogoUrl("ARABIC OSN"))
     }
 }

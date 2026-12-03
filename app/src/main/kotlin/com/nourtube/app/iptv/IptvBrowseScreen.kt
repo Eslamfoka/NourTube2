@@ -355,7 +355,7 @@ private fun CategoryDoorTile(
     val rowTitleForPic = iptvSidebarRowLabel(row)
     val isSpecialRow = row.id.startsWith("__")
     // A real poster gets a bigger medallion than a small line icon.
-    val bigPic = !isSpecialRow && row.coverUrl != null && countryFlagEmoji(rowTitleForPic) == null && brandLogoUrl(rowTitleForPic) == null
+    val bigPic = !isSpecialRow && row.coverUrl != null && (countryFlagEmoji(rowTitleForPic) ?: "\uD83C\uDF0D") == "\uD83C\uDF0D" && brandLogoUrl(rowTitleForPic) == null
     IptvFrostedCard(onClick = onClick, modifier = Modifier.height(160.dp)) {
         if (selected) {
             Box(
@@ -397,7 +397,7 @@ private fun CategoryDoorTile(
                     val flag = if (row.id.startsWith("__")) null else countryFlagEmoji(rowTitle)
                     TileMedallionContent(
                         visual = visual,
-                        logoUrl = if (row.id.startsWith("__") || flag != null) null else brandLogoUrl(rowTitle),
+                        logoUrl = if (row.id.startsWith("__") || (flag != null && flag != "\uD83C\uDF0D")) null else brandLogoUrl(rowTitle),
                         flag = flag,
                         posterUrl = if (row.id.startsWith("__")) null else row.coverUrl,
                     )

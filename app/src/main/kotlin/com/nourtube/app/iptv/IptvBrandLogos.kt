@@ -26,6 +26,11 @@ fun brandLogoUrl(name: String): String? {
         has("rotana", "\u0631\u0648\u062A\u0627\u0646\u0627") -> "rotana"
         has("majd", "almajd", "\u0627\u0644\u0645\u062C\u062F") -> "almajd"
         has("art") -> "art"
+        // NoVa (Wikimedia Commons logo) with a graduation-cap badge for the educational bouquet.
+        has("nova") && (has("educational", "education", "edu") || name.contains("\u062A\u0639\u0644\u064A\u0645")) -> "nova-edu"
+        has("status") -> "status"
+        // Any "Arabic" group without a better brand logo: Palestine + Jerusalem ringed by Arab flags.
+        words.any { it.startsWith("arab") || it.startsWith("\u0639\u0631\u0628") } -> "arabic-palestine"
         else -> null
     } ?: return null
     return "$LOGO_BASE$file.png"

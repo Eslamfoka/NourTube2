@@ -414,7 +414,8 @@ private fun DivisionTile(
                 ) {
                     TileMedallionContent(
                         visual = visual,
-                        logoUrl = if (flag == null) brandLogoUrl(title) else null,
+                        // A brand/Arabic picture beats the generic globe; a specific country flag beats a brand.
+                        logoUrl = if (flag == null || flag == "\uD83C\uDF0D") brandLogoUrl(title) else null,
                         flag = flag,
                         posterUrl = posterUrl,
                     )
