@@ -88,11 +88,22 @@ class DownloadCardViewModel @Inject constructor(
     }
 
     private fun open(uri: Uri) {
+        // Same crash fix as DownloadManagerViewModel.openFile: a saved MediaStore URI we can no
+        // longer read makes startActivity throw SecurityException, not ActivityNotFoundException.
+        val readable = runCatching {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { } != null
+        }.getOrDefault(false)
+        if (!readable) {
+            toast(R.string.dlm_open_failed)
+            return
+        }
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, context.contentResolver.getType(uri) ?: "video/*")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
+            toast(R.string.dlm_open_failed)
+        } catch (e: SecurityException) {
             toast(R.string.dlm_open_failed)
         }
     }

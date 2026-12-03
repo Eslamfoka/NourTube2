@@ -1,5 +1,6 @@
 package com.nourtube.app.iptv
 
+import android.content.res.Configuration
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,8 +30,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +59,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -202,16 +204,24 @@ fun IptvLiveScreen(
                             }
                         }
 
-                        Row(Modifier.fillMaxSize()) {
-                            // Left: numbered channel list. Scroll the tapped/selected channel into view.
-                            val listState = rememberLazyListState()
-                            LaunchedEffect(previewChannel?.streamId, s.channels.size) {
-                                val idx = s.channels.indexOfFirst { it.streamId == previewChannel?.streamId }
-                                if (idx >= 0) listState.scrollToItem(idx)
-                            }
+                        // Portrait phones (the owner's screenshots): the side-by-side split squeezed
+                        // the name column to a few characters and truncated every channel name.
+                        // Stack the preview above a full-width list in portrait; landscape keeps the
+                        // split panes, which have the width for it.
+                        val isPortrait = LocalConfiguration.current.orientation ==
+                            Configuration.ORIENTATION_PORTRAIT
+                        // Scroll the tapped/selected channel into view.
+                        val listState = rememberLazyListState()
+                        LaunchedEffect(previewChannel?.streamId, s.channels.size) {
+                            val idx = s.channels.indexOfFirst { it.streamId == previewChannel?.streamId }
+                            if (idx >= 0) listState.scrollToItem(idx)
+                        }
+
+                        @Composable
+                        fun channelList(modifier: Modifier) {
                             LazyColumn(
                                 state = listState,
-                                modifier = Modifier.weight(1.2f).fillMaxHeight().padding(horizontal = 6.dp),
+                                modifier = modifier.padding(horizontal = 6.dp),
                             ) {
                                 itemsIndexed(s.channels, key = { _, c -> c.streamId }) { index, channel ->
                                     val isSelected = channel.streamId == previewChannel?.streamId
@@ -223,59 +233,34 @@ fun IptvLiveScreen(
                                     )
                                 }
                             }
+                        }
 
-                            // Right: mini preview player + fullscreen + guide box.
-                            Column(Modifier.weight(1f).fillMaxHeight().padding(8.dp)) {
-                                val channel = previewChannel
-                                if (channel != null) {
-                                    LivePreview(
+                        if (isPortrait) {
+                            Column(Modifier.fillMaxSize()) {
+                                previewChannel?.let { channel ->
+                                    LivePreviewPane(
                                         channel = channel,
+                                        modifier = Modifier.fillMaxWidth().padding(8.dp),
                                         onFullscreen = {
                                             vm.recordChannelPlayed(channel)
                                             onPlayChannel(channel.streamId, channel.name)
                                         },
                                     )
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        stringResource(R.string.iptv_section_live_tv),
-                                        color = IptvPalette.AccentRed,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
+                                }
+                                channelList(Modifier.weight(1f).fillMaxWidth())
+                            }
+                        } else {
+                            Row(Modifier.fillMaxSize()) {
+                                channelList(Modifier.weight(1.2f).fillMaxHeight())
+                                previewChannel?.let { channel ->
+                                    LivePreviewPane(
+                                        channel = channel,
+                                        modifier = Modifier.weight(1f).fillMaxHeight().padding(8.dp),
+                                        onFullscreen = {
+                                            vm.recordChannelPlayed(channel)
+                                            onPlayChannel(channel.streamId, channel.name)
+                                        },
                                     )
-                                    Text(
-                                        channel.name,
-                                        color = IptvPalette.TextPrimary,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    // Nova shows a TV-guide box here; this portal ships no EPG, so
-                                    // say so honestly instead of a fake "downloading..." spinner.
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.Black.copy(alpha = 0.35f))
-                                            .padding(12.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                Icons.Filled.Schedule,
-                                                contentDescription = null,
-                                                tint = IptvPalette.TextSecondary,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                stringResource(R.string.iptv_no_epg_for_channel),
-                                                color = IptvPalette.TextSecondary,
-                                                style = MaterialTheme.typography.labelMedium,
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -283,6 +268,33 @@ fun IptvLiveScreen(
                 }
             }
         }
+    }
+}
+
+/** Preview player + channel caption, shared by the portrait (stacked) and landscape (split) layouts. */
+@Composable
+private fun LivePreviewPane(
+    channel: IptvChannel,
+    modifier: Modifier = Modifier,
+    onFullscreen: () -> Unit,
+) {
+    Column(modifier) {
+        LivePreview(channel = channel, onFullscreen = onFullscreen)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.iptv_section_live_tv),
+            color = IptvPalette.AccentRed,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            channel.name,
+            color = IptvPalette.TextPrimary,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -321,13 +333,30 @@ private fun LiveChannelRow(
         Spacer(Modifier.width(6.dp))
         Box(
             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)).background(IptvPalette.CardWhite),
+            contentAlignment = Alignment.Center,
         ) {
-            AsyncImage(
-                model = channel.iconUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(4.dp),
-            )
+            // Portals often ship no stream_icon (or a dead logo URL): a TV glyph reads better than
+            // the empty grey box the owner's screenshots showed for every channel.
+            val logoPlaceholder: @Composable () -> Unit = {
+                Icon(
+                    Icons.Filled.Tv,
+                    contentDescription = null,
+                    tint = IptvPalette.TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (channel.iconUrl != null) {
+                SubcomposeAsyncImage(
+                    model = channel.iconUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(4.dp),
+                    loading = { logoPlaceholder() },
+                    error = { logoPlaceholder() },
+                )
+            } else {
+                logoPlaceholder()
+            }
         }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
@@ -336,15 +365,6 @@ private fun LiveChannelRow(
                 color = IptvPalette.TextPrimary,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            // The reference screenshots literally show "No Program Found" for every channel (this
-            // portal has no EPG provisioned) — a faithful, honest placeholder.
-            Text(
-                text = stringResource(R.string.iptv_no_program_found),
-                color = if (isSelected) IptvPalette.TextPrimary.copy(alpha = 0.8f) else IptvPalette.TextSecondary,
-                style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

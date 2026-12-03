@@ -265,6 +265,10 @@ fun IptvPlayerScreen(
     var hasStarted by remember { mutableStateOf(false) }
     // Bumped by Retry to force the play LaunchedEffect to re-run for the same URL.
     var playToken by remember { mutableStateOf(0) }
+    // One-shot HLS fallback for live channels (see liveHlsFallbackUrl): a dead .ts endpoint retries
+    // once as .m3u8 before the viewer sees the error card (owner report: "Couldn't play ART+TARAB+USA").
+    var urlOverride by remember { mutableStateOf<String?>(null) }
+    var triedHlsFallback by remember { mutableStateOf(false) }
     // Continue Watching: the saved position is applied exactly once, on the first Playing event.
     var resumeApplied by remember { mutableStateOf(false) }
     // Mid-content stream drops (see IptvEndOfStreamGuard): where playback was cut off, and how many
@@ -311,6 +315,24 @@ fun IptvPlayerScreen(
     // Tracks aren't populated by libVLC until the stream is parsed, so they're queried lazily here
     // (whenever the overlay is (re)shown) rather than once at composition, and refreshed again right
     // before a menu opens in case they changed since (e.g. after a Retry).
+    /**
+     * A live .ts stream that failed to start gets ONE retry as .m3u8 before any error is shown —
+     * portals often serve one but not the other. Returns true when the retry was started (the error
+     * must NOT be surfaced yet).
+     */
+    fun failOrTryHlsFallback(): Boolean {
+        val current = urlOverride ?: streamUrl
+        val hls = current?.let { liveHlsFallbackUrl(it) }
+        if (vm.kind == "live" && !triedHlsFallback && hls != null) {
+            triedHlsFallback = true
+            urlOverride = hls
+            Log.i(IPTV_PLAYBACK_LOG_TAG, "live .ts failed; retrying once as .m3u8")
+            playToken++
+            return true
+        }
+        return false
+    }
+
     fun refreshTracks() {
         // Tapping the video is exactly what a viewer does while a stream is stalling, and these are
         // main-thread reads of a player whose lock a queued stop/open may be holding. Keep the last
@@ -341,7 +363,7 @@ fun IptvPlayerScreen(
                     // Only cover the screen with the loading spinner during the INITIAL buffer.
                     // Once playback has started, a mid-stream rebuffer must not hide the video.
                     if (!hasStarted && event.buffering < 100f) status = VlcStatus.Buffering
-                MediaPlayer.Event.EncounteredError -> status = VlcStatus.Error
+                MediaPlayer.Event.EncounteredError -> if (!failOrTryHlsFallback()) status = VlcStatus.Error
                 MediaPlayer.Event.EndReached -> {
                     // libVLC raises EndReached on ANY input EOF, and a dropped HTTP transfer is
                     // indistinguishable from a real ending at that level — so this asks the guard
@@ -361,7 +383,7 @@ fun IptvPlayerScreen(
                             "duration=${durationMs}ms reconnects=$reconnectAttempts",
                     )
                     when (outcome) {
-                        IptvEndOfStream.LiveDropped -> status = VlcStatus.Error
+                        IptvEndOfStream.LiveDropped -> if (!failOrTryHlsFallback()) status = VlcStatus.Error
                         IptvEndOfStream.Completed -> {
                             status = VlcStatus.Finished
                             vm.onPlaybackEnded()
@@ -638,13 +660,13 @@ fun IptvPlayerScreen(
         )
     }
 
-    LaunchedEffect(streamUrl, playToken) {
+    LaunchedEffect(streamUrl, urlOverride, playToken) {
         hasStarted = false
         isPlaying = false
         controlsVisible = false
         status = VlcStatus.Buffering
 
-        val url = streamUrl
+        val url = urlOverride ?: streamUrl
         if (url == null) {
             // This used to `return` here — BEFORE the watchdog below was armed — so a null URL left
             // the spinner up with no timeout and no error, permanently. It is one of the two ways
@@ -690,6 +712,8 @@ fun IptvPlayerScreen(
         // surface the error + Retry overlay instead.
         delay(STALL_TIMEOUT_MS)
         if (!hasStarted) {
+            // A stalled .ts live channel retries once as .m3u8 first; only a second failure shows.
+            if (failOrTryHlsFallback()) return@LaunchedEffect
             errorMessage = vm.stallMessage()
             errorHeadline = vm.stallHeadline()
             status = VlcStatus.Error

@@ -504,6 +504,15 @@ fun xtreamM3uUrl(credentials: IptvCredentials): String =
 fun xtreamLiveStreamUrl(credentials: IptvCredentials, streamId: String, extension: String = "ts"): String =
     "${credentials.serverUrl}/live/${credentials.username.urlEncoded()}/${credentials.password.urlEncoded()}/$streamId.$extension"
 
+/**
+ * The HLS variant of a live `.ts` URL, or null when [url] is not a `.ts` address. Xtream portals
+ * commonly serve a channel's `.ts` endpoint dead while `/live/u/p/id.m3u8` still plays, so the
+ * fullscreen player retries this once before telling the viewer the channel failed (owner report:
+ * "Couldn't play ART+TARAB+USA").
+ */
+fun liveHlsFallbackUrl(url: String): String? =
+    if (url.endsWith(".ts")) url.removeSuffix(".ts") + ".m3u8" else null
+
 /** The playable URL for a VOD movie (Xtream `get_vod_streams`'s `stream_id` + `container_extension`). */
 fun xtreamMovieUrl(credentials: IptvCredentials, streamId: String, extension: String): String =
     "${credentials.serverUrl}/movie/${credentials.username.urlEncoded()}/${credentials.password.urlEncoded()}/$streamId.$extension"

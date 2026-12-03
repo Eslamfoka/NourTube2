@@ -183,6 +183,15 @@ class DownloadManagerViewModel @Inject constructor(
     }
 
     private fun openFile(uri: Uri) {
+        // Crash fix (owner report, Android 12): the saved MediaStore URI can outlive our read
+        // access to it — the row survives the file being moved or deleted, or was written by an
+        // install that no longer owns it — and then startActivity throws SecurityException (not
+        // ActivityNotFoundException), which used to crash the screen. Verify we can actually read
+        // the file first, and catch SecurityException as a normal failure either way.
+        if (!canRead(uri)) {
+            toast(R.string.dlm_open_failed)
+            return
+        }
         val mime = context.contentResolver.getType(uri) ?: "video/*"
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -190,8 +199,15 @@ class DownloadManagerViewModel @Inject constructor(
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
             toast(R.string.dlm_open_failed)
+        } catch (e: SecurityException) {
+            toast(R.string.dlm_open_failed)
         }
     }
+
+    /** True when this install can still open the saved file for reading. */
+    private fun canRead(uri: Uri): Boolean = runCatching {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { } != null
+    }.getOrDefault(false)
 
     private fun toast(res: Int) = Toast.makeText(context, context.getString(res), Toast.LENGTH_SHORT).show()
 }
