@@ -688,6 +688,9 @@ class PlayerViewModel @Inject constructor(
      * [isValidClipRange] holds against the actual duration, but a stale/double-tap could still race
      * that gate.
      */
+    /** (stream url, video id) for a background clip export, or null if nothing is playing. */
+    fun clipSource(): Pair<String, String>? = currentStreamUrl?.let { it to videoId }
+
     fun downloadSegment(clipExporter: ClipExporter, startMs: Long, endMs: Long) {
         val streamUrl = currentStreamUrl
         if (streamUrl == null || startMs < 0 || endMs <= startMs) {
