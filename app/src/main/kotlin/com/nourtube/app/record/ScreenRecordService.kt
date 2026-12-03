@@ -207,15 +207,29 @@ class ScreenRecordService : Service() {
     private var stopRequested = false
 
     /** True once a recording is fully set up and its threads are running (the double-start guard). */
+    @Volatile
     private var recording = false
+
+    /**
+     * Round 32: every heavy step (MediaStore insert, encoder/muxer/projection setup, the renderer's
+     * GL-thread handshake, and on stop the thread joins, encoder flush, muxer finalize and
+     * MediaStore update) used to run on the MAIN thread -- this service lives in the app process, so
+     * the player stuttered for a second or two at both ends of a recording. All of it now runs on
+     * this single worker thread (serialized, so a stop can never overtake a start); only
+     * startForeground and stopSelf stay on the main thread.
+     */
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "screenrec-control") }
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP_SCREEN_RECORD -> {
-                releaseRecording()
-                stopSelf()
+                worker.execute {
+                    releaseRecording()
+                    mainHandler.post { stopSelf() }
+                }
             }
             else -> beginRecording(intent)
         }
@@ -223,7 +237,9 @@ class ScreenRecordService : Service() {
     }
 
     override fun onDestroy() {
-        releaseRecording()
+        // Queued behind any start/stop in flight, then the worker winds down.
+        worker.execute { releaseRecording() }
+        worker.shutdown()
         super.onDestroy()
     }
 
@@ -239,7 +255,11 @@ class ScreenRecordService : Service() {
      */
     private fun beginRecording(intent: Intent?) {
         startForegroundNotification()
+        // Everything below is heavy: off the main thread (see [worker]).
+        worker.execute { beginRecordingOnWorker(intent) }
+    }
 
+    private fun beginRecordingOnWorker(intent: Intent?) {
         if (recording) return
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -342,8 +362,13 @@ class ScreenRecordService : Service() {
         projection.registerCallback(
             object : MediaProjection.Callback() {
                 override fun onStop() {
-                    releaseRecording()
-                    stopSelf()
+                    // runCatching: the worker is already shut down if the service was destroyed first.
+                    runCatching {
+                        worker.execute {
+                            releaseRecording()
+                            mainHandler.post { stopSelf() }
+                        }
+                    }
                 }
             },
             Handler(Looper.getMainLooper()),
