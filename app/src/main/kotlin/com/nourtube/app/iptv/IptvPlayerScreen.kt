@@ -710,7 +710,7 @@ fun IptvPlayerScreen(
                 // Live and VOD need DIFFERENT options, and getting that wrong is what made a live
                 // channel spin forever here while the mini preview played it fine. See
                 // iptvMediaOptions, which owns the distinction and is regression-tested.
-                iptvMediaOptions(isLiveChannel = isLive).forEach { addOption(it) }
+                iptvMediaOptions(isLiveChannel = isLive, url = url).forEach { addOption(it) }
             }
             mediaPlayer.media = media
             media.release()

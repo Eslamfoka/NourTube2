@@ -70,6 +70,26 @@ class IptvDownloadWorker @AssistedInject constructor(
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return Result.failure()
 
+        // Local file (the sample catalogue's bundled video): no network exists for it — copy it
+        // into the pipeline's temp file and publish like any finished download. Without this the
+        // HLS resolver rejected the scheme-less path ("Failed - Something went wrong" in sample mode).
+        if (!playUrl.startsWith("http://") && !playUrl.startsWith("https://")) {
+            val localSource = File(playUrl.removePrefix("file://"))
+            if (!localSource.exists()) return Result.failure()
+            val localCopy = File(temporaryDirectory(), "nourtube_dl_${System.currentTimeMillis()}.ts")
+            return try {
+                withContext(Dispatchers.IO) {
+                    localSource.inputStream().use { input -> localCopy.outputStream().use { input.copyTo(it) } }
+                }
+                reportProgress(50)
+                publish(localCopy, title)
+            } catch (e: IOException) {
+                Result.failure()
+            } finally {
+                localCopy.delete()
+            }
+        }
+
         // Round 9 browser download: a plain direct file (mp4/webm from a web page's <video>) isn't
         // an HLS playlist, so it's copied byte-for-byte rather than parsed as segments.
         if (inputData.getBoolean(KEY_IPTV_DIRECT_FILE, false)) return downloadDirectFile(playUrl, title)

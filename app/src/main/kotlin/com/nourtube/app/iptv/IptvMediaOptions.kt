@@ -31,16 +31,23 @@ package com.nourtube.app.iptv
  *   **Catch-up counts as VOD on purpose:** it is a recorded window served progressively, so it needs
  *   the reconnect options for the very reason films did.
  */
-fun iptvMediaOptions(isLiveChannel: Boolean): List<String> = buildList {
-    // Always: a modest network buffer, and the media-player UA some portals gate playback on
-    // (mirroring the API header XtreamApi sends).
-    add(NETWORK_CACHING_OPTION)
-    add(HTTP_USER_AGENT_OPTION)
+fun iptvMediaOptions(isLiveChannel: Boolean, url: String = ""): List<String> = buildList {
+    // Local files (the bundled sample video, any future on-device media): every option here
+    // speaks to the HTTP access module, and `:http-reconnect`/`:http-continuous` on a file MRL
+    // make the VOD open fail outright (sample-mode emulator report, Dec 3 2026: live played the
+    // same file fine, movie errored). Nothing network-flavoured applies to a file.
+    val isLocalFile = url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")
+    if (!isLocalFile) {
+        // Always: a modest network buffer, and the media-player UA some portals gate playback on
+        // (mirroring the API header XtreamApi sends).
+        add(NETWORK_CACHING_OPTION)
+        add(HTTP_USER_AGENT_OPTION)
 
-    if (!isLiveChannel) {
-        // VOD only. See the class doc: on a live stream these are what cause the endless buffer.
-        add(HTTP_RECONNECT_OPTION)
-        add(HTTP_CONTINUOUS_OPTION)
+        if (!isLiveChannel) {
+            // VOD only. See the class doc: on a live stream these are what cause the endless buffer.
+            add(HTTP_RECONNECT_OPTION)
+            add(HTTP_CONTINUOUS_OPTION)
+        }
     }
 }
 
