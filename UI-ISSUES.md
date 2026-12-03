@@ -126,8 +126,11 @@ Verified: unit tests for the new mappings + CI. NOT device-tested: actual tile r
 - [x] S2. Live TV hub: large empty area below the buttons row (Live with EPG / Multi Screen /
   Catch Up / Play Queue) - the page ends after the account footer line and the rest of the
   screen is blank.
-- [ ] S3. Live TV hub: page renders in a light pink theme while the bottom bar stays dark -
+- [x] S3. Live TV hub: page renders in a light pink theme while the bottom bar stays dark -
   theme mismatch (connected to open item 11a: cinema sections ignore the Light theme).
+  FIXED (owner picked theme-aware bar, Dec 3): the NOUR bottom bar now follows the app theme -
+  dark glyphs on the theme surface in Light, unchanged in Dark - across all six nav styles
+  (background, icon/label tints, ghost letters, hairlines, glass/filament accents).
 - [x] S4. Live TV playback, portrait: video letterboxed in the middle with large black bands
   above and below; the bottom bar stays visible and still highlights HOME while a Live TV
   channel is playing; no playback controls visible in portrait.

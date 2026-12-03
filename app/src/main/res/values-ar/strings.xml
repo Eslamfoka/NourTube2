@@ -208,6 +208,7 @@
     <string name="iptv_logout_title">تسجيل الخروج؟</string>
     <string name="iptv_logout_body">سيتم مسح بيانات دخولك إلى الخادم والقوائم المحفوظة.</string>
     <string name="iptv_last_updated">آخر تحديث: %1$s</string>
+    <string name="iptv_updated_label">آخر تحديث</string>
     <string name="iptv_refresh_section">تحديث %1$s</string>
     <string name="iptv_updating">جارٍ التحديث</string>
     <string name="iptv_waiting">في الانتظار</string>

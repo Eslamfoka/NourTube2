@@ -195,6 +195,7 @@
     <string name="iptv_logout_title">Log out?</string>
     <string name="iptv_logout_body">Your portal login and cached lists will be cleared.</string>
     <string name="iptv_last_updated">Updated: %1$s</string>
+    <string name="iptv_updated_label">Updated</string>
     <string name="iptv_refresh_section">Refresh %1$s</string>
     <string name="iptv_updating">Updating</string>
     <string name="iptv_waiting">Waiting</string>

@@ -229,8 +229,15 @@ fun IptvHomeScreen(
     }
 
     IptvGradientBackground {
+        // Owner feedback (Dec 3, build 1050): a fixed card height still left a dead area below
+        // the account footer on tall phones. On tall screens drop the scroll and let the cards
+        // row take weight(1f) so the cards absorb every spare pixel; small screens keep the
+        // scrolling layout.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val fillScreen = maxHeight >= 600.dp
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            modifier = (if (fillScreen) Modifier.fillMaxSize()
+            else Modifier.fillMaxSize().verticalScroll(rememberScrollState())).padding(16.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -300,11 +307,17 @@ fun IptvHomeScreen(
             }
 
             Spacer(Modifier.height(16.dp))
-            // Owner feedback (Dec 3): the three cards ended mid-screen and everything below the
-            // feature pills was blank on a tall phone. Give the cards a share of the screen
-            // height (never below the old 170.dp) so the page fills the screen.
+            // Small screens (fillScreen == false): cards get a share of the screen height,
+            // never below the old 170.dp. Tall screens: the row takes weight(1f) (see above)
+            // and the cards fill it.
             val cardHeight = (LocalConfiguration.current.screenHeightDp * 0.26f).dp.coerceAtLeast(170.dp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val cardModifier = Modifier.weight(1f).then(
+                if (fillScreen) Modifier.fillMaxHeight() else Modifier.height(cardHeight),
+            )
+            Row(
+                if (fillScreen) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 HomeSectionCard(
                     icon = Icons.Filled.LiveTv,
                     label = stringResource(R.string.iptv_section_live_tv),
@@ -313,7 +326,7 @@ fun IptvHomeScreen(
                     refreshState = refreshStates[IptvSection.Live] ?: SectionRefreshState.Idle,
                     onClick = { onOpenSection("live") },
                     onRefresh = { homeVm.refreshAll() },
-                    modifier = Modifier.weight(1f).height(cardHeight),
+                    modifier = cardModifier,
                 )
                 HomeSectionCard(
                     icon = Icons.Filled.Movie,
@@ -323,7 +336,7 @@ fun IptvHomeScreen(
                     refreshState = refreshStates[IptvSection.Movies] ?: SectionRefreshState.Idle,
                     onClick = { onOpenSection("movies") },
                     onRefresh = { homeVm.refreshAll() },
-                    modifier = Modifier.weight(1f).height(cardHeight),
+                    modifier = cardModifier,
                 )
                 HomeSectionCard(
                     icon = Icons.Filled.Theaters,
@@ -333,7 +346,7 @@ fun IptvHomeScreen(
                     refreshState = refreshStates[IptvSection.Series] ?: SectionRefreshState.Idle,
                     onClick = { onOpenSection("series") },
                     onRefresh = { homeVm.refreshAll() },
-                    modifier = Modifier.weight(1f).height(cardHeight),
+                    modifier = cardModifier,
                 )
             }
 
@@ -408,6 +421,7 @@ fun IptvHomeScreen(
             }
             // Item 4d (NourTube2): keep the last lines clear of the bottom navigation bar.
             Spacer(Modifier.height(112.dp))
+        }
         }
     }
 
@@ -549,69 +563,71 @@ private fun HomeSectionCard(
                 letterSpacing = 2.sp,
             )
             Spacer(Modifier.weight(1f))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            // Owner feedback (Dec 3, build 1050): the old single row ("Updated: <value>" + refresh
+            // icon beside it) wrapped as "Updated" / ": just ..." and clipped the icon at the card
+            // edge. Now: refresh icon lives in the card's top-right corner, the label and value
+            // stack as two short lines that always fit, and the Updating/Waiting state replaces
+            // the value line instead of covering the whole card with a dark scrim.
+            Column(Modifier.fillMaxWidth()) {
                 Text(
-                    text = stringResource(
-                        R.string.iptv_last_updated,
-                        iptvFreshnessLabel(lastUpdatedMs, nowMs),
-                    ),
+                    text = stringResource(R.string.iptv_updated_label),
                     color = IptvPalette.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
-                    maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(end = 6.dp),
+                    maxLines = 1,
                 )
-                IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        Icons.Filled.Refresh,
-                        contentDescription = stringResource(R.string.iptv_refresh_section, label),
-                        tint = IptvPalette.TextPrimary,
-                        modifier = Modifier.size(16.dp),
+                when (refreshState) {
+                    SectionRefreshState.Updating -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            color = IptvPalette.AccentRed,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            stringResource(R.string.iptv_updating),
+                            color = IptvPalette.TextPrimary,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                        )
+                    }
+                    SectionRefreshState.Waiting -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.Schedule,
+                            contentDescription = null,
+                            tint = IptvPalette.TextSecondary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            stringResource(R.string.iptv_waiting),
+                            color = IptvPalette.TextSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                        )
+                    }
+                    SectionRefreshState.Idle -> Text(
+                        text = iptvFreshnessLabel(lastUpdatedMs, nowMs),
+                        color = IptvPalette.TextPrimary,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
             }
         }
 
-        // Round 10 Nova-style refresh animation: a dark overlay with a spinner + "Updating" while
-        // this card is refreshing, or a clock + "Waiting" while it's queued behind another card.
-        if (refreshState != SectionRefreshState.Idle) {
-            Box(
-                modifier = Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.55f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (refreshState == SectionRefreshState.Updating) {
-                        CircularProgressIndicator(
-                            color = IptvPalette.AccentRed,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(R.string.iptv_updating),
-                            color = IptvPalette.TextPrimary,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    } else {
-                        Icon(
-                            Icons.Filled.Schedule,
-                            contentDescription = null,
-                            tint = IptvPalette.TextSecondary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(R.string.iptv_waiting),
-                            color = IptvPalette.TextSecondary,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
-            }
+        // Refresh affordance: small icon in the card's top-right corner (never clipped, never
+        // sharing the freshness row).
+        IconButton(
+            onClick = onRefresh,
+            modifier = Modifier.align(Alignment.TopEnd).padding(2.dp).size(28.dp),
+        ) {
+            Icon(
+                Icons.Filled.Refresh,
+                contentDescription = stringResource(R.string.iptv_refresh_section, label),
+                tint = IptvPalette.TextPrimary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
