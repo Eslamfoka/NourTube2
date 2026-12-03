@@ -40,6 +40,11 @@ fun brandLogoUrl(name: String): String? {
         }
         // Shahid (public-domain logo from Wikimedia Commons).
         has("shahid", "\u0634\u0627\u0647\u062F") -> "shahid"
+        has("stc") -> "stc"
+        has("discovery") -> "discovery"
+        has("fifa") -> "fifa-2026"
+        has("islamic", "islam", "\u0627\u0633\u0644\u0627\u0645\u064A", "\u0625\u0633\u0644\u0627\u0645\u064A") -> "islamic"
+        has("christian", "christians", "\u0645\u0633\u064A\u062D\u064A") -> "christian"
         has("status") -> "status"
         // Drawn wordmark tiles for provider bouquets that have no public logo.
         has("mix") && has("live") && has("club") -> "wm-mix"

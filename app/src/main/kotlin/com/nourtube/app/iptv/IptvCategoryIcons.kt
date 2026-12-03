@@ -231,7 +231,7 @@ private val COUNTRY_FLAG_RULES = listOf(
     CountryFlagRule(listOf("ukraine", "أوكرانيا", "اوكرانيا"), "UA"),
     CountryFlagRule(listOf("albania", "ألبانيا", "البانيا"), "AL"),
     CountryFlagRule(listOf("bosnia", "بوسنة", "البوسنة"), "BA"),
-    CountryFlagRule(listOf("india", "indian", "هند", "الهند"), "IN"),
+    CountryFlagRule(listOf("india", "indian", "hendy", "hindi", "bollywood", "هند", "الهند", "هندي"), "IN"),
     CountryFlagRule(listOf("pakistan", "باكستان"), "PK"),
     CountryFlagRule(listOf("afghanistan", "أفغانستان", "افغانستان"), "AF"),
     CountryFlagRule(listOf("iran", "إيران", "ايران"), "IR"),

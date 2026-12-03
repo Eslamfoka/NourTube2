@@ -72,11 +72,11 @@ fun movieSidebarRows(
         add(IptvSidebarRow(SPECIAL_ALL, "ALL", visible.size))
         add(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", visible.count { it.streamId in favoriteMovieIds }))
         add(IptvSidebarRow(SPECIAL_CONTINUE, "CONTINUE WATCHING", continueIds.count { it in visibleIds }))
-        add(IptvSidebarRow(SPECIAL_RECENT, "RECENTLY ADDED", recentlyAddedMovies(visible).size))
+        add(IptvSidebarRow(SPECIAL_RECENT, "RECENTLY ADDED", recentlyAddedMovies(visible).size, recentlyAddedMovies(visible).firstOrNull { !it.iconUrl.isNullOrBlank() }?.iconUrl))
         val byCategory = visible.groupBy { it.categoryId }
         catalog.categories.forEach { category ->
             val items = byCategory[category.id].orEmpty()
-            add(IptvSidebarRow(category.id, category.name, items.size, items.firstNotNullOfOrNull { it.iconUrl?.takeIf { u -> u.isNotBlank() } }))
+            add(IptvSidebarRow(category.id, category.name, items.size, items.filter { !it.iconUrl.isNullOrBlank() }.maxByOrNull { it.addedUnixSeconds }?.iconUrl))
         }
     }
 }
@@ -117,11 +117,11 @@ fun seriesSidebarRows(
         add(IptvSidebarRow(SPECIAL_ALL, "ALL", all.size))
         add(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", all.count { it.seriesId in favoriteSeriesIds }))
         add(IptvSidebarRow(SPECIAL_CONTINUE, "CONTINUE WATCHING", continueIds.count { it in allIds }))
-        add(IptvSidebarRow(SPECIAL_RECENT, "RECENTLY ADDED", recentlyAddedSeries(all).size))
+        add(IptvSidebarRow(SPECIAL_RECENT, "RECENTLY ADDED", recentlyAddedSeries(all).size, recentlyAddedSeries(all).firstOrNull { !it.coverUrl.isNullOrBlank() }?.coverUrl))
         val byCategory = all.groupBy { it.categoryId }
         catalog.categories.forEach { category ->
             val items = byCategory[category.id].orEmpty()
-            add(IptvSidebarRow(category.id, category.name, items.size, items.firstNotNullOfOrNull { it.coverUrl?.takeIf { u -> u.isNotBlank() } }))
+            add(IptvSidebarRow(category.id, category.name, items.size, items.filter { !it.coverUrl.isNullOrBlank() }.maxByOrNull { it.releaseDate.orEmpty() }?.coverUrl))
         }
     }
 }

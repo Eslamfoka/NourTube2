@@ -397,9 +397,12 @@ private fun CategoryDoorTile(
                     val flag = if (row.id.startsWith("__")) null else countryFlagEmoji(rowTitle)
                     TileMedallionContent(
                         visual = visual,
-                        logoUrl = if (row.id.startsWith("__") || (flag != null && flag != "\uD83C\uDF0D")) null else brandLogoUrl(rowTitle),
+                        // Movies/Series: the group's own poster beats the generic Arabic/sports pictures.
+                        logoUrl = if (row.id.startsWith("__") || (flag != null && flag != "\uD83C\uDF0D")) null
+                        else brandLogoUrl(rowTitle)?.takeUnless { row.coverUrl != null && (it.endsWith("arabic-palestine.png") || it.endsWith("sports-ball.png") || it.endsWith("status.png")) },
                         flag = flag,
-                        posterUrl = if (row.id.startsWith("__")) null else row.coverUrl,
+                        posterUrl = if (row.id.startsWith("__") && row.id != SPECIAL_RECENT) null else row.coverUrl,
+                        yearLabel = Regex("(?<![0-9])(20[0-9]{2})(?![0-9])").find(rowTitle)?.value?.takeLast(2),
                     )
                 }
             }

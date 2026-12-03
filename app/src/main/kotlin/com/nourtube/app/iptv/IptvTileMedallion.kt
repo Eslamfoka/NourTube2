@@ -29,9 +29,11 @@ internal fun TileMedallionContent(
     flag: String?,
     posterUrl: String?,
     iconSize: Int = 24,
+    yearLabel: String? = null,
 ) {
     @Composable
     fun fallbackIcon() = Icon(visual.icon, null, tint = visual.tint, modifier = Modifier.size(iconSize.dp))
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
     when {
         logoUrl != null -> Box(
             Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.92f)).padding(4.dp),
@@ -56,5 +58,20 @@ internal fun TileMedallionContent(
             error = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { fallbackIcon() } },
         )
         else -> fallbackIcon()
+    }
+    if (yearLabel != null) {
+        // The year, so 2024 / 2025 / 2026 groups can be told apart at a glance.
+        Text(
+            text = yearLabel,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.62f))
+                .padding(vertical = 1.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
     }
 }
