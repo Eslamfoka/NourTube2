@@ -418,12 +418,12 @@ private fun CategoryDoorTile(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(IptvPalette.CardWhite)
+                    .background(IptvPalette.AccentRed.copy(alpha = 0.55f))
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             ) {
                 Text(
                     text = row.count.toString(),
-                    color = IptvPalette.TextSecondary,
+                    color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
