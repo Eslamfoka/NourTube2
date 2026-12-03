@@ -223,6 +223,7 @@
     <string name="iptv_field_username">اسم المستخدم</string>
     <string name="iptv_field_password">كلمة المرور</string>
     <string name="iptv_login">تسجيل الدخول</string>
+    <string name="iptv_sample_try">تجربة ببيانات وهمية (للاختبار)</string>
     <string name="iptv_login_missing_fields">أدخل عنوان الخادم واسم المستخدم وكلمة المرور.</string>
     <string name="iptv_login_failed">فشل تسجيل الدخول — تحقق من عنوان الخادم واسم المستخدم وكلمة المرور.</string>
     <string name="iptv_parental_setup">إعداد القفل الأبوي</string>

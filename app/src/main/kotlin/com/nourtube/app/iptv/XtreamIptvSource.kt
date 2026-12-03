@@ -1,5 +1,9 @@
 package com.nourtube.app.iptv
 
+import android.content.Context
+import com.nourtube.app.iptv.sample.SampleMode
+import dagger.hilt.android.qualifiers.ApplicationContext
+
 import com.nourtube.app.core.common.NetworkFailureKind
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -35,6 +39,11 @@ class XtreamIptvSource(
 @Singleton
 class XtreamIptvSourceFactory @Inject constructor(
     private val api: XtreamApi,
+    @ApplicationContext private val context: Context,
 ) : IptvSourceFactory {
-    override fun create(credentials: IptvCredentials): IptvSource = XtreamIptvSource(credentials, api)
+    override fun create(credentials: IptvCredentials): IptvSource =
+        // Debug builds only: the sample catalogue's synthetic login maps to the bundled sample
+        // source (SampleMode is a build-type twin; release folds this away).
+        if (SampleMode.isSample(credentials)) SampleMode.createSource(context) ?: XtreamIptvSource(credentials, api)
+        else XtreamIptvSource(credentials, api)
 }

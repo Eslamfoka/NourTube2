@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 import com.nourtube.app.R
 import com.nourtube.app.core.ui.text.UiText
+import com.nourtube.app.iptv.sample.SampleMode
 import com.nourtube.app.core.ui.text.asString
 
 /**
@@ -89,6 +90,14 @@ fun IptvLoginForm(vm: IptvViewModel) {
                     onClick = { vm.login(server, username, password) },
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            // Debug builds only (SampleMode is a build-type twin): enter the bundled sample
+            // catalogue so the section can be explored / CI-tested without a portal account.
+            if (SampleMode.AVAILABLE) {
+                Spacer(Modifier.height(12.dp))
+                TextButton(onClick = { vm.loginWithSampleData() }) {
+                    Text(stringResource(R.string.iptv_sample_try), color = IptvPalette.TextSecondary)
+                }
             }
             loginError?.let {
                 Spacer(Modifier.height(8.dp))

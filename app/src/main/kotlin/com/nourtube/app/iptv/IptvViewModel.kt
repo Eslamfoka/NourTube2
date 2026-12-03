@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.nourtube.app.core.ui.text.UiText
+import com.nourtube.app.iptv.sample.SampleMode
 import com.nourtube.app.R
 
 /**
@@ -156,6 +157,20 @@ class IptvViewModel @Inject constructor(
         // The portal answered, and said no. Credentials really are the likely problem.
         null -> UiText.res(R.string.iptv_login_failed)
         else -> UiText.Failure(kind, vpnState.isActive(), R.string.iptv_portal_service_name)
+    }
+
+    /**
+     * Debug builds only: signs the section into the bundled sample catalogue (fake channels /
+     * movies / series and a local sample video) so it can be explored and CI-tested without a
+     * portal account. No-op in release builds, where [SampleMode.AVAILABLE] is false and no UI
+     * offers this. Logging out (or logging in for real) replaces the sample session as usual.
+     */
+    fun loginWithSampleData() {
+        if (!SampleMode.AVAILABLE) return
+        viewModelScope.launch {
+            credentialStore.save(SampleMode.credentials)
+            credentialStore.saveAccountInfo(IptvAccountInfo(username = "sample", expDateUnixSeconds = null))
+        }
     }
 
     fun logout() {

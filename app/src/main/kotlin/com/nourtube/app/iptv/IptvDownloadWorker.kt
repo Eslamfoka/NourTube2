@@ -74,6 +74,13 @@ class IptvDownloadWorker @AssistedInject constructor(
         // an HLS playlist, so it's copied byte-for-byte rather than parsed as segments.
         if (inputData.getBoolean(KEY_IPTV_DIRECT_FILE, false)) return downloadDirectFile(playUrl, title)
 
+        // Sample mode (debug builds): the bundled sample video is a local file path, which the
+        // HLS engine below cannot fetch. Real portal URLs are always http(s), so this branch is
+        // unreachable outside the sample catalogue.
+        if (!playUrl.startsWith("http://") && !playUrl.startsWith("https://")) {
+            return downloadDirectFile(playUrl, title)
+        }
+
         val mediaPlaylist = runCatching { resolveMediaPlaylist(playUrl) }.getOrNull() ?: return Result.failure()
         // Part download (redesign T12): a non-zero range keeps only the segments overlapping
         // [start, end]; an empty selection (range past the stream's end) fails rather than writing
@@ -196,6 +203,11 @@ class IptvDownloadWorker @AssistedInject constructor(
         }
         val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues)
             ?: return@withContext Result.failure()
+        // Sample mode (debug builds): a local file path instead of an URL — copy its bytes
+        // through the same MediaStore path a real download uses.
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            return@withContext copyLocalToMediaStore(url, resolver, uri)
+        }
         val connection = runCatching { URL(url).openConnection() as HttpURLConnection }.getOrNull() ?: run {
             resolver.delete(uri, null, null)
             return@withContext Result.failure()
@@ -239,6 +251,46 @@ class IptvDownloadWorker @AssistedInject constructor(
             connection.disconnect()
         }
     }
+
+    /**
+     * Sample mode (debug builds): "downloads" the bundled sample video by copying the local file
+     * into the same MediaStore collection real downloads land in, with the same progress
+     * reporting. [uri] is the pending entry created by [downloadDirectFile].
+     */
+    private suspend fun copyLocalToMediaStore(url: String, resolver: android.content.ContentResolver, uri: android.net.Uri): Result =
+        withContext(Dispatchers.IO) {
+            val src = File(url.removePrefix("file://"))
+            if (!src.exists() || src.length() == 0L) {
+                resolver.delete(uri, null, null)
+                return@withContext Result.failure()
+            }
+            val total = src.length()
+            val out = resolver.openOutputStream(uri) ?: run {
+                resolver.delete(uri, null, null)
+                return@withContext Result.failure()
+            }
+            try {
+                BufferedOutputStream(out, BUFFER_SIZE_BYTES).use { output ->
+                    src.inputStream().use { input ->
+                        val buffer = ByteArray(BUFFER_SIZE_BYTES)
+                        var readTotal = 0L
+                        while (true) {
+                            if (isStopped) throw IOException("download cancelled")
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            readTotal += read
+                            if (total > 0) reportProgress((readTotal * 100 / total).toInt())
+                        }
+                    }
+                }
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                Result.success()
+            } catch (e: IOException) {
+                resolver.delete(uri, null, null)
+                if (isStopped) Result.failure() else Result.retry()
+            }
+        }
 
     /** Resolves [url] to the actual *media* playlist to download segments from, following redirects and one level of master-playlist variant selection. */
     private suspend fun resolveMediaPlaylist(url: String): FetchedPlaylist {

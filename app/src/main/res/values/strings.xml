@@ -210,6 +210,7 @@
     <string name="iptv_field_username">Username</string>
     <string name="iptv_field_password">Password</string>
     <string name="iptv_login">Log in</string>
+    <string name="iptv_sample_try">Try with sample data (testing)</string>
     <string name="iptv_login_missing_fields">Enter your server URL, username and password.</string>
     <string name="iptv_login_failed">Login failed — check the server URL, username and password.</string>
     <string name="iptv_parental_setup">Set up parental lock</string>

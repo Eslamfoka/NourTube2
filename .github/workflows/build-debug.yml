@@ -44,7 +44,9 @@ jobs:
           gh release create dev-apk-latest app/build/outputs/apk/personal/debug/*.apk \
             --title "NourTube2 debug build" --notes "Commit ${GITHUB_SHA}"
       - name: Publish to public update feed (NourTube2-apk)
-        if: env.APK_TOKEN != ''
+        # Only pushes to main may publish an update. Branch dispatches (e.g. sample-mode test
+        # builds) produce the dev-apk-latest release above but must NOT touch the feed.
+        if: github.ref == 'refs/heads/main' && env.APK_TOKEN != ''
         env:
           APK_TOKEN: ${{ secrets.NT2_APK_TOKEN }}
           GH_TOKEN: ${{ secrets.NT2_APK_TOKEN }}
