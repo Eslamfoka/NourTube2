@@ -70,23 +70,20 @@ class IptvDownloadWorker @AssistedInject constructor(
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return Result.failure()
 
-        // Local file (the sample catalogue's bundled video): no network exists for it — copy it
-        // into the pipeline's temp file and publish like any finished download. Without this the
-        // HLS resolver rejected the scheme-less path ("Failed - Something went wrong" in sample mode).
+        // Local file (the sample catalogue's bundled video): no network exists for it — publish
+        // it straight to MediaStore. Without this branch the HLS resolver rejected the scheme-less
+        // path ("Failed - Something went wrong" in sample mode).
         if (!playUrl.startsWith("http://") && !playUrl.startsWith("https://")) {
             val localSource = File(playUrl.removePrefix("file://"))
             if (!localSource.exists()) return Result.failure()
-            val localCopy = File(temporaryDirectory(), "nourtube_dl_${System.currentTimeMillis()}.ts")
-            return try {
-                withContext(Dispatchers.IO) {
-                    localSource.inputStream().use { input -> localCopy.outputStream().use { input.copyTo(it) } }
-                }
-                reportProgress(50)
-                publish(localCopy, title)
-            } catch (e: IOException) {
-                Result.failure()
-            } finally {
-                localCopy.delete()
+            // Direct publish, no remux: the bundled sample is already an MP4, and the remuxer's
+            // ffmpeg cannot run everywhere (the x86_64 CI emulator can't link its arm64 binary),
+            // so a straight copy keeps the sample download verifiable with no native tools.
+            reportProgress(50)
+            return if (saveToMediaStore(localSource, title, "mp4", "video/mp4")) {
+                Result.success()
+            } else {
+                if (isStopped) Result.failure() else Result.retry()
             }
         }
 

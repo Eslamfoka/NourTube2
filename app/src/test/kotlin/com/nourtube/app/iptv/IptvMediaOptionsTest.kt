@@ -74,6 +74,27 @@ class IptvMediaOptionsTest {
     }
 
     @Test
+    fun `a remote URL passes through playableMrl unchanged`() {
+        assertEquals("http://portal.example/movie/1.mp4", playableMrl("http://portal.example/movie/1.mp4"))
+        assertEquals("https://portal.example/live/1.m3u8", playableMrl("https://portal.example/live/1.m3u8"))
+    }
+
+    @Test
+    fun `a bare file path becomes a file URL libVLC accepts`() {
+        // Emulator logcat, Dec 4 2026: input_item_SetURI rejected the raw sample path
+        // ('file path instead of URL') and the VOD open failed outright.
+        assertEquals(
+            "file:///data/user/0/app/files/sample/sample.mp4",
+            playableMrl("/data/user/0/app/files/sample/sample.mp4"),
+        )
+    }
+
+    @Test
+    fun `an existing file URL is left alone`() {
+        assertEquals("file:///data/a.mp4", playableMrl("file:///data/a.mp4"))
+    }
+
+    @Test
     fun `every option is a libVLC media option, colon-prefixed`() {
         listOf(true, false).forEach { isLive ->
             iptvMediaOptions(isLiveChannel = isLive).forEach { option ->

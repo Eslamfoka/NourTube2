@@ -92,10 +92,14 @@ class WorkManagerIptvDownloadManager @Inject constructor(
         // limit, Wi-Fi only, the Download Manager's controls. Xtream portals only serve their
         // player's User-Agent. A part download (a time range) stays on IptvDownloadWorker, which
         // knows how to pick the HLS segments in that window.
-        if (startMs <= 0L && endMs <= 0L) {
+        // Local files (the sample catalogue's bundled video) have no URL the link engine could
+        // fetch — yt-dlp can only fail them ("Failed - Something went wrong" in sample mode).
+        // They go to IptvDownloadWorker's local-copy branch instead. Real portal URLs are http(s).
+        val isLocalFile = !url.startsWith("http://") && !url.startsWith("https://")
+        if (startMs <= 0L && endMs <= 0L && !isLocalFile) {
             return links.enqueueDirect(url, title, userAgent = IPTV_USER_AGENT, kind = DownloadKind.STREAM)
         }
-        val request = OneTimeWorkRequestBuilder<IptvDownloadWorker>()
+        val requestBuilder = OneTimeWorkRequestBuilder<IptvDownloadWorker>()
             .setInputData(
                 workDataOf(
                     KEY_IPTV_DOWNLOAD_URL to url,
@@ -104,8 +108,11 @@ class WorkManagerIptvDownloadManager @Inject constructor(
                     KEY_IPTV_RANGE_END_MS to endMs,
                 ),
             )
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
+        if (!isLocalFile) {
+            // A local copy needs no network; demanding one would only stall it without a link.
+            requestBuilder.setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        }
+        val request = requestBuilder.build()
         workManager.enqueue(request)
         // Round 21: an HLS/movie/episode stream download — remember it for the Download Manager.
         registry.record(request.id, title, DownloadKind.STREAM)

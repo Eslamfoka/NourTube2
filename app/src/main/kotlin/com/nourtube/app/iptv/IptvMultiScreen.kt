@@ -526,7 +526,7 @@ private fun CellPlayer(
     LaunchedEffect(item.url, retryToken) {
         status = CellStatus.Buffering
         vlcQueue.post("open") {
-            val media = Media(libVLC, Uri.parse(item.url)).apply {
+            val media = Media(libVLC, Uri.parse(playableMrl(item.url))).apply {
                 setHWDecoderEnabled(true, false)
                 // A cell carries only a URL, not a kind, so it has always opened everything with the
                 // live option set -- and that is exactly why Multi-Screen never suffered the fullscreen

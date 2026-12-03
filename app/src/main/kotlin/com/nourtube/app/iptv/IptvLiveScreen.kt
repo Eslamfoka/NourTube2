@@ -503,7 +503,7 @@ private fun LivePreviewPlayer(url: String) {
         // Queued, like the teardown: assigning media tears the previous channel down first, so
         // switching away from a stalled preview blocked the list's main thread.
         vlcQueue.post("open") {
-            val media = Media(libVLC, Uri.parse(url)).apply {
+            val media = Media(libVLC, Uri.parse(playableMrl(url))).apply {
                 setHWDecoderEnabled(true, false)
                 // The preview is always a live channel. Options come from the one definition all three
                 // players now share (see iptvMediaOptions) -- this preview is the player that was

@@ -224,3 +224,8 @@ Verified: unit tests for the new mappings + CI. NOT device-tested: actual tile r
 - [x] Sample items "Couldn't play": player built Xtream URLs from synthetic sample credentials. New IptvSource.playUrl hook (default null = legacy builders); SampleIptvSource serves the bundled sample.mp4 from internal storage.
 - [x] Category list header wrapped to two cramped lines ("SAMPLE · أكشن ACTION · 3"): marquee header is now single-line with ellipsis; the item count moved to a small gold chip beside the title.
 - [x] (sample-mode) Bottom bar lit Home on IPTV sub-screens + dashboard gear only had Log out: fixed by merging main into sample-mode (tabRoute mapping, gear Settings entry).
+
+## Build 1061 batch (Dec 4 2026, emulator rerun prep)
+- [x] Sample movie/episode Play 'Couldn't play' + fake 'portal took too long' (emulator on sample asset 828919378): not a portal call - the player applied :http-reconnect/:http-continuous VLC options to every VOD open; on a local file MRL (sample.mp4) those http-only options broke the open (live adds neither option, the asymmetry documented in IptvMediaOptions). Fix: http options only for http(s) URLs. Production unaffected (real VOD URLs are http).
+- [x] Sample Download 'Failed - Something went wrong': the download worker's HLS resolver rejected the scheme-less local path. Fix: local files are copied into the pipeline and published with no network. Production unaffected.
+- Not device-tested: real-device VLC behaviour with the new options gate; emulator rerun on the new sample asset verifies.

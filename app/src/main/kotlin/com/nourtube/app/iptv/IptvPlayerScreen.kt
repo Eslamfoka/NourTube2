@@ -705,7 +705,7 @@ fun IptvPlayerScreen(
         // really asked for. Returning from a background hand-off queues this behind that hand-off's
         // stop, and 15s of *that* must not be reported as this stream failing to start.
         vlcQueue.await("open") {
-            val media = Media(libVLC, Uri.parse(url)).apply {
+            val media = Media(libVLC, Uri.parse(playableMrl(url))).apply {
                 setHWDecoderEnabled(true, false)
                 // Live and VOD need DIFFERENT options, and getting that wrong is what made a live
                 // channel spin forever here while the mini preview played it fine. See
