@@ -399,7 +399,9 @@ private fun LivePreview(channel: IptvChannel, onFullscreen: () -> Unit) {
     // Reactive: recomputes when the DataStore credentials load, instead of snapshotting null on
     // first composition (the Round 11 black-preview bug).
     val credentials by vm.credentials.collectAsStateWithLifecycle()
-    val streamUrl = credentials?.let { xtreamLiveStreamUrl(it, channel.streamId) }
+    // The source builds the URL (sample catalogue -> bundled file, M3U -> the channel's own URL);
+    // an Xtream URL built here directly reached libVLC as sample://local/... and could not play.
+    val streamUrl = credentials?.let { vm.streamUrlFor(it, channel) }
 
     Box(
         modifier = Modifier

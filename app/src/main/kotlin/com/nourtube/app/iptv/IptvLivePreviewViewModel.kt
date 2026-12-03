@@ -17,8 +17,19 @@ import javax.inject.Inject
 @HiltViewModel
 class IptvLivePreviewViewModel @Inject constructor(
     credentialStore: IptvCredentialStore,
+    private val sourceFactory: IptvSourceFactory,
 ) : ViewModel() {
 
     val credentials: StateFlow<IptvCredentials?> =
         credentialStore.credentials.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * The preview's stream URL. The source answers for itself — the sample catalogue serves its
+     * bundled video, an M3U source passes the channel's own URL through; building an Xtream URL
+     * here directly handed libVLC `sample://local/live/...`, a scheme it cannot open (emulator
+     * report, Dec 4 2026). XtreamIptvSource.liveStreamUrl IS the old builder, so portal playback
+     * is unchanged.
+     */
+    fun streamUrlFor(credentials: IptvCredentials, channel: IptvChannel): String =
+        sourceFactory.create(credentials).liveStreamUrl(channel)
 }

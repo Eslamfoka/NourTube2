@@ -158,16 +158,20 @@ class IptvMultiScreenViewModel @Inject constructor(
         }
     }
 
+    // All three assign paths ask the SOURCE for the URL (XtreamIptvSource returns exactly the
+    // builder output these used before, so portal playback is unchanged): the sample catalogue's
+    // credentials are synthetic, and an Xtream URL built from them reached libVLC as
+    // sample://local/... — a scheme it cannot open (emulator report, Dec 4 2026).
     fun assignChannel(index: Int, channel: IptvChannel) {
         val creds = credentials.value ?: return
-        assign(index, MultiScreenItem(channel.streamId, channel.name, xtreamLiveStreamUrl(creds, channel.streamId)))
+        assign(index, MultiScreenItem(channel.streamId, channel.name, sourceFactory.create(creds).liveStreamUrl(channel)))
     }
 
     fun assignMovie(index: Int, movie: IptvMovie) {
         val creds = credentials.value ?: return
         assign(
             index,
-            MultiScreenItem(movie.streamId, movie.name, xtreamMovieUrl(creds, movie.streamId, movie.containerExtension)),
+            MultiScreenItem(movie.streamId, movie.name, sourceFactory.create(creds).movieUrl(movie)),
         )
     }
 
@@ -178,7 +182,7 @@ class IptvMultiScreenViewModel @Inject constructor(
             MultiScreenItem(
                 episode.id,
                 "${series.name} ${episode.title}",
-                xtreamSeriesEpisodeUrl(creds, episode.id, episode.containerExtension),
+                sourceFactory.create(creds).episodeUrl(episode),
             ),
         )
         _pickerEpisodes.value = null
