@@ -218,3 +218,9 @@ Verified: unit tests for the new mappings + CI. NOT device-tested: actual tile r
 - [x] Movies/Series bucket tiles computed once at load (stale counts: FAVOURITES 1 vs 5 inside, no Continue tile): now recompute live from favourites/positions flows; Series FAVOURITES hides at 0.
 - [x] (sample-mode branch) Bottom bar lit Home on iptvDivisions: branch predated the tabRoute mapping (unmatched route coerced to tab 0). Fixed by merging main@1ff2176 into sample-mode; sample CI run 47188750239.
 - [ ] Resume after max_duration (his series-player note, 10:28): needs exact repro from his video before touching resume logic. Queued for next batch.
+
+## Build 1059 batch (Dec 3 2026, emulator + phone reports)
+- [x] URL-encoded title leak ("SAMPLE+·+1+سبورت", his phone's 'SD+درش+S01E01'): route builders used URLEncoder form encoding (space → '+'); AndroidX Navigation percent-decodes, leaving '+' literal. Switched all 4 route builders to Uri.encode.
+- [x] Sample items "Couldn't play": player built Xtream URLs from synthetic sample credentials. New IptvSource.playUrl hook (default null = legacy builders); SampleIptvSource serves the bundled sample.mp4 from internal storage.
+- [x] Category list header wrapped to two cramped lines ("SAMPLE · أكشن ACTION · 3"): marquee header is now single-line with ellipsis; the item count moved to a small gold chip beside the title.
+- [x] (sample-mode) Bottom bar lit Home on IPTV sub-screens + dashboard gear only had Log out: fixed by merging main into sample-mode (tabRoute mapping, gear Settings entry).
