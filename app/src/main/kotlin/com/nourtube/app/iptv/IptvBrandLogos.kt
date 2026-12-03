@@ -40,6 +40,7 @@ fun brandLogoUrl(name: String): String? {
         }
         // Shahid (public-domain logo from Wikimedia Commons).
         has("shahid", "\u0634\u0627\u0647\u062F") -> "shahid"
+        has("watchit", "\u0648\u0627\u062A\u0634") || (has("watch") && has("channels", "channel")) -> "watchit"
         has("stc") -> "stc"
         has("discovery") -> "discovery"
         has("fifa") -> "fifa-2026"
