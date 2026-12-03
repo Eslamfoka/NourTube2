@@ -44,7 +44,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
@@ -55,6 +54,7 @@ import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -907,115 +907,6 @@ fun PlayerScreen(
                             }
                             }
 
-                            // Round 6 Task 3: hidden by default -- only rendered once the download
-                            // chooser's "Download part" option sets showClipEditor true. See
-                            // shouldShowClipEditor's doc (ClipTrimming.kt) for why this used to be
-                            // just `durationMs > 0L` (permanently overlapping the seek bar) and
-                            // isn't anymore.
-                            if (shouldShowClipEditor(showClipEditor, durationMs)) {
-                                val startMs = clipRange.start.toLong()
-                                val endMs = clipRange.endInclusive.toLong()
-
-                                LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
-                                    Column(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .fillMaxWidth()
-                                            .background(Color.Black.copy(alpha = 0.6f))
-                                            .padding(16.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "${formatClipTimeLabel(startMs)} – ${formatClipTimeLabel(endMs)}",
-                                                color = Color.White,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            // Dismisses the clip editor back to hidden -- normal
-                                            // seeking/watching is fully restored once this closes,
-                                            // the whole point of Round 6 Task 3.
-                                            IconButton(onClick = { showClipEditor = false }) {
-                                                Icon(
-                                                    Icons.Filled.Close,
-                                                    contentDescription = "Close clip editor",
-                                                    tint = Color.White,
-                                                )
-                                            }
-                                        }
-                                        // N5: precise numeric min:sec editors for each bound, plus a
-                                        // "start = now" shortcut that re-snaps the start to the
-                                        // current playback position at any time. Both fields write
-                                        // back into clipRange (clamped so start stays before end),
-                                        // and stay in sync with the RangeSlider below since they all
-                                        // read/write the same clipRange state.
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            ClipTimeField(
-                                                label = "Start",
-                                                ms = startMs,
-                                                onChange = { newStart ->
-                                                    val clamped = newStart
-                                                        .coerceIn(0L, (endMs - 1_000L).coerceAtLeast(0L))
-                                                    clipRange = clamped.toFloat()..clipRange.endInclusive
-                                                },
-                                            )
-                                            IconButton(onClick = {
-                                                val pos = (connectedPlayer?.currentPosition ?: 0L)
-                                                    .coerceIn(0L, (endMs - 1_000L).coerceAtLeast(0L))
-                                                clipRange = pos.toFloat()..clipRange.endInclusive
-                                            }) {
-                                                Icon(
-                                                    Icons.Filled.Schedule,
-                                                    contentDescription = "Set clip start to current time",
-                                                    tint = Color.White,
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.weight(1f))
-                                            ClipTimeField(
-                                                label = "End",
-                                                ms = endMs,
-                                                onChange = { newEnd ->
-                                                    val clamped = newEnd
-                                                        .coerceIn(startMs + 1_000L, durationMs)
-                                                    clipRange = clipRange.start..clamped.toFloat()
-                                                },
-                                            )
-                                        }
-                                        RangeSlider(
-                                            value = clipRange,
-                                            onValueChange = { clipRange = it },
-                                            valueRange = 0f..durationMs.toFloat(),
-                                        )
-                                        Button(
-                                            onClick = {
-                                                viewModel.downloadSegment(
-                                                    clipExporter = clipExporter,
-                                                    startMs = startMs,
-                                                    endMs = endMs,
-                                                )
-                                            },
-                                            enabled = !isExportingClip && isValidClipRange(startMs, endMs, durationMs),
-                                            modifier = Modifier.align(Alignment.CenterHorizontally),
-                                        ) {
-                                            if (isExportingClip) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(20.dp),
-                                                    color = Color.White,
-                                                    strokeWidth = 2.dp,
-                                                )
-                                            } else {
-                                                Text("Download segment")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
 
                             // LAST child of the video Box, so it covers every control above and
                             // swallows the touches that would otherwise reach them.
@@ -1027,6 +918,100 @@ fun PlayerScreen(
                                         controlsInteractionTick++
                                     },
                                 )
+                            }
+                        }
+
+                        if (!isFullscreen && shouldShowClipEditor(showClipEditor, durationMs)) {
+                            val startMs = clipRange.start.toLong()
+                            val endMs = clipRange.endInclusive.toLong()
+                            LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
+                                // Sits BELOW the video (not over it), so the picture stays visible
+                                // and the Download button is always on screen.
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "Download part",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        IconButton(onClick = { showClipEditor = false }) {
+                                            Icon(Icons.Filled.Close, contentDescription = "Close clip editor")
+                                        }
+                                    }
+                                    Text(
+                                        text = "${formatClipTimeLabel(startMs)} – ${formatClipTimeLabel(endMs)}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        ClipTimeField(
+                                            label = "Start",
+                                            ms = startMs,
+                                            onChange = { newStart ->
+                                                val clamped = newStart
+                                                    .coerceIn(0L, (endMs - 1_000L).coerceAtLeast(0L))
+                                                clipRange = clamped.toFloat()..clipRange.endInclusive
+                                            },
+                                        )
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        TextButton(onClick = {
+                                            val pos = (connectedPlayer?.currentPosition ?: 0L)
+                                                .coerceIn(0L, (endMs - 1_000L).coerceAtLeast(0L))
+                                            clipRange = pos.toFloat()..clipRange.endInclusive
+                                        }) { Text("Use current time") }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        ClipTimeField(
+                                            label = "End",
+                                            ms = endMs,
+                                            onChange = { newEnd ->
+                                                val clamped = newEnd.coerceIn(startMs + 1_000L, durationMs)
+                                                clipRange = clipRange.start..clamped.toFloat()
+                                            },
+                                        )
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        TextButton(onClick = {
+                                            val pos = (connectedPlayer?.currentPosition ?: 0L)
+                                                .coerceIn(startMs + 1_000L, durationMs)
+                                            clipRange = clipRange.start..pos.toFloat()
+                                        }) { Text("Use current time") }
+                                    }
+                                    RangeSlider(
+                                        value = clipRange,
+                                        onValueChange = { clipRange = it },
+                                        valueRange = 0f..durationMs.toFloat(),
+                                    )
+                                    Button(
+                                        onClick = {
+                                            viewModel.downloadSegment(
+                                                clipExporter = clipExporter,
+                                                startMs = startMs,
+                                                endMs = endMs,
+                                            )
+                                        },
+                                        enabled = !isExportingClip && isValidClipRange(startMs, endMs, durationMs),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        if (isExportingClip) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                        } else {
+                                            Text("Download this part")
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -1169,7 +1154,6 @@ private fun ClipTimeField(label: String, ms: Long, onChange: (Long) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = label,
-            color = Color.White,
             style = MaterialTheme.typography.labelMedium,
         )
         Spacer(modifier = Modifier.width(6.dp))
@@ -1178,7 +1162,6 @@ private fun ClipTimeField(label: String, ms: Long, onChange: (Long) -> Unit) {
         }
         Text(
             text = ":",
-            color = Color.White,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
         ClipNumberField(value = clipSecondsPart(ms)) { seconds ->
@@ -1199,7 +1182,7 @@ private fun ClipNumberField(value: Int, onChange: (Int) -> Unit) {
         },
         singleLine = true,
         modifier = Modifier.width(64.dp),
-        textStyle = LocalTextStyle.current.copy(color = Color.White),
+        textStyle = LocalTextStyle.current,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
 }
