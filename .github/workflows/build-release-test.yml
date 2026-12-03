@@ -31,7 +31,10 @@ jobs:
           echo "NT2_KEYSTORE_FILE=$RUNNER_TEMP/nt2.jks" >> "$GITHUB_ENV"
           echo "NT2_KEYSTORE_PASS=${{ secrets.NT2_KEYSTORE_PASS }}" >> "$GITHUB_ENV"
       - name: Assemble personal RELEASE (R8 + shrinkResources)
-        run: ./gradlew --no-daemon :app:assemblePersonalRelease -PciVersionCode=$((1000 + ${{ github.run_number }})) -x lint
+        # Test builds use the 1900+ versionCode range on purpose: below the feed's
+        # min_version_code the app's own update gate would hard-block the smoke test, and the
+        # range stays far above real builds (104x) so a test install never looks newer.
+        run: ./gradlew --no-daemon :app:assemblePersonalRelease -PciVersionCode=$((1900 + ${{ github.run_number }})) -x lint
       - name: Report APK sizes
         run: ls -la app/build/outputs/apk/personal/release/
       - name: Verify the CI key signed it (in-place upgrade check)
