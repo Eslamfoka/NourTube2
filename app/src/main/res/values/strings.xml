@@ -639,6 +639,7 @@
     <string name="upd_downloading_pct">Downloading…%1$s</string>
     <string name="upd_retry">Retry</string>
     <string name="upd_download_install">Download and install</string>
+    <string name="upd_open_browser">Download in browser</string>
     <string name="upd_exit">Exit</string>
 
     <!-- Owner-only shared-app dashboard. -->

@@ -652,6 +652,7 @@
     <string name="upd_downloading_pct">جارٍ التنزيل…%1$s</string>
     <string name="upd_retry">إعادة المحاولة</string>
     <string name="upd_download_install">تنزيل وتثبيت</string>
+    <string name="upd_open_browser">تنزيل في المتصفح</string>
     <string name="upd_exit">خروج</string>
 
     <!-- Owner-only shared-app dashboard. -->

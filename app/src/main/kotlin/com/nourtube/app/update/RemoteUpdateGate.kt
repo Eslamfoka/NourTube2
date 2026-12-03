@@ -1,9 +1,12 @@
 package com.nourtube.app.update
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageInfo
+import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -172,10 +175,25 @@ fun RemoteUpdateGate() {
         },
         dismissButton = {
             if (state !is UpdateUi.Downloading) {
-                TextButton(onClick = {
-                    (context as? Activity)?.finishAffinity()
-                    exitProcess(0)
-                }) { Text(stringResource(R.string.upd_exit)) }
+                Row {
+                    // Manual escape hatch (owner report: the in-app download crept at 47% for an
+                    // hour on a throttled connection): hand the same URL to a browser, which
+                    // manages its own resumable download.
+                    if (config.downloadUrl.isNotBlank()) {
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(config.downloadUrl))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        }) { Text(stringResource(R.string.upd_open_browser)) }
+                    }
+                    TextButton(onClick = {
+                        (context as? Activity)?.finishAffinity()
+                        exitProcess(0)
+                    }) { Text(stringResource(R.string.upd_exit)) }
+                }
             }
         },
     )
