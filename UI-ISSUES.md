@@ -181,3 +181,12 @@ Verified: unit tests for the new mappings + CI. NOT device-tested: actual tile r
   refresh icon moved to card corner (no more clipping at card edge); Updating/Waiting shown
   inline in the freshness row (scrim gone); cards fill the screen height on tall phones
   (no more dead space under Expiration).
+- [x] S6/S7 + item 10 (Movies/Series, owner video + screenshot): the build-1050 back-stack fix
+  removed the page that carried the FAVORITES / CONTINUE WATCHING / ALL sections, so the grids
+  lost them entirely. Restored as the top tiles of the Movies and Series division grids, from
+  the first open: CONTINUE WATCHING (kind=movie/series positions, visible items only),
+  FAVOURITES, ALL - same translated labels as the browse sidebar, same bucket ids the
+  navigation already routes. Continue/Favourites appear only when they have content (same rule
+  as the Live Favourites tile); ALL is always present.
+- [x] S8 (Downloads): PASS per owner's screenshots - no changes.
+- [x] S9 (Settings discoverability): PASS per owner's screenshots - no changes.

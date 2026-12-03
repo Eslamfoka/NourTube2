@@ -78,6 +78,7 @@ class IptvDivisionsViewModel @Inject constructor(
     private val repository: IptvCatalogRepository,
     historyStore: IptvHistoryStore,
     private val favoritesStore: IptvFavoritesStore,
+    private val positionStore: IptvPositionStore,
     private val qualityChoiceStore: IptvQualityChoiceStore,
     private val parentalStore: IptvParentalStore,
     savedStateHandle: SavedStateHandle,
@@ -141,6 +142,7 @@ class IptvDivisionsViewModel @Inject constructor(
                 // Counts come from ONE grouping pass per section, not a full scan per category:
                 // with a large portal (tens of thousands of channels across hundreds of
                 // categories) the per-category count is O(categories x items) — a visible stall.
+                var buckets: List<DivisionEntry> = emptyList()
                 val rows = when (section) {
                     IptvSection.Live -> repository.liveCatalog().let { catalog ->
                         val counts = catalog.channels.groupingBy { it.categoryId }.eachCount()
@@ -153,6 +155,15 @@ class IptvDivisionsViewModel @Inject constructor(
                         // configured and the session hasn't been unlocked.
                         val hideAdult = parentalStore.pin.first() != null && !parentalSession.adultUnlocked.value
                         val visible = if (hideAdult) catalog.movies.filterNot { it.isAdult } else catalog.movies
+                        val visibleIds = visible.mapTo(mutableSetOf()) { it.streamId }
+                        val favIds = favoritesStore.movieIds.first()
+                        val continueIds = positionStore.positions.first()
+                            .filter { it.kind == "movie" }.map { it.contentId }
+                        buckets = vodBucketEntries(
+                            allCount = visible.size,
+                            favCount = visible.count { it.streamId in favIds },
+                            continueCount = continueIds.count { it in visibleIds },
+                        )
                         val byCat = visible.groupBy { it.categoryId }
                         catalog.categories.map { category ->
                             val items = byCat[category.id].orEmpty()
@@ -162,6 +173,16 @@ class IptvDivisionsViewModel @Inject constructor(
                         }
                     }
                     IptvSection.Series -> repository.seriesCatalog().let { catalog ->
+                        val allIds = catalog.series.mapTo(mutableSetOf()) { it.seriesId }
+                        val favIds = favoritesStore.seriesIds.first()
+                        val continueIds = positionStore.positions.first()
+                            .filter { it.kind == "series" }.map { it.seriesId }
+                            .filter { it.isNotBlank() }.distinct()
+                        buckets = vodBucketEntries(
+                            allCount = catalog.series.size,
+                            favCount = catalog.series.count { it.seriesId in favIds },
+                            continueCount = continueIds.count { it in allIds },
+                        )
                         val byCat = catalog.series.groupBy { it.categoryId }
                         catalog.categories.map { category ->
                             val items = byCat[category.id].orEmpty()
@@ -175,8 +196,10 @@ class IptvDivisionsViewModel @Inject constructor(
                 // not shown. Then merge multi-quality families (BEIN SPORT 512K/1M/SD/…) into one
                 // group tile per family.
                 val divisions = groupDivisions(rows.filter { it.count > 0 })
-                // Live only (owner request): a Favourites tile first, opening the same favourites
-                // bucket the live browser's sidebar has — only when there IS a favourite.
+                // Special buckets first (same rows the browse sidebar has). Live: Favourites
+                // (owner request), only when there IS a favourite. Movies/Series (owner build-1050
+                // feedback): Continue watching / Favourites / All, shown from the first open —
+                // the back-stack fix in build 1050 removed the page they used to appear on.
                 if (section == IptvSection.Live) {
                     val favCount = favoritesStore.favorites.first().size
                     if (favCount > 0) {
@@ -190,7 +213,7 @@ class IptvDivisionsViewModel @Inject constructor(
                         divisions
                     }
                 } else {
-                    divisions
+                    buckets + divisions
                 }
             }
             _uiState.value = result.fold(
@@ -199,6 +222,22 @@ class IptvDivisionsViewModel @Inject constructor(
             )
         }
     }
+}
+
+/**
+ * The special buckets for the Movies/Series grids (owner build-1050 feedback): CONTINUE WATCHING,
+ * FAVOURITES, ALL. The ALL door is always present; the other two appear only when they have
+ * content (same rule as the Live Favourites tile). Tapping one opens the browse grid on that
+ * bucket — the navigation already routes `__`-prefixed ids to the sidebar buckets.
+ */
+private fun vodBucketEntries(allCount: Int, favCount: Int, continueCount: Int): List<DivisionEntry> = buildList {
+    if (continueCount > 0) {
+        add(DivisionEntry("CONTINUE WATCHING", listOf(IptvSidebarRow(SPECIAL_CONTINUE, "CONTINUE WATCHING", continueCount))))
+    }
+    if (favCount > 0) {
+        add(DivisionEntry("FAVOURITES", listOf(IptvSidebarRow(SPECIAL_FAVOURITES, "FAVOURITES", favCount))))
+    }
+    add(DivisionEntry("ALL", listOf(IptvSidebarRow(SPECIAL_ALL, "ALL", allCount))))
 }
 
 /** The divisions grid for one IPTV section — search box, the (real-content-only) hero, then tiles. */
