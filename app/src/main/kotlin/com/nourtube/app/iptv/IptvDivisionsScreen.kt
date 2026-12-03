@@ -153,15 +153,20 @@ class IptvDivisionsViewModel @Inject constructor(
                         // configured and the session hasn't been unlocked.
                         val hideAdult = parentalStore.pin.first() != null && !parentalSession.adultUnlocked.value
                         val visible = if (hideAdult) catalog.movies.filterNot { it.isAdult } else catalog.movies
-                        val counts = visible.groupingBy { it.categoryId }.eachCount()
+                        val byCat = visible.groupBy { it.categoryId }
                         catalog.categories.map { category ->
-                            IptvSidebarRow(category.id, category.name, counts[category.id] ?: 0)
+                            val items = byCat[category.id].orEmpty()
+                            // The newest poster of the group, so the tile shows real content from the first frame.
+                            val cover = items.filter { !it.iconUrl.isNullOrBlank() }.maxByOrNull { it.addedUnixSeconds }?.iconUrl
+                            IptvSidebarRow(category.id, category.name, items.size, cover)
                         }
                     }
                     IptvSection.Series -> repository.seriesCatalog().let { catalog ->
-                        val counts = catalog.series.groupingBy { it.categoryId }.eachCount()
+                        val byCat = catalog.series.groupBy { it.categoryId }
                         catalog.categories.map { category ->
-                            IptvSidebarRow(category.id, category.name, counts[category.id] ?: 0)
+                            val items = byCat[category.id].orEmpty()
+                            val cover = items.filter { !it.coverUrl.isNullOrBlank() }.maxByOrNull { it.releaseDate.orEmpty() }?.coverUrl
+                            IptvSidebarRow(category.id, category.name, items.size, cover)
                         }
                     }
                 }
@@ -431,9 +436,14 @@ private fun DivisionTile(
                     TileMedallionContent(
                         visual = visual,
                         // A brand/Arabic picture beats the generic globe; a specific country flag beats a brand.
-                        logoUrl = if (flag == null || flag == "\uD83C\uDF0D") brandLogoUrl(title) else null,
+                        logoUrl = if (flag == null || flag == "\uD83C\uDF0D") {
+                            // A group's own poster beats the generic Arabic/sports/status pictures (same rule as the browse sidebar).
+                            brandLogoUrl(title)?.takeUnless { posterUrl != null && (it.endsWith("arabic-palestine.png") || it.endsWith("sports-ball.png") || it.endsWith("status.png")) }
+                        } else null,
                         flag = flag,
                         posterUrl = posterUrl,
+                        yearLabel = if (posterUrl != null) tileBadgeText(title) else null,
+                        grayscale = posterUrl != null && isClassicGroup(title),
                     )
                 }
             }

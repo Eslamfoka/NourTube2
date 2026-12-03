@@ -188,6 +188,8 @@ fun IptvSeriesDetailScreen(
                                         Text(
                                             stringResource(if (qed) R.string.iptv_in_queue else R.string.iptv_add_to_queue),
                                             color = IptvPalette.TextPrimary,
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
                                     }
                                 }
@@ -395,6 +397,8 @@ internal fun IptvDetailHero(
 /** Shared "Label: value" metadata row; value falls back to "N/A" like the Nova reference. */
 @Composable
 internal fun IptvMetadataRow(label: String, value: String?, valueMaxLines: Int = 2) {
+    // No data from the provider: show nothing rather than a row of "N/A".
+    if (value.isNullOrBlank()) return
     // Label above value. Side by side, the 110dp label column left the value ~14dp on a 360dp
     // phone (poster + heart take the rest), so "N/A" wrapped one letter per line.
     Column(Modifier.padding(vertical = 4.dp)) {
@@ -424,7 +428,7 @@ private fun SeasonDropdown(
     Box {
         IptvFrostedCard(onClick = { expanded = true }) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -432,6 +436,8 @@ private fun SeasonDropdown(
                     color = IptvPalette.TextPrimary,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Icon(Icons.Filled.ArrowDropDown, null, tint = IptvPalette.TextPrimary)
             }
