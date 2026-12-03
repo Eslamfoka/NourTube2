@@ -75,3 +75,22 @@ fun WhatsNewScreen(items: List<String>, onDone: () -> Unit) {
         Spacer(Modifier.height(24.dp))
     }
 }
+
+/**
+ * Whether to show What's-new at launch (pure, unit-tested). Round 32 fix: the first build WITH the
+ * feature used to be skipped, because "never stamped" (0) was read as "fresh install". A stamp of 0
+ * is a fresh install only when nothing says this install existed before: no welcome flag and no
+ * update since first install. Existing users upgrading into the feature (welcome already seen, or
+ * the package was updated after first install) now see it once with the current build's list.
+ */
+fun shouldShowWhatsNew(
+    lastSeenVersion: Int,
+    currentVersionCode: Int,
+    hasItems: Boolean,
+    welcomeAlreadyShown: Boolean,
+    updatedSinceFirstInstall: Boolean,
+): Boolean {
+    if (!hasItems || lastSeenVersion >= currentVersionCode) return false
+    if (lastSeenVersion > 0) return true
+    return welcomeAlreadyShown || updatedSinceFirstInstall
+}

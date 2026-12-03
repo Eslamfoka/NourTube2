@@ -138,7 +138,13 @@ class MainActivity : ComponentActivity() {
                 // `lastSeenVersion in 1 until current`: a fresh install (0) counts as covered by the
                 // first-run welcome, so only real updates trigger this.
                 androidx.compose.runtime.mutableStateOf(
-                    lastSeenVersion in 1 until currentVersionCode && whatsNewItems.isNotEmpty(),
+                    shouldShowWhatsNew(
+                        lastSeenVersion = lastSeenVersion,
+                        currentVersionCode = currentVersionCode,
+                        hasItems = whatsNewItems.isNotEmpty(),
+                        welcomeAlreadyShown = welcomePrefs.getBoolean(KEY_WELCOME_SHOWN, false),
+                        updatedSinceFirstInstall = pkgInfo.lastUpdateTime > pkgInfo.firstInstallTime,
+                    ),
                 )
             }
             // NourTube2 (item 11): force the layout direction from the chosen app language, so a
