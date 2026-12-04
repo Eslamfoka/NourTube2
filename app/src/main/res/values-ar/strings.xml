@@ -330,6 +330,7 @@
     <string name="iptv_player_play_now">تشغيل الآن</string>
     <string name="iptv_player_unlock_controls">فتح قفل عناصر التحكم</string>
     <string name="iptv_player_lock_controls">قفل عناصر التحكم</string>
+    <string name="iptv_player_controls_locked">أدوات التحكم مقفلة</string>
     <string name="iptv_player_stop_recording">إيقاف التسجيل</string>
     <string name="iptv_player_record_screen">تسجيل الشاشة</string>
     <string name="iptv_player_background_audio">التشغيل في الخلفية (صوت فقط)</string>
