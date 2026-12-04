@@ -5,6 +5,11 @@ name: Build release test APK
 # Eslamfoka/NourTube2-apk or changes update.json. The APK lands as a workflow artifact.
 on:
   workflow_dispatch:
+    inputs:
+      versionCode:
+        description: "Release versionCode to build (empty = test range 9000+run_number)"
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -35,7 +40,11 @@ jobs:
         # min_version_code the app's own update gate would hard-block the smoke test, and the
         # range stays far above the feed's 1000+ numbering so a test install never hits the
         # blocking "Update required" dialog (the old 1900+ range collided once the feed passed it).
-        run: ./gradlew --no-daemon :app:assemblePersonalRelease -PciVersionCode=$((9000 + ${{ github.run_number }})) -x lint
+        run: |
+          VC="${{ github.event.inputs.versionCode }}"
+          if [ -z "$VC" ]; then VC=$((9000 + ${{ github.run_number }})); fi
+          echo "Building versionCode=$VC"
+          ./gradlew --no-daemon :app:assemblePersonalRelease -PciVersionCode=$VC -x lint
       - name: Report APK sizes
         run: ls -la app/build/outputs/apk/personal/release/
       - name: Verify the CI key signed it (in-place upgrade check)
