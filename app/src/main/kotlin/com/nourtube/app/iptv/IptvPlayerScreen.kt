@@ -503,8 +503,10 @@ fun IptvPlayerScreen(
 
     // Auto-hide: whenever the overlay (or the locked-mode unlock button) is showing, hide it again
     // after a few seconds of no interaction. Keyed on interactionTick so any tap restarts the countdown.
-    LaunchedEffect(controlsVisible, unlockVisible, interactionTick) {
-        if (controlsVisible || unlockVisible) {
+    // While PAUSED the overlay stays up instead: the viewer paused to inspect the frame or adjust
+    // something (aspect/speed/subtitles), and a hide landing mid-adjustment reads as a bug.
+    LaunchedEffect(controlsVisible, unlockVisible, interactionTick, isPlaying) {
+        if ((controlsVisible || unlockVisible) && isPlaying) {
             delay(CONTROLS_AUTO_HIDE_MS)
             controlsVisible = false
             unlockVisible = false
@@ -959,6 +961,18 @@ fun IptvPlayerScreen(
             ) {
                 Icon(Icons.Filled.LockOpen, stringResource(R.string.iptv_player_unlock_controls), tint = Color.White)
             }
+        }
+
+        // While locked the controls are hidden entirely, so a small persistent lock glyph keeps the
+        // locked state visible (otherwise a locked player looks indistinguishable from a clean one).
+        // Tapping anywhere still brings up the unlock button above.
+        if (isLocked && !unlockVisible) {
+            Icon(
+                Icons.Filled.Lock,
+                contentDescription = stringResource(R.string.iptv_player_controls_locked),
+                tint = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.align(Alignment.TopEnd).padding(14.dp).size(20.dp),
+            )
         }
 
         // NourTube's unified player controls — the DEFAULT design for every player since v1.9.2, no
