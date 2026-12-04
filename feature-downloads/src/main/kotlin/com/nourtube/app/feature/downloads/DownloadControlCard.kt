@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -137,6 +138,7 @@ class DownloadCardViewModel @Inject constructor(
  * status and percent, a progress bar, and Pause / Resume / Cancel / Open, plus a way into the
  * full Download Manager. Shows [whenNone] (normally the Download button) while there is no job.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DownloadControlCard(
     sourceUrl: String,
