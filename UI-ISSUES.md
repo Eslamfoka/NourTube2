@@ -254,3 +254,8 @@ EMULATOR VERDICT ON 1068: portrait letterbox PASS, aspect cycle PASS, live rotat
 ## Build 1070 batch (Dec 4 2026, emulator rerun)
 - [x] Landscape movie detail still clipped Play (red sliver) and Download below the fold - the 84dp poster alone was not enough: the actions (Play / queue / Download) now sit BESIDE the hero in two equal columns in landscape; portrait keeps the stack.
 - [ ] Seek bar tap/drag and 10s skip buttons: emulator verification pending on the next sample asset.
+
+## Build 1072 batch (Dec 4 2026, emulator follow-ups)
+- [x] Player controls auto-hide even while paused (emulator: overlay vanished ~2-3s into a pause): the auto-hide effect fired on interaction time alone. Fix: keyed on isPlaying - while paused the overlay stays up (matches YouTube/Netflix); it hides after CONTROLS_AUTO_HIDE_MS only while playing.
+- [x] Locked mode had no visible locked state (emulator): a small persistent lock glyph now sits top-end while locked; tapping anywhere still reveals the unlock button as before.
+- [i] Next/prev "single sample item" note: the sample catalogue actually has 6 movies, 2 live channels and 3-episode series, so prev/next IS emulator-testable for live channels and series episodes (player code: queue first, then sibling live channels, then sibling episodes). Movie-to-movie prev/next requires the play queue, which sample mode does not fake - that path stays untested by the emulator.
