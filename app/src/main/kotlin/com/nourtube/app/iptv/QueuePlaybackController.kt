@@ -60,6 +60,25 @@ object QueuePlaybackController {
         return current()
     }
 
+    /**
+     * Non-mutating look at what [next] would play right now, so UI can dim a dead Next button:
+     * an active-but-exhausted queue (last item, repeat off) must NOT present an enabled Next.
+     * Repeat-all at the end reshuffles, so the exact item is unknowable here — any item means "has next".
+     */
+    fun peekNext(): IptvQueueItem? {
+        if (!active || items.isEmpty()) return null
+        if (repeatMode == RepeatMode.ONE) return current()
+        if (pos < order.lastIndex) return items.getOrNull(order[pos + 1])
+        return if (repeatMode == RepeatMode.ALL) items.firstOrNull() else null
+    }
+
+    /** Non-mutating look at what [previous] would play (mirrors its replay-at-start behaviour). */
+    fun peekPrevious(): IptvQueueItem? {
+        if (!active || items.isEmpty()) return null
+        if (pos > 0) return items.getOrNull(order[pos - 1])
+        return if (repeatMode == RepeatMode.ALL) items.getOrNull(order.lastIndex) else current()
+    }
+
     /** Manual previous — wraps to the end when repeating all. */
     fun previous(): IptvQueueItem? {
         if (!active || items.isEmpty()) return null

@@ -997,11 +997,18 @@ fun IptvPlayerScreen(
             // sibling series episodes. ±10s seeking stays on the tap-revealed centre row + the
             // horizontal swipe gesture.
             val queueActive = QueuePlaybackController.active
+            // Peek (not next()/previous()) so the ENABLED state matches what a tap would do: an
+            // active-but-exhausted queue (last item, repeat off) used to leave Next enabled while
+            // the tap silently did nothing — the queue branch swallowed it and the live/episode
+            // fallbacks behind it were unreachable (emulator, build 1072: Next dead in the series
+            // player after a finished queue session).
+            val queueHasNext = QueuePlaybackController.peekNext() != null
+            val queueHasPrev = QueuePlaybackController.peekPrevious() != null
             val episodes = episodeContext
             val prevEpisode = episodes?.episodes?.getOrNull(episodes.currentIndex - 1)
             val nextEpisode = episodes?.next
-            val hasPrev = queueActive || (vm.isLiveChannel && prevCh != null) || prevEpisode != null
-            val hasNext = queueActive || (vm.isLiveChannel && nextCh != null) || nextEpisode != null
+            val hasPrev = queueHasPrev || (!queueActive && ((vm.isLiveChannel && prevCh != null) || prevEpisode != null))
+            val hasNext = queueHasNext || (!queueActive && ((vm.isLiveChannel && nextCh != null) || nextEpisode != null))
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
