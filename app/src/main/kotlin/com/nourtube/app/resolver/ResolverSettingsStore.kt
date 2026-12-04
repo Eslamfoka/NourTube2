@@ -59,11 +59,25 @@ class ResolverSettingsStore @Inject constructor(
          *
          * `co.otomir23.me` was verified answering 200 on cobalt v11.7.1 with no key, and reports
          * tiktok/facebook/instagram/twitter/youtube among its services.
+         *
+         * **Round 24 (2026-12-04): the auth wave completed.** Every instance on both community
+         * trackers (~18 probed live with a real Facebook reel) now answers
+         * `error.api.auth.jwt.missing` or a Cloudflare challenge -- including the two former
+         * defaults below. The only anonymous, drop-in-compatible survivors found:
+         *
+         * | instance | probe result |
+         * |---|---|
+         * | `co.otomir23.me` | `status:"redirect"` + real `fbcdn.net` mp4 |
+         * | `cobaltapi.cjs.nz` (v11.5, no turnstile) | `status:"redirect"` + real `fbcdn.net` mp4 |
+         *
+         * `downloadapi.stuff.solutions` (v7.15) also resolves anonymously, but speaks the old
+         * `POST /api/json` API this client does not implement, so it is not listed here. The full
+         * status table, the no-release swap procedure (Settings → Link resolver) and the self-host
+         * recipe live in LINK-RESOLVER.md. Self-hosting remains the only option that does not rot.
          */
         val DEFAULT_INSTANCES = listOf(
             "https://co.otomir23.me",
-            "https://cobalt-api.kwiatekmiki.com",
-            "https://cobalt-backend.canine.tools",
+            "https://cobaltapi.cjs.nz",
         )
 
         /**
