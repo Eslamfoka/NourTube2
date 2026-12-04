@@ -241,3 +241,9 @@ Verified: unit tests for the new mappings + CI. NOT device-tested: actual tile r
 - [x] Movie/episode portrait cropped full-bleed (artifact r02_play.png; sample.mp4 verified 640x360 16:9 square-pixel via ffprobe): the video layout resets the scale when the output starts, and on a fast local-file open that reset lands AFTER Event.Playing/Vout, overwriting the Fit assert with the layout default. Slow portal streams open later, which is why his phone never showed it. Fix: re-assert the aspect mode 300ms after Playing.
 - [ ] Landscape movie player: untested by the emulator so far; queued for its rerun on this build.
 - Hypothesis-level confidence on the two fixes (VLC internals); the emulator rerun on the new sample asset is the verification.
+
+## Build 1068 batch (Dec 4 2026, libvlc source read)
+- [x] Movie/episode portrait STILL cropped after the 300ms re-assert (emulator rerun): the re-assert could never stick because the MODE itself was the crop. Reading libvlc-all 3.6.5 org.videolan.libvlc.VideoHelper: SURFACE_FIT_SCREEN uniformly scales the video to COVER the screen and crops the overflow; the letterbox fit-inside mode is SURFACE_BEST_FIT (literally setAspectRatio(null)+setScale(0)). The old comment in applyAspectMode claiming FIT_SCREEN equalled null/0 was wrong - AspectMode.Fit now maps to SURFACE_BEST_FIT.
+- [x] Landscape movie detail: Play/Download below the fold (emulator): hero poster is now 84dp wide in landscape (140dp portrait); shared IptvDetailHero, so series detail improves too.
+- [ ] Rotate ~6s black before the picture returns: unchanged - that is vout re-attach + stream re-buffer (network-caching 1500ms) + decoder restart on a software-decoding x86_64 emulator; expect ~1-2s on his phone. Instant would mean not re-attaching, which is the original black-screen bug.
+- [x] (sample-mode only) Bundled sample video is now 90s (5.2MB, was 12s) for emulator test runway.

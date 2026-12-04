@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.nourtube.app.R
 
@@ -120,50 +121,74 @@ fun IptvMovieDetailScreen(
     var showDownloadSheet by remember { mutableStateOf(false) }
 
     IptvGradientBackground {
+        // Landscape: even with the compact poster the stacked layout clips the action row (only a
+        // red sliver of Play visible, Download below the fold - emulator, Dec 4 2026). Put the
+        // actions BESIDE the hero there so nothing needs a scroll; portrait keeps the stack.
+        val landscape =
+            LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             IptvDetailHeader(title = vm.name, onBack = onBack)
-            IptvDetailHero(
-                posterUrl = vm.posterUrl.ifBlank { null },
-                details = details,
-                isFavorite = isFavorite,
-                onToggleFavorite = vm::toggleFavorite,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                IptvPrimaryButton(
-                    text = stringResource(R.string.iptv_detail_play),
-                    onClick = { onPlayMovie(vm.streamId, vm.ext, vm.name) },
-                )
-                val queueContext = androidx.compose.ui.platform.LocalContext.current
-                val queueStore = remember { IptvQueueStore(queueContext) }
-                var queued by remember { mutableStateOf(queueStore.contains("movie", vm.streamId)) }
-                androidx.compose.material3.TextButton(
-                    onClick = {
-                        queueStore.add(IptvQueueItem("movie", vm.streamId, vm.ext, vm.name))
-                        queued = true
-                    },
-                    enabled = !queued,
-                ) { Text(stringResource(if (queued) R.string.iptv_in_queue else R.string.iptv_add_to_queue)) }
+
+            val actions: @Composable () -> Unit = {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IptvPrimaryButton(
+                        text = stringResource(R.string.iptv_detail_play),
+                        onClick = { onPlayMovie(vm.streamId, vm.ext, vm.name) },
+                    )
+                    val queueContext = androidx.compose.ui.platform.LocalContext.current
+                    val queueStore = remember { IptvQueueStore(queueContext) }
+                    var queued by remember { mutableStateOf(queueStore.contains("movie", vm.streamId)) }
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            queueStore.add(IptvQueueItem("movie", vm.streamId, vm.ext, vm.name))
+                            queued = true
+                        },
+                        enabled = !queued,
+                    ) { Text(stringResource(if (queued) R.string.iptv_in_queue else R.string.iptv_add_to_queue)) }
+                }
+                // The download, as a Download Manager row (percent, Pause/Resume/Cancel, Open), found by
+                // this movie's stream URL so it is right every time the page opens. The Download button
+                // shows while there is none.
+                movieUrl?.let { url ->
+                    com.nourtube.app.feature.downloads.DownloadControlCard(
+                        sourceUrl = url,
+                        onOpenManager = onOpenDownloadManager,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        whenNone = {
+                            Row(Modifier.padding(horizontal = 16.dp)) {
+                                IptvPrimaryButton(
+                                    text = stringResource(R.string.iptv_detail_download),
+                                    onClick = { showDownloadSheet = true },
+                                )
+                            }
+                        },
+                    )
+                }
             }
-            // The download, as a Download Manager row (percent, Pause/Resume/Cancel, Open), found by
-            // this movie's stream URL so it is right every time the page opens. The Download button
-            // shows while there is none.
-            movieUrl?.let { url ->
-                com.nourtube.app.feature.downloads.DownloadControlCard(
-                    sourceUrl = url,
-                    onOpenManager = onOpenDownloadManager,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    whenNone = {
-                        Row(Modifier.padding(horizontal = 16.dp)) {
-                            IptvPrimaryButton(
-                                text = stringResource(R.string.iptv_detail_download),
-                                onClick = { showDownloadSheet = true },
-                            )
-                        }
-                    },
+
+            if (landscape) {
+                Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        IptvDetailHero(
+                            posterUrl = vm.posterUrl.ifBlank { null },
+                            details = details,
+                            isFavorite = isFavorite,
+                            onToggleFavorite = vm::toggleFavorite,
+                        )
+                    }
+                    Column(Modifier.weight(1f)) { actions() }
+                }
+            } else {
+                IptvDetailHero(
+                    posterUrl = vm.posterUrl.ifBlank { null },
+                    details = details,
+                    isFavorite = isFavorite,
+                    onToggleFavorite = vm::toggleFavorite,
                 )
+                actions()
             }
         }
     }
