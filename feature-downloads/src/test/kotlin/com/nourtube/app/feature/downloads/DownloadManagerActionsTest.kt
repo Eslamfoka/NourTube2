@@ -3,7 +3,9 @@ package com.nourtube.app.feature.downloads
 import com.nourtube.app.feature.downloads.RowAction.CANCEL
 import com.nourtube.app.feature.downloads.RowAction.DELETE_FILE
 import com.nourtube.app.feature.downloads.RowAction.OPEN
+import com.nourtube.app.feature.downloads.RowAction.OPEN_FOLDER
 import com.nourtube.app.feature.downloads.RowAction.PAUSE
+import com.nourtube.app.feature.downloads.RowAction.SHARE
 import com.nourtube.app.feature.downloads.RowAction.REMOVE
 import com.nourtube.app.feature.downloads.RowAction.RESUME
 import com.nourtube.app.feature.downloads.RowAction.RETRY
@@ -38,7 +40,7 @@ class DownloadManagerActionsTest {
 
     @Test
     fun `finished link downloads open or delete their file`() {
-        assertEquals(listOf(OPEN, DELETE_FILE, REMOVE), rowActions(DownloadStatus.Succeeded, job.copy(savedUri = "content://x")))
+        assertEquals(listOf(OPEN, OPEN_FOLDER, SHARE, DELETE_FILE, REMOVE), rowActions(DownloadStatus.Succeeded, job.copy(savedUri = "content://x")))
         assertEquals(listOf(REMOVE), rowActions(DownloadStatus.Succeeded, job))
     }
 

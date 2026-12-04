@@ -74,6 +74,9 @@
     <string name="dlm_delete_q">حذف هذا الملف من الهاتف؟</string>
     <string name="dlm_delete_failed">تعذّر حذف الملف. ربما تم حذفه بالفعل.</string>
     <string name="dlm_open_failed">لا يوجد تطبيق على الهاتف يمكنه فتح هذا الملف.</string>
+    <string name="dlm_open_folder">فتح المجلد</string>
+    <string name="dlm_share">مشاركة</string>
+    <string name="dlm_folder_failed">لا يوجد مدير ملفات يمكنه عرض المجلد. المسار: %1$s</string>
     <string name="dlm_status_paused">متوقف مؤقتًا</string>
     <string name="dlm_status_waiting_wifi">في انتظار Wi-Fi</string>
     <string name="dlm_wifi_only">Wi-Fi فقط</string>
