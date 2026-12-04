@@ -84,6 +84,27 @@ class DownloadCardViewModel @Inject constructor(
             RowAction.REMOVE -> links.forget(job.key)
             RowAction.DELETE_FILE -> if (!links.deleteFromDevice(job.key)) toast(R.string.dlm_delete_failed)
             RowAction.OPEN -> job.savedUri?.let { open(Uri.parse(it)) }
+            RowAction.OPEN_FOLDER -> job.savedUri?.let { openFolder(Uri.parse(it)) }
+            RowAction.SHARE -> job.savedUri?.let { share(Uri.parse(it)) }
+        }
+    }
+
+    private fun share(uri: Uri) {
+        if (!SavedFileActions.canRead(context, uri)) {
+            toast(R.string.dlm_open_failed)
+            return
+        }
+        SavedFileActions.share(context, uri)
+    }
+
+    private fun openFolder(uri: Uri) {
+        if (!SavedFileActions.openFolder(context, uri, settings.folderUri.value)) {
+            val label = SavedFileActions.folderLabel(context, uri, settings.folderUri.value)
+            if (label != null) {
+                Toast.makeText(context, context.getString(R.string.dlm_folder_failed, label), Toast.LENGTH_SHORT).show()
+            } else {
+                toast(R.string.dlm_open_failed)
+            }
         }
     }
 
@@ -153,7 +174,7 @@ fun DownloadControlCard(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
             rowActions(current.status, current.job)
                 .filter { it != RowAction.REMOVE && it != RowAction.DELETE_FILE }
                 .forEach { action ->

@@ -3,7 +3,7 @@ package com.nourtube.app.feature.downloads
 import com.nourtube.app.feature.downloads.ytdlp.LinkJob
 
 /** A button on a Download Manager row. */
-enum class RowAction { PAUSE, RESUME, RETRY, CANCEL, OPEN, DELETE_FILE, REMOVE }
+enum class RowAction { PAUSE, RESUME, RETRY, CANCEL, OPEN, OPEN_FOLDER, SHARE, DELETE_FILE, REMOVE }
 
 /**
  * Which buttons a row shows. Pure, so the rules are unit-tested.
@@ -22,7 +22,7 @@ fun rowActions(status: DownloadStatus, job: LinkJob?): List<RowAction> {
     return when (status) {
         is DownloadStatus.Queued, is DownloadStatus.Running -> listOf(RowAction.PAUSE, RowAction.CANCEL)
         is DownloadStatus.Succeeded ->
-            if (job.savedUri != null) listOf(RowAction.OPEN, RowAction.DELETE_FILE, RowAction.REMOVE) else listOf(RowAction.REMOVE)
+            if (job.savedUri != null) listOf(RowAction.OPEN, RowAction.OPEN_FOLDER, RowAction.SHARE, RowAction.DELETE_FILE, RowAction.REMOVE) else listOf(RowAction.REMOVE)
         is DownloadStatus.Failed ->
             if (status.cancelled) listOf(RowAction.REMOVE) else listOf(RowAction.RETRY, RowAction.REMOVE)
     }

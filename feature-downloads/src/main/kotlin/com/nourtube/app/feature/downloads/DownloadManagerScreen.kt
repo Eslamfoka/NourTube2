@@ -155,6 +155,8 @@ class DownloadManagerViewModel @Inject constructor(
             }
             RowAction.REMOVE -> if (job != null) links.forget(job.key) else registry.remove(item.entry.workId)
             RowAction.OPEN -> job?.savedUri?.let { openFile(Uri.parse(it)) }
+            RowAction.OPEN_FOLDER -> job?.savedUri?.let { openFolder(Uri.parse(it)) }
+            RowAction.SHARE -> job?.savedUri?.let { shareFile(Uri.parse(it)) }
             RowAction.DELETE_FILE -> job?.let {
                 if (!links.deleteFromDevice(it.key)) toast(R.string.dlm_delete_failed)
             }
@@ -206,11 +208,28 @@ class DownloadManagerViewModel @Inject constructor(
     }
 
     /** True when this install can still open the saved file for reading. */
-    private fun canRead(uri: Uri): Boolean = runCatching {
-        context.contentResolver.openFileDescriptor(uri, "r")?.use { } != null
-    }.getOrDefault(false)
+    private fun canRead(uri: Uri): Boolean = SavedFileActions.canRead(context, uri)
+
+    /** Share sheet for the saved file, so it can go to any app (e.g. WhatsApp) as a file. */
+    private fun shareFile(uri: Uri) {
+        if (!canRead(uri)) {
+            toast(R.string.dlm_open_failed)
+            return
+        }
+        SavedFileActions.share(context, uri)
+    }
+
+    /** Shows the folder holding the file; falls back to showing its path when no manager takes it. */
+    private fun openFolder(uri: Uri) {
+        if (!SavedFileActions.openFolder(context, uri, settings.folderUri.value)) {
+            val label = SavedFileActions.folderLabel(context, uri, settings.folderUri.value)
+            if (label != null) toast(R.string.dlm_folder_failed, label) else toast(R.string.dlm_open_failed)
+        }
+    }
 
     private fun toast(res: Int) = Toast.makeText(context, context.getString(res), Toast.LENGTH_SHORT).show()
+
+    private fun toast(res: Int, arg: String) = Toast.makeText(context, context.getString(res, arg), Toast.LENGTH_SHORT).show()
 }
 
 /**
@@ -380,7 +399,9 @@ private fun DownloadManagerRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp),
         )
-        Row(
+        // FlowRow: five actions on a saved row (Open / Open folder / Share / Delete / Remove)
+        // no longer fit on one line.
+        androidx.compose.foundation.layout.FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
@@ -478,6 +499,8 @@ internal fun actionLabel(action: RowAction): String = stringResource(
         RowAction.RETRY -> R.string.dl_retry
         RowAction.CANCEL -> R.string.dl_cancel
         RowAction.OPEN -> R.string.dlm_open
+        RowAction.OPEN_FOLDER -> R.string.dlm_open_folder
+        RowAction.SHARE -> R.string.dlm_share
         RowAction.DELETE_FILE -> R.string.dlm_delete
         RowAction.REMOVE -> R.string.dl_remove
     },

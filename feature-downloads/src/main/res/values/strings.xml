@@ -74,6 +74,9 @@
     <string name="dlm_delete_q">Delete this file from the phone?</string>
     <string name="dlm_delete_failed">Couldn’t delete the file. It may already be gone.</string>
     <string name="dlm_open_failed">No app on this phone can open this file.</string>
+    <string name="dlm_open_folder">Open folder</string>
+    <string name="dlm_share">Share</string>
+    <string name="dlm_folder_failed">No file manager on this phone can show the folder. It is: %1$s</string>
     <string name="dlm_status_paused">Paused</string>
     <string name="dlm_status_waiting_wifi">Waiting for Wi-Fi</string>
     <string name="dlm_wifi_only">Wi-Fi only</string>
