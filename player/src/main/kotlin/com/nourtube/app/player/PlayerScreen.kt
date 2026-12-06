@@ -350,6 +350,27 @@ fun PlayerScreen(
     // session, not a restart). "Stop" tears the session down. Only intercepted when actually playing
     // and not in fullscreen (the scaffold's fullscreen Back exits fullscreen there).
     var showBackChoice by remember { mutableStateOf(false) }
+    // System PiP: while this full player is on screen it owns the bridge (the mini-player/popup
+    // are unaffected — their playback lives in PlaybackService either way). Play/pause and
+    // prev/next on the PiP window drive the SAME session player the on-screen controls use.
+    val isInPip by PipBridge.isInPip.collectAsStateWithLifecycle()
+    DisposableEffect(queuedVideos) {
+        PipBridge.registration = PipBridge.Registration(
+            isPlaying = { viewModel.playerConnection.isPlaying.value },
+            togglePlayPause = {
+                viewModel.playerConnection.player?.let { if (it.isPlaying) it.pause() else it.play() }
+            },
+            playNext = if (queuedVideos.isNotEmpty()) {
+                { queuedVideos.firstOrNull()?.let(onPlayQueued) }
+            } else {
+                null
+            },
+            // Matches the on-screen ⏮: a watch session's "previous" restarts the current video.
+            playPrevious = { viewModel.playerConnection.player?.seekTo(0) },
+        )
+        onDispose { PipBridge.registration = null }
+    }
+
     androidx.activity.compose.BackHandler(enabled = uiState is PlayerUiState.Ready && !isFullscreen) {
         showBackChoice = true
     }
@@ -544,7 +565,7 @@ fun PlayerScreen(
                         // scrolling info/queue/related content below is dropped entirely, so
                         // Fit/Fill/Zoom (and pinch) finally have a non-16:9 area to act on. Inline,
                         // the original 16:9-video-on-top, scroll-below layout is unchanged.
-                        modifier = if (isFullscreen) {
+                        modifier = if (isFullscreen || isInPip) {
                             Modifier.fillMaxSize().background(Color.Black)
                         } else {
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -552,7 +573,7 @@ fun PlayerScreen(
                     ) {
                         // Round 24: a slim search bar above the video (hidden in fullscreen). Tapping
                         // it opens search; the mini-player keeps this video playing meanwhile.
-                        if (!isFullscreen) {
+                        if (!isFullscreen && !isInPip) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -575,7 +596,7 @@ fun PlayerScreen(
                             }
                         }
                         Box(
-                            modifier = if (isFullscreen) {
+                            modifier = if (isFullscreen || isInPip) {
                                 Modifier.fillMaxSize()
                             } else {
                                 Modifier.fillMaxWidth().aspectRatio(16f / 9f)
@@ -834,7 +855,7 @@ fun PlayerScreen(
                             }
                         }
 
-                        if (!isFullscreen && shouldShowClipEditor(showClipEditor, durationMs)) {
+                        if (!isFullscreen && !isInPip && shouldShowClipEditor(showClipEditor, durationMs)) {
                             val startMs = clipRange.start.toLong()
                             val endMs = clipRange.endInclusive.toLong()
                             LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
@@ -945,7 +966,7 @@ fun PlayerScreen(
 
                         // Fullscreen (Round 6 Task 7) drops all below-video content -- the video
                         // Box above fills the screen, so there's nothing to scroll to anyway.
-                        if (!isFullscreen) {
+                        if (!isFullscreen && !isInPip) {
                             VideoInfoPanel(
                                 extraActions = {
                                     PanelActionButton(
@@ -1025,7 +1046,7 @@ fun PlayerScreen(
                             )
                         }
 
-                        if (!isFullscreen && queuedVideos.isNotEmpty()) {
+                        if (!isFullscreen && !isInPip && queuedVideos.isNotEmpty()) {
                             QueueSection(
                                 queuedVideos = queuedVideos,
                                 onPlayQueued = onPlayQueued,
@@ -1039,7 +1060,7 @@ fun PlayerScreen(
                         }
 
                         val relatedVideos = videoDetails?.relatedVideos.orEmpty().filterNot { it.isPlaceholder() }
-                        if (!isFullscreen && relatedVideos.isNotEmpty()) {
+                        if (!isFullscreen && !isInPip && relatedVideos.isNotEmpty()) {
                             RelatedVideosSection(
                                 relatedVideos = relatedVideos,
                                 onVideoClick = onRelatedVideoClick,
