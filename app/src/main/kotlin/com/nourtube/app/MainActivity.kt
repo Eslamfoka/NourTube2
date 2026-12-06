@@ -15,6 +15,9 @@ import androidx.core.content.ContextCompat
 import com.nourtube.app.browser.BrowserSession
 import com.nourtube.app.iptv.EXTRA_OPEN_IPTV_ROUTE
 import com.nourtube.app.player.EXTRA_OPEN_VIDEO_ID
+import android.content.BroadcastReceiver
+import android.content.res.Configuration
+import com.nourtube.app.player.PipBridge
 import com.nourtube.app.player.PlayerConnection
 import com.nourtube.app.popup.EXTRA_EXPAND_VIDEO_ID
 import dagger.hilt.android.AndroidEntryPoint
@@ -41,6 +44,32 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         playerConnection.resumeIfPausedByAudioFocusLoss()
+    }
+
+    /**
+     * System PiP auto-enter: leaving to Home while a registered player screen says it is playing
+     * drops the app into the PiP window instead of the background (in which case the IPTV
+     * background-audio handoff never fires, because ON_STOP never arrives — the video keeps
+     * playing in the window). Nothing playing = unchanged background behavior.
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        PipBridge.onUserLeaveHint(this)
+    }
+
+    /** Mirrors PiP mode to the player screens, which hide all chrome and keep only the video. */
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PipBridge.onPictureInPictureModeChanged(isInPictureInPictureMode)
+    }
+
+    override fun onDestroy() {
+        pipControlReceiver?.let { runCatching { unregisterReceiver(it) } }
+        pipControlReceiver = null
+        super.onDestroy()
     }
 
     // Must be registered unconditionally before the Activity reaches STARTED (the Activity Result
@@ -98,8 +127,13 @@ class MainActivity : ComponentActivity() {
     @javax.inject.Inject lateinit var linkDownloadSettings: com.nourtube.app.feature.downloads.ytdlp.LinkDownloadSettings
     @javax.inject.Inject lateinit var bubbleControl: com.nourtube.app.feature.downloads.ytdlp.FloatingBubbleControl
 
+    // System PiP: the remote-action broadcast receiver (see PipBridge), registered for the
+    // activity's lifetime; the play/pause/next/previous buttons on the PiP window land here.
+    private var pipControlReceiver: BroadcastReceiver? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pipControlReceiver = PipBridge.registerControlReceiver(this)
         // A real launch (not a rotation/config-change recreate): the browser should start over on
         // one fresh home tab rather than restoring last session's tabs. See [BrowserSession].
         if (savedInstanceState == null) BrowserSession.markFreshLaunch()

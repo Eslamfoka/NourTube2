@@ -323,6 +323,7 @@
     <string name="iptv_player_play_now">Play now</string>
     <string name="iptv_player_unlock_controls">Unlock controls</string>
     <string name="iptv_player_lock_controls">Lock controls</string>
+    <string name="iptv_player_pip">Picture in picture</string>
     <string name="iptv_player_controls_locked">Controls locked</string>
     <string name="iptv_player_stop_recording">Stop recording</string>
     <string name="iptv_player_record_screen">Record screen</string>

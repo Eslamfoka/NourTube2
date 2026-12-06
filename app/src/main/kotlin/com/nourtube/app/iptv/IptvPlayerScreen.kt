@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Speed
@@ -760,6 +761,18 @@ fun IptvPlayerScreen(
         }
     }
 
+    // System PiP: while this screen is up it owns the bridge — auto-enter on Home lands in the
+    // PiP window (ON_STOP's background-audio handoff then never fires, correctly), and the PiP
+    // window's play/pause drives THIS mediaPlayer. 16:9 covers IPTV; the window letterboxes otherwise.
+    val isInPip by com.nourtube.app.player.PipBridge.isInPip.collectAsStateWithLifecycle()
+    DisposableEffect(Unit) {
+        com.nourtube.app.player.PipBridge.registration = com.nourtube.app.player.PipBridge.Registration(
+            isPlaying = { mediaPlayer.isPlaying },
+            togglePlayPause = { if (mediaPlayer.isPlaying) mediaPlayer.pause() else mediaPlayer.play() },
+        )
+        onDispose { com.nourtube.app.player.PipBridge.registration = null }
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = { videoLayout },
@@ -836,6 +849,8 @@ fun IptvPlayerScreen(
                 },
         )
 
+        // System PiP: the window shows ONLY the video surface — every overlay below is app chrome.
+        if (!isInPip) {
         // Round 26: swipe-gesture feedback chip (brightness / volume / seek).
         gestureOverlay?.let { label ->
             Text(
@@ -1214,6 +1229,13 @@ fun IptvPlayerScreen(
                 ) {
                     Icon(Icons.Filled.Lock, stringResource(R.string.iptv_player_lock_controls), tint = Color.White)
                 }
+                IconButton(
+                    onClick = {
+                        (context as? android.app.Activity)?.let { com.nourtube.app.player.PipBridge.enterPip(it) }
+                    },
+                ) {
+                    Icon(Icons.Filled.PictureInPicture, stringResource(R.string.iptv_player_pip), tint = Color.White)
+                }
             }
 
             // --- Center transport: ±10s only ---
@@ -1304,6 +1326,7 @@ fun IptvPlayerScreen(
                     }
                 }
             }
+        }
         }
     }
 }
