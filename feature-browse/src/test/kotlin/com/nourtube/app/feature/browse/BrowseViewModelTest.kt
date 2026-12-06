@@ -368,7 +368,9 @@ class BrowseViewModelTest {
         }
         val (viewModel, contentSource) = buildViewModel(channelResults = channelResults, subscriptions = subscriptions)
 
-        assertEquals(16, contentSource.fetchedChannelIds.size)
+        // fetchedChannelIds also counts the bounded avatar-backfill fetches (up to 8 per session
+        // on top of the 16 feed fetches), so assert coverage by set membership, not raw count.
+        assertEquals((1..16).map { "ch$it" }.toSet(), contentSource.fetchedChannelIds.toSet())
         assertTrue("ch16" in contentSource.fetchedChannelIds)
         // v1.11.8 also removed the 15-item display cap: the section IS the shared 48-hour feed
         // (the window is the cap now), so all 16 fresh uploads render. The 15-item take survives
