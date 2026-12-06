@@ -278,7 +278,7 @@ private fun EpgProgramLine(tag: String, program: IptvEpgProgram, tagColor: andro
     }
 }
 
-private fun formatEpgWindow(startUnixSeconds: Long?, endUnixSeconds: Long?): String {
+internal fun formatEpgWindow(startUnixSeconds: Long?, endUnixSeconds: Long?): String {
     if (startUnixSeconds == null || endUnixSeconds == null) return ""
     val formatter = DateTimeFormatter.ofPattern("HH:mm")
     fun fmt(s: Long) = Instant.ofEpochSecond(s).atZone(ZoneId.systemDefault()).format(formatter)
