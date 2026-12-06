@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -65,9 +66,6 @@ fun SearchScreen(
             TextField(
                 value = query,
                 onValueChange = viewModel::onQueryChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 4.dp),
                 placeholder = { Text(stringResource(R.string.browse_search)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -77,6 +75,26 @@ fun SearchScreen(
                         viewModel.search()
                     },
                 ),
+                // Hardware/injected ENTER never fires the IME action above (soft-keyboard only) —
+                // intercept it here so it submits through the same path (emulator finding, Dec 7:
+                // an unhandled ENTER fell through to the window and popped the screen).
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 4.dp)
+                    .onKeyEvent { event ->
+                        val native = event.nativeKeyEvent
+                        if (isEnterSubmit(
+                                native.keyCode,
+                                native.action == android.view.KeyEvent.ACTION_DOWN,
+                            )
+                        ) {
+                            focusManager.clearFocus()
+                            viewModel.search()
+                            true
+                        } else {
+                            false
+                        }
+                    },
             )
             // Voice search: speaking a query is far quicker than typing Arabic on a phone keyboard.
             // The spoken text goes through the SAME onQueryChange/search path as typing, so
