@@ -370,8 +370,10 @@ class BrowseViewModelTest {
 
         assertEquals(16, contentSource.fetchedChannelIds.size)
         assertTrue("ch16" in contentSource.fetchedChannelIds)
-        // The section still displays at most 15 at a time.
-        assertEquals(15, viewModel.subscriptionsVideos.value.size)
+        // v1.11.8 also removed the 15-item display cap: the section IS the shared 48-hour feed
+        // (the window is the cap now), so all 16 fresh uploads render. The 15-item take survives
+        // only in recencyShuffledFeed, which feeds the NEW chip instead.
+        assertEquals(16, viewModel.subscriptionsVideos.value.size)
     }
 
     @Test
