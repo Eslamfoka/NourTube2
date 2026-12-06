@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Search
@@ -84,6 +85,7 @@ fun IptvLiveScreen(
     onBack: () -> Unit,
     onPlayChannel: (streamId: String, title: String) -> Unit,
     onSearch: () -> Unit,
+    onOpenGuide: () -> Unit,
     initialCategoryId: String? = null,
     initialStreamId: String? = null,
 ) {
@@ -118,6 +120,9 @@ fun IptvLiveScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.weight(1f))
+                IconButton(onClick = onOpenGuide) {
+                    Icon(Icons.Filled.CalendarMonth, stringResource(R.string.iptv_guide_title), tint = IptvPalette.TextPrimary)
+                }
                 IconButton(onClick = onSearch) {
                     Icon(Icons.Filled.Search, stringResource(R.string.action_search), tint = IptvPalette.TextPrimary)
                 }

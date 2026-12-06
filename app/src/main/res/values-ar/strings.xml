@@ -275,6 +275,12 @@
     <string name="iptv_epg_no_info">لا توجد معلومات عن البرنامج</string>
     <string name="iptv_epg_now">الآن</string>
     <string name="iptv_epg_next">التالي</string>
+    <string name="iptv_guide_title">دليل البرامج</string>
+    <string name="iptv_pill_guide">الدليل</string>
+    <string name="iptv_guide_no_channels">لا توجد قنوات مباشرة متاحة.</string>
+    <string name="iptv_guide_play_now">شغّل الآن</string>
+    <string name="iptv_guide_play_catchup">شغّل من البداية (استرجاع)</string>
+    <string name="iptv_guide_close">إغلاق</string>
 
     <!-- Catch-up. -->
     <string name="iptv_catchup_title">إعادة المشاهدة</string>

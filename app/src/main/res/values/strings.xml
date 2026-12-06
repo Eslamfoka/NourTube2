@@ -262,6 +262,12 @@
     <string name="iptv_epg_no_info">No program info</string>
     <string name="iptv_epg_now">NOW</string>
     <string name="iptv_epg_next">NEXT</string>
+    <string name="iptv_guide_title">TV Guide</string>
+    <string name="iptv_pill_guide">Guide</string>
+    <string name="iptv_guide_no_channels">No live channels available.</string>
+    <string name="iptv_guide_play_now">Play now</string>
+    <string name="iptv_guide_play_catchup">Play from start (catch-up)</string>
+    <string name="iptv_guide_close">Close</string>
 
     <!-- Catch-up. -->
     <string name="iptv_catchup_title">Catch Up</string>

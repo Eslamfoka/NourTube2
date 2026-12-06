@@ -95,6 +95,7 @@ import com.nourtube.app.iptv.IptvBrowseScreen
 import com.nourtube.app.iptv.IptvCatchUpScreen
 import com.nourtube.app.iptv.IptvPlaybackService
 import com.nourtube.app.iptv.IptvEpgScreen
+import com.nourtube.app.iptv.IptvGuideScreen
 import com.nourtube.app.iptv.IptvHomeScreen
 import com.nourtube.app.iptv.IptvLiveScreen
 import com.nourtube.app.iptv.IptvLoginForm
@@ -149,6 +150,7 @@ private const val ROUTE_IPTV_DIVISIONS = "iptvDivisions/{section}"
 private const val ROUTE_IPTV_LIVE = "iptvLive?categoryId={categoryId}&streamId={streamId}"
 private const val ROUTE_IPTV_MASTER_SEARCH = "iptvMasterSearch"
 private const val ROUTE_IPTV_EPG = "iptvEpg"
+private const val ROUTE_IPTV_GUIDE = "iptvGuide"
 private const val ROUTE_IPTV_MULTI = "iptvMultiScreen"
 private const val ROUTE_IPTV_CATCH_UP = "iptvCatchUp"
 private const val ROUTE_IPTV_QUEUE = "iptvQueue"
@@ -815,6 +817,7 @@ private fun NourTubeScaffold(
                         onOpenSection = { section -> navController.navigate(iptvDivisionsRoute(section)) },
                         onMasterSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
                         onEpg = { navController.navigate(ROUTE_IPTV_EPG) },
+                        onGuide = { navController.navigate(ROUTE_IPTV_GUIDE) },
                         onMultiScreen = { navController.navigate(ROUTE_IPTV_MULTI) },
                         onCatchUp = { navController.navigate(ROUTE_IPTV_CATCH_UP) },
                         onOpenQueue = { navController.navigate(ROUTE_IPTV_QUEUE) },
@@ -877,6 +880,7 @@ private fun NourTubeScaffold(
                         navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
                     },
                     onSearch = { navController.navigate(ROUTE_IPTV_MASTER_SEARCH) },
+                    onOpenGuide = { navController.navigate(ROUTE_IPTV_GUIDE) },
                     initialCategoryId = backStackEntry.arguments?.getString("categoryId")?.takeIf { it.isNotBlank() },
                     initialStreamId = backStackEntry.arguments?.getString("streamId")?.takeIf { it.isNotBlank() },
                 )
@@ -963,6 +967,18 @@ private fun NourTubeScaffold(
                 // Catch Up (redesign T16): archive-capable channels → preset → timeshift playback.
                 IptvCatchUpScreen(
                     onBack = { navController.popBackStack() },
+                    onPlayCatchup = { streamId, startUnixSeconds, durationMinutes, title ->
+                        navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
+                    },
+                )
+            }
+            composable(ROUTE_IPTV_GUIDE) {
+                // TV Guide (daily grid): channels x shared timeline, now-line, catch-up on past programs.
+                IptvGuideScreen(
+                    onBack = { navController.popBackStack() },
+                    onPlayChannel = { streamId, title ->
+                        navController.navigate(iptvPlayerRoute("live", streamId, "ts", title))
+                    },
                     onPlayCatchup = { streamId, startUnixSeconds, durationMinutes, title ->
                         navController.navigate(iptvCatchupRoute(streamId, startUnixSeconds, durationMinutes, title))
                     },

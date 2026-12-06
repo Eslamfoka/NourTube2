@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
@@ -193,6 +194,7 @@ fun IptvHomeScreen(
     onOpenSection: (String) -> Unit,
     onMasterSearch: () -> Unit,
     onEpg: () -> Unit,
+    onGuide: () -> Unit,
     onMultiScreen: () -> Unit,
     onCatchUp: () -> Unit,
     onOpenQueue: () -> Unit = {},
@@ -362,6 +364,12 @@ fun IptvHomeScreen(
                     Icons.Filled.MenuBook,
                     stringResource(R.string.iptv_pill_live_with_epg),
                     onEpg,
+                    Modifier.weight(1f),
+                )
+                HomeFeaturePill(
+                    Icons.Filled.CalendarMonth,
+                    stringResource(R.string.iptv_pill_guide),
+                    onGuide,
                     Modifier.weight(1f),
                 )
                 HomeFeaturePill(
