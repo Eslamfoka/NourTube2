@@ -372,10 +372,9 @@ class BrowseViewModelTest {
         // on top of the 16 feed fetches), so assert coverage by set membership, not raw count.
         assertEquals((1..16).map { "ch$it" }.toSet(), contentSource.fetchedChannelIds.toSet())
         assertTrue("ch16" in contentSource.fetchedChannelIds)
-        // v1.11.8 also removed the 15-item display cap: the section IS the shared 48-hour feed
-        // (the window is the cap now), so all 16 fresh uploads render. The 15-item take survives
-        // only in recencyShuffledFeed, which feeds the NEW chip instead.
-        assertEquals(16, viewModel.subscriptionsVideos.value.size)
+        // The 15-item display cap still stands: the section is recencyShuffledFeed (take 15)
+        // over the shared 24-hour window. What v1.11.8 removed was the 15-CHANNEL fetch cap.
+        assertEquals(15, viewModel.subscriptionsVideos.value.size)
     }
 
     @Test
