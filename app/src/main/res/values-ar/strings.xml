@@ -864,4 +864,10 @@
     <string name="nourtv_welcome_title">أهلاً بك في نور TV</string>
     <string name="nourtv_welcome_body">قنوات مباشرة مجانية من قوائم تشغيل عامة، مرتبة حسب الفئة. افتح قسماً واضغط على قناة لتشغيلها. يمكنك أيضاً إضافة قائمتك الخاصة.</string>
     <string name="nourtv_welcome_ok">تمام</string>
+    <string name="tiktok_bg_channel">تشغيل المقاطع</string>
+    <string name="tiktok_bg_playing">قيد التشغيل في الخلفية</string>
+    <string name="tiktok_bg_paused">متوقف مؤقتًا</string>
+    <string name="tiktok_bg_pause">إيقاف مؤقت</string>
+    <string name="tiktok_bg_resume">استئناف</string>
+    <string name="tiktok_bg_stop">إغلاق</string>
 </resources>

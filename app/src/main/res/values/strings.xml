@@ -864,4 +864,10 @@
     <string name="nourtv_welcome_title">Welcome to Nour TV</string>
     <string name="nourtv_welcome_body">Free live channels from public playlists, sorted by category. Open a section, tap a channel to play. You can add your own playlist too.</string>
     <string name="nourtv_welcome_ok">Got it</string>
+    <string name="tiktok_bg_channel">Feed playback</string>
+    <string name="tiktok_bg_playing">Playing in background</string>
+    <string name="tiktok_bg_paused">Paused</string>
+    <string name="tiktok_bg_pause">Pause</string>
+    <string name="tiktok_bg_resume">Resume</string>
+    <string name="tiktok_bg_stop">Close</string>
 </resources>

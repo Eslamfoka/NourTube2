@@ -338,6 +338,46 @@ private fun TikTokPager(
     onOpenInPlayer: (TikTokVideo, Long) -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { videos.size })
+    // Feature 3 (Dec 6): leaving the app (Home / screen lock / app-switch = ON_STOP) while the
+    // feed plays hands the clip to TikTokAudioService — background AUDIO with a media
+    // notification, the feed-side answer to IptvPlaybackService. ON_START stops the service so it
+    // never doubles the preview, which resumes from its own position. PiP never reaches ON_STOP.
+    val bgContext = LocalContext.current.applicationContext
+    val bgLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(bgLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    val snap = TikTokBackgroundHandoff.snapshot()
+                    if (snap != null) {
+                        runCatching {
+                            androidx.core.content.ContextCompat.startForegroundService(
+                                bgContext,
+                                Intent(bgContext, TikTokAudioService::class.java).apply {
+                                    action = ACTION_TIKTOK_PLAY_AUDIO
+                                    putExtra(EXTRA_TIKTOK_STREAM_URL, snap.url)
+                                    putExtra(EXTRA_TIKTOK_TITLE, snap.title)
+                                    putExtra(EXTRA_TIKTOK_POSITION_MS, snap.positionMs)
+                                },
+                            )
+                        }
+                    }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    runCatching {
+                        bgContext.startService(
+                            Intent(bgContext, TikTokAudioService::class.java).apply {
+                                action = ACTION_TIKTOK_PLAYBACK_STOP
+                            },
+                        )
+                    }
+                }
+                else -> Unit
+            }
+        }
+        bgLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { bgLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
         val video = videos[page]
         val isActive = pagerState.currentPage == page
@@ -351,6 +391,10 @@ private fun TikTokPager(
             // on the rail, because tap has the more useful job.
             TikTokVideoPlayer(
                 url = video.playUrl,
+                // The description is the real title; fall back to the author tag (same rule as the
+                // download sheet above).
+                title = video.description.takeIf { it.isNotBlank() }?.take(120)
+                    ?: listOfNotNull("TikTok", video.author.takeIf { it.isNotBlank() }?.let { "@$it" }).joinToString(" "),
                 isActive = isActive,
                 paused = userPaused,
                 onOpenInPlayer = { positionMs -> onOpenInPlayer(video, positionMs) },
@@ -473,6 +517,7 @@ private fun TikTokPager(
 @Composable
 private fun TikTokVideoPlayer(
     url: String,
+    title: String,
     isActive: Boolean,
     paused: Boolean,
     onOpenInPlayer: (positionMs: Long) -> Unit,
@@ -514,6 +559,21 @@ private fun TikTokVideoPlayer(
 
     DisposableEffect(Unit) {
         onDispose { exoPlayer.release() }
+    }
+
+    // Feature 3 (Dec 6): the active page registers itself for the background-audio handoff (see
+    // TikTokBackgroundHandoff); a swipe replaces the registration, a disposed page clears only
+    // its own.
+    DisposableEffect(url, isActive, paused) {
+        if (isActive) {
+            TikTokBackgroundHandoff.register(
+                url = url,
+                title = title,
+                position = { runCatching { exoPlayer.currentPosition }.getOrDefault(0L) },
+                isPlaying = { !paused && runCatching { exoPlayer.isPlaying }.getOrDefault(false) },
+            )
+        }
+        onDispose { if (isActive) TikTokBackgroundHandoff.unregister(url) }
     }
 
     // Only the on-screen page plays; others pause to save CPU, battery and data. A user pause keeps

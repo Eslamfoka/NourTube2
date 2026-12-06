@@ -197,6 +197,12 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Feature 3 (Dec 6): TikTok/Reels feed background-audio playback (own Media3 player). -->
+        <service
+            android:name=".tiktok.TikTokAudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <!--
           WhatsAppStatusAccessibilityService is declared in src/personal/AndroidManifest.xml ONLY.
           Play Protect blocks browser-sideloaded apps that declare an accessibility service
