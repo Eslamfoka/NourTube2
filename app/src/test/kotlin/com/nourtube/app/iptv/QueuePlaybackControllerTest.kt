@@ -13,6 +13,15 @@ import org.junit.Test
  */
 class QueuePlaybackControllerTest {
 
+    @org.junit.Before
+    fun resetController() {
+        // The controller is a process-wide singleton and start() deliberately keeps the user's
+        // repeat/shuffle choice, so state leaks in from other test classes. Normalize first.
+        QueuePlaybackController.stop()
+        while (QueuePlaybackController.repeatMode != RepeatMode.OFF) QueuePlaybackController.cycleRepeat()
+        if (QueuePlaybackController.shuffle) QueuePlaybackController.toggleShuffle()
+    }
+
     private fun item(id: String) = IptvQueueItem(kind = "movie", id = id, ext = "mp4", title = id)
 
     @Before

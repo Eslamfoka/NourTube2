@@ -870,4 +870,5 @@
     <string name="tiktok_bg_pause">إيقاف مؤقت</string>
     <string name="tiktok_bg_resume">استئناف</string>
     <string name="tiktok_bg_stop">إغلاق</string>
+    <string name="iptv_live_badge">● مباشر</string>
 </resources>

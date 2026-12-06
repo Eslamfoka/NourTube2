@@ -331,11 +331,18 @@ void main() {
             displayHeight: Int,
         ): FloatArray? {
             if (displayWidth <= 0 || displayHeight <= 0) return null
-            if (right - left < 2 || bottom - top < 2) return null
-            val u0 = left.toFloat() / displayWidth
-            val u1 = right.toFloat() / displayWidth
-            val v0 = 1f - bottom.toFloat() / displayHeight
-            val v1 = 1f - top.toFloat() / displayHeight
+            // Clamp here too, not only in cropUvRegion: callers through cropUvRegion already pass
+            // clamped values (so this changes nothing on real paths), and the JVM tests exercise
+            // this core directly with out-of-bounds rects.
+            val cl = left.coerceIn(0, displayWidth)
+            val cr = right.coerceIn(0, displayWidth)
+            val ct = top.coerceIn(0, displayHeight)
+            val cb = bottom.coerceIn(0, displayHeight)
+            if (cr - cl < 2 || cb - ct < 2) return null
+            val u0 = cl.toFloat() / displayWidth
+            val u1 = cr.toFloat() / displayWidth
+            val v0 = 1f - cb.toFloat() / displayHeight
+            val v1 = 1f - ct.toFloat() / displayHeight
             return floatArrayOf(u0, v0, u1 - u0, v1 - v0)
         }
 

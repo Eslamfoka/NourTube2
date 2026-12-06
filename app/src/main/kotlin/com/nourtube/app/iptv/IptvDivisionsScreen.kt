@@ -404,7 +404,7 @@ fun IptvDivisionsScreen(
                             modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
                                 .clip(RoundedCornerShape(8.dp)).background(Color.White)
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) { Text("● LIVE", color = IptvPalette.AccentRed, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                        ) { Text(stringResource(R.string.iptv_live_badge), color = IptvPalette.AccentRed, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
                         ChannelLogo(channel, Modifier.align(Alignment.Center).size(72.dp))
                         Text(
                             channel.name,

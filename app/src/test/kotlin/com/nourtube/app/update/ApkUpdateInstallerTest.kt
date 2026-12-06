@@ -21,6 +21,12 @@ class ApkUpdateInstallerTest {
         assertNull(ApkUpdateInstaller.parseContentRangeTotal(""))
         assertNull(ApkUpdateInstaller.parseContentRangeTotal("bytes */abc"))
         assertNull(ApkUpdateInstaller.parseContentRangeTotal("bytes */0"))
-        assertNull(ApkUpdateInstaller.parseContentRangeTotal("bytes 0-100/200"))
+    }
+
+    @Test
+    fun `a range-form header still exposes the same total`() {
+        // The 416 caller compares the total to the kept partial size, so parsing it from a
+        // "bytes 0-100/200" header is correct — that header is well-formed, not malformed.
+        assertEquals(200L, ApkUpdateInstaller.parseContentRangeTotal("bytes 0-100/200"))
     }
 }

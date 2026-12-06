@@ -58,12 +58,13 @@ class IptvMultiScreenTest {
         override suspend fun clear() { state.value = null }
     }
 
-    private class FakeSource : IptvSource {
+    private class FakeSource(private val creds: IptvCredentials) : IptvSource {
         override suspend fun login() = true
         override suspend fun liveCategories(): List<IptvCategory> = emptyList()
         override suspend fun liveStreams(categoryId: String?): List<IptvChannel> =
             listOf(IptvChannel("1", "One", null, null))
-        override fun liveStreamUrl(channel: IptvChannel) = ""
+        override fun liveStreamUrl(channel: IptvChannel) =
+            "${creds.serverUrl}/live/${creds.username}/${creds.password}/${channel.streamId}.ts"
         override suspend fun vodCategories(): List<IptvCategory> = emptyList()
         override suspend fun vodStreams(categoryId: String?): List<IptvMovie> =
             listOf(
@@ -82,8 +83,10 @@ class IptvMultiScreenTest {
                 ),
             ),
         )
-        override fun movieUrl(movie: IptvMovie) = ""
-        override fun episodeUrl(episode: IptvEpisode) = ""
+        override fun movieUrl(movie: IptvMovie) =
+            "${creds.serverUrl}/movie/${creds.username}/${creds.password}/${movie.streamId}.${movie.containerExtension}"
+        override fun episodeUrl(episode: IptvEpisode) =
+            "${creds.serverUrl}/series/${creds.username}/${creds.password}/${episode.id}.${episode.containerExtension}"
     }
 
     private fun vm(
@@ -92,7 +95,7 @@ class IptvMultiScreenTest {
         session: IptvParentalSession = IptvParentalSession(),
     ): IptvMultiScreenViewModel {
         val factory = object : IptvSourceFactory {
-            override fun create(credentials: IptvCredentials): IptvSource = FakeSource()
+            override fun create(credentials: IptvCredentials): IptvSource = FakeSource(credentials)
         }
         return IptvMultiScreenViewModel(
             IptvCatalogRepository(factory, store), store, factory, parental, session,

@@ -53,7 +53,7 @@ class IptvCategoryIconsTest {
         assertEquals(Icons.Outlined.Theaters, categoryVisual("30", "مسلسلات عربية").icon)
         assertEquals(Icons.Outlined.ChildCare, categoryVisual("31", "قنوات الأطفال").icon)
         assertEquals(Icons.Outlined.Newspaper, categoryVisual("32", "قنوات الأخبار").icon)
-        assertEquals(Icons.Outlined.Mosque, categoryVisual("33", "قنوات إسلامية").icon)
+        assertEquals(Icons.Outlined.Brightness3, categoryVisual("33", "قنوات إسلامية").icon)
     }
 
     @Test

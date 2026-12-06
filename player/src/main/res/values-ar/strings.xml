@@ -77,4 +77,6 @@
     <string name="player_msg_clip_needs_q">تتطلب المقاطع أندرويد 10 أو أحدث</string>
     <string name="player_msg_clip_saved">تم حفظ المقطع في Movies/NourTubeClips</string>
     <string name="player_msg_clip_save_failed">فشل حفظ المقطع</string>
+    <string name="player_settings_quality">الجودة</string>
+    <string name="player_settings_speed">السرعة</string>
 </resources>

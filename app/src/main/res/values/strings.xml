@@ -870,4 +870,5 @@
     <string name="tiktok_bg_pause">Pause</string>
     <string name="tiktok_bg_resume">Resume</string>
     <string name="tiktok_bg_stop">Close</string>
+    <string name="iptv_live_badge">● LIVE</string>
 </resources>

@@ -77,4 +77,6 @@
     <string name="player_msg_clip_needs_q">Clips require Android 10 or newer</string>
     <string name="player_msg_clip_saved">Clip saved to Movies/NourTubeClips</string>
     <string name="player_msg_clip_save_failed">Failed to save clip</string>
+    <string name="player_settings_quality">Quality</string>
+    <string name="player_settings_speed">Speed</string>
 </resources>

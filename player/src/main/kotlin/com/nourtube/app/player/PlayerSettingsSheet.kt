@@ -91,7 +91,7 @@ fun PlayerSettingsSheet(
                 var qExpanded by remember { mutableStateOf(false) }
                 SettingsListItem(
                     icon = Icons.Filled.AspectRatio,
-                    label = "Quality",
+                    label = stringResource(R.string.player_settings_quality),
                     onClick = { qExpanded = true },
                     trailingContent = {
                         Text(
@@ -121,7 +121,7 @@ fun PlayerSettingsSheet(
                 var sExpanded by remember { mutableStateOf(false) }
                 SettingsListItem(
                     icon = Icons.Filled.FastForward,
-                    label = "Speed",
+                    label = stringResource(R.string.player_settings_speed),
                     onClick = { sExpanded = true },
                     trailingContent = {
                         Text(formatSpeedLabel(speed), color = MaterialTheme.colorScheme.onSurfaceVariant)
