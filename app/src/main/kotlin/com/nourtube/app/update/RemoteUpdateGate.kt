@@ -36,6 +36,14 @@ import java.net.URL
 import kotlin.system.exitProcess
 
 /**
+ * CI/emulator escape hatch (Dec 6, owner request via Main): launching the app with this boolean
+ * intent extra skips the forced-update gate, so the cloud emulator can drive a fresh CI build
+ * whose versionCode is below the feed's min. Honored ONLY on debuggable builds — a release build
+ * ignores the extra completely, so release behavior is unchanged.
+ */
+const val EXTRA_SKIP_UPDATE_GATE = "com.nourtube.app.update.SKIP_GATE"
+
+/**
  * The owner-controlled config URL (Round 9, wired for real in Round 20, moved to a public host in
  * Round 22). Points at raw `update.json` in the owner's PUBLIC `nourtubeapk` repo — the source repo
  * is private, and the in-app updater fetches anonymously, so the config + APK must live somewhere
@@ -83,7 +91,15 @@ fun RemoteUpdateGate() {
     val autoUpdateEnabled = context.resources.getBoolean(R.bool.auto_update_enabled)
     val configUrl = context.getString(R.string.update_config_url)
 
+    // [EXTRA_SKIP_UPDATE_GATE]: debuggable builds only — release never honors it.
+    val skipGate = remember {
+        val debuggable =
+            (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        debuggable && (context as? Activity)?.intent?.getBooleanExtra(EXTRA_SKIP_UPDATE_GATE, false) == true
+    }
+
     LaunchedEffect(Unit) {
+        if (skipGate) return@LaunchedEffect
         if (!autoUpdateEnabled) return@LaunchedEffect
         if (configUrl.isBlank()) return@LaunchedEffect
         val installedVersion = installedVersionCode(context)
