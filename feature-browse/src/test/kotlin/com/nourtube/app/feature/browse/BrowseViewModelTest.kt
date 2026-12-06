@@ -354,7 +354,15 @@ class BrowseViewModelTest {
             sub.channelId to AppResult.Success(
                 ChannelContent(
                     Channel(sub.channelId, sub.name, ""),
-                    listOf(video("v-" + sub.channelId, channelId = sub.channelId, uploadedAtMillis = 1)),
+                    listOf(
+                        // Fresh timestamp: the 48-hour feed window (v1.11.8) filters by
+                        // upload time, so an epoch fixture never reaches the section.
+                        video(
+                            "v-" + sub.channelId,
+                            channelId = sub.channelId,
+                            uploadedAtMillis = System.currentTimeMillis(),
+                        ),
+                    ),
                 ),
             )
         }
