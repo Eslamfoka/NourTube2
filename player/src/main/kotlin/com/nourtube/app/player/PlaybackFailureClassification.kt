@@ -92,9 +92,18 @@ private fun findResponseCode(error: Throwable): Int? =
  * Whether a playback failure is worth re-resolving the stream for.
  *
  * A [NetworkFailureKind.STREAM_URL_REJECTED] means the *link* is dead, not the video — a fresh
- * extraction produces a URL signed for the address the app is on now, and playback proceeds. That
- * is the one case where the app can genuinely fix itself, so it is worth telling apart from the
- * cases where re-resolving would just repeat the same failure after another wait.
+ * extraction produces a URL signed for the address the app is on now, and playback proceeds.
+ *
+ * [NetworkFailureKind.CONTENT_UNAVAILABLE] *at this stage* means the same thing. This function is
+ * only consulted on playback-stage failures — after extraction already succeeded and handed the
+ * player a URL — so a 404/410 or file-not-found here is the CDN refusing a stale or rotated
+ * `googlevideo` link, not a verdict on the video. (A video that is genuinely private, removed or
+ * region-blocked never reaches playback: the extractor throws `ContentNotAvailableException`
+ * first, and that failure path does not consult this function.) One force-refreshed re-resolve
+ * either produces a working link or fails again, and the second failure is shown as-is.
+ *
+ * Those are the two cases where the app can genuinely fix itself, so they are worth telling apart
+ * from the cases where re-resolving would just repeat the same failure after another wait.
  */
 fun isWorthReresolving(kind: NetworkFailureKind): Boolean =
-    kind == NetworkFailureKind.STREAM_URL_REJECTED
+    kind == NetworkFailureKind.STREAM_URL_REJECTED || kind == NetworkFailureKind.CONTENT_UNAVAILABLE

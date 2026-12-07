@@ -138,11 +138,15 @@ class PlaybackFailureClassificationTest {
 
     /**
      * Only a dead link is worth re-resolving. Re-running extraction for a timeout or a private
-     * video would just repeat the same failure after another wait.
+     * video would just repeat the same failure after another wait. CONTENT_UNAVAILABLE qualifies
+     * here only because this is the *playback* stage — extraction already succeeded, so a 404/410
+     * or file-not-found is the CDN refusing a stale link. (A genuinely removed video fails at
+     * extraction, before playback, and never consults this function.)
      */
     @Test
-    fun `only a rejected stream URL is worth re-resolving`() {
+    fun `only a dead stream link is worth re-resolving`() {
         assertTrue(isWorthReresolving(NetworkFailureKind.STREAM_URL_REJECTED))
+        assertTrue(isWorthReresolving(NetworkFailureKind.CONTENT_UNAVAILABLE))
         listOf(
             NetworkFailureKind.VPN_IP_REJECTED,
             NetworkFailureKind.RATE_LIMITED,
@@ -150,7 +154,6 @@ class PlaybackFailureClassificationTest {
             NetworkFailureKind.TIMED_OUT,
             NetworkFailureKind.TLS_FAILED,
             NetworkFailureKind.NO_ROUTE,
-            NetworkFailureKind.CONTENT_UNAVAILABLE,
             NetworkFailureKind.EXTRACTION_FAILED,
             NetworkFailureKind.CONNECTION_LOST,
             NetworkFailureKind.UNKNOWN,
