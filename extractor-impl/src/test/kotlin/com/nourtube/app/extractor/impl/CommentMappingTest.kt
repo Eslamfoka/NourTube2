@@ -22,7 +22,7 @@ class CommentMappingTest {
      */
     private fun commentsInfoItem(
         author: String? = "Some Author",
-        text: Description? = Description("Nice video!", Description.PLAIN_TEXT),
+        text: Description? = Description("Nice video!", Description.Type.PLAIN_TEXT),
         likeCount: Int = 5,
         avatars: List<Image> = emptyList(),
     ): CommentsInfoItem {
@@ -39,7 +39,7 @@ class CommentMappingTest {
         val avatar = Image("https://example.com/avatar.jpg", 100, Image.WIDTH_UNKNOWN, Image.ResolutionLevel.MEDIUM)
         val item = commentsInfoItem(
             author = "Jane",
-            text = Description("Great content", Description.PLAIN_TEXT),
+            text = Description("Great content", Description.Type.PLAIN_TEXT),
             likeCount = 12,
             avatars = listOf(avatar),
         )
@@ -95,7 +95,7 @@ class CommentMappingTest {
 
     @Test
     fun `drops a comment with blank comment text`() {
-        val item = commentsInfoItem(text = Description("   ", Description.PLAIN_TEXT))
+        val item = commentsInfoItem(text = Description("   ", Description.Type.PLAIN_TEXT))
 
         assertNull(toCommentItem(item))
     }

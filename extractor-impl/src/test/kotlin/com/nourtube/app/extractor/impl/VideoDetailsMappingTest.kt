@@ -25,7 +25,7 @@ class VideoDetailsMappingTest {
         likeCount: Long = 50L,
         subscriberCount: Long = 200L,
         durationSeconds: Long = 120L,
-        description: Description? = Description("A description", Description.PLAIN_TEXT),
+        description: Description? = Description("A description", Description.Type.PLAIN_TEXT),
         thumbnails: List<Image> = emptyList(),
         uploaderAvatars: List<Image> = emptyList(),
         relatedItems: List<org.schabi.newpipe.extractor.InfoItem> = emptyList(),
@@ -112,7 +112,7 @@ class VideoDetailsMappingTest {
 
         assertNull(toVideoDetails("v1", info) { null }?.description)
 
-        val infoBlank = streamInfo(description = Description("   ", Description.PLAIN_TEXT))
+        val infoBlank = streamInfo(description = Description("   ", Description.Type.PLAIN_TEXT))
         assertNull(toVideoDetails("v1", infoBlank) { null }?.description)
     }
 
