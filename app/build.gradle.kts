@@ -23,7 +23,7 @@ android {
         resourceConfigurations += listOf("en", "ar")
 
         versionCode = (project.findProperty("ciVersionCode") as String?)?.toIntOrNull() ?: 94
-        versionName = "1.17.1"
+        versionName = "1.18.0"
     }
     buildFeatures { compose = true }
 
