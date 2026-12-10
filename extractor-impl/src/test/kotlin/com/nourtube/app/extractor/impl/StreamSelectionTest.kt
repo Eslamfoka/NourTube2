@@ -8,6 +8,7 @@ import org.junit.Test
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.services.youtube.ItagItem
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.SubtitlesStream
 import org.schabi.newpipe.extractor.stream.VideoStream
@@ -39,12 +40,17 @@ class StreamSelectionTest {
         return builder.build()
     }
 
-    private fun audioStream(bitrate: Int, id: String = "audio-$bitrate"): AudioStream =
+    private fun audioStream(
+        bitrate: Int,
+        id: String = "audio-$bitrate",
+        trackType: AudioTrackType? = null,
+    ): AudioStream =
         AudioStream.Builder()
             .setId(id)
             .setContent("https://example.com/$id.m4a", true)
             .setMediaFormat(MediaFormat.M4A)
             .setAverageBitrate(bitrate)
+            .setAudioTrackType(trackType)
             .build()
 
     private fun subtitlesStream(
@@ -128,6 +134,51 @@ class StreamSelectionTest {
     @Test
     fun `bestAudioStream returns null for an empty list`() {
         assertNull(bestAudioStream(emptyList()))
+    }
+
+    // Auto-dubbed YouTube videos list one audio stream per language; the dub must never win over
+    // the original (owner report 2026-12-10: Arabic videos played their English AI dub).
+
+    @Test
+    fun `bestAudioStream prefers a lower-bitrate ORIGINAL track over a higher-bitrate DUBBED one`() {
+        val original = audioStream(96_000, id = "original", trackType = AudioTrackType.ORIGINAL)
+        val englishDub = audioStream(160_000, id = "en-dub", trackType = AudioTrackType.DUBBED)
+
+        val best = bestAudioStream(listOf(englishDub, original))
+
+        assertEquals("original", best?.id)
+    }
+
+    @Test
+    fun `bestAudioStream treats unmarked tracks as original`() {
+        // Responses without audio-track metadata: the sole/legacy streams are the original.
+        val unmarked = audioStream(128_000, id = "unmarked", trackType = null)
+        val englishDub = audioStream(160_000, id = "en-dub", trackType = AudioTrackType.DUBBED)
+
+        val best = bestAudioStream(listOf(englishDub, unmarked))
+
+        assertEquals("unmarked", best?.id)
+    }
+
+    @Test
+    fun `bestAudioStream picks the highest bitrate within the original pool`() {
+        val originalLow = audioStream(64_000, id = "original-low", trackType = AudioTrackType.ORIGINAL)
+        val originalHigh = audioStream(128_000, id = "original-high", trackType = AudioTrackType.ORIGINAL)
+        val englishDub = audioStream(256_000, id = "en-dub", trackType = AudioTrackType.DUBBED)
+
+        val best = bestAudioStream(listOf(originalLow, englishDub, originalHigh))
+
+        assertEquals("original-high", best?.id)
+    }
+
+    @Test
+    fun `bestAudioStream falls back to a dub when no original or unmarked track exists`() {
+        val englishDub = audioStream(160_000, id = "en-dub", trackType = AudioTrackType.DUBBED)
+        val descriptive = audioStream(96_000, id = "en-descriptive", trackType = AudioTrackType.DESCRIPTIVE)
+
+        val best = bestAudioStream(listOf(descriptive, englishDub))
+
+        assertEquals("en-dub", best?.id)
     }
 
     @Test

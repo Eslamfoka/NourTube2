@@ -3,6 +3,7 @@ package com.nourtube.app.extractor.impl
 import com.nourtube.app.core.model.StreamVariant
 import com.nourtube.app.core.model.SubtitleTrack
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.SubtitlesStream
 import org.schabi.newpipe.extractor.stream.VideoStream
 
@@ -50,9 +51,25 @@ fun parseVideoResolution(resolution: String): Int? =
 fun bestVideoStream(streams: List<VideoStream>): VideoStream? =
     streams.maxWithOrNull(compareBy { parseVideoResolution(it.getResolution()) ?: -1 })
 
-/** Picks the highest-average-bitrate entry from [streams]. */
-fun bestAudioStream(streams: List<AudioStream>): AudioStream? =
-    streams.maxWithOrNull(compareBy { it.averageBitrate })
+/**
+ * Picks the audio stream to play/save — the video's ORIGINAL language, never an AI dub.
+ *
+ * YouTube's auto-dubbed videos list one audio stream per language and the dub can carry the
+ * highest bitrate, so the old plain max-bitrate pick played originally-Arabic videos in English
+ * (owner report 2026-12-10: Arabic videos "speak English"). NewPipeExtractor types each stream
+ * ([AudioStream.getAudioTrackType]): tracks typed [AudioTrackType.ORIGINAL] — or unmarked, which
+ * is what the original track looks like in responses without track metadata — are the preferred
+ * pool; DUBBED/DESCRIPTIVE/SECONDARY tracks are used only when no original/unmarked track exists
+ * at all, so a dub-only listing still plays something. Within the pool the pick stays highest
+ * average bitrate.
+ */
+fun bestAudioStream(streams: List<AudioStream>): AudioStream? {
+    val originalPool = streams.filter {
+        it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL
+    }
+    val pool = originalPool.ifEmpty { streams }
+    return pool.maxWithOrNull(compareBy { it.averageBitrate })
+}
 
 /**
  * Maps NewPipeExtractor's progressive/muxed [streams] into playable [StreamVariant]s, sorted

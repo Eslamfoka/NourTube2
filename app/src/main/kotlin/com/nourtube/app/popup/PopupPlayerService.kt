@@ -363,7 +363,9 @@ class PopupPlayerService : Service() {
     private fun onExpandClicked() {
         val expandIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            expandVideoId?.let { putExtra(EXTRA_EXPAND_VIDEO_ID, it) }
+            // Blank ids are dropped (they land as the literal "player/" route — the 2026-12-10
+            // cold-start crash); the tap then just opens the app.
+            expandVideoId?.takeIf { it.isNotBlank() }?.let { putExtra(EXTRA_EXPAND_VIDEO_ID, it) }
         }
         startActivity(expandIntent)
         // Playback deliberately keeps running -- see the class doc's "Expand" bullet.

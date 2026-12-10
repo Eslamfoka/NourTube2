@@ -510,7 +510,9 @@ class PlaybackService : MediaSessionService() {
             // reuse the running MainActivity via onNewIntent when it's already on top, cold-launch it
             // otherwise -- both paths read EXTRA_OPEN_VIDEO_ID.
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            if (videoId != null) putExtra(EXTRA_OPEN_VIDEO_ID, videoId)
+            // Blank only: an empty id lands as the literal "player/" route and crashed the cold
+            // start before 2026-12-10. No extra then, so the tap just opens the app.
+            if (!videoId.isNullOrEmpty()) putExtra(EXTRA_OPEN_VIDEO_ID, videoId)
         }
 }
 

@@ -120,6 +120,7 @@ import com.nourtube.app.update.RemoteUpdateGate
 import com.nourtube.app.vip.ui.VipPaywallScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
@@ -215,6 +216,19 @@ private const val ROUTE_PLAYLIST_DETAIL = "playlist/{playlistId}"
 private val TAB_ROUTES = setOf(ROUTE_HOME, ROUTE_TIKTOK, ROUTE_SUBSCRIPTIONS, ROUTE_LIBRARY, ROUTE_SERVICES)
 
 private fun playerRoute(videoId: String) = "player/$videoId"
+
+/**
+ * Deep-link navigation from a cold start (media-notification tap, popup "Expand", share sheet,
+ * queue auto-advance) can fire in the very first composition, before the NavHost below has set
+ * its graph; `navigate()` then throws IllegalArgumentException ("Navigation graph has not been
+ * set") and the app dies on the exact tap that opened it (owner crash report 2026-12-10, build
+ * 1080, `player/` deep link). `currentBackStackEntryFlow` emits only once a back-stack entry
+ * exists — after the graph is set and the start destination is up — so `first()` returns at once
+ * on the warm path and waits out graph setup on the cold path.
+ */
+private suspend fun NavHostController.awaitGraphReady() {
+    currentBackStackEntryFlow.first()
+}
 
 /** `channelId` is the canonical channel URL -- URL-encoded here per the plan's channel-id convention, decoded by `ChannelViewModel`. */
 private fun channelRoute(channelId: String) = "channel/" + Uri.encode(channelId)
@@ -442,6 +456,8 @@ private fun NourTubeScaffold(
         val request = pendingQueueNavigation ?: return@LaunchedEffect
         miniPlayerViewModel.consumeNavigation(request)
         if (System.currentTimeMillis() - request.requestedAtMs > QUEUE_NAVIGATION_MAX_AGE_MS) return@LaunchedEffect
+        if (request.video.id.isBlank()) return@LaunchedEffect
+        navController.awaitGraphReady()
         navController.navigate(playerRoute(request.video.id)) {
             popUpTo(ROUTE_PLAYER) { inclusive = true }
             launchSingleTop = true
@@ -549,7 +565,12 @@ private fun NourTubeScaffold(
     LaunchedEffect(pendingExpandVideoId) {
         val videoId = pendingExpandVideoId
         if (videoId != null) {
-            navController.navigate(playerRoute(videoId))
+            // A blank id would navigate to the literal route "player/" — the exact deep link in the
+            // 2026-12-10 crash report. Consume and drop it instead.
+            if (videoId.isNotBlank()) {
+                navController.awaitGraphReady()
+                navController.navigate(playerRoute(videoId))
+            }
             onExpandVideoIdConsumed()
         }
     }
@@ -560,7 +581,10 @@ private fun NourTubeScaffold(
     LaunchedEffect(pendingIptvRoute) {
         val route = pendingIptvRoute
         if (route != null) {
-            navController.navigate(route)
+            if (route.isNotBlank()) {
+                navController.awaitGraphReady()
+                navController.navigate(route)
+            }
             onIptvRouteConsumed()
         }
     }
@@ -577,6 +601,7 @@ private fun NourTubeScaffold(
         val url = pendingSharedUrl
         if (url != null) {
             sharedUrlForTikTok = url
+            navController.awaitGraphReady()
             navController.navigate(ROUTE_LINKS) { launchSingleTop = true }
             onSharedUrlConsumed()
         }
@@ -589,6 +614,7 @@ private fun NourTubeScaffold(
         val text = pendingLinkDownload
         if (text != null) {
             linkDownloadText = text
+            navController.awaitGraphReady()
             navController.navigate(ROUTE_LINK_DOWNLOAD) { launchSingleTop = true }
             onLinkDownloadConsumed()
         }
@@ -611,7 +637,14 @@ private fun NourTubeScaffold(
             } catch (e: Exception) {
                 null
             }
-            if (id != null) goToPlayer(id) else snackbarHostState.showSnackbar(openFailedMessage)
+            if (id != null) {
+                // Cold start via "Open with": the NavHost's graph may not exist yet (see
+                // awaitGraphReady's doc on the 2026-12-10 player deep-link crash).
+                navController.awaitGraphReady()
+                goToPlayer(id)
+            } else {
+                snackbarHostState.showSnackbar(openFailedMessage)
+            }
         }
     }
 

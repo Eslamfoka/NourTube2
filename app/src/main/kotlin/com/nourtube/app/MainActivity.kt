@@ -298,7 +298,10 @@ class MainActivity : ComponentActivity() {
      * never both be present on one intent, so either-order coalescing is fine.
      */
     private fun Intent.openOrExpandVideoId(): String? =
-        getStringExtra(EXTRA_OPEN_VIDEO_ID) ?: getStringExtra(EXTRA_EXPAND_VIDEO_ID)
+        // Blank ids are dropped here too: one reached the player route as the literal "player/"
+        // deep link in the 2026-12-10 cold-start crash (build 1080).
+        getStringExtra(EXTRA_OPEN_VIDEO_ID)?.takeIf { it.isNotBlank() }
+            ?: getStringExtra(EXTRA_EXPAND_VIDEO_ID)?.takeIf { it.isNotBlank() }
 
     /**
      * `:player`'s manifest declares `POST_NOTIFICATIONS` for [PlaybackService][com.nourtube.app.player.PlaybackService]'s
