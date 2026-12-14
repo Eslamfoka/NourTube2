@@ -113,6 +113,18 @@ class ClipExporter @Inject constructor(
     private suspend fun runTransform(mediaItem: MediaItem, outputFilePath: String, onProgress: (Int) -> Unit): Boolean =
         suspendCancellableCoroutine { continuation ->
             val transformer = Transformer.Builder(context)
+                // The app's merge-aware media source factory, so a multi-language video — which plays
+                // as "ntmerge://" video-only + ORIGINAL audio — exports the same picture and the same
+                // original soundtrack the user was watching (and the CDN gets the app's own headers).
+                .setAssetLoaderFactory(
+                    androidx.media3.transformer.DefaultAssetLoaderFactory(
+                        context,
+                        androidx.media3.transformer.DefaultDecoderFactory(context),
+                        androidx.media3.common.util.Clock.DEFAULT,
+                        MediaHttpFactory.mediaSourceFactory(context),
+                        androidx.media3.datasource.DataSourceBitmapLoader(context),
+                    ),
+                )
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         if (continuation.isActive) continuation.resume(true)

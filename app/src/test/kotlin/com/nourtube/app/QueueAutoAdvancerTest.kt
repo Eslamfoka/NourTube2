@@ -5,6 +5,7 @@ import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Stream
 import com.nourtube.app.core.model.StreamOptions
+import com.nourtube.app.core.model.StreamVariant
 import com.nourtube.app.core.model.SubtitleTrack
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.StreamResolver
@@ -160,23 +161,23 @@ class QueueAutoAdvancerTest {
 
     /** Resolves only once [gate] completes, standing in for the real resolver's network call. */
     private class GatedStreamResolver(private val gate: kotlinx.coroutines.CompletableDeferred<Unit>) : StreamResolver {
-        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> {
+        override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
+            AppResult.Failure(AppError("the advancer plays via resolveOptions"))
+        override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> {
             gate.await()
-            return AppResult.Success(Stream(videoId, "https://stream/$videoId.mp4", "video/mp4", audioOnly))
+            return AppResult.Success(StreamOptions(variants = listOf(StreamVariant("https://stream/$videoId.mp4", "720p", 720)), subtitles = emptyList(), defaultVariantIndex = 0))
         }
-        override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> =
-            AppResult.Failure(AppError("not needed in tests"))
     }
 
     private class FakeStreamResolver(private val failIds: Set<String> = emptySet()) : StreamResolver {
         override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
+            AppResult.Failure(AppError("the advancer plays via resolveOptions"))
+        override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> =
             if (videoId in failIds) {
                 AppResult.Failure(AppError("unresolvable videoId=$videoId"))
             } else {
-                AppResult.Success(Stream(videoId, "https://stream/$videoId.mp4", "video/mp4", audioOnly))
+                AppResult.Success(StreamOptions(variants = listOf(StreamVariant("https://stream/$videoId.mp4", "720p", 720)), subtitles = emptyList(), defaultVariantIndex = 0))
             }
-        override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> =
-            AppResult.Failure(AppError("not needed in tests"))
     }
 
     /** Minimal PlayerConnection fake that only records the last playStream call. */

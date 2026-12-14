@@ -218,6 +218,20 @@ private val TAB_ROUTES = setOf(ROUTE_HOME, ROUTE_TIKTOK, ROUTE_SUBSCRIPTIONS, RO
 private fun playerRoute(videoId: String) = "player/$videoId"
 
 /**
+ * The ONLY way into the player route. Drops an id [isNavigablePlayerVideoId] rejects (blank, or
+ * one that would break route matching) instead of letting `navigate` throw and kill the app — the
+ * cold-start crash class from 2026-12-10. Callers that run during the first composition must
+ * still `awaitGraphReady()` first.
+ */
+private fun NavHostController.navigateToPlayer(
+    videoId: String,
+    builder: androidx.navigation.NavOptionsBuilder.() -> Unit = {},
+) {
+    if (!isNavigablePlayerVideoId(videoId)) return
+    navigate(playerRoute(videoId), builder)
+}
+
+/**
  * Deep-link navigation from a cold start (media-notification tap, popup "Expand", share sheet,
  * queue auto-advance) can fire in the very first composition, before the NavHost below has set
  * its graph; `navigate()` then throws IllegalArgumentException ("Navigation graph has not been
@@ -431,7 +445,7 @@ private fun NourTubeScaffold(
     var pendingOpenVideoId by remember { mutableStateOf<String?>(null) }
     val appScope = rememberCoroutineScope()
 
-    fun goToPlayer(videoId: String) = navController.navigate(playerRoute(videoId))
+    fun goToPlayer(videoId: String) = navController.navigateToPlayer(videoId)
 
     fun openVideo(videoId: String) {
         val playing = miniPlayerState
@@ -458,7 +472,7 @@ private fun NourTubeScaffold(
         if (System.currentTimeMillis() - request.requestedAtMs > QUEUE_NAVIGATION_MAX_AGE_MS) return@LaunchedEffect
         if (request.video.id.isBlank()) return@LaunchedEffect
         navController.awaitGraphReady()
-        navController.navigate(playerRoute(request.video.id)) {
+        navController.navigateToPlayer(request.video.id) {
             popUpTo(ROUTE_PLAYER) { inclusive = true }
             launchSingleTop = true
         }
@@ -569,7 +583,7 @@ private fun NourTubeScaffold(
             // 2026-12-10 crash report. Consume and drop it instead.
             if (videoId.isNotBlank()) {
                 navController.awaitGraphReady()
-                navController.navigate(playerRoute(videoId))
+                navController.navigateToPlayer(videoId)
             }
             onExpandVideoIdConsumed()
         }
@@ -679,7 +693,7 @@ private fun NourTubeScaffold(
                             channelName = miniState.channelName,
                             thumbnailUrl = miniState.thumbnailUrl,
                             isPlaying = miniState.isPlaying,
-                            onClick = { navController.navigate(playerRoute(miniState.videoId)) },
+                            onClick = { navController.navigateToPlayer(miniState.videoId) },
                             onPlayPause = miniPlayerViewModel::onPlayPause,
                             onClose = miniPlayerViewModel::onClose,
                             progress = miniState.progress,
@@ -744,7 +758,7 @@ private fun NourTubeScaffold(
                     // here on the reel is indistinguishable from a YouTube video to the rest of the
                     // app -- queue, history, watched state, downloads and resume all just work.
                     onOpenInPlayer = { video, positionMs ->
-                        navController.navigate(playerRoute(externalMedia.openInPlayer(video, positionMs)))
+                        navController.navigateToPlayer(externalMedia.openInPlayer(video, positionMs))
                     },
                 )
             }
@@ -1290,7 +1304,7 @@ private fun NourTubeScaffold(
                     snackbarHostState = snackbarHostState,
                     sharedUrl = sharedUrlForTikTok,
                     onSharedUrlConsumed = { sharedUrlForTikTok = null },
-                    onOpenInPlayer = { externalId -> navController.navigate(playerRoute(externalId)) },
+                    onOpenInPlayer = { externalId -> navController.navigateToPlayer(externalId) },
                 )
             }
             composable(ROUTE_WATCHED) {
@@ -1867,7 +1881,7 @@ private fun NourTubeScaffold(
 
     VideoOptionsHost(
         snackbarHostState = snackbarHostState,
-        onNavigateToPlayer = { videoId -> navController.navigate(playerRoute(videoId)) },
+        onNavigateToPlayer = { videoId -> navController.navigateToPlayer(videoId) },
         onNavigateToChannel = { channelId -> navController.navigate(channelRoute(channelId)) },
         onPaywall = { navController.navigate(ROUTE_PAYWALL) },
         // Round 5 Task 11's "Start playing in a popup" sheet entry: check the overlay permission

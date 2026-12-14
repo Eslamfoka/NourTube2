@@ -5,6 +5,7 @@ import com.nourtube.app.core.common.AppError
 import com.nourtube.app.core.common.AppResult
 import com.nourtube.app.core.model.Stream
 import com.nourtube.app.core.model.StreamOptions
+import com.nourtube.app.core.model.StreamVariant
 import com.nourtube.app.core.model.SubtitleTrack
 import com.nourtube.app.core.model.Video
 import com.nourtube.app.extractor.api.StreamResolver
@@ -150,9 +151,9 @@ class QueueAdvanceTriggerTest {
 
     private class FakeStreamResolver : StreamResolver {
         override suspend fun resolveStream(videoId: String, audioOnly: Boolean): AppResult<Stream> =
-            AppResult.Success(Stream(videoId, "https://stream/$videoId.mp4", "video/mp4", audioOnly))
+            AppResult.Failure(AppError("the advancer plays via resolveOptions"))
         override suspend fun resolveOptions(videoId: String, forceRefresh: Boolean): AppResult<StreamOptions> =
-            AppResult.Failure(AppError("not needed in tests"))
+            AppResult.Success(StreamOptions(variants = listOf(StreamVariant("https://stream/$videoId.mp4", "720p", 720)), subtitles = emptyList(), defaultVariantIndex = 0))
     }
 
     /** A PlayerConnection whose "video finished" signal the test drives directly, as the real session does. */

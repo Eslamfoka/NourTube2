@@ -177,7 +177,11 @@ android {
             // (nt2ci) — the in-repo release key is a different signature, and his phone would
             // refuse the upgrade install over a CI-keyed build. The in-repo key is the local
             // fallback only.
-            signingConfig = signingConfigs.findByName("nt2ci") ?: signingConfigs.getByName("release")
+            // NO fallback (2026-12-14): the in-repo key's password is committed above, and it is a
+            // different signature from the CI key the installed NourTube2 carries, so an APK signed
+            // with it can never update the owner's phone. Without the CI key the release builds
+            // UNSIGNED — it cannot be installed by mistake, and a wrong key can never ship.
+            signingConfig = signingConfigs.findByName("nt2ci")
         }
     }
     packaging {

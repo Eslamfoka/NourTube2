@@ -137,7 +137,7 @@ class QueueAutoAdvancer @Inject constructor(
     fun prefetchNext() {
         if (advancing) return // an advance is already resolving this exact candidate
         val candidate = nextCandidate() ?: return
-        scope.launch { runCatching { streamResolver.resolveStream(candidate.id) } }
+        scope.launch { runCatching { streamResolver.resolveOptions(candidate.id) } }
     }
 
     /**
@@ -186,8 +186,13 @@ class QueueAutoAdvancer @Inject constructor(
      * should skip it.
      */
     private suspend fun tryPlay(candidate: Video, fromQueue: Boolean): Boolean {
-        val resolved = runCatching { streamResolver.resolveStream(candidate.id) }.getOrNull()
+        // resolveOptions, not resolveStream: it is the path that plays a multi-language video's
+        // ORIGINAL audio (video-only + original track) instead of the muxed stream, whose single
+        // baked-in track can be an AI dub — the same pick the player screen makes.
+        val resolved = runCatching { streamResolver.resolveOptions(candidate.id) }.getOrNull()
         if (resolved !is AppResult.Success) return false
+        val options = resolved.value
+        val variant = options.variants.getOrNull(options.defaultVariantIndex) ?: return false
         withContext(NonCancellable) {
             watchHistoryRepository.record(candidate, System.currentTimeMillis())
         }
@@ -197,15 +202,16 @@ class QueueAutoAdvancer @Inject constructor(
         // after) is also what keeps the player screen's reattach path from stranding it at the
         // beginning; see PlayerConnection.playStream's doc.
         playerConnection.playStream(
-            resolved.value.streamUrl,
+            variant.url,
             candidate.id,
             candidate.title,
             candidate.channelName,
+            options.subtitles,
             startPositionMs = resumePositions.positionFor(candidate.id),
         )
         // v1.16.1: an audio file plays in Music player mode; a video after one gets its picture
         // back. A Music mode the user chose themselves is left alone (see AutoMusicMode).
-        com.nourtube.app.player.AutoMusicMode.videoTrackDisabledFor(resolved.value.isAudioFile)
+        com.nourtube.app.player.AutoMusicMode.videoTrackDisabledFor(options.isAudioFile)
             ?.let(playerConnection::setVideoTrackDisabled)
         _pendingNavigation.value = QueueNavigationRequest(candidate, System.currentTimeMillis())
         return true

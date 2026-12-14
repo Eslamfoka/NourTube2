@@ -182,14 +182,7 @@ class NewPipeStreamResolver @Inject constructor(
     // "No usable progressive (muxed) video stream for videoId=…" failure text, which is now the
     // person-readable NO_MUXED_STREAM_MESSAGE.
     private fun optionsFromInfo(streamInfo: StreamInfo): AppResult<StreamOptions> {
-        val isLive = streamInfo.streamType == org.schabi.newpipe.extractor.stream.StreamType.LIVE_STREAM ||
-            streamInfo.streamType == org.schabi.newpipe.extractor.stream.StreamType.AUDIO_LIVE_STREAM
-        // A live broadcast must play its HLS manifest: its separate tracks are endless live
-        // segments that a merged progressive pair cannot follow (picture freezes on one frame).
-        var variants = if (isLive) liveVariants(streamInfo) else emptyList()
-        if (variants.isEmpty()) variants = toStreamVariants(streamInfo.videoStreams ?: emptyList())
-        if (variants.isEmpty()) variants = mergedVariants(streamInfo)
-        if (variants.isEmpty()) variants = liveVariants(streamInfo)
+        val variants = playbackVariants(streamInfo)
         return if (variants.isEmpty()) {
             AppResult.Failure(AppError(NO_MUXED_STREAM_MESSAGE))
         } else {
@@ -211,40 +204,6 @@ class NewPipeStreamResolver @Inject constructor(
     }
 
     /**
-     * No muxed stream: pair each video-only stream with the best audio-only stream. The player
-     * recognises the "ntmerge" scheme and plays the two together (MergingMediaSource).
-     * Prefers MP4/H.264 + M4A, which every phone decodes; falls back to whatever is offered.
-     */
-    private fun mergedVariants(streamInfo: StreamInfo): List<StreamVariant> {
-        val videoOnly = streamInfo.videoOnlyStreams.orEmpty()
-        val audios = streamInfo.audioStreams.orEmpty()
-        if (videoOnly.isEmpty() || audios.isEmpty()) return emptyList()
-        val mp4Video = videoOnly.filter { it.format?.getMimeType()?.contains("mp4") == true }
-        val mp4Audio = audios.filter { it.format?.getMimeType()?.contains("mp4") == true }
-        val useMp4 = mp4Video.isNotEmpty() && mp4Audio.isNotEmpty()
-        val videoPool = if (useMp4) mp4Video else videoOnly
-        val audio = bestAudioStream(if (useMp4) mp4Audio else audios) ?: return emptyList()
-        // One entry per height (highest frame rate wins), best first.
-        val perHeight = videoPool
-            .sortedByDescending { parseVideoResolution(it.getResolution()) ?: -1 }
-            .distinctBy { it.height }
-        return toStreamVariants(perHeight).mapIndexed { i, v ->
-            v.copy(url = mergeUrl(perHeight[i].content, audio.content))
-        }
-    }
-
-    /** Live broadcasts (and some premieres) carry an HLS manifest instead of file streams. */
-    private fun liveVariants(streamInfo: StreamInfo): List<StreamVariant> {
-        val hls = streamInfo.hlsUrl
-        return if (hls.isNullOrBlank()) emptyList()
-        else listOf(StreamVariant(url = hls, qualityLabel = "Auto", heightPx = null))
-    }
-
-    private fun mergeUrl(video: String, audio: String): String =
-        "ntmerge://x?v=" + java.net.URLEncoder.encode(video, "UTF-8") +
-            "&a=" + java.net.URLEncoder.encode(audio, "UTF-8")
-
-    /**
      * The shared fetch for both [resolveStream] and [resolveOptions], now delegated to
      * [StreamInfoCache] rather than calling `StreamInfo.getInfo()` here.
      *
@@ -257,3 +216,64 @@ class NewPipeStreamResolver @Inject constructor(
     private suspend fun fetchStreamInfo(videoId: String): Result<StreamInfo> =
         streamInfoCache.get(videoId)
 }
+
+/**
+ * Which playable variants a resolved video gets, best first. Pure (no network, no class state) so
+ * the original-audio rule is unit-testable against a hand-built [StreamInfo].
+ *
+ * Order: live -> HLS; multi-language VOD -> video-only + ORIGINAL audio (the muxed stream's one
+ * baked-in track can be a dub); otherwise progressive/muxed; then any merge; then HLS.
+ */
+internal fun playbackVariants(streamInfo: StreamInfo): List<StreamVariant> {
+    val isLive = streamInfo.streamType == org.schabi.newpipe.extractor.stream.StreamType.LIVE_STREAM ||
+        streamInfo.streamType == org.schabi.newpipe.extractor.stream.StreamType.AUDIO_LIVE_STREAM
+    // A live broadcast must play its HLS manifest: its separate tracks are endless live
+    // segments that a merged progressive pair cannot follow (picture freezes on one frame).
+    var variants = if (isLive) liveVariants(streamInfo) else emptyList()
+    // Multi-language video (original + dubs): the muxed stream's single baked-in track is
+    // YouTube's default, which can be a dub — so play video-only + the ORIGINAL audio track.
+    // Progressive stays the fallback below if that pairing cannot be built.
+    if (variants.isEmpty() && !isLive && hasAlternateAudioTracks(streamInfo.audioStreams.orEmpty())) {
+        variants = mergedVariants(streamInfo)
+    }
+    if (variants.isEmpty()) variants = toStreamVariants(streamInfo.videoStreams ?: emptyList())
+    if (variants.isEmpty()) variants = mergedVariants(streamInfo)
+    if (variants.isEmpty()) variants = liveVariants(streamInfo)
+    return variants
+}
+
+/**
+ * No muxed stream: pair each video-only stream with the best audio-only stream. The player
+ * recognises the "ntmerge" scheme and plays the two together (MergingMediaSource).
+ * Prefers MP4/H.264 + M4A, which every phone decodes; falls back to whatever is offered.
+ */
+internal fun mergedVariants(streamInfo: StreamInfo): List<StreamVariant> {
+    val videoOnly = streamInfo.videoOnlyStreams.orEmpty()
+    val audios = streamInfo.audioStreams.orEmpty()
+    if (videoOnly.isEmpty() || audios.isEmpty()) return emptyList()
+    val mp4Video = videoOnly.filter { it.format?.getMimeType()?.contains("mp4") == true }
+    val videoPool = mp4Video.ifEmpty { videoOnly }
+    // Language first, container second: the track is chosen across ALL formats, and only then
+    // is an M4A copy of that same track preferred. Filtering to M4A first would let an M4A dub
+    // beat an original that is only offered as WebM/Opus.
+    val audio = mergeAudioChoice(audios) ?: return emptyList()
+    // One entry per height (highest frame rate wins), best first.
+    val perHeight = videoPool
+        .sortedByDescending { parseVideoResolution(it.getResolution()) ?: -1 }
+        .distinctBy { it.height }
+    return toStreamVariants(perHeight).mapIndexed { i, v ->
+        v.copy(url = mergeUrl(perHeight[i].content, audio.content))
+    }
+}
+
+/** Live broadcasts (and some premieres) carry an HLS manifest instead of file streams. */
+internal fun liveVariants(streamInfo: StreamInfo): List<StreamVariant> {
+    val hls = streamInfo.hlsUrl
+    return if (hls.isNullOrBlank()) emptyList()
+    else listOf(StreamVariant(url = hls, qualityLabel = "Auto", heightPx = null))
+}
+
+internal fun mergeUrl(video: String, audio: String): String =
+    "ntmerge://x?v=" + java.net.URLEncoder.encode(video, "UTF-8") +
+        "&a=" + java.net.URLEncoder.encode(audio, "UTF-8")
+

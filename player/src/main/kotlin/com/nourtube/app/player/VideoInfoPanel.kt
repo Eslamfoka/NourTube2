@@ -1,5 +1,8 @@
 package com.nourtube.app.player
 
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.ExpandMore
 import com.nourtube.app.core.model.readableUploadText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,10 +28,6 @@ import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.Button
@@ -126,6 +125,8 @@ fun VideoInfoPanel(
     onToggleMusicPlayerMode: () -> Unit,
     modifier: Modifier = Modifier,
     extraActions: @Composable () -> Unit = {},
+    /** Icon buttons placed right after Download in [ActionRow] (owner request: Cut + Snapshot beside Download). */
+    besideDownloadActions: @Composable () -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         when {
@@ -140,6 +141,7 @@ fun VideoInfoPanel(
                     onDownloadFullVideo = onDownloadFullVideo,
                     onUpgradeClick = onUpgradeClick,
                     onShare = onShare,
+                    besideDownloadActions = besideDownloadActions,
                 )
                 SecondaryActionRow(
                     isBackgroundPlaybackUnlocked = isBackgroundPlaybackUnlocked,
@@ -201,7 +203,7 @@ private fun TitleAndMetaSection(videoDetails: VideoDetails, modifier: Modifier =
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                 contentDescription = stringResource(
                 if (expanded) R.string.player_show_less else R.string.player_show_more,
             ),
@@ -261,15 +263,18 @@ private fun ActionRow(
     onUpgradeClick: () -> Unit,
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
+    besideDownloadActions: @Composable () -> Unit = {},
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onToggleLike) {
             Icon(
-                if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                Icons.Outlined.ThumbUp,
                 contentDescription = stringResource(if (isLiked) R.string.player_unlike else R.string.player_like),
+                // Consistent outline set: liked state is shown by colour, not by switching to a filled glyph.
+                tint = if (isLiked) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
             )
         }
         if (likeCount != null) {
@@ -291,6 +296,7 @@ private fun ActionRow(
                 }
             }
         }
+        besideDownloadActions()
         IconButton(onClick = onShare) {
             Icon(Icons.Outlined.Share, contentDescription = stringResource(R.string.player_share))
         }
@@ -364,12 +370,14 @@ fun PanelActionButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** An "on" state (e.g. saved to Watch Later) is shown by colour, keeping the outline glyph. */
+    tint: androidx.compose.ui.graphics.Color? = null,
 ) {
     Column(
         modifier = modifier.clickable(onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = label)
+        Icon(icon, contentDescription = label, tint = tint ?: androidx.compose.material3.LocalContentColor.current)
         Spacer(modifier = Modifier.height(4.dp))
         Text(text = label, style = MaterialTheme.typography.labelSmall)
     }
@@ -459,7 +467,7 @@ private fun CommentsSection(
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                 contentDescription = stringResource(
                     if (isExpanded) R.string.player_hide_comments else R.string.player_comments_show_cd,
                 ),
@@ -632,7 +640,7 @@ private fun RelatedVideoRow(
             )
         }
         IconButton(onClick = onOptionsClick) {
-            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.player_video_options))
+            Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.player_video_options))
         }
     }
 }

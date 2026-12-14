@@ -63,12 +63,70 @@ fun bestVideoStream(streams: List<VideoStream>): VideoStream? =
  * at all, so a dub-only listing still plays something. Within the pool the pick stays highest
  * average bitrate.
  */
-fun bestAudioStream(streams: List<AudioStream>): AudioStream? {
-    val originalPool = streams.filter {
-        it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL
+fun bestAudioStream(streams: List<AudioStream>): AudioStream? =
+    // Lowest rank wins; bitrate only breaks ties INSIDE a rank, so no amount of bitrate lets a
+    // dub (or an untyped track) beat an explicitly-ORIGINAL one. Nothing here looks at the app's
+    // or device's language: an English-original video keeps English, an Arabic one keeps Arabic.
+    streams.minWithOrNull(
+        compareBy<AudioStream> { originalAudioRank(it.audioTrackType, it.audioTrackName) }
+            .thenByDescending { it.averageBitrate },
+    )
+
+/**
+ * How strongly a track looks like the source's original audio (0 = certainly original).
+ *
+ * - 0: typed [AudioTrackType.ORIGINAL], or untyped but named "... original" (YouTube labels the
+ *   source track e.g. "Arabic original" when the type metadata is missing).
+ * - 1: untyped — a single-track video's only track looks like this, so it must stay playable.
+ * - 2/3/4: SECONDARY, DUBBED, DESCRIPTIVE — used only when nothing better exists, so a dub-only
+ *   listing still plays instead of failing. Descriptive (narrated, for blind viewers) is last: it
+ *   talks over the programme, so it is never a sensible default for everyone else.
+ */
+internal fun originalAudioRank(type: AudioTrackType?, name: String?): Int = when {
+    type == AudioTrackType.ORIGINAL -> 0
+    type == null && name?.contains("original", ignoreCase = true) == true -> 0
+    type == null -> 1
+    type == AudioTrackType.SECONDARY -> 2
+    type == AudioTrackType.DUBBED -> 3
+    else -> 4 // DESCRIPTIVE
+}
+
+/**
+ * True when the video offers more than one audio track (an original plus dubs/descriptive audio).
+ *
+ * Why it matters: YouTube's progressive (muxed video+audio) stream carries only ONE baked-in
+ * audio track, and on a multi-track video that track is YouTube's *default* — which can be an AI
+ * dub (an Arabic-original video served with English muxed in). The progressive path therefore
+ * cannot be trusted to carry the original audio for these videos; [NewPipeStreamResolver] plays
+ * video-only + [bestAudioStream] instead whenever this returns true.
+ */
+fun hasAlternateAudioTracks(streams: List<AudioStream>): Boolean {
+    val distinctTrackIds = streams.mapNotNull { it.audioTrackId?.takeIf(String::isNotBlank) }.toSet()
+    if (distinctTrackIds.size > 1) return true
+    return streams.any { it.audioTrackType != null && it.audioTrackType != AudioTrackType.ORIGINAL }
+}
+
+/**
+ * The audio half of a video-only + audio pairing: [bestAudioStream]'s track (original first),
+ * then the best M4A/MP4 copy of that SAME track if one exists, because every phone decodes AAC.
+ * Never swaps to a different language just to get the preferred container.
+ */
+fun mergeAudioChoice(streams: List<AudioStream>): AudioStream? {
+    val chosen = bestAudioStream(streams) ?: return null
+    val sameTrack = streams.filter { isSameAudioTrack(it, chosen) }
+    val mp4OfSameTrack = sameTrack.filter { it.format?.getMimeType()?.contains("mp4") == true }
+    return bestAudioStream(mp4OfSameTrack) ?: chosen
+}
+
+private fun isSameAudioTrack(a: AudioStream, b: AudioStream): Boolean {
+    val idA = a.audioTrackId?.takeIf(String::isNotBlank)
+    val idB = b.audioTrackId?.takeIf(String::isNotBlank)
+    // Every format (M4A, WebM...) of one YouTube track carries the same id, e.g. "ar.4".
+    return if (idA != null || idB != null) {
+        idA == idB
+    } else {
+        a.audioTrackType == b.audioTrackType && a.audioLocale == b.audioLocale
     }
-    val pool = originalPool.ifEmpty { streams }
-    return pool.maxWithOrNull(compareBy { it.averageBitrate })
 }
 
 /**

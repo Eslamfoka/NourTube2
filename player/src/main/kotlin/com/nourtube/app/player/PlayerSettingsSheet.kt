@@ -1,21 +1,21 @@
 package com.nourtube.app.player
 
+import androidx.compose.material.icons.outlined.BrightnessMedium
+import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.BrightnessMedium
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,7 +90,7 @@ fun PlayerSettingsSheet(
             if (variants.isNotEmpty()) {
                 var qExpanded by remember { mutableStateOf(false) }
                 SettingsListItem(
-                    icon = Icons.Filled.AspectRatio,
+                    icon = Icons.Outlined.AspectRatio,
                     label = stringResource(R.string.player_settings_quality),
                     onClick = { qExpanded = true },
                     trailingContent = {
@@ -103,7 +103,7 @@ fun PlayerSettingsSheet(
                                 DropdownMenuItem(
                                     text = { Text(v.qualityLabel) },
                                     leadingIcon = if (index == selectedVariantIndex) {
-                                        { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                                        { Icon(Icons.Outlined.CheckCircle, contentDescription = null) }
                                     } else {
                                         null
                                     },
@@ -120,7 +120,7 @@ fun PlayerSettingsSheet(
             run {
                 var sExpanded by remember { mutableStateOf(false) }
                 SettingsListItem(
-                    icon = Icons.Filled.FastForward,
+                    icon = Icons.Outlined.FastForward,
                     label = stringResource(R.string.player_settings_speed),
                     onClick = { sExpanded = true },
                     trailingContent = {
@@ -130,7 +130,7 @@ fun PlayerSettingsSheet(
                                 DropdownMenuItem(
                                     text = { Text(formatSpeedLabel(option)) },
                                     leadingIcon = if (option == speed) {
-                                        { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                                        { Icon(Icons.Outlined.CheckCircle, contentDescription = null) }
                                     } else {
                                         null
                                     },
@@ -148,7 +148,7 @@ fun PlayerSettingsSheet(
             // Tap-to-cycle (Fit -> Fill -> Zoom -> Fit), GreenTuber-style -- unlike every other
             // selectable row below, this one has no menu of its own.
             SettingsListItem(
-                icon = Icons.Filled.AspectRatio,
+                icon = Icons.Outlined.AspectRatio,
                 label = stringResource(R.string.player_settings_screen),
                 onClick = { onSelectResizeMode(resizeMode.next()) },
                 trailingText = resizeMode.label(),
@@ -161,7 +161,7 @@ fun PlayerSettingsSheet(
             )
 
             SettingsSwitchRow(
-                icon = Icons.Filled.Repeat,
+                icon = Icons.Outlined.Repeat,
                 label = stringResource(R.string.player_settings_repeat),
                 checked = repeatEnabled,
                 onToggle = onToggleRepeat,
@@ -170,21 +170,21 @@ fun PlayerSettingsSheet(
             SleepTimerSettingsRow(selectedMinutes = sleepTimerMinutes, onSelect = onSelectSleepTimer)
 
             SettingsSwitchRow(
-                icon = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                icon = if (isMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
                 label = stringResource(R.string.player_settings_sound),
                 checked = !isMuted,
                 onToggle = onToggleMute,
             )
 
             SettingsSwitchRow(
-                icon = Icons.Filled.BrightnessMedium,
+                icon = Icons.Outlined.BrightnessMedium,
                 label = stringResource(R.string.player_settings_brightness_gesture),
                 checked = brightnessGestureEnabled,
                 onToggle = onToggleBrightnessGesture,
             )
 
             SettingsSwitchRow(
-                icon = Icons.Filled.ZoomIn,
+                icon = Icons.Outlined.ZoomIn,
                 label = stringResource(R.string.player_settings_zoom_gesture),
                 checked = zoomGestureEnabled,
                 onToggle = onToggleZoomGesture,
@@ -243,7 +243,7 @@ private fun CaptionsSettingsRow(
 ) {
     var expanded by remember { mutableStateOf(false) }
     SettingsListItem(
-        icon = Icons.Filled.ClosedCaption,
+        icon = Icons.Outlined.ClosedCaption,
         label = stringResource(R.string.player_settings_captions),
         onClick = { expanded = true },
         trailingContent = {
@@ -264,7 +264,7 @@ private fun SleepTimerSettingsRow(selectedMinutes: Int?, onSelect: (Int?) -> Uni
     var expanded by remember { mutableStateOf(false) }
     val selectedOption = sleepTimerOptionForMinutes(selectedMinutes)
     SettingsListItem(
-        icon = Icons.Filled.Timer,
+        icon = Icons.Outlined.Timer,
         label = stringResource(R.string.player_settings_timer),
         onClick = { expanded = true },
         trailingContent = {
@@ -274,7 +274,7 @@ private fun SleepTimerSettingsRow(selectedMinutes: Int?, onSelect: (Int?) -> Uni
                     DropdownMenuItem(
                         text = { Text(option.label()) },
                         leadingIcon = if (option == selectedOption) {
-                            { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                            { Icon(Icons.Outlined.CheckCircle, contentDescription = null) }
                         } else {
                             null
                         },
@@ -294,7 +294,7 @@ private fun SleepTimerSettingsRow(selectedMinutes: Int?, onSelect: (Int?) -> Uni
 private fun HoldSpeedSettingsRow(selected: HoldSpeedOption, onSelect: (HoldSpeedOption) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     SettingsListItem(
-        icon = Icons.Filled.FastForward,
+        icon = Icons.Outlined.FastForward,
         label = stringResource(R.string.player_settings_hold_speed),
         onClick = { expanded = true },
         trailingContent = {
@@ -304,7 +304,7 @@ private fun HoldSpeedSettingsRow(selected: HoldSpeedOption, onSelect: (HoldSpeed
                     DropdownMenuItem(
                         text = { Text(option.label()) },
                         leadingIcon = if (option == selected) {
-                            { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                            { Icon(Icons.Outlined.CheckCircle, contentDescription = null) }
                         } else {
                             null
                         },

@@ -764,11 +764,11 @@
     <!-- One bullet per user-facing change in the newest build; updated each round. An empty array
          means "nothing user-facing changed" and the What's-new screen never shows. -->
     <string-array name="whats_new_items">
-        <item>Live TV: a full program guide (EPG) — see what's on now and next across channels.</item>
+        <item>Live TV: a full program guide (EPG) — see what\'s on now and next across channels.</item>
         <item>Keep listening with the screen off or while using other apps: Picture-in-Picture and background play.</item>
         <item>Fixed a crash when opening a video from the playing-notification or the floating player.</item>
-        <item>Arabic videos no longer play YouTube's automatic English dub — the original audio is always picked.</item>
-        <item>Fixed videos failing to play with "this video can't be played" (updated the YouTube reader, retry on dead links).</item>
+        <item>Arabic videos no longer play YouTube\'s automatic English dub — the original audio is always picked.</item>
+        <item>Fixed videos failing to play with "this video can\'t be played" (updated the YouTube reader, retry on dead links).</item>
         <item>Search: the keyboard Enter key now runs the search.</item>
     </string-array>
     <string name="welcome_title">Welcome to NourTube</string>

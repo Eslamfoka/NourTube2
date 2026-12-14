@@ -1,5 +1,18 @@
 package com.nourtube.app.player
 
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Replay10
+import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Forward10
 import com.nourtube.app.core.model.isPlaceholder
 import android.view.SurfaceView
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -36,22 +49,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material3.AssistChip
@@ -417,7 +414,7 @@ fun PlayerScreen(
                     // The Activity context, already wrapped in the app's chosen language.
                     val errorContext = LocalContext.current
                     Icon(
-                        Icons.Filled.ErrorOutline,
+                        Icons.Outlined.ErrorOutline,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(48.dp),
@@ -583,7 +580,7 @@ fun PlayerScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
-                                    Icons.Filled.Search,
+                                    Icons.Outlined.Search,
                                     contentDescription = "Search",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -803,7 +800,7 @@ fun PlayerScreen(
                                         connectedPlayer?.let { it.seekTo(seekTargetMs(it.currentPosition, -SEEK_INCREMENT_MS, it.duration)) }
                                     }) {
                                         Icon(
-                                            Icons.Filled.Replay10,
+                                            Icons.Outlined.Replay10,
                                             "Back 10 seconds",
                                             tint = Color.White,
                                             modifier = Modifier.size(40.dp),
@@ -813,7 +810,7 @@ fun PlayerScreen(
                                         connectedPlayer?.let { it.seekTo(seekTargetMs(it.currentPosition, SEEK_INCREMENT_MS, it.duration)) }
                                     }) {
                                         Icon(
-                                            Icons.Filled.Forward10,
+                                            Icons.Outlined.Forward10,
                                             "Forward 10 seconds",
                                             tint = Color.White,
                                             modifier = Modifier.size(40.dp),
@@ -874,7 +871,7 @@ fun PlayerScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                         IconButton(onClick = { showClipEditor = false }) {
-                                            Icon(Icons.Filled.Close, contentDescription = "Close clip editor")
+                                            Icon(Icons.Outlined.Close, contentDescription = "Close clip editor")
                                         }
                                     }
                                     Text(
@@ -968,34 +965,36 @@ fun PlayerScreen(
                         // Box above fills the screen, so there's nothing to scroll to anyway.
                         if (!isFullscreen && !isInPip) {
                             VideoInfoPanel(
+                                besideDownloadActions = {
+                                    // Owner request: Cut and Snapshot sit right beside Download.
+                                    // Snapshot grabs the decoded VIDEO frame from the SurfaceView
+                                    // (PixelCopy), never a screenshot of the app's UI.
+                                    IconButton(onClick = {
+                                        val surfaceView = playerView?.videoSurfaceView as? SurfaceView
+                                        if (surfaceView != null) {
+                                            viewModel.captureScreenshot(
+                                                frameCapture = frameCapture,
+                                                screenshotSaver = screenshotSaver,
+                                                surfaceView = surfaceView,
+                                                width = surfaceView.width,
+                                                height = surfaceView.height,
+                                            )
+                                        } else {
+                                            viewModel.onScreenshotSurfaceNotReady()
+                                        }
+                                    }) {
+                                        Icon(Icons.Outlined.CameraAlt, contentDescription = "\u0644\u0642\u0637\u0629")
+                                    }
+                                    LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
+                                        IconButton(onClick = { showClipEditor = true }) {
+                                            Icon(Icons.Outlined.ContentCut, contentDescription = "\u0642\u0635")
+                                        }
+                                    }
+                                },
                                 extraActions = {
                                     PanelActionButton(
-                                        icon = Icons.Outlined.CameraAlt,
-                                        label = "\u0644\u0642\u0637\u0629",
-                                        onClick = {
-                                            val surfaceView = playerView?.videoSurfaceView as? SurfaceView
-                                            if (surfaceView != null) {
-                                                viewModel.captureScreenshot(
-                                                    frameCapture = frameCapture,
-                                                    screenshotSaver = screenshotSaver,
-                                                    surfaceView = surfaceView,
-                                                    width = surfaceView.width,
-                                                    height = surfaceView.height,
-                                                )
-                                            } else {
-                                                viewModel.onScreenshotSurfaceNotReady()
-                                            }
-                                        },
-                                    )
-                                    LockedFeatureGate(unlocked = isDownloadsUnlocked, onLockedClick = onUpgradeClick) {
-                                        PanelActionButton(
-                                            icon = Icons.Outlined.ContentCut,
-                                            label = "\u0642\u0635",
-                                            onClick = { showClipEditor = true },
-                                        )
-                                    }
-                                    PanelActionButton(
-                                        icon = if (isInWatchLater) Icons.Filled.WatchLater else Icons.Outlined.WatchLater,
+                                        icon = Icons.Outlined.WatchLater,
+                                        tint = if (isInWatchLater) MaterialTheme.colorScheme.primary else null,
                                         label = "\u0644\u0627\u062d\u0642\u0627\u064b",
                                         onClick = onToggleWatchLater,
                                     )
@@ -1230,7 +1229,7 @@ private fun DownloadChooserSheet(
             if (variants.isEmpty()) {
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.player_download_full)) },
-                    leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
+                    leadingContent = { Icon(Icons.Outlined.Download, contentDescription = null) },
                     modifier = Modifier.clickable(onClick = onSelectFullVideo),
                 )
             } else {
@@ -1239,14 +1238,14 @@ private fun DownloadChooserSheet(
                         headlineContent = {
                         Text(stringResource(R.string.player_download_video_quality, variant.qualityLabel))
                     },
-                        leadingContent = { Icon(Icons.Filled.Download, contentDescription = null) },
+                        leadingContent = { Icon(Icons.Outlined.Download, contentDescription = null) },
                         modifier = Modifier.clickable { onSelectQuality(variant) },
                     )
                 }
             }
             ListItem(
                 headlineContent = { Text(stringResource(R.string.player_download_audio_only)) },
-                leadingContent = { Icon(Icons.Filled.MusicNote, contentDescription = null) },
+                leadingContent = { Icon(Icons.Outlined.MusicNote, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onSelectAudio),
             )
             ListItem(
@@ -1289,7 +1288,7 @@ private fun MusicPlayerCard(
                 )
             } else {
                 Icon(
-                    Icons.Filled.MusicNote,
+                    Icons.Outlined.MusicNote,
                     contentDescription = null,
                     modifier = Modifier.size(120.dp),
                 )
@@ -1304,7 +1303,7 @@ private fun MusicPlayerCard(
             )
             Spacer(modifier = Modifier.height(16.dp))
             Button(onClick = onSwitchToVideo) {
-                Icon(Icons.Filled.Videocam, contentDescription = null)
+                Icon(Icons.Outlined.Videocam, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(stringResource(R.string.player_switch_to_video))
             }
@@ -1387,7 +1386,7 @@ private fun CaptionChip(
             onClick = { expanded = true },
             label = { Text(selected?.languageName ?: stringResource(R.string.player_captions_none)) },
             leadingIcon = {
-                Icon(Icons.Filled.ClosedCaption, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.ClosedCaption, contentDescription = null, modifier = Modifier.size(18.dp))
             },
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -1413,7 +1412,7 @@ fun SubtitleMenuItems(
     DropdownMenuItem(
         text = { Text(stringResource(R.string.player_off)) },
         leadingIcon = if (selected == null) {
-            { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+            { Icon(Icons.Outlined.CheckCircle, contentDescription = null) }
         } else {
             null
         },
@@ -1426,7 +1425,7 @@ fun SubtitleMenuItems(
         DropdownMenuItem(
             text = { Text(track.languageName) },
             leadingIcon = if (track == selected) {
-                { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                { Icon(Icons.Outlined.CheckCircle, contentDescription = null) }
             } else {
                 null
             },
@@ -1458,7 +1457,7 @@ private fun QualityChip(
                 DropdownMenuItem(
                     text = { Text(variant.qualityLabel) },
                     leadingIcon = if (index == selectedIndex) {
-                        { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                        { Icon(Icons.Outlined.CheckCircle, contentDescription = null) }
                     } else {
                         null
                     },
@@ -1481,14 +1480,14 @@ private fun SpeedChip(speed: Float, onSelect: (Float) -> Unit, modifier: Modifie
         AssistChip(
             onClick = { expanded = true },
             label = { Text(formatSpeedLabel(speed)) },
-            leadingIcon = { Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            leadingIcon = { Icon(Icons.Outlined.Speed, contentDescription = null, modifier = Modifier.size(18.dp)) },
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             PLAYBACK_SPEED_OPTIONS.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(formatSpeedLabel(option)) },
                     leadingIcon = if (option == speed) {
-                        { Icon(Icons.Filled.CheckCircle, contentDescription = null) }
+                        { Icon(Icons.Outlined.CheckCircle, contentDescription = null) }
                     } else {
                         null
                     },
@@ -1592,19 +1591,19 @@ private fun QueueRow(
         )
         IconButton(onClick = onMoveUp, enabled = canMoveUp) {
             Icon(
-                Icons.Filled.KeyboardArrowUp,
+                Icons.Outlined.KeyboardArrowUp,
                 contentDescription = stringResource(R.string.player_move_up_in_queue),
             )
         }
         IconButton(onClick = onMoveDown, enabled = canMoveDown) {
             Icon(
-                Icons.Filled.KeyboardArrowDown,
+                Icons.Outlined.KeyboardArrowDown,
                 contentDescription = stringResource(R.string.player_move_down_in_queue),
             )
         }
         IconButton(onClick = onRemove) {
             Icon(
-                Icons.Filled.Close,
+                Icons.Outlined.Close,
                 contentDescription = stringResource(R.string.player_remove_from_queue),
             )
         }
