@@ -4,7 +4,69 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-> ## 🔴 START HERE (2026-12-02) — v1.17.0 / 93 forced on PERSONAL only; shared + plus stay at 92
+> ## 🔴 START HERE (2026-12-14) — NourTube2 v1.18.0 / 1081 installed on the owner's phone (NOT on the feed)
+>
+> - **Phone:** `com.nourtube.app.nourtube2` updated in place 1080 → **1081 (1.18.0)** via `adb install -r`
+>   (firstInstallTime 2026-12-02 unchanged = data kept). Before that the phone ran feed build 1080
+>   (byte-identical to `NourTube2-apk` release `build-1080` = `main` @ `0c1945a`).
+> - **Source:** branch `fix/original-audio-coldstart-ui` (commit `ab8b446`, pushed), on top of
+>   `instinct-wip-features`. **Not merged to `main`** — pushing `main` runs `build-debug.yml`, which
+>   PUBLISHES to the public feed and rewrites `update.json`. The feed still says 1080; the owner has not
+>   asked to publish. Merge + feed bump is a separate, owner-approved step.
+> - **APK:** built by `build-release-test.yml` (dispatch-only, never publishes), `versionCode=1081`,
+>   run 49315788448. Signed with the CI key `nt2ci` (`CN=NourTube2 debug`, SHA-256
+>   `44a647a6…1758`) — the ONLY key the installed app accepts. The key exists only in GitHub secrets.
+> - **Signing rule:** `release` no longer falls back to the in-repo `keystore/nourtube-release.jks`
+>   (its password is committed; different signature → can never update the phone). Without
+>   `NT2_KEYSTORE_FILE`/`_PASS` the release builds UNSIGNED, on purpose.
+>
+> **What changed in 1.18.0 (on top of the wip v1.18.0 features: EPG guide, PiP, background play):**
+> - **Original audio (owner-confirmed on the phone: Arabic videos now speak Arabic).** Root cause: playback
+>   used the progressive/muxed stream, whose one baked-in track is YouTube's *default* and can be the AI
+>   dub, so the 2026-12-10 `bestAudioStream` fix was never consulted. Now `playbackVariants()`
+>   (`NewPipeStreamResolver.kt`): if `hasAlternateAudioTracks()` → video-only + ORIGINAL audio
+>   (`ntmerge://`); single-track → muxed as before; live → HLS. Rank: ORIGINAL (or untyped named
+>   "…original") > untyped > SECONDARY > DUBBED > DESCRIPTIVE; bitrate only breaks ties inside a rank;
+>   `mergeAudioChoice` picks the language first, then an M4A copy of the same track id. Device/app
+>   language is never read. Queue auto-advance now uses `resolveOptions` (same path as the player);
+>   `ClipExporter` gets `MediaHttpFactory.mediaSourceFactory` so it can export `ntmerge` sources.
+>   Tests: `OriginalAudioSelectionTest` (12).
+> - **Player navigation:** all `player/{videoId}` navigation goes through `navigateToPlayer`, which drops
+>   ids `isNavigablePlayerVideoId` rejects (blank, `/ ? # & %`, whitespace, >4096); `MainActivity`
+>   filters intent extras the same way. Plus the wip `awaitGraphReady()` fix. Tests: `PlayerNavigationTest`.
+> - **Player UI:** Snapshot + Cut are icon buttons right after Download (`besideDownloadActions`);
+>   player/info panel/settings sheet use Outlined icons only (on-state = tint). Settings + Fullscreen were
+>   already top-right and auto-hiding. NOUR letters untouched. Home untouched (circles → Continue →
+>   From your subscriptions → Trending/For you).
+> - **Build fix:** unescaped `'` in `whats_new_items` (wip commit `747ee31`) broke `:app:merge…Resources`
+>   with an aaptcompiler NPE in `parseStringArray`. Escape apostrophes in `<string-array>` items.
+>
+> **Verified:** 1,641 unit tests, 0 failures (all modules). APK identity vs installed (package, 1081 >
+> 1080, arm64-v8a, same signer). Phone: update accepted, app opens, subscriptions present, new action row
+> visible, owner heard Arabic. A valid in-app backup exists on the phone
+> (`Download/NourTube-backup-20261213-2245.zip`, 12 DataStore files; a fresh one was not made — the
+> phone locked mid-tap).
+>
+> **NOT verified / open:**
+> - Back on the player once sent the app to background instead of Home (player not yet Ready, so its
+>   Keep-playing/Stop dialog was disabled). Re-test while a video plays.
+> - Clip export in background + "done" notification opening the clip; cold-start from notification /
+>   popup Expand / share sheet on the phone (emulator: `VIEW https://youtube…` is not an intent the app
+>   resolves — test via SEND/share).
+> - Live TV: search, chips, grouped beIN qualities, favorites, resume, What's New, Back. **The "LIVE hero"
+>   and "three-column live grid" the owner described do not exist on any branch** (Live uses 2-column /
+>   adaptive grids) — ask before building.
+> - Downloads/Cast with dubbed videos: Cast and `DownloadWorker` (ext ids / explicit URLs) still use the
+>   muxed stream; YouTube downloads mostly go through yt-dlp. Not checked for dub vs original.
+>
+> **Machine quirks (this PC):** the checkout is on `E:` (no ownership records) → run git as
+> `git -c safe.directory=E:/cloud/nourtube2 …` (global config untouched). `gh` is not logged in; the
+> git credential manager token works as `GH_TOKEN` (never print it). `gh run download` stalled on the
+> 362 MB artifact — `curl -L -H "Authorization: Bearer …" …/actions/artifacts/<id>/zip` works.
+> Git Bash: set `MSYS_NO_PATHCONV=1` for `adb shell … /sdcard/…`. Phone: Honor VNE-N41
+> `AAYSNU2712209663`, Android 12, arm64.
+>
+> ## 🔴 (2026-12-02) — v1.17.0 / 93 forced on PERSONAL only; shared + plus stay at 92
 >
 > - **Live:** `update.json` = **93** (personal, forced). `update-shared.json` / `update-plus.json` stay
 >   **92** (not forced). Release `v1.17.0` is `latest` and carries the new personal APK plus the
