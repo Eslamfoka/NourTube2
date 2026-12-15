@@ -62,10 +62,17 @@ object MediaHttpFactory {
      *
      * Wrapped in [DefaultDataSource.Factory] rather than used bare so **local** media still works:
      * the app also plays `content://` and `file://` URIs (downloads, WhatsApp Status), which an
-     * HTTP-only factory cannot open.
+     * HTTP-only factory cannot open. [YoutubeChunkedDataSource] sits on the HTTP side: without it
+     * YouTube's separate video/audio files arrive too slowly to play.
      */
     fun mediaSourceFactory(context: Context): MediaSource.Factory =
-        MergingAwareFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpDataSourceFactory())))
+        MergingAwareFactory(
+            DefaultMediaSourceFactory(
+                DefaultDataSource.Factory(context) {
+                    YoutubeChunkedDataSource(httpDataSourceFactory().createDataSource())
+                },
+            ),
+        )
 
     /**
      * Plays "ntmerge://x?v=<videoUrl>&a=<audioUrl>" (separate video-only and audio-only tracks) by
