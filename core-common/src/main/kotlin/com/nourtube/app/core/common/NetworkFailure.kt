@@ -278,8 +278,10 @@ fun networkFailureMessage(
  * is the first thing the owner reads. Only [NetworkFailureKind.CONTENT_UNAVAILABLE] is genuinely
  * about the video, so only it keeps the original wording.
  */
-fun networkFailureHeadline(kind: NetworkFailureKind): String = when (kind) {
-    NetworkFailureKind.VPN_IP_REJECTED -> "Blocked because of your VPN"
+fun networkFailureHeadline(kind: NetworkFailureKind, vpnActive: Boolean = false): String = when (kind) {
+    // Happens without a VPN too (a mobile IPv6 address, 2026-12-15), so only blame one that is on.
+    NetworkFailureKind.VPN_IP_REJECTED ->
+        if (vpnActive) "Blocked because of your VPN" else "This connection was refused"
     NetworkFailureKind.RATE_LIMITED -> "Too many requests from this connection"
     NetworkFailureKind.DNS_UNRESOLVED -> "Couldn't look up the address"
     NetworkFailureKind.TIMED_OUT -> "The connection timed out"

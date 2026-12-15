@@ -30,6 +30,7 @@
 
     <!-- The bold heading above the message on the player's error screen. -->
     <string name="net_head_vpn_ip_rejected">محظور بسبب VPN</string>
+    <string name="net_head_ip_rejected">تم رفض هذا الاتصال</string>
     <string name="net_head_rate_limited">طلبات كثيرة جدًا من هذا الاتصال</string>
     <string name="net_head_dns_unresolved">تعذّر العثور على العنوان</string>
     <string name="net_head_timed_out">انتهت مهلة الاتصال</string>

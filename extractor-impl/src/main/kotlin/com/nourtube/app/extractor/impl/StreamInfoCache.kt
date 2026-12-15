@@ -167,7 +167,12 @@ class StreamInfoCache @Inject constructor() {
         val watchUrl = "https://www.youtube.com/watch?v=$videoId"
         var lastError: Throwable? = null
         repeat(MAX_ATTEMPTS) { attempt ->
-            val result = runCatching { StreamInfo.getInfo(ServiceList.YouTube, watchUrl) }
+            val result = retryFromOtherAddress(
+                AddressFamilyPreference.shared,
+                isAddressRefused = { classifyExtractionFailure(it) == NetworkFailureKind.VPN_IP_REJECTED },
+            ) {
+                runCatching { StreamInfo.getInfo(ServiceList.YouTube, watchUrl) }
+            }
             result.onSuccess { return Result.success(it) }
             val error = result.exceptionOrNull() ?: return Result.failure(
                 IllegalStateException("StreamInfo.getInfo returned neither a value nor an error"),
@@ -203,7 +208,8 @@ class StreamInfoCache @Inject constructor() {
      * **[NetworkFailureKind.VPN_IP_REJECTED] joined them in v1.15.0.** YouTube's "Sign in to confirm
      * you're not a bot" is a judgement about the *exit address*, not about this moment: the tunnel
      * is already established, so a retry 400 ms later leaves from the identical IP and is refused
-     * identically. The old behaviour burned all three attempts plus 1.6 s of backoff to arrive at
+     * identically. (The one thing that can help, the phone's *other* address, has already been tried
+     * by [retryFromOtherAddress] when this is reached.) The old behaviour burned all three attempts plus 1.6 s of backoff to arrive at
      * the answer it already had. Note this is deliberately keyed on the classified *kind* rather
      * than on the exception type, so it keeps working through the locale hazard documented on
      * [classifyExtractionFailure].
@@ -257,5 +263,5 @@ fun videoDetailsErrorMessage(error: Throwable, vpnActive: Boolean = false): Stri
     networkFailureMessage(classifyExtractionFailure(error), vpnActive)
 
 /** The bold heading the player screen shows above [videoDetailsErrorMessage]. */
-fun videoDetailsErrorHeadline(error: Throwable): String =
-    networkFailureHeadline(classifyExtractionFailure(error))
+fun videoDetailsErrorHeadline(error: Throwable, vpnActive: Boolean = false): String =
+    networkFailureHeadline(classifyExtractionFailure(error), vpnActive)

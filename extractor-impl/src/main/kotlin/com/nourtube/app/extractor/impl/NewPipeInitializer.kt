@@ -20,7 +20,11 @@ import javax.inject.Singleton
 @Singleton
 class NewPipeInitializer @Inject constructor() {
     init {
-        NewPipe.init(OkHttpNewPipeDownloader(extractionHttpClient()))
+        val base = extractionHttpClient()
+        val clients = AddressFamily.entries.associateWith { family ->
+            base.newBuilder().dns(FamilyFirstDns(family)).build()
+        }
+        NewPipe.init(OkHttpNewPipeDownloader { clients.getValue(AddressFamilyPreference.shared.current) })
     }
 }
 
@@ -40,7 +44,8 @@ class NewPipeInitializer @Inject constructor() {
  * bug.
  *
  * Matching Media3's 20s is the point: same patience on both sides of the same open. This is a
- * timeout only — no proxy, no DNS override, no socket factory, no network binding. Traffic follows
+ * timeout only — no proxy, no socket factory, no network binding (the DNS set above only reorders
+ * the system's own answers; see [AddressFamilyPreference]). Traffic follows
  * whatever route Android provides, which is the user's VPN when they have one up.
  */
 private fun extractionHttpClient(): OkHttpClient = OkHttpClient.Builder()

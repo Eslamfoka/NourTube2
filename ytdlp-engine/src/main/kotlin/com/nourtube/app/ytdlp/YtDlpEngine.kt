@@ -116,8 +116,13 @@ class YoutubeDlAndroidEngine @Inject constructor(
     override suspend fun analyze(url: String, userAgent: String?): AnalyzedMedia {
         ensureReady()
         ensureFresh()
-        return withContext(Dispatchers.IO) {
+        return ipv4OnBotCheck { forceIpv4 -> analyzeOnce(url, userAgent, forceIpv4) }
+    }
+
+    private suspend fun analyzeOnce(url: String, userAgent: String?, forceIpv4: Boolean): AnalyzedMedia =
+        withContext(Dispatchers.IO) {
             val request = YoutubeDLRequest(url).apply {
+                if (forceIpv4) addOption("--force-ipv4")
                 addOption("--dump-single-json")
                 addOption("--no-playlist")
                 addOption("--no-warnings")
@@ -130,7 +135,6 @@ class YoutubeDlAndroidEngine @Inject constructor(
             pruneOldInfoFiles()
             parseAnalyzedMedia(output, url, infoFile.takeIf { it.exists() }?.absolutePath)
         }
-    }
 
     override suspend fun download(
         request: YtDlpDownloadRequest,
@@ -141,14 +145,14 @@ class YoutubeDlAndroidEngine @Inject constructor(
         ensureReady()
         ensureFresh()
         return try {
-            downloadOnce(request, workDir, processId, onProgress)
+            ipv4OnBotCheck { downloadOnce(request, workDir, processId, it, onProgress) }
         } catch (e: YtDlpException) {
             // A 403 or "format not available" usually means the site changed. Force one update now
             // (not waiting for the daily check) and try once more. The .part file resumes.
             if (e.failure != YtDlpFailure.FORBIDDEN && e.failure != YtDlpFailure.FORMAT_UNAVAILABLE) throw e
             ensureFresh(force = true)
             // Re-extract with the new version. The cached info JSON holds the old version's media URLs.
-            downloadOnce(request.copy(infoJsonPath = null), workDir, processId, onProgress)
+            ipv4OnBotCheck { downloadOnce(request.copy(infoJsonPath = null), workDir, processId, it, onProgress) }
         }
     }
 
@@ -156,6 +160,7 @@ class YoutubeDlAndroidEngine @Inject constructor(
         request: YtDlpDownloadRequest,
         workDir: File,
         processId: String,
+        forceIpv4: Boolean,
         onProgress: (YtDlpProgress) -> Unit,
     ): File {
         return withContext(Dispatchers.IO) {
@@ -163,6 +168,7 @@ class YoutubeDlAndroidEngine @Inject constructor(
             val info = request.infoJsonPath?.let(::File)?.takeIf { it.isFile }
             val ytRequest = (if (info != null) YoutubeDLRequest(emptyList()) else YoutubeDLRequest(request.sourceUrl)).apply {
                 if (info != null) addOption("--load-info-json", info.absolutePath)
+                if (forceIpv4) addOption("--force-ipv4")
                 addOption("-f", request.formatSelector)
                 addOption("-o", File(workDir, "$OUTPUT_BASENAME.%(ext)s").absolutePath)
                 addOption("--no-playlist")
@@ -265,6 +271,18 @@ private val DOWNLOAD_PERCENT = Regex("""^\[download\]\s+(\d{1,3}(?:\.\d+)?)%""")
 /** "[download]  20.3% of ~ 1.2GiB at 7MiB/s ETA Unknown (frag 203/1000)" -> 20.3. Other lines -> null. */
 internal fun percentFromLine(line: String?): Float? =
     line?.let { DOWNLOAD_PERCENT.find(it.trim())?.groupValues?.get(1)?.toFloatOrNull() }?.takeIf { it in 0f..100f }
+
+/**
+ * Runs [attempt]; if YouTube answers with its bot check, runs it once more over IPv4 only. YouTube
+ * can refuse a phone's IPv6 address while accepting its IPv4 one (measured 2026-12-15).
+ */
+internal suspend fun <T> ipv4OnBotCheck(attempt: suspend (forceIpv4: Boolean) -> T): T =
+    try {
+        attempt(false)
+    } catch (e: YtDlpException) {
+        if (e.failure != YtDlpFailure.BOT_CHECK) throw e
+        attempt(true)
+    }
 
 /** How often the engine checks for a newer yt-dlp. */
 internal const val UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000L

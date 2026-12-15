@@ -429,7 +429,7 @@ fun PlayerScreen(
                     // the failure's kind came along with them, the same failure is looked up in
                     // this app's translated strings instead, so an Arabic app reads Arabic.
                     Text(
-                        state.failureKind?.let { networkFailureHeadlineText(errorContext, it) }
+                        state.failureKind?.let { networkFailureHeadlineText(errorContext, it, state.vpnActive) }
                             ?: state.headline,
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center,

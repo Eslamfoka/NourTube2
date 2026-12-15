@@ -222,6 +222,12 @@ class NetworkFailureTest {
     }
 
     @Test
+    fun `the headline blames a VPN only when one is on`() {
+        assertTrue(networkFailureHeadline(NetworkFailureKind.VPN_IP_REJECTED, vpnActive = true).contains("VPN"))
+        assertFalse(networkFailureHeadline(NetworkFailureKind.VPN_IP_REJECTED, vpnActive = false).contains("VPN"))
+    }
+
+    @Test
     fun `every headline is non-blank`() {
         NetworkFailureKind.entries.forEach { assertTrue(it.name, networkFailureHeadline(it).isNotBlank()) }
     }

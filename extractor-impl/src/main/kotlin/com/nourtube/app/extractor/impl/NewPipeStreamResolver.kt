@@ -96,7 +96,7 @@ class NewPipeStreamResolver @Inject constructor(
                         AppError(
                             videoDetailsErrorMessage(it, vpnState.isActive()),
                             it as? Exception,
-                            videoDetailsErrorHeadline(it),
+                            videoDetailsErrorHeadline(it, vpnState.isActive()),
                             // Carried so the player can show this in the app's language rather
                             // than the English these two helpers must return (see AppError).
                             classifyExtractionFailure(it),
@@ -136,7 +136,7 @@ class NewPipeStreamResolver @Inject constructor(
                         AppError(
                             videoDetailsErrorMessage(it, vpnState.isActive()),
                             it as? Exception,
-                            videoDetailsErrorHeadline(it),
+                            videoDetailsErrorHeadline(it, vpnState.isActive()),
                             // Carried so the player can show this in the app's language rather
                             // than the English these two helpers must return (see AppError).
                             classifyExtractionFailure(it),

@@ -226,7 +226,7 @@ class PlayerViewModel @Inject constructor(
                 } else {
                     _uiState.value = PlayerUiState.Error(
                         networkFailureMessage(kind, vpnState.isActive()),
-                        networkFailureHeadline(kind),
+                        networkFailureHeadline(kind, vpnState.isActive()),
                         failureKind = kind,
                         vpnActive = vpnState.isActive(),
                     )

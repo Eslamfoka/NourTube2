@@ -64,7 +64,7 @@ class IptvPlayerViewModel @Inject constructor(
      * "try another server" is a real remedy; without one, naming a VPN sends the viewer hunting for
      * a setting that isn't on.
      */
-    fun stallHeadline(): UiText = UiText.res(networkFailureHeadlineRes(NetworkFailureKind.TIMED_OUT))
+    fun stallHeadline(): UiText = UiText.res(networkFailureHeadlineRes(NetworkFailureKind.TIMED_OUT, vpnActive = false))
 
     fun stallMessage(): UiText =
         UiText.Failure(NetworkFailureKind.TIMED_OUT, vpnState.isActive(), R.string.iptv_portal_service_name)

@@ -19,7 +19,8 @@ import java.io.IOException
  * responsible for running it off the main thread via `Dispatchers.IO`, not this class.
  */
 internal class OkHttpNewPipeDownloader(
-    private val client: OkHttpClient = OkHttpClient(),
+    /** Asked per request: which client is right can change after YouTube refuses an address. */
+    private val client: () -> OkHttpClient,
 ) : Downloader() {
 
     override fun execute(request: NewPipeRequest): NewPipeResponse {
@@ -52,7 +53,7 @@ internal class OkHttpNewPipeDownloader(
             values.forEach { value -> okHttpRequestBuilder.addHeader(name, value) }
         }
 
-        client.newCall(okHttpRequestBuilder.build()).execute().use { response ->
+        client().newCall(okHttpRequestBuilder.build()).execute().use { response ->
             return NewPipeResponse(
                 response.code,
                 response.message,

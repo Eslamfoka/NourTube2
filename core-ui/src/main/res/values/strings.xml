@@ -30,6 +30,7 @@
 
     <!-- The bold heading above the message on the player's error screen. -->
     <string name="net_head_vpn_ip_rejected">Blocked because of your VPN</string>
+    <string name="net_head_ip_rejected">This connection was refused</string>
     <string name="net_head_rate_limited">Too many requests from this connection</string>
     <string name="net_head_dns_unresolved">Couldn’t look up the address</string>
     <string name="net_head_timed_out">The connection timed out</string>

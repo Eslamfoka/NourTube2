@@ -226,7 +226,7 @@ class NewPipeContentSource @Inject constructor(
                         AppError(
                             videoDetailsErrorMessage(error, vpnState.isActive()),
                             error as? Exception,
-                            videoDetailsErrorHeadline(error),
+                            videoDetailsErrorHeadline(error, vpnState.isActive()),
                             // Carried so the screen can show this in the app's language (AppError).
                             classifyExtractionFailure(error),
                         ),
