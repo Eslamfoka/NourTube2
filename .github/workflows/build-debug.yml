@@ -1,6 +1,13 @@
 name: Build debug APK
+# A push to main builds and tests only. The public update feed (which FORCES every phone to update) is
+# touched only by a manual run with "publish" ticked.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish to the public update feed (forces all NourTube2 phones to update)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths-ignore: ['*.md']
@@ -12,6 +19,9 @@ jobs:
     timeout-minutes: 60
     env:
       APK_TOKEN: ${{ secrets.NT2_APK_TOKEN }}
+      # 1100, not 1000: builds 1081 and 1082 were made by build-release-test.yml, so the old
+      # 1000+run_number would have numbered the next build below the one already on phones.
+      VERSION_BASE: 1100
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -30,7 +40,7 @@ jobs:
           echo "NT2_KEYSTORE_FILE=$RUNNER_TEMP/nt2.jks" >> "$GITHUB_ENV"
           echo "NT2_KEYSTORE_PASS=${{ secrets.NT2_KEYSTORE_PASS }}" >> "$GITHUB_ENV"
       - name: Assemble personal debug (arm64 + armv7)
-        run: ./gradlew --no-daemon :app:assemblePersonalDebug -PciVersionCode=$((1000 + ${{ github.run_number }})) -x lint
+        run: ./gradlew --no-daemon :app:assemblePersonalDebug -PciVersionCode=$((VERSION_BASE + ${{ github.run_number }})) -x lint
       - name: Unit tests (info only)
         continue-on-error: true
         run: ./gradlew --no-daemon :app:testPersonalDebugUnitTest :core-ui:testDebugUnitTest -x lint
@@ -44,12 +54,18 @@ jobs:
           gh release create dev-apk-latest app/build/outputs/apk/personal/debug/*.apk \
             --title "NourTube2 debug build" --notes "Commit ${GITHUB_SHA}"
       - name: Publish to public update feed (NourTube2-apk)
-        if: env.APK_TOKEN != ''
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && env.APK_TOKEN != ''
         env:
           APK_TOKEN: ${{ secrets.NT2_APK_TOKEN }}
           GH_TOKEN: ${{ secrets.NT2_APK_TOKEN }}
         run: |
-          CODE=$((1000 + ${{ github.run_number }}))
+          CODE=$((VERSION_BASE + ${{ github.run_number }}))
+          # Never move the feed to an equal or lower number: phones could not install it.
+          LIVE=$(gh api repos/Eslamfoka/NourTube2-apk/contents/update.json --jq .content | base64 -d | jq -er .min_version_code)
+          if [ "$CODE" -le "$LIVE" ]; then
+            echo "::error::Build $CODE is not newer than the live feed ($LIVE). Not published."
+            exit 1
+          fi
           APK=app/build/outputs/apk/personal/debug/NourTubeV1-Personal-arm64-v8a.apk
           gh release create "build-$CODE" "$APK" -R Eslamfoka/NourTube2-apk \
             --title "NourTube2 build $CODE" --notes "Commit ${GITHUB_SHA}" --latest

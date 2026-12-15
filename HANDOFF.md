@@ -4,7 +4,24 @@
 works, what exists, and exactly how to build + ship. For deep history see `PROGRESS.md` (old task log,
 Round 6 era — not maintained). This file is the source of truth going forward.
 
-> ## 🔴 START HERE (2026-12-14) — NourTube2 v1.18.0 / 1081 installed on the owner's phone (NOT on the feed)
+> ## 🔴 START HERE (2026-12-15) — NourTube2 v1.18.0 / 1082 is LIVE on the feed and on the owner's phone; merged to `main`
+>
+> - **Fix in 1082 (videos froze after a few seconds):** YouTube now often serves no muxed stream, and it
+>   throttles open-ended requests for the separate video/audio files (audio measured at 2-10 KB/s).
+>   `YoutubeChunkedDataSource` asks for 5 MB pieces; up to ~11 MB ran at full speed, 20 MB was throttled.
+>   Phone, same video: buffer dipped to 5 s before, stays at 50+ s after.
+> - **Feed:** `min_version_code` 1082 → release `build-1082`, the exact APK tested on the phone (built by
+>   `build-release-test.yml`, release variant). Rollback target: `build-1080`.
+> - **Publishing changed:** a push to `main` no longer publishes. Run `build-debug.yml` by hand with
+>   `publish` ticked. Its numbers are now 1100 + run number, and it refuses a number <= the live feed.
+>   It builds the DEBUG variant; 1082 is the smaller R8 RELEASE variant.
+> - **Open:** the owner's recording shows one failed first load before playback; not reproduced, cause
+>   unknown. Music player on/off and a direct 1080 → 1082 update were not tested on the phone.
+> - Before any `adb shell input`, check `mCurrentFocus` is NourTube2: the owner uses the phone meanwhile.
+>
+> The 2026-12-14 section below is history; its "not merged" / "feed says 1080" notes are superseded.
+>
+> ## ⬇️ (2026-12-14) — NourTube2 v1.18.0 / 1081 installed on the owner's phone (NOT on the feed)
 >
 > - **Phone:** `com.nourtube.app.nourtube2` updated in place 1080 → **1081 (1.18.0)** via `adb install -r`
 >   (firstInstallTime 2026-12-02 unchanged = data kept). Before that the phone ran feed build 1080
