@@ -1,0 +1,24 @@
+name: Publish NT3 release asset
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the signed build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: nourtube2-release-test
+          run-id: 50361208921
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifact
+      - name: Upload the arm64 APK to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -la artifact
+          gh release upload nt3-return-fix-1 artifact/NourTubeV1-Personal-arm64-v8a.apk --repo ${{ github.repository }}
